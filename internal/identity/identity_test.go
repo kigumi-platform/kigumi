@@ -1,0 +1,216 @@
+package identity
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func mustSigner(t *testing.T) *Signer {
+	t.Helper()
+	s, err := GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestRoundTrip(t *testing.T) {
+	s := mustSigner(t)
+	in := Identity{Subject: "alice", Groups: []string{"dev", "ops"}}
+	tok, err := s.Sign(in, "grafana", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Verify(tok, t0.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Subject != "alice" || strings.Join(out.Groups, ",") != "dev,ops" {
+		t.Fatalf("got %+v", out)
+	}
+}
+
+func TestSignClaimsAndHeader(t *testing.T) {
+	s := mustSigner(t)
+	tok, err := s.Sign(Identity{Subject: "alice"}, "grafana", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims jwt.RegisteredClaims
+	parsed, _, err := jwt.NewParser().ParseUnverified(tok, &claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Header["alg"] != "EdDSA" || parsed.Header["kid"] != s.kid {
+		t.Fatalf("header %v", parsed.Header)
+	}
+	if claims.Issuer != "kigumi" || len(claims.Audience) != 1 || claims.Audience[0] != "grafana" || claims.Subject != "alice" {
+		t.Fatalf("claims %+v", claims)
+	}
+	if !claims.IssuedAt.Time.Equal(t0) || !claims.ExpiresAt.Time.Equal(t0.Add(5*time.Minute)) {
+		t.Fatalf("times %v %v", claims.IssuedAt, claims.ExpiresAt)
+	}
+}
+
+func TestSignEmptySubject(t *testing.T) {
+	if _, err := mustSigner(t).Sign(Identity{}, "x", t0); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestVerifyRejects(t *testing.T) {
+	s := mustSigner(t)
+	other := mustSigner(t)
+	good, _ := s.Sign(Identity{Subject: "alice"}, "p", t0)
+	parts := strings.Split(good, ".")
+
+	// tampered payload: swap in a different subject, keep signature
+	payload, _ := json.Marshal(map[string]any{"iss": "kigumi", "sub": "root", "iat": t0.Unix(), "exp": t0.Add(time.Minute).Unix()})
+	tampered := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload) + "." + parts[2]
+
+	// alg none
+	none := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{"iss": "kigumi", "sub": "root", "exp": t0.Add(time.Minute).Unix()})
+	noneTok, err := none.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// HS256 keyed with the public key bytes
+	hs := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"iss": "kigumi", "sub": "root", "exp": t0.Add(time.Minute).Unix()})
+	hsTok, err := hs.SignedString([]byte(s.pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// wrong issuer, signed with the right key
+	badIss := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "evil", "sub": "root", "exp": t0.Add(time.Minute).Unix()})
+	badIssTok, _ := badIss.SignedString(s.priv)
+
+	// missing exp
+	noExp := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "kigumi", "sub": "root"})
+	noExpTok, _ := noExp.SignedString(s.priv)
+
+	// kid mismatch
+	badKid := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "kigumi", "sub": "root", "exp": t0.Add(time.Minute).Unix()})
+	badKid.Header["kid"] = "nope"
+	badKidTok, _ := badKid.SignedString(s.priv)
+
+	otherTok, _ := other.Sign(Identity{Subject: "alice"}, "p", t0)
+
+	tests := []struct {
+		name  string
+		token string
+		now   time.Time
+	}{
+		{"expired", good, t0.Add(6 * time.Minute)},
+		{"wrong key", otherTok, t0},
+		{"tampered", tampered, t0},
+		{"alg none", noneTok, t0},
+		{"alg HS256", hsTok, t0},
+		{"wrong issuer", badIssTok, t0},
+		{"missing exp", noExpTok, t0},
+		{"kid mismatch", badKidTok, t0},
+		{"garbage", "not-a-jwt", t0},
+		{"empty", "", t0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := s.Verify(tt.token, tt.now); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestNewSignerDeterministicKid(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	a, b := NewSigner(priv), NewSigner(priv)
+	if a.kid != b.kid || a.kid == "" {
+		t.Fatalf("kid %q %q", a.kid, b.kid)
+	}
+	// 8 bytes base64url no padding = 11 chars
+	if len(a.kid) != 11 {
+		t.Fatalf("kid len %d", len(a.kid))
+	}
+}
+
+func TestJWKSHandler(t *testing.T) {
+	s := mustSigner(t)
+	h := s.JWKSHandler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/jwks.json", nil))
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var set struct {
+		Keys []map[string]string `json:"keys"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &set); err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Keys) != 1 {
+		t.Fatalf("keys %v", set.Keys)
+	}
+	k := set.Keys[0]
+	if k["kty"] != "OKP" || k["crv"] != "Ed25519" || k["alg"] != "EdDSA" || k["use"] != "sig" || k["kid"] != s.kid {
+		t.Fatalf("key %v", k)
+	}
+
+	// the published key verifies a signed token
+	x, err := base64.RawURLEncoding.DecodeString(k["x"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := s.Sign(Identity{Subject: "alice"}, "p", t0)
+	parsed, err := jwt.Parse(tok, func(*jwt.Token) (any, error) { return ed25519.PublicKey(x), nil },
+		jwt.WithValidMethods([]string{"EdDSA"}), jwt.WithTimeFunc(func() time.Time { return t0 }))
+	if err != nil || !parsed.Valid {
+		t.Fatalf("verify with JWKS key: %v", err)
+	}
+
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(m, "/", nil))
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s: %d", m, rec.Code)
+		}
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/", nil))
+	if rec.Code != 200 {
+		t.Fatalf("HEAD %d", rec.Code)
+	}
+}
+
+func TestGenerateToken(t *testing.T) {
+	seen := map[string]bool{}
+	for range 50 {
+		tok, err := GenerateToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tok) != 43 || strings.ContainsAny(tok, "=+/") {
+			t.Fatalf("bad token %q", tok)
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(tok)
+		if err != nil || len(raw) != 32 {
+			t.Fatalf("decode: %v len %d", err, len(raw))
+		}
+		if seen[tok] {
+			t.Fatal("duplicate token")
+		}
+		seen[tok] = true
+	}
+}

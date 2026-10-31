@@ -1,0 +1,133 @@
+// Package identity signs and verifies the short-lived identity JWTs core
+// forwards to plugins, and generates random plugin bearer tokens.
+package identity
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	issuer   = "kigumi"
+	tokenTTL = 5 * time.Minute
+)
+
+// Identity is the authenticated user forwarded to plugins.
+type Identity struct {
+	Subject string   `json:"sub"`
+	Groups  []string `json:"groups,omitempty"`
+}
+
+type claims struct {
+	Groups []string `json:"groups,omitempty"`
+	jwt.RegisteredClaims
+}
+
+// Signer signs and verifies identity tokens with an Ed25519 key.
+type Signer struct {
+	priv ed25519.PrivateKey
+	pub  ed25519.PublicKey
+	kid  string
+}
+
+// NewSigner returns a Signer for key.
+func NewSigner(key ed25519.PrivateKey) *Signer {
+	pub := key.Public().(ed25519.PublicKey)
+	sum := sha256.Sum256(pub)
+	return &Signer{priv: key, pub: pub, kid: base64.RawURLEncoding.EncodeToString(sum[:8])}
+}
+
+// GenerateSigner returns a Signer with a freshly generated key.
+func GenerateSigner() (*Signer, error) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate signing key: %w", err)
+	}
+	return NewSigner(priv), nil
+}
+
+// Sign returns a JWT for id, addressed to audience, valid for five minutes from now.
+func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, error) {
+	if id.Subject == "" {
+		return "", errors.New("sign identity: empty subject")
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
+		Groups: id.Groups,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    issuer,
+			Subject:   id.Subject,
+			Audience:  jwt.ClaimStrings{audience},
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(tokenTTL)),
+		},
+	})
+	tok.Header["kid"] = s.kid
+	out, err := tok.SignedString(s.priv)
+	if err != nil {
+		return "", fmt.Errorf("sign identity: %w", err)
+	}
+	return out, nil
+}
+
+// Verify checks signature, algorithm, issuer and expiry (not audience) and
+// returns the identity, using now as the clock.
+func (s *Signer) Verify(token string, now time.Time) (Identity, error) {
+	var c claims
+	_, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {
+		if kid, ok := t.Header["kid"]; ok && kid != s.kid {
+			return nil, errors.New("unknown kid")
+		}
+		return s.pub, nil
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
+		jwt.WithIssuer(issuer),
+		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(func() time.Time { return now }),
+	)
+	if err != nil {
+		return Identity{}, fmt.Errorf("verify identity: %w", err)
+	}
+	if c.Subject == "" {
+		return Identity{}, errors.New("verify identity: empty subject")
+	}
+	return Identity{Subject: c.Subject, Groups: c.Groups}, nil
+}
+
+// JWKSHandler serves the public key as a JWK Set.
+func (s *Signer) JWKSHandler() http.Handler {
+	body, _ := json.Marshal(map[string]any{"keys": []map[string]string{{
+		"kty": "OKP",
+		"crv": "Ed25519",
+		"x":   base64.RawURLEncoding.EncodeToString(s.pub),
+		"kid": s.kid,
+		"alg": "EdDSA",
+		"use": "sig",
+	}}})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	})
+}
+
+// GenerateToken returns 32 random bytes, base64url-encoded without padding.
+func GenerateToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
