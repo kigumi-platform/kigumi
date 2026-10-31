@@ -1,0 +1,197 @@
+// Package config loads and validates kigumi.yml.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config is the parsed kigumi.yml.
+type Config struct {
+	APIVersion string      `yaml:"apiVersion"`
+	Server     Server      `yaml:"server"`
+	Plugins    []PluginRef `yaml:"plugins"`
+	Dir        string      `yaml:"-"` // directory of the config file
+
+	lines map[string]int // YAML path -> line of its key
+}
+
+// Server holds core server settings.
+type Server struct {
+	Listen   string `yaml:"listen"`  // default ":8080"
+	BaseURL  string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
+	Insecure bool   `yaml:"insecure"`
+	DevUser  string `yaml:"devUser"` // if set, every request is authenticated as this user
+}
+
+// PluginRef is one entry of the plugins list.
+type PluginRef struct {
+	Name     string         `yaml:"name"`
+	Run      string         `yaml:"run"`
+	URL      string         `yaml:"url"`
+	Token    string         `yaml:"token"`
+	Mount    string         `yaml:"mount"`
+	Requires []string       `yaml:"requires"`
+	SharedFS bool           `yaml:"sharedFs"`
+	Config   map[string]any `yaml:"config"`
+	Line     int            `yaml:"-"` // line of the list item, for errors
+}
+
+var (
+	rootKeys   = []string{"apiVersion", "server", "plugins"}
+	serverKeys = []string{"listen", "baseUrl", "insecure", "devUser"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
+	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
+)
+
+// Load reads and parses the config file at path.
+func Load(path string) (*Config, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve config path: %w", err)
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	return Parse(data, filepath.Dir(abs), os.LookupEnv)
+}
+
+// Parse decodes and validates config data. dir is the directory relative
+// paths resolve against; lookupEnv resolves ${NAME} references.
+func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Config, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	cfg := &Config{Dir: dir, lines: map[string]int{}}
+	var errs Errors
+	if len(doc.Content) > 0 {
+		root := doc.Content[0]
+		if root.Kind != yaml.MappingNode {
+			return nil, errors.New("parse config: top level must be a mapping")
+		}
+		errs = append(errs, checkKeys(root, "", rootKeys)...)
+		if sv := mapValue(root, "server"); sv != nil && sv.Kind == yaml.MappingNode {
+			errs = append(errs, checkKeys(sv, "server", serverKeys)...)
+		}
+		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
+			for i, item := range pl.Content {
+				if item.Kind == yaml.MappingNode {
+					errs = append(errs, checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys)...)
+				}
+			}
+		}
+		errs = append(errs, expand(root, "", lookupEnv, cfg.lines)...)
+		if err := root.Decode(cfg); err != nil {
+			return nil, fmt.Errorf("decode config: %w", err)
+		}
+		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
+			for i, item := range pl.Content {
+				if i < len(cfg.Plugins) {
+					cfg.Plugins[i].Line = item.Line
+				}
+			}
+		}
+	}
+	cfg.applyDefaults()
+	errs = append(errs, cfg.validate()...)
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	return cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Server.Listen == "" {
+		c.Server.Listen = ":8080"
+	}
+	if c.Server.BaseURL == "" {
+		if _, port, err := net.SplitHostPort(c.Server.Listen); err == nil {
+			c.Server.BaseURL = "http://localhost:" + port
+		}
+	}
+	for i := range c.Plugins {
+		p := &c.Plugins[i]
+		if p.Run != "" && !filepath.IsAbs(p.Run) {
+			p.Run = filepath.Join(c.Dir, p.Run)
+		}
+	}
+}
+
+// line returns the line of the key at path, or fallback if unknown.
+func (c *Config) line(path string, fallback int) int {
+	if l, ok := c.lines[path]; ok {
+		return l
+	}
+	return fallback
+}
+
+func mapValue(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func join(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
+func checkKeys(m *yaml.Node, path string, known []string) Errors {
+	var errs Errors
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k := m.Content[i]
+		ok := false
+		for _, name := range known {
+			ok = ok || name == k.Value
+		}
+		if !ok {
+			errs = append(errs, FieldError{Path: join(path, k.Value), Line: k.Line, Msg: "unknown key"})
+		}
+	}
+	return errs
+}
+
+// expand substitutes ${NAME} in every string scalar under n and records the
+// line of every mapping key in lines, keyed by YAML path.
+func expand(n *yaml.Node, path string, lookupEnv func(string) (string, bool), lines map[string]int) Errors {
+	var errs Errors
+	switch n.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			p := join(path, n.Content[i].Value)
+			lines[p] = n.Content[i].Line
+			errs = append(errs, expand(n.Content[i+1], p, lookupEnv, lines)...)
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			errs = append(errs, expand(c, path+"["+strconv.Itoa(i)+"]", lookupEnv, lines)...)
+		}
+	case yaml.ScalarNode:
+		if n.Tag != "!!str" {
+			return nil
+		}
+		n.Value = envRef.ReplaceAllStringFunc(n.Value, func(ref string) string {
+			name := envRef.FindStringSubmatch(ref)[1]
+			v, ok := lookupEnv(name)
+			if !ok {
+				errs = append(errs, FieldError{Path: path, Line: n.Line, Msg: fmt.Sprintf("environment variable %s is not set", name)})
+			}
+			return v
+		})
+	}
+	return errs
+}

@@ -1,0 +1,24 @@
+apiVersion: kigumi/v1
+
+server:
+  listen: :8080
+  baseUrl: https://idp.example.com
+
+plugins:
+  - name: catalog-fs
+    run: ./plugins/catalog-fs        # managed child
+    mount: /catalog                  # optional, default from manifest
+    config:
+      root: ./services
+
+  - name: scaffolder
+    url: http://scaffolder:8080      # external
+    token: ${SCAFFOLDER_TOKEN}
+    requires: [catalog.v1]           # optional, added to the manifest's requires
+    config:
+      templates: ./templates
+
+  - name: auth-oidc
+    run: ./plugins/auth-oidc
+    config:
+      issuer: https://accounts.example.com

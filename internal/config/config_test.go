@@ -1,0 +1,240 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+const okPlugin = "plugins:\n  - name: a\n    run: ./a\n"
+
+func TestLoadExample(t *testing.T) {
+	t.Setenv("SCAFFOLDER_TOKEN", "s3cret")
+	path := filepath.Join("testdata", "example.yml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs, _ := filepath.Abs("testdata")
+	if cfg.Dir != abs {
+		t.Errorf("Dir = %q, want %q", cfg.Dir, abs)
+	}
+	if cfg.Server.Listen != ":8080" || cfg.Server.BaseURL != "https://idp.example.com" {
+		t.Errorf("server = %+v", cfg.Server)
+	}
+	if len(cfg.Plugins) != 3 {
+		t.Fatalf("plugins = %d", len(cfg.Plugins))
+	}
+	p0, p1 := cfg.Plugins[0], cfg.Plugins[1]
+	if p0.Name != "catalog-fs" || p0.Mount != "/catalog" || p0.Run != filepath.Join(abs, "plugins/catalog-fs") {
+		t.Errorf("p0 = %+v", p0)
+	}
+	if p0.Config["root"] != "./services" {
+		t.Errorf("p0 config = %v", p0.Config)
+	}
+	if p1.URL != "http://scaffolder:8080" || p1.Token != "s3cret" || !reflect.DeepEqual(p1.Requires, []string{"catalog.v1"}) {
+		t.Errorf("p1 = %+v", p1)
+	}
+	if p0.Line != 8 || p1.Line != 14 {
+		t.Errorf("lines = %d, %d", p0.Line, p1.Line)
+	}
+}
+
+func TestLoadMissingFile(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "nope.yml")); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestLoadRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "k.yml"), []byte("apiVersion: kigumi/v1\n"+okPlugin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	os.Chdir(dir)
+	cfg, err := Load("k.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(cfg.Dir) || !filepath.IsAbs(cfg.Plugins[0].Run) {
+		t.Errorf("not absolute: %q %q", cfg.Dir, cfg.Plugins[0].Run)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	tests := []struct {
+		name, server, listen, baseURL string
+	}{
+		{"none", "", ":8080", "http://localhost:8080"},
+		{"listen only", "server:\n  listen: 127.0.0.1:9000\n", "127.0.0.1:9000", "http://localhost:9000"},
+		{"explicit", "server:\n  listen: :1\n  baseUrl: https://x.test\n", ":1", "https://x.test"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.server+okPlugin), "/d", env(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Server.Listen != tc.listen || cfg.Server.BaseURL != tc.baseURL {
+				t.Errorf("got %+v", cfg.Server)
+			}
+		})
+	}
+}
+
+func TestServerFlags(t *testing.T) {
+	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  insecure: true\n  devUser: bob\n"+okPlugin), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Server.Insecure || cfg.Server.DevUser != "bob" {
+		t.Errorf("got %+v", cfg.Server)
+	}
+}
+
+func TestRunPath(t *testing.T) {
+	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./bin/a\n  - name: b\n    run: /opt/b\n"), "/etc/k", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Plugins[0].Run; got != "/etc/k/bin/a" {
+		t.Errorf("relative run = %q", got)
+	}
+	if got := cfg.Plugins[1].Run; got != "/opt/b" {
+		t.Errorf("absolute run = %q", got)
+	}
+}
+
+func TestEnvExpansion(t *testing.T) {
+	src := `apiVersion: kigumi/v1
+plugins:
+  - name: a
+    url: ${BASE}/x
+    token: $LITERAL
+    config:
+      nested:
+        list: [one, "${V}"]
+      key: "${V}-${BASE}"
+`
+	cfg, err := Parse([]byte(src), "/d", env(map[string]string{"V": "v", "BASE": "http://h"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Plugins[0]
+	if p.URL != "http://h/x" || p.Token != "$LITERAL" {
+		t.Errorf("p = %+v", p)
+	}
+	want := map[string]any{
+		"nested": map[string]any{"list": []any{"one", "v"}},
+		"key":    "v-http://h",
+	}
+	if !reflect.DeepEqual(p.Config, want) {
+		t.Errorf("config = %#v", p.Config)
+	}
+}
+
+func TestEnvUnset(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n    config:\n      k: ${MISSING}\n"
+	_, err := Parse([]byte(src), "/d", env(nil))
+	assertErrContains(t, err, "line 6", "MISSING")
+}
+
+func TestMalformedYAML(t *testing.T) {
+	_, err := Parse([]byte("apiVersion: [\n"), "/d", env(nil))
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if _, ok := err.(Errors); ok {
+		t.Errorf("malformed YAML should return the wrapped yaml error, got %T", err)
+	}
+}
+
+func TestUnknownKeys(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nbogus: 1\nserver:\n  lissten: :1\nplugins:\n  - name: a\n    run: ./a\n    mounts: /x\n"
+	_, err := Parse([]byte(src), "/d", env(nil))
+	assertErrContains(t, err,
+		"line 2: bogus: unknown key",
+		"line 4: server.lissten: unknown key",
+		"line 8: plugins[0].mounts: unknown key")
+}
+
+func TestValidation(t *testing.T) {
+	hdr := "apiVersion: kigumi/v1\n"
+	tests := []struct {
+		name, src string
+		want      []string
+	}{
+		{"bad apiVersion", "apiVersion: kigumi/v2\n" + okPlugin, []string{"line 1: apiVersion:"}},
+		{"missing apiVersion", okPlugin, []string{"apiVersion:"}},
+		{"no plugins", hdr + "plugins: []\n", []string{"plugins:"}},
+		{"plugins absent", hdr, []string{"plugins:"}},
+		{"name required", hdr + "plugins:\n  - run: ./a\n", []string{"line 3: plugins[0].name:"}},
+		{"name regex", hdr + "plugins:\n  - name: Bad_Name\n    run: ./a\n", []string{"plugins[0].name:"}},
+		{"name unique", hdr + "plugins:\n  - name: a\n    run: ./a\n  - name: a\n    run: ./b\n", []string{"line 5: plugins[1].name: duplicate"}},
+		{"neither run nor url", hdr + "plugins:\n  - name: a\n", []string{"plugins[0]:", "run"}},
+		{"both run and url", hdr + "plugins:\n  - name: a\n    run: ./a\n    url: http://x\n", []string{"plugins[0]:", "run"}},
+		{"url scheme", hdr + "plugins:\n  - name: a\n    url: ftp://x\n", []string{"plugins[0].url:"}},
+		{"url unparsable", hdr + "plugins:\n  - name: a\n    url: \"://x\"\n", []string{"plugins[0].url:"}},
+		{"token with run", hdr + "plugins:\n  - name: a\n    run: ./a\n    token: t\n", []string{"plugins[0].token:"}},
+		{"mount no slash", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: x\n", []string{"plugins[0].mount:"}},
+		{"mount root", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /\n", []string{"plugins[0].mount:"}},
+		{"mount trailing", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x/\n", []string{"plugins[0].mount:"}},
+		{"mount reserved api", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /api\n", []string{"plugins[0].mount:", "reserved"}},
+		{"mount under reserved", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /_kigumi/x\n", []string{"plugins[0].mount:", "reserved"}},
+		{"mount unique", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x\n  - name: b\n    run: ./b\n    mount: /x\n", []string{"line 8: plugins[1].mount:"}},
+		{"requires regex", hdr + "plugins:\n  - name: a\n    run: ./a\n    requires: [catalog]\n", []string{"plugins[0].requires[0]:"}},
+		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.src), "/d", env(nil))
+			assertErrContains(t, err, tc.want...)
+		})
+	}
+}
+
+func TestMountSimilarPrefixAllowed(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n    mount: /apix\n"
+	if _, err := Parse([]byte(src), "/d", env(nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectsAllErrors(t *testing.T) {
+	src := "apiVersion: nope\nplugins:\n  - name: BAD\n    run: ./a\n    token: t\n"
+	_, err := Parse([]byte(src), "/d", env(nil))
+	errs, ok := err.(Errors)
+	if !ok {
+		t.Fatalf("got %T", err)
+	}
+	if len(errs) != 3 {
+		t.Errorf("got %d errors: %v", len(errs), err)
+	}
+}
+
+func TestErrorsFormat(t *testing.T) {
+	e := Errors{{Path: "a", Line: 1, Msg: "x"}, {Path: "b.c", Line: 22, Msg: "y"}}
+	if got, want := e.Error(), "line 1: a: x\nline 22: b.c: y"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func assertErrContains(t *testing.T, err error, subs ...string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("want error containing %q, got nil", subs)
+	}
+	for _, s := range subs {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("error %q missing %q", err.Error(), s)
+		}
+	}
+}
