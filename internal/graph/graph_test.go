@@ -1,0 +1,216 @@
+package graph
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestResolveOrder(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []Node
+		want  []string
+	}{
+		{
+			name: "linear chain",
+			nodes: []Node{
+				{Name: "c", Requires: []string{"b.v1"}},
+				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
+				{Name: "a", Provides: []string{"a.v1"}},
+			},
+			want: []string{"a", "b", "c"},
+		},
+		{
+			name: "diamond",
+			nodes: []Node{
+				{Name: "d", Requires: []string{"b.v1", "c.v1"}},
+				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
+				{Name: "c", Provides: []string{"c.v1"}, Requires: []string{"a.v1"}},
+				{Name: "a", Provides: []string{"a.v1"}},
+			},
+			want: []string{"a", "b", "c", "d"},
+		},
+		{
+			name: "independent nodes keep input order",
+			nodes: []Node{
+				{Name: "z"}, {Name: "m"}, {Name: "a"},
+			},
+			want: []string{"z", "m", "a"},
+		},
+		{
+			name: "duplicate requires entries are allowed",
+			nodes: []Node{
+				{Name: "b", Requires: []string{"a.v1", "a.v1"}},
+				{Name: "a", Provides: []string{"a.v1"}},
+			},
+			want: []string{"a", "b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := Resolve(tt.nodes)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if !reflect.DeepEqual(g.Order, tt.want) {
+				t.Errorf("Order = %v, want %v", g.Order, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveProviders(t *testing.T) {
+	g, err := Resolve([]Node{
+		{Name: "a", Provides: []string{"a.v1", "x.v1"}},
+		{Name: "b", Provides: []string{"b.v1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a.v1": "a", "x.v1": "a", "b.v1": "b"}
+	if !reflect.DeepEqual(g.Providers, want) {
+		t.Errorf("Providers = %v, want %v", g.Providers, want)
+	}
+}
+
+func TestResolveErrors(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []Node
+		want  []string // expected error lines, in order
+	}{
+		{
+			name:  "unmet",
+			nodes: []Node{{Name: "x", Requires: []string{"catalog.v1"}}},
+			want:  []string{`plugin "x" requires "catalog.v1" but no plugin provides it`},
+		},
+		{
+			name: "duplicate provider",
+			nodes: []Node{
+				{Name: "a", Provides: []string{"catalog.v1"}},
+				{Name: "b", Provides: []string{"catalog.v1"}},
+			},
+			want: []string{`capability "catalog.v1" provided by both "a" and "b"`},
+		},
+		{
+			name: "cycle",
+			nodes: []Node{
+				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}},
+				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
+			},
+			want: []string{`dependency cycle: a -> b -> a`},
+		},
+		{
+			name: "self cycle",
+			nodes: []Node{
+				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"a.v1"}},
+			},
+			want: []string{`dependency cycle: a -> a`},
+		},
+		{
+			name: "cycle with downstream node reports only the cycle",
+			nodes: []Node{
+				{Name: "z", Requires: []string{"a.v1"}},
+				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}},
+				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
+			},
+			want: []string{`dependency cycle: a -> b -> a`},
+		},
+		{
+			name: "mount equal",
+			nodes: []Node{
+				{Name: "a", Mount: "/catalog"},
+				{Name: "b", Mount: "/catalog"},
+			},
+			want: []string{`mount collision: "a" at "/catalog" and "b" at "/catalog"`},
+		},
+		{
+			name: "mount prefix",
+			nodes: []Node{
+				{Name: "a", Mount: "/catalog"},
+				{Name: "b", Mount: "/catalog/x"},
+			},
+			want: []string{`mount collision: "a" at "/catalog" and "b" at "/catalog/x"`},
+		},
+		{
+			name: "mount prefix reversed order reports earlier first",
+			nodes: []Node{
+				{Name: "a", Mount: "/catalog/x"},
+				{Name: "b", Mount: "/catalog"},
+			},
+			want: []string{`mount collision: "a" at "/catalog/x" and "b" at "/catalog"`},
+		},
+		{
+			name: "multiple errors in group order",
+			nodes: []Node{
+				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1", "missing.v1"}, Mount: "/m"},
+				{Name: "b", Provides: []string{"b.v1", "a.v1"}, Requires: []string{"a.v1"}, Mount: "/m/n"},
+				{Name: "c", Requires: []string{"nope.v1"}},
+			},
+			want: []string{
+				`plugin "a" requires "missing.v1" but no plugin provides it`,
+				`plugin "c" requires "nope.v1" but no plugin provides it`,
+				`capability "a.v1" provided by both "a" and "b"`,
+				`mount collision: "a" at "/m" and "b" at "/m/n"`,
+				`dependency cycle: a -> b -> a`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := Resolve(tt.nodes)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if g != nil {
+				t.Errorf("graph = %v, want nil on error", g)
+			}
+			if got := strings.Split(err.Error(), "\n"); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("error lines = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveMountsNoCollision(t *testing.T) {
+	_, err := Resolve([]Node{
+		{Name: "a", Mount: "/catalog"},
+		{Name: "b", Mount: "/catalogs"},
+		{Name: "c"},
+		{Name: "d"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestDependents(t *testing.T) {
+	g, err := Resolve([]Node{
+		{Name: "d", Requires: []string{"b.v1", "c.v1"}},
+		{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
+		{Name: "c", Provides: []string{"c.v1", "c2.v1"}, Requires: []string{"a.v1"}},
+		{Name: "a", Provides: []string{"a.v1"}},
+		{Name: "e", Requires: []string{"c2.v1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		want []string
+	}{
+		{"a", []string{"b", "c"}},
+		{"b", []string{"d"}},
+		{"c", []string{"d", "e"}},
+		{"d", nil},
+		{"unknown", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.Dependents(tt.name); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Dependents(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
