@@ -356,3 +356,11 @@ func TestResolveConfigInvalidSchema(t *testing.T) {
 		t.Error("want error for uncompilable schema")
 	}
 }
+
+func TestResolveConfigQuotedPropertyName(t *testing.T) {
+	m := mustParse(t, "apiVersion: kigumi/v1\nname: p\nversion: \"1\"\nconfigSchema:\n  type: object\n  required: [\"it's/a~b\"]\n")
+	_, err := m.ResolveConfig(nil)
+	if want := "/it's~1a~0b: missing"; err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+}

@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 const schemaURL = "kigumi:///config-schema.json"
@@ -23,7 +27,7 @@ func (m *Manifest) ResolveConfig(cfg map[string]any) (map[string]any, error) {
 		return deepCopy(cfg).(map[string]any), nil
 	}
 
-	schema, err := m.compileSchema()
+	norm, schema, err := m.schema()
 	if err != nil {
 		return nil, fmt.Errorf("configSchema: %w", err)
 	}
@@ -39,14 +43,6 @@ func (m *Manifest) ResolveConfig(cfg map[string]any) (map[string]any, error) {
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("config is not a JSON object: %w", err)
-	}
-	// The schema came from YAML too, so normalize its defaults the same way.
-	var norm map[string]any
-	if raw, err = json.Marshal(m.ConfigSchema); err == nil {
-		err = json.Unmarshal(raw, &norm)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("configSchema is not JSON-compatible: %w", err)
 	}
 	applyDefaults(norm, out)
 
@@ -68,21 +64,31 @@ func (m *Manifest) ResolveConfig(cfg map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-func (m *Manifest) compileSchema() (*jsonschema.Schema, error) {
+// schema normalizes ConfigSchema to JSON types (YAML decodes numbers as int)
+// and compiles it. The normalized map is what defaults are read from.
+func (m *Manifest) schema() (map[string]any, *jsonschema.Schema, error) {
 	raw, err := json.Marshal(m.ConfigSchema)
 	if err != nil {
-		return nil, fmt.Errorf("not JSON-compatible: %w", err)
+		return nil, nil, fmt.Errorf("not JSON-compatible: %w", err)
+	}
+	var norm map[string]any
+	if err := json.Unmarshal(raw, &norm); err != nil {
+		return nil, nil, err
 	}
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	if err := c.AddResource(schemaURL, doc); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.Compile(schemaURL)
+	compiled, err := c.Compile(schemaURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	return norm, compiled, nil
 }
 
 // applyDefaults fills absent properties of obj from the "default" keywords in
@@ -131,43 +137,39 @@ func deepCopy(v any) any {
 	return v
 }
 
-// failures flattens a validation error into "<json pointer>: <message>" lines.
-// A missing required property is reported at the property's own pointer.
+// failures flattens a validation error into sorted "<json pointer>: <message>"
+// lines, one per leaf cause. A missing required property is reported at the
+// property's own pointer.
 func failures(ve *jsonschema.ValidationError) []string {
+	p := message.NewPrinter(language.English)
 	var lines []string
-	for _, u := range ve.BasicOutput().Errors {
-		if u.Error == nil {
-			continue
-		}
-		msg := u.Error.String()
-		loc := u.InstanceLocation
-		if names, ok := missingProperties(msg); ok {
-			for _, n := range names {
-				lines = append(lines, fmt.Sprintf("%s/%s: missing", loc, escapePointer(n)))
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
 			}
-			continue
+			return
 		}
-		if loc == "" {
-			loc = "/"
+		var loc strings.Builder
+		for _, t := range e.InstanceLocation {
+			loc.WriteString("/" + escapePointer(t))
 		}
-		lines = append(lines, fmt.Sprintf("%s: %s", loc, msg))
+		if req, ok := e.ErrorKind.(*kind.Required); ok {
+			for _, n := range req.Missing {
+				lines = append(lines, fmt.Sprintf("%s/%s: missing", loc.String(), escapePointer(n)))
+			}
+			return
+		}
+		at := loc.String()
+		if at == "" {
+			at = "/"
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s", at, e.ErrorKind.LocalizedString(p)))
 	}
+	walk(ve)
+	sort.Strings(lines)
 	return lines
-}
-
-// missingProperties extracts the names from "missing property 'a'" or
-// "missing properties 'a', 'b'".
-func missingProperties(msg string) ([]string, bool) {
-	if !strings.HasPrefix(msg, "missing propert") {
-		return nil, false
-	}
-	var names []string
-	for i, part := range strings.Split(msg, "'") {
-		if i%2 == 1 { // quoted segments are the property names
-			names = append(names, part)
-		}
-	}
-	return names, len(names) > 0
 }
 
 func escapePointer(s string) string {

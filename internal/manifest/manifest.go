@@ -125,7 +125,7 @@ func (m *Manifest) Validate() error {
 	}
 
 	if m.ConfigSchema != nil {
-		if _, err := m.compileSchema(); err != nil {
+		if _, _, err := m.schema(); err != nil {
 			add("configSchema: %v", err)
 		}
 	}
