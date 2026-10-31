@@ -1,0 +1,358 @@
+package manifest
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const specExample = `
+apiVersion: kigumi/v1
+name: catalog-fs
+version: 0.1.0
+description: Catalog backed by YAML files on disk
+
+provides:
+  - catalog.v1
+requires: []
+
+mount: /catalog                       # default; user may override
+
+runtime:
+  localFs: true                       # needs the host filesystem; managed mode only by default
+
+ui:
+  entry: /                            # path under mount that serves the UI
+  nav:
+    label: Catalog
+    icon: list
+    order: 10
+
+configSchema:                         # JSON Schema
+  type: object
+  properties:
+    root: { type: string, default: ./services }
+  required: [root]
+`
+
+func mustParse(t *testing.T, s string) *Manifest {
+	t.Helper()
+	m, err := Parse([]byte(s))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	return m
+}
+
+func TestSpecExample(t *testing.T) {
+	m := mustParse(t, specExample)
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if m.Name != "catalog-fs" || m.Version != "0.1.0" || m.Mount != "/catalog" || !m.Runtime.LocalFS {
+		t.Errorf("unexpected fields: %+v", m)
+	}
+	if !reflect.DeepEqual(m.Provides, []string{"catalog.v1"}) || len(m.Requires) != 0 {
+		t.Errorf("provides/requires = %v / %v", m.Provides, m.Requires)
+	}
+	if m.UI == nil || m.UI.Entry != "/" || m.UI.Nav == nil || *m.UI.Nav != (Nav{Label: "Catalog", Icon: "list", Order: 10}) {
+		t.Errorf("ui = %+v", m.UI)
+	}
+}
+
+func TestParseJSON(t *testing.T) {
+	m := mustParse(t, `{"apiVersion":"kigumi/v1","name":"hello","version":"1.0.0","provides":["hello.v1"],
+		"ui":{"nav":{"label":"Hello","order":3}},
+		"configSchema":{"type":"object","properties":{"n":{"type":"integer","default":2}}}}`)
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if m.UI.Entry != "/" {
+		t.Errorf("ui.entry = %q, want default /", m.UI.Entry)
+	}
+	got, err := m.ResolveConfig(nil)
+	if err != nil || !reflect.DeepEqual(got, map[string]any{"n": float64(2)}) {
+		t.Errorf("ResolveConfig = %v, %v", got, err)
+	}
+}
+
+func TestParseIgnoresUnknownKeys(t *testing.T) {
+	m := mustParse(t, "apiVersion: kigumi/v1\nname: a\nversion: \"1\"\nfuture: {x: 1}\n")
+	if err := m.Validate(); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	if _, err := Parse([]byte("name: [unterminated")); err == nil {
+		t.Error("want error for malformed input")
+	}
+}
+
+func TestParseNoUIKeepsNil(t *testing.T) {
+	if m := mustParse(t, "name: a\n"); m.UI != nil {
+		t.Errorf("UI = %+v, want nil", m.UI)
+	}
+}
+
+func TestLoadFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "plugin.yml")
+	if err := os.WriteFile(p, []byte(specExample), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadFile(p)
+	if err != nil || m.Name != "catalog-fs" {
+		t.Fatalf("LoadFile = %+v, %v", m, err)
+	}
+	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.yml")); err == nil {
+		t.Error("want error for missing file")
+	}
+	bad := filepath.Join(t.TempDir(), "bad.yml")
+	_ = os.WriteFile(bad, []byte("name: [x"), 0o600)
+	if _, err := LoadFile(bad); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("want error naming %s, got %v", bad, err)
+	}
+}
+
+func valid() *Manifest {
+	return &Manifest{APIVersion: "kigumi/v1", Name: "ok", Version: "1"}
+}
+
+func TestValidate(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Manifest)
+		want   string // substring of error; "" means valid
+	}{
+		{"valid minimal", func(*Manifest) {}, ""},
+		{"bad apiVersion", func(m *Manifest) { m.APIVersion = "kigumi/v2" }, `apiVersion: must be "kigumi/v1"`},
+		{"empty name", func(m *Manifest) { m.Name = "" }, "name: must match"},
+		{"bad name", func(m *Manifest) { m.Name = "Bad_Name" }, "name: must match"},
+		{"empty version", func(m *Manifest) { m.Version = "" }, "version: is required"},
+		{"bad provides", func(m *Manifest) { m.Provides = []string{"catalog"} }, "provides[0]: must match"},
+		{"bad requires", func(m *Manifest) { m.Requires = []string{"ok.v1", "X.v1"} }, "requires[1]: must match"},
+		{"provides and requires", func(m *Manifest) {
+			m.Provides = []string{"a.v1"}
+			m.Requires = []string{"a.v1"}
+		}, `"a.v1" is in both provides and requires`},
+		{"mount relative", func(m *Manifest) { m.Mount = "x" }, "mount: must start with /"},
+		{"mount root", func(m *Manifest) { m.Mount = "/" }, "mount: must not be /"},
+		{"mount trailing slash", func(m *Manifest) { m.Mount = "/x/" }, "mount: must not end with /"},
+		{"mount reserved", func(m *Manifest) { m.Mount = "/api/x" }, "mount: must not be on or under reserved prefix /api"},
+		{"mount ok", func(m *Manifest) { m.Mount = "/x" }, ""},
+		{"ui entry relative", func(m *Manifest) { m.UI = &UI{Entry: "app"} }, "ui.entry: must start with /"},
+		{"ui entry ok", func(m *Manifest) { m.UI = &UI{Entry: "/app"} }, ""},
+		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
+		{"schema does not compile", func(m *Manifest) {
+			m.ConfigSchema = map[string]any{"type": "bogus"}
+		}, "configSchema:"},
+		{"schema ok", func(m *Manifest) {
+			m.ConfigSchema = map[string]any{"type": "object"}
+		}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := valid()
+			tt.mutate(m)
+			err := m.Validate()
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateCollectsAllProblems(t *testing.T) {
+	m := &Manifest{Name: "BAD", Mount: "x"}
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("want error")
+	}
+	lines := strings.Split(err.Error(), "\n")
+	if len(lines) != 4 { // apiVersion, name, version, mount
+		t.Errorf("want 4 lines, got %d:\n%v", len(lines), err)
+	}
+}
+
+func TestDefaultMount(t *testing.T) {
+	m := &Manifest{Name: "foo"}
+	if got := m.DefaultMount(); got != "/foo" {
+		t.Errorf("got %q", got)
+	}
+	m.Mount = "/bar"
+	if got := m.DefaultMount(); got != "/bar" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func schemaManifest(t *testing.T, schema string) *Manifest {
+	t.Helper()
+	return mustParse(t, "apiVersion: kigumi/v1\nname: p\nversion: \"1\"\nconfigSchema:\n"+indent(schema))
+}
+
+func indent(s string) string {
+	var b strings.Builder
+	for _, l := range strings.Split(strings.Trim(s, "\n"), "\n") {
+		b.WriteString("  " + l + "\n")
+	}
+	return b.String()
+}
+
+func TestResolveConfigDefaults(t *testing.T) {
+	const schema = `
+type: object
+properties:
+  root: { type: string, default: ./services }
+  port: { type: integer, default: 8080 }
+  db:
+    type: object
+    properties:
+      host: { type: string, default: localhost }
+      pool: { type: integer, default: 5 }
+    default: {}
+`
+	tests := []struct {
+		name string
+		in   map[string]any
+		want map[string]any
+	}{
+		{"nil input", nil, map[string]any{
+			"root": "./services", "port": float64(8080),
+			"db": map[string]any{"host": "localhost", "pool": float64(5)},
+		}},
+		{"present value kept", map[string]any{"root": "/data", "port": 9000}, map[string]any{
+			"root": "/data", "port": float64(9000),
+			"db": map[string]any{"host": "localhost", "pool": float64(5)},
+		}},
+		{"present zero value kept", map[string]any{"port": 0, "root": ""}, map[string]any{
+			"root": "", "port": float64(0),
+			"db": map[string]any{"host": "localhost", "pool": float64(5)},
+		}},
+		{"nested partial", map[string]any{"db": map[string]any{"host": "db.internal"}}, map[string]any{
+			"root": "./services", "port": float64(8080),
+			"db": map[string]any{"host": "db.internal", "pool": float64(5)},
+		}},
+	}
+	m := schemaManifest(t, schema)
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := m.ResolveConfig(tt.in)
+			if err != nil {
+				t.Fatalf("ResolveConfig: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %#v\nwant %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveConfigDoesNotMutateInput(t *testing.T) {
+	m := schemaManifest(t, "type: object\nproperties:\n  a: { type: object, properties: { b: { default: 1 } } }\n  c: { default: x }\n")
+	in := map[string]any{"a": map[string]any{}}
+	got, err := m.ResolveConfig(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in) != 1 || len(in["a"].(map[string]any)) != 0 {
+		t.Errorf("input mutated: %#v", in)
+	}
+	got["a"].(map[string]any)["b"] = "changed"
+	if len(in["a"].(map[string]any)) != 0 {
+		t.Error("result shares memory with input")
+	}
+}
+
+func TestResolveConfigDefaultIsCopied(t *testing.T) {
+	m := schemaManifest(t, "type: object\nproperties:\n  l: { type: array, default: [1] }\n")
+	a, _ := m.ResolveConfig(nil)
+	a["l"].([]any)[0] = "changed"
+	b, _ := m.ResolveConfig(nil)
+	if b["l"].([]any)[0] != float64(1) {
+		t.Errorf("schema default was mutated: %v", b["l"])
+	}
+}
+
+func TestResolveConfigNoSchemaPassesThrough(t *testing.T) {
+	m := valid()
+	got, err := m.ResolveConfig(map[string]any{"a": 1, "b": map[string]any{"c": "d"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"a": 1, "b": map[string]any{"c": "d"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v want %#v", got, want)
+	}
+	if got, err := m.ResolveConfig(nil); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("nil input: %#v, %v", got, err)
+	}
+}
+
+func TestResolveConfigValidationErrors(t *testing.T) {
+	const schema = `
+type: object
+properties:
+  root: { type: string }
+  port: { type: integer, minimum: 1 }
+  db:
+    type: object
+    properties:
+      host: { type: string }
+required: [root]
+`
+	m := schemaManifest(t, schema)
+	tests := []struct {
+		name string
+		in   map[string]any
+		want []string
+	}{
+		{"missing required", map[string]any{}, []string{"/root: missing"}},
+		{"wrong type", map[string]any{"root": 5}, []string{"/root: "}},
+		{"nested path", map[string]any{"root": "r", "db": map[string]any{"host": 1}}, []string{"/db/host: "}},
+		{"multiple", map[string]any{"port": 0, "db": 3}, []string{"/root: missing", "/port: ", "/db: "}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := m.ResolveConfig(tt.in)
+			if err == nil {
+				t.Fatal("want error")
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q missing %q", err, w)
+				}
+			}
+			if n := len(strings.Split(err.Error(), "\n")); n != len(tt.want) {
+				t.Errorf("want %d lines, got %d:\n%v", len(tt.want), n, err)
+			}
+		})
+	}
+}
+
+func TestResolveConfigRootErrorHasPointer(t *testing.T) {
+	m := schemaManifest(t, "type: object\n")
+	m.ConfigSchema["maxProperties"] = 0
+	_, err := m.ResolveConfig(map[string]any{"a": 1})
+	if err == nil || !strings.HasPrefix(err.Error(), "/: ") {
+		t.Errorf("error = %v, want prefix \"/: \"", err)
+	}
+}
+
+func TestResolveConfigInvalidSchema(t *testing.T) {
+	m := valid()
+	m.ConfigSchema = map[string]any{"type": "bogus"}
+	if _, err := m.ResolveConfig(nil); err == nil {
+		t.Error("want error for uncompilable schema")
+	}
+}
