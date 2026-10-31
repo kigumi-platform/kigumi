@@ -137,6 +137,10 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			pr.SetXForwarded()
 			h := pr.Out.Header
 			h.Del("Authorization")
+			if e.Token != "" {
+				// Lets the plugin tell core's requests from anyone else's.
+				h.Set("Authorization", "Bearer "+e.Token)
+			}
 			for k := range h {
 				if strings.HasPrefix(http.CanonicalHeaderKey(k), "X-Kigumi-") {
 					delete(h, k)

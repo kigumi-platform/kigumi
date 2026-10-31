@@ -72,8 +72,8 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 		if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
 			t.Errorf("prefix %v", got)
 		}
-		if _, ok := e.Headers["Authorization"]; ok {
-			t.Error("token leaked to provider")
+		if got := e.Headers["Authorization"]; len(got) != 1 || got[0] != "Bearer tok-catalog" {
+			t.Errorf("authorization %v, want provider token only", got)
 		}
 		got := e.Headers["X-Kigumi-Identity"]
 		if len(got) != 1 || got[0] == idTok {
@@ -201,8 +201,8 @@ func TestCapabilityBrowser(t *testing.T) {
 		if _, ok := e.Headers["X-Kigumi-Caller"]; ok {
 			t.Error("caller present")
 		}
-		if _, ok := e.Headers["Authorization"]; ok {
-			t.Error("authorization leaked")
+		if got := e.Headers["Authorization"]; len(got) != 1 || got[0] != "Bearer tok-catalog" {
+			t.Errorf("authorization %v, want provider token only", got)
 		}
 		if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
 			t.Errorf("prefix %v", got)
@@ -261,5 +261,15 @@ func TestCapabilityBasePath(t *testing.T) {
 	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg}), "GET", "/api/_cap/catalog.v1/a", nil))
 	if e.Path != "/base/_kigumi/cap/catalog.v1/a" {
 		t.Errorf("path %q", e.Path)
+	}
+}
+
+func TestMountForwardsTargetToken(t *testing.T) {
+	h, _ := capSetup(t, nil)
+	for _, target := range []string{"/catalog/x", "/api/catalog/x"} {
+		e := decodeEcho(t, do(h, "GET", target, map[string]string{"Authorization": "Bearer secret"}))
+		if got := e.Headers["Authorization"]; len(got) != 1 || got[0] != "Bearer tok-catalog" {
+			t.Errorf("%s: authorization %v", target, got)
+		}
 	}
 }
