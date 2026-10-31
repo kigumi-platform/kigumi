@@ -28,6 +28,7 @@ type Config struct {
 type Server struct {
 	Listen  string `yaml:"listen"`  // default ":8080"
 	BaseURL string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
+	DataDir string `yaml:"dataDir"` // default "data"; relative paths resolve against the config directory
 }
 
 // Auth holds authentication settings.
@@ -50,7 +51,7 @@ type PluginRef struct {
 
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "plugins"}
-	serverKeys = []string{"listen", "baseUrl"}
+	serverKeys = []string{"listen", "baseUrl", "dataDir"}
 	authKeys   = []string{"guest"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
@@ -125,6 +126,12 @@ func (c *Config) applyDefaults() {
 		if _, port, err := net.SplitHostPort(c.Server.Listen); err == nil {
 			c.Server.BaseURL = "http://localhost:" + port
 		}
+	}
+	if c.Server.DataDir == "" {
+		c.Server.DataDir = "data"
+	}
+	if !filepath.IsAbs(c.Server.DataDir) {
+		c.Server.DataDir = filepath.Join(c.Dir, c.Server.DataDir)
 	}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]

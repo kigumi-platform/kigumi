@@ -268,3 +268,26 @@ func assertErrContains(t *testing.T, err error, subs ...string) {
 		}
 	}
 }
+
+func TestDataDir(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"default", okPlugin, "/etc/kg/data"},
+		{"relative", "server:\n  dataDir: state\n" + okPlugin, "/etc/kg/state"},
+		{"absolute", "server:\n  dataDir: /var/lib/kg\n" + okPlugin, "/var/lib/kg"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.yaml), "/etc/kg", env(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Server.DataDir != tc.want {
+				t.Errorf("DataDir = %q, want %q", cfg.Server.DataDir, tc.want)
+			}
+		})
+	}
+}
