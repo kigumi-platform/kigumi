@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -248,58 +247,41 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	}
 	base = strings.TrimRight(base, "/")
 
-	endpoint := "/_kigumi/plugins"
-	if sub == "health" {
-		endpoint = "/_kigumi/health"
-	}
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(base + endpoint)
+	resp, err := client.Get(base + "/_kigumi/plugins")
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	defer resp.Body.Close()
 
-	if sub == "list" {
-		if resp.StatusCode != http.StatusOK {
-			fmt.Fprintf(stderr, "error: core answered %s\n", resp.Status)
-			return 1
-		}
-		var states []struct{ Name, Mount, Version, Status string }
-		if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
-			fmt.Fprintln(stderr, "error: decode response:", err)
-			return 1
-		}
-		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS")
-		for _, s := range states {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status)
-		}
-		tw.Flush()
-		return 0
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(stderr, "error: core answered %s\n", resp.Status)
+		return 1
 	}
-
-	var body struct {
-		Status  string
-		Plugins map[string]string
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	var states []struct{ Name, Mount, Version, Status string }
+	if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
 		fmt.Fprintln(stderr, "error: decode response:", err)
 		return 1
 	}
-	if len(body.Plugins) == 0 {
-		fmt.Fprintln(stdout, body.Status)
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	code := 0
+	if sub == "list" {
+		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS")
 	}
-	names := make([]string, 0, len(body.Plugins))
-	for n := range body.Plugins {
-		names = append(names, n)
+	for _, s := range states {
+		if sub == "list" {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status)
+		} else {
+			fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
+		}
+		if s.Status != "ready" {
+			code = 1
+		}
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		fmt.Fprintf(stdout, "%s %s\n", n, body.Plugins[n])
+	tw.Flush()
+	if sub == "list" {
+		return 0
 	}
-	if resp.StatusCode != http.StatusOK {
-		return 1
-	}
-	return 0
+	return code
 }

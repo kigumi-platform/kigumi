@@ -141,19 +141,11 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func coreStub(t *testing.T, healthCode int) *httptest.Server {
+func coreStub(t *testing.T, authStatus string) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/_kigumi/plugins", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready"},{"name":"auth","mount":"/auth","version":"0.1.0","status":"degraded"}]`)
-	})
-	mux.HandleFunc("/_kigumi/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(healthCode)
-		if healthCode == 200 {
-			fmt.Fprint(w, `{"status":"ok"}`)
-		} else {
-			fmt.Fprint(w, `{"status":"degraded","plugins":{"catalog":"ready","auth":"degraded"}}`)
-		}
+		fmt.Fprintf(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready"},{"name":"auth","mount":"/auth","version":"0.1.0","status":%q}]`, authStatus)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -161,7 +153,7 @@ func coreStub(t *testing.T, healthCode int) *httptest.Server {
 }
 
 func TestPluginsList(t *testing.T) {
-	srv := coreStub(t, 200)
+	srv := coreStub(t, "ready")
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"plugins", "list", "--addr", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code = %d, stderr %s", code, stderr.String())
@@ -179,7 +171,7 @@ func TestPluginsList(t *testing.T) {
 }
 
 func TestPluginsListUnreachable(t *testing.T) {
-	srv := coreStub(t, 200)
+	srv := coreStub(t, "ready")
 	addr := srv.URL
 	srv.Close()
 	var stdout, stderr bytes.Buffer
@@ -192,24 +184,42 @@ func TestPluginsListUnreachable(t *testing.T) {
 }
 
 func TestPluginsHealth(t *testing.T) {
-	t.Run("all ready", func(t *testing.T) {
-		srv := coreStub(t, 200)
+	tests := []struct {
+		name, authStatus string
+		wantCode         int
+		wantLines        []string
+	}{
+		{"all ready", "ready", 0, []string{"catalog ready", "auth ready"}},
+		{"one degraded", "degraded", 1, []string{"catalog ready", "auth degraded"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := coreStub(t, tt.authStatus)
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != tt.wantCode {
+				t.Fatalf("code = %d, want %d, stderr %s", code, tt.wantCode, stderr.String())
+			}
+			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+			if len(lines) != len(tt.wantLines) {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+			for i, l := range lines {
+				if got := strings.Join(strings.Fields(l), " "); got != tt.wantLines[i] {
+					t.Errorf("line %d = %q, want %q", i, got, tt.wantLines[i])
+				}
+			}
+		})
+	}
+	t.Run("unreachable", func(t *testing.T) {
+		srv := coreStub(t, "ready")
+		addr := srv.URL
+		srv.Close()
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != 0 {
-			t.Fatalf("code = %d, stderr %s", code, stderr.String())
+		if code := run([]string{"plugins", "health", "--addr", addr}, &stdout, &stderr); code != 1 {
+			t.Errorf("code = %d, want 1", code)
 		}
-		if !strings.Contains(stdout.String(), "ok") {
-			t.Errorf("stdout = %q", stdout.String())
-		}
-	})
-	t.Run("degraded", func(t *testing.T) {
-		srv := coreStub(t, 503)
-		var stdout, stderr bytes.Buffer
-		if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != 1 {
-			t.Fatalf("code = %d, want 1", code)
-		}
-		if got := strings.Fields(stdout.String()); strings.Join(got, " ") != "auth degraded catalog ready" {
-			t.Errorf("stdout = %q", stdout.String())
+		if stderr.Len() == 0 {
+			t.Error("want error on stderr")
 		}
 	})
 }
