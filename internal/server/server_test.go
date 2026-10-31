@@ -79,7 +79,7 @@ func setup(t *testing.T, auth Authenticator, specs ...spec) (http.Handler, env) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{Registry: reg, Signer: signer, Auth: auth})
+	h := New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true})
 	return h, env{reg, signer}
 }
 
@@ -283,9 +283,12 @@ func TestHeaders(t *testing.T) {
 		t.Error("authorization leaked")
 	}
 	for k := range e.Headers {
-		if strings.HasPrefix(k, "X-Kigumi-") {
+		if strings.HasPrefix(k, "X-Kigumi-") && k != "X-Kigumi-Identity" {
 			t.Errorf("leaked %s", k)
 		}
+	}
+	if got := e.Headers["X-Kigumi-Identity"]; len(got) != 1 || got[0] == "forged" {
+		t.Errorf("identity %v, want core's own token", got)
 	}
 	if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
 		t.Errorf("prefix %v", got)
@@ -313,11 +316,12 @@ func TestRequestID(t *testing.T) {
 }
 
 func TestIdentity(t *testing.T) {
-	t.Run("anonymous omits", func(t *testing.T) {
-		h, _ := setup(t, nil, basic...)
+	t.Run("anonymous replaces forged with guest", func(t *testing.T) {
+		h, env := setup(t, nil, basic...)
 		e := decodeEcho(t, do(h, "GET", "/catalog/x", map[string]string{"X-Kigumi-Identity": "forged"}))
-		if _, ok := e.Headers["X-Kigumi-Identity"]; ok {
-			t.Error("present")
+		id := forwardedIdentity(t, env.signer, e.Headers)
+		if id == nil || !id.Guest {
+			t.Errorf("got %+v, want guest", id)
 		}
 	})
 	t.Run("fixed user signed with audience", func(t *testing.T) {
@@ -399,7 +403,7 @@ func TestErrors(t *testing.T) {
 			t.Fatal("setup")
 		}
 		sg, _ := identity.GenerateSigner()
-		if rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/top/a", nil); rec.Code != 200 {
+		if rec := do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/top/a", nil); rec.Code != 200 {
 			t.Fatalf("%d", rec.Code)
 		}
 	})
@@ -413,7 +417,7 @@ func TestErrors(t *testing.T) {
 		reg := registry.New(g)
 		reg.Add(&registry.Entry{Name: "dead", Mount: "/dead", Client: c})
 		reg.SetHealth("dead", true, nil)
-		h := New(Options{Registry: reg, Signer: signer})
+		h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
 		rec := do(h, "GET", "/dead/x", nil)
 		if rec.Code != 502 || errCode(t, rec) != "plugin_unreachable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)

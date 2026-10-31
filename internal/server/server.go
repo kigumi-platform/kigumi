@@ -23,6 +23,9 @@ type Options struct {
 	Signer   *identity.Signer
 	Auth     Authenticator // nil means AnonymousAuth
 	Logger   *slog.Logger  // nil discards logs
+
+	// GuestAccess lets requests without a logged-in user in as identity.Guest().
+	GuestAccess bool
 }
 
 type server struct {
@@ -30,6 +33,7 @@ type server struct {
 	signer  *identity.Signer
 	auth    Authenticator
 	log     *slog.Logger
+	guest   bool
 	metrics *metrics
 	promH   http.Handler
 	jwksH   http.Handler
@@ -42,6 +46,7 @@ func New(opts Options) http.Handler {
 		signer: opts.Signer,
 		auth:   opts.Auth,
 		log:    opts.Logger,
+		guest:  opts.GuestAccess,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}

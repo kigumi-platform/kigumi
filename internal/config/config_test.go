@@ -90,14 +90,37 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-func TestServerFlags(t *testing.T) {
-	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  insecure: true\n"+okPlugin), "/d", env(nil))
-	if err != nil {
-		t.Fatal(err)
+func TestAuthGuest(t *testing.T) {
+	tests := []struct {
+		name, auth string
+		want       bool
+	}{
+		{"default", "", false},
+		{"true", "auth:\n  guest: true\n", true},
+		{"false", "auth:\n  guest: false\n", false},
 	}
-	if !cfg.Server.Insecure {
-		t.Errorf("got %+v", cfg.Server)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.auth+okPlugin), "/d", env(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auth.Guest != tc.want {
+				t.Errorf("guest = %v, want %v", cfg.Auth.Guest, tc.want)
+			}
+		})
 	}
+}
+
+func TestAuthUnknownKeys(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nauth:\n  gest: true\n" + okPlugin
+	_, err := Parse([]byte(src), "/d", env(nil))
+	assertErrContains(t, err, "line 3: auth.gest: unknown key")
+}
+
+func TestInsecureRejected(t *testing.T) {
+	_, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  insecure: true\n"+okPlugin), "/d", env(nil))
+	assertErrContains(t, err, "line 3: server.insecure: unknown key")
 }
 
 func TestDevUserRejected(t *testing.T) {

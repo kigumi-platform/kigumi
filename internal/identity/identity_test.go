@@ -214,3 +214,50 @@ func TestGenerateToken(t *testing.T) {
 		seen[tok] = true
 	}
 }
+
+func TestGuest(t *testing.T) {
+	g := Guest()
+	if g.Subject != "guest" || len(g.Groups) != 1 || g.Groups[0] != "guest" || !g.Guest {
+		t.Fatalf("got %+v", g)
+	}
+	g.Groups[0] = "mutated"
+	if Guest().Groups[0] != "guest" {
+		t.Error("Guest shares its Groups slice between calls")
+	}
+}
+
+func TestGuestClaim(t *testing.T) {
+	s := mustSigner(t)
+	tests := []struct {
+		name      string
+		in        Identity
+		wantClaim bool
+	}{
+		{"guest", Guest(), true},
+		{"named guest but not a guest", Identity{Subject: "guest", Groups: []string{"guest"}}, false},
+		{"user", Identity{Subject: "alice"}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tok, err := s.Sign(tc.in, "grafana", t0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mc := jwt.MapClaims{}
+			if _, _, err := jwt.NewParser().ParseUnverified(tok, mc); err != nil {
+				t.Fatal(err)
+			}
+			v, present := mc["guest"]
+			if present != tc.wantClaim || (present && v != true) {
+				t.Errorf("guest claim = %v (present %v), want present %v", v, present, tc.wantClaim)
+			}
+			out, err := s.Verify(tok, t0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Guest != tc.wantClaim || out.Subject != tc.in.Subject {
+				t.Errorf("verified %+v", out)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -92,6 +93,11 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 		s.authFailed(sw, err)
 		return
 	}
+	authProvider, _ := s.reg.Provider(authCapability)
+	id, ok := s.applyGuestPolicy(sw, r, id, authProvider == e)
+	if !ok {
+		return
+	}
 	switch s.reg.Status(e.Name) {
 	case registry.StatusReady, registry.StatusDegraded:
 	default:
@@ -171,4 +177,43 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 func (s *server) authFailed(w http.ResponseWriter, err error) {
 	s.log.Warn("authentication unavailable", "error", err)
 	writeError(w, http.StatusServiceUnavailable, "auth_unavailable", "authentication unavailable")
+}
+
+// applyGuestPolicy turns the authenticator's answer into the identity to
+// forward. It returns false after writing a response when the request must not
+// proceed. Only core makes guests, so a Guest flag set by the authenticator is
+// cleared. exempt marks the auth provider's own mount, which stays reachable
+// without an identity so that login works.
+func (s *server) applyGuestPolicy(w http.ResponseWriter, r *http.Request, id *identity.Identity, exempt bool) (*identity.Identity, bool) {
+	if id != nil {
+		u := *id
+		u.Guest = false
+		return &u, true
+	}
+	if s.guest {
+		g := identity.Guest()
+		return &g, true
+	}
+	if exempt {
+		return nil, true
+	}
+	if r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if p, ok := s.reg.Provider(authCapability); ok && p.Manifest != nil && p.Manifest.UI != nil {
+			http.Redirect(w, r, loginURL(p, r.URL.RequestURI()), http.StatusFound)
+			return nil, false
+		}
+	}
+	writeError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
+	return nil, false
+}
+
+// loginURL is the auth provider's login page with next set to the page the
+// user asked for.
+func loginURL(p *registry.Entry, next string) string {
+	u := strings.TrimRight(p.Mount, "/") + "/" + strings.TrimLeft(p.Manifest.UI.Entry, "/")
+	sep := "?"
+	if strings.Contains(u, "?") {
+		sep = "&"
+	}
+	return u + sep + "next=" + url.QueryEscape(next)
 }

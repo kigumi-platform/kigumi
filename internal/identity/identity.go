@@ -25,10 +25,18 @@ const (
 type Identity struct {
 	Subject string   `json:"sub"`
 	Groups  []string `json:"groups,omitempty"`
+	Guest   bool     `json:"guest,omitempty"` // set by core only, for requests without a logged-in user
+}
+
+// Guest returns the identity core assigns to requests without a logged-in
+// user when guest access is enabled.
+func Guest() Identity {
+	return Identity{Subject: "guest", Groups: []string{"guest"}, Guest: true}
 }
 
 type claims struct {
 	Groups []string `json:"groups,omitempty"`
+	Guest  bool     `json:"guest,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -62,6 +70,7 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
 		Groups: id.Groups,
+		Guest:  id.Guest,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   id.Subject,
@@ -99,7 +108,7 @@ func (s *Signer) Verify(token string, now time.Time) (Identity, error) {
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	return Identity{Subject: c.Subject, Groups: c.Groups}, nil
+	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest}, nil
 }
 
 // JWKSHandler serves the public key as a JWK Set.

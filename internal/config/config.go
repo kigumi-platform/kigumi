@@ -17,6 +17,7 @@ import (
 type Config struct {
 	APIVersion string      `yaml:"apiVersion"`
 	Server     Server      `yaml:"server"`
+	Auth       Auth        `yaml:"auth"`
 	Plugins    []PluginRef `yaml:"plugins"`
 	Dir        string      `yaml:"-"` // directory of the config file
 
@@ -25,9 +26,13 @@ type Config struct {
 
 // Server holds core server settings.
 type Server struct {
-	Listen   string `yaml:"listen"`  // default ":8080"
-	BaseURL  string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
-	Insecure bool   `yaml:"insecure"`
+	Listen  string `yaml:"listen"`  // default ":8080"
+	BaseURL string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
+}
+
+// Auth holds authentication settings.
+type Auth struct {
+	Guest bool `yaml:"guest"` // let requests without a logged-in user in as the guest identity
 }
 
 // PluginRef is one entry of the plugins list.
@@ -44,8 +49,9 @@ type PluginRef struct {
 }
 
 var (
-	rootKeys   = []string{"apiVersion", "server", "plugins"}
-	serverKeys = []string{"listen", "baseUrl", "insecure"}
+	rootKeys   = []string{"apiVersion", "server", "auth", "plugins"}
+	serverKeys = []string{"listen", "baseUrl"}
+	authKeys   = []string{"guest"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
@@ -80,6 +86,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		errs = append(errs, checkKeys(root, "", rootKeys)...)
 		if sv := mapValue(root, "server"); sv != nil && sv.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(sv, "server", serverKeys)...)
+		}
+		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
+			errs = append(errs, checkKeys(au, "auth", authKeys)...)
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {

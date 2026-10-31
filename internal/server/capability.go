@@ -112,6 +112,10 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(sw, err)
 		return
 	}
+	id, ok = s.applyGuestPolicy(sw, r, id, false)
+	if !ok {
+		return
+	}
 	p := s.providerFor(sw, capability)
 	if p == nil {
 		return

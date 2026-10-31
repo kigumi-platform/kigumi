@@ -42,7 +42,7 @@ func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: auth}), env{reg, signer}
+	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true}), env{reg, signer}
 }
 
 func bearer(n string) map[string]string { return map[string]string{"Authorization": "Bearer tok-" + n} }
@@ -146,7 +146,7 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 		reg.Add(&registry.Entry{Name: "app", Mount: "/app", Client: c, Token: "tok-app", Requires: []string{"ghost.v1"}})
 		reg.SetHealth("app", true, nil)
 		sg, _ := identity.GenerateSigner()
-		rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/_kigumi/cap/ghost.v1/x", bearer("app"))
+		rec := do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/_kigumi/cap/ghost.v1/x", bearer("app"))
 		if rec.Code != 404 || errCode(t, rec) != "capability_not_found" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
@@ -178,7 +178,7 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			reg.SetHealth(n, true, nil)
 		}
 		sg, _ := identity.GenerateSigner()
-		rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+		rec := do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
 		if rec.Code != 502 || errCode(t, rec) != "provider_unreachable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
@@ -259,7 +259,7 @@ func TestCapabilityBasePath(t *testing.T) {
 	reg.Add(&registry.Entry{Name: "catalog", Mount: "/catalog", Client: c})
 	reg.SetHealth("catalog", true, nil)
 	sg, _ := identity.GenerateSigner()
-	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg}), "GET", "/api/_cap/catalog.v1/a", nil))
+	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/api/_cap/catalog.v1/a", nil))
 	if e.Path != "/base/_kigumi/cap/catalog.v1/a" {
 		t.Errorf("path %q", e.Path)
 	}
