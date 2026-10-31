@@ -1,0 +1,315 @@
+package plugin
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	defaultBackoffMin   = 500 * time.Millisecond
+	defaultBackoffMax   = 30 * time.Second
+	defaultBackoffReset = 60 * time.Second
+	defaultStopGrace    = 10 * time.Second
+	maxLogLine          = 1 << 20
+)
+
+// ProcessOptions configures a managed plugin process.
+type ProcessOptions struct {
+	Name, Path, SocketPath, CoreURL, Token string
+	Env                                    map[string]string // extra env (e.g. KIGUMI_CONFIG)
+	Logger                                 *slog.Logger
+	OnStart                                func() // called after each (re)start once the process is spawned
+
+	// Zero values default to 500ms / 30s / 60s / 10s.
+	BackoffMin, BackoffMax, BackoffReset, StopGrace time.Duration
+}
+
+// Process supervises one managed plugin child process: it spawns it, captures
+// its output, restarts it with backoff when it exits, and stops it gracefully.
+type Process struct {
+	opts   ProcessOptions
+	logger *slog.Logger
+
+	mu       sync.Mutex
+	setEnv   map[string]string
+	started  bool
+	child    *child
+	restarts int
+
+	stopOnce sync.Once
+	stopCh   chan struct{}
+	done     chan struct{} // closed when supervision has fully ended
+}
+
+// child is one spawned OS process plus its log readers.
+type child struct {
+	cmd     *exec.Cmd
+	started time.Time
+	exited  chan struct{} // closed after logs are drained and the process is reaped
+}
+
+// NewProcess returns an unstarted supervisor.
+func NewProcess(opts ProcessOptions) *Process {
+	if opts.BackoffMin <= 0 {
+		opts.BackoffMin = defaultBackoffMin
+	}
+	if opts.BackoffMax <= 0 {
+		opts.BackoffMax = defaultBackoffMax
+	}
+	if opts.BackoffReset <= 0 {
+		opts.BackoffReset = defaultBackoffReset
+	}
+	if opts.StopGrace <= 0 {
+		opts.StopGrace = defaultStopGrace
+	}
+	lg := opts.Logger
+	if lg == nil {
+		lg = slog.New(slog.DiscardHandler)
+	}
+	return &Process{
+		opts:   opts,
+		logger: lg.With("plugin", opts.Name),
+		setEnv: map[string]string{},
+		stopCh: make(chan struct{}),
+		done:   make(chan struct{}),
+	}
+}
+
+// SetEnv sets an environment variable that applies on the next (re)start and
+// overrides ProcessOptions.Env.
+func (p *Process) SetEnv(key, value string) {
+	p.mu.Lock()
+	p.setEnv[key] = value
+	p.mu.Unlock()
+}
+
+// Restarts returns how many times the process has been restarted.
+func (p *Process) Restarts() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.restarts
+}
+
+// Running reports whether a child process is currently alive.
+func (p *Process) Running() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.child != nil
+}
+
+// pid returns the current child's pid, or 0 when none is alive.
+func (p *Process) pid() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.child == nil {
+		return 0
+	}
+	return p.child.cmd.Process.Pid
+}
+
+// Start spawns the process and begins supervision. ctx only bounds the first
+// spawn; supervision continues until Stop.
+func (p *Process) Start(ctx context.Context) error {
+	p.mu.Lock()
+	if p.started {
+		p.mu.Unlock()
+		return errors.New("process already started")
+	}
+	p.started = true
+	p.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		close(p.done)
+		return err
+	}
+	c, err := p.spawn()
+	if err != nil {
+		close(p.done)
+		return err
+	}
+	if p.opts.OnStart != nil {
+		p.opts.OnStart()
+	}
+	go p.supervise(c)
+	return nil
+}
+
+// Stop sends SIGTERM to the process group, SIGKILL after the grace period, and
+// prevents further restarts. It is idempotent and a no-op before Start.
+func (p *Process) Stop(ctx context.Context) error {
+	p.mu.Lock()
+	started := p.started
+	p.mu.Unlock()
+	if !started {
+		return nil
+	}
+	p.stopOnce.Do(func() { close(p.stopCh) })
+	select {
+	case <-p.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("stop plugin %s: %w", p.opts.Name, ctx.Err())
+	}
+}
+
+func (p *Process) environ() []string {
+	managed := map[string]string{
+		"KIGUMI_PLUGIN_NAME": p.opts.Name,
+		"KIGUMI_LISTEN":      "unix:" + p.opts.SocketPath,
+		"KIGUMI_CORE":        p.opts.CoreURL,
+		"KIGUMI_TOKEN":       p.opts.Token,
+	}
+	override := map[string]string{}
+	for _, m := range []map[string]string{managed, p.opts.Env} {
+		for k, v := range m {
+			override[k] = v
+		}
+	}
+	p.mu.Lock()
+	for k, v := range p.setEnv {
+		override[k] = v
+	}
+	p.mu.Unlock()
+
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, ok := override[k]; !ok {
+			env = append(env, kv)
+		}
+	}
+	for k, v := range override {
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+func (p *Process) spawn() (*child, error) {
+	if p.opts.SocketPath != "" {
+		if err := os.Remove(p.opts.SocketPath); err != nil && !os.IsNotExist(err) {
+			return nil, fmt.Errorf("remove stale socket: %w", err)
+		}
+	}
+	cmd := exec.Command(p.opts.Path)
+	cmd.Env = p.environ()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start plugin %s: %w", p.opts.Name, err)
+	}
+	c := &child{cmd: cmd, started: time.Now(), exited: make(chan struct{})}
+
+	var logs sync.WaitGroup
+	logs.Add(2)
+	go p.pump(&logs, stdout, slog.LevelInfo)
+	go p.pump(&logs, stderr, slog.LevelWarn)
+	go func() {
+		// Pipes must be drained before Wait, which closes them.
+		logs.Wait()
+		cmd.Wait()
+		p.mu.Lock()
+		if p.child == c {
+			p.child = nil
+		}
+		p.mu.Unlock()
+		close(c.exited)
+	}()
+
+	p.mu.Lock()
+	p.child = c
+	p.mu.Unlock()
+	return c, nil
+}
+
+func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, level slog.Level) {
+	defer wg.Done()
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLogLine)
+	for sc.Scan() {
+		p.logger.Log(context.Background(), level, sc.Text())
+	}
+	if err := sc.Err(); err != nil {
+		p.logger.Warn("plugin log capture stopped", "error", err)
+		io.Copy(io.Discard, r) // keep draining so the child never blocks on a full pipe
+	}
+}
+
+// supervise runs until Stop, restarting the child whenever it exits.
+func (p *Process) supervise(c *child) {
+	defer close(p.done)
+	backoff := p.opts.BackoffMin
+	for {
+		select {
+		case <-p.stopCh:
+			p.terminate(c)
+			return
+		case <-c.exited:
+		}
+		if time.Since(c.started) >= p.opts.BackoffReset {
+			backoff = p.opts.BackoffMin
+		}
+		p.logger.Warn("plugin exited, restarting", "backoff", backoff)
+
+		for {
+			t := time.NewTimer(backoff)
+			select {
+			case <-p.stopCh:
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			backoff = min(backoff*2, p.opts.BackoffMax)
+			next, err := p.spawn()
+			if err != nil {
+				p.logger.Error("plugin restart failed", "error", err)
+				continue
+			}
+			p.mu.Lock()
+			p.restarts++
+			p.mu.Unlock()
+			c = next
+			if p.opts.OnStart != nil {
+				p.opts.OnStart()
+			}
+			break
+		}
+	}
+}
+
+// terminate stops the child's process group: SIGTERM, then SIGKILL after grace.
+func (p *Process) terminate(c *child) {
+	pid := c.cmd.Process.Pid
+	select {
+	case <-c.exited:
+		return
+	default:
+	}
+	syscall.Kill(-pid, syscall.SIGTERM)
+	t := time.NewTimer(p.opts.StopGrace)
+	defer t.Stop()
+	select {
+	case <-c.exited:
+		return
+	case <-t.C:
+	}
+	p.logger.Warn("plugin ignored SIGTERM, killing", "grace", p.opts.StopGrace)
+	syscall.Kill(-pid, syscall.SIGKILL)
+	<-c.exited
+}
