@@ -102,6 +102,22 @@ func (c *Client) PushConfig(ctx context.Context, cfg map[string]any) error {
 	return err
 }
 
+// PostJSON POSTs in as JSON to path and decodes the 2xx JSON response into out.
+func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("plugin %s: encode %s: %w", c.name, path, err)
+	}
+	resp, err := c.do(ctx, http.MethodPost, path, b)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(resp, out); err != nil {
+		return fmt.Errorf("plugin %s: decode %s: %w", c.name, path, err)
+	}
+	return nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()

@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -228,5 +229,43 @@ func TestTimeout(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Error("context deadline not honored")
+	}
+}
+
+func TestPostJSON(t *testing.T) {
+	var gotAuth, gotCT, gotBody, gotMethod string
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotAuth, gotCT, gotBody, gotMethod = r.Header.Get("Authorization"), r.Header.Get("Content-Type"), string(b), r.Method
+		w.WriteHeader(status)
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	c, _ := NewURLClient("x", srv.URL, "tok")
+
+	var out struct{ OK bool }
+	if err := c.PostJSON(context.Background(), "/p", map[string]int{"a": 1}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != "POST" || gotAuth != "Bearer tok" || gotCT != "application/json" || gotBody != `{"a":1}` || !out.OK {
+		t.Errorf("%q %q %q %q %+v", gotMethod, gotAuth, gotCT, gotBody, out)
+	}
+
+	status = 500
+	err := c.PostJSON(context.Background(), "/p", struct{}{}, &out)
+	if err == nil || !strings.Contains(err.Error(), "status 500") {
+		t.Errorf("non-2xx: %v", err)
+	}
+
+	status = 200
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "not json") }))
+	defer bad.Close()
+	c2, _ := NewURLClient("y", bad.URL, "")
+	if err := c2.PostJSON(context.Background(), "/p", struct{}{}, &out); err == nil {
+		t.Error("bad json: want error")
+	}
+	if err := c.PostJSON(context.Background(), "/p", make(chan int), &out); err == nil {
+		t.Error("unencodable: want error")
 	}
 }
