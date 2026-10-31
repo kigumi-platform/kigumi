@@ -60,6 +60,10 @@ func New(opts Options) http.Handler {
 // /api<mount> and <mount> proxy cases.
 func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
+	if !cleanPath(p) {
+		writeError(w, http.StatusBadRequest, "bad_path", "path must not contain empty or dot segments")
+		return
+	}
 	switch {
 	case p == "/_kigumi/health" && r.Method == http.MethodGet:
 		s.handleHealth(w, r)
@@ -90,6 +94,24 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		}
 		notFound(w)
 	}
+}
+
+// cleanPath reports whether the decoded path is absolute and free of empty,
+// "." and ".." segments. One trailing slash is allowed.
+func cleanPath(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	rest := strings.TrimSuffix(p[1:], "/")
+	if rest == "" {
+		return p == "/"
+	}
+	for _, seg := range strings.Split(rest, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func notFound(w http.ResponseWriter) {
@@ -138,6 +160,9 @@ func (s *server) navItems() []navItem {
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Order != items[j].Order {
 			return items[i].Order < items[j].Order
+		}
+		if items[i].Label != items[j].Label {
+			return items[i].Label < items[j].Label
 		}
 		return items[i].Path < items[j].Path
 	})

@@ -440,3 +440,44 @@ func TestMetrics(t *testing.T) {
 		t.Error("non-proxied request recorded")
 	}
 }
+
+func TestBadPath(t *testing.T) {
+	h, _ := setup(t, nil, spec{name: "alpha", mount: "/alpha"}, spec{name: "beta", mount: "/beta"})
+	for _, p := range []string{
+		"/alpha/../_kigumi/x", "/alpha/./x", "//alpha", "/alpha//x",
+		"/alpha/%2e%2e/x", "/alpha/%2F..%2Fx", "/api/alpha/../beta/x", "/_kigumi/../alpha",
+	} {
+		t.Run(p, func(t *testing.T) {
+			rec := do(h, "GET", p, nil)
+			if rec.Code != 400 || errCode(t, rec) != "bad_path" {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	// Request built with an un-normalized raw path.
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.URL.Path = "/alpha/../_kigumi/x"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 400 {
+		t.Errorf("raw path: %d", rec.Code)
+	}
+	for _, p := range []string{"/alpha/", "/alpha", "/api/alpha/x/", "/"} {
+		if rec := do(h, "GET", p, nil); rec.Code != 200 {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+}
+
+func TestNavTieBreak(t *testing.T) {
+	h, _ := setup(t, nil,
+		spec{name: "a", mount: "/a", nav: &manifest.Nav{Label: "Zed", Order: 1}, entry: "/"},
+		spec{name: "b", mount: "/b", nav: &manifest.Nav{Label: "Alpha", Order: 1}, entry: "/"})
+	var got []navItem
+	if err := json.Unmarshal(do(h, "GET", "/_kigumi/nav", nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Label != "Alpha" {
+		t.Errorf("got %v", got)
+	}
+}
