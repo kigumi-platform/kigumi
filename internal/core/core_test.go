@@ -1,0 +1,344 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/config"
+	"github.com/kigumi/kigumi/internal/registry"
+	"github.com/kigumi/kigumi/internal/testplugin"
+)
+
+func parseConfig(t *testing.T, dir, body string) *config.Config {
+	t.Helper()
+	cfg, err := config.Parse([]byte("apiVersion: kigumi/v1\n"+body), dir, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func newCore(t *testing.T, cfg *config.Config) *Core {
+	t.Helper()
+	c, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.startupTimeout = 3 * time.Second
+	c.pollInterval = 20 * time.Millisecond
+	c.monitorInterval = 50 * time.Millisecond
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		c.Shutdown(ctx)
+	})
+	return c
+}
+
+// fakePlugin is an external plugin that records the order in which it is configured.
+type fakePlugin struct {
+	*httptest.Server
+	manifest string
+	healthy  atomic.Bool
+	pushes   atomic.Int32
+}
+
+func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
+	t.Helper()
+	f := &fakePlugin{manifest: manifest}
+	name := ""
+	for _, l := range strings.Split(manifest, "\n") {
+		if v, ok := strings.CutPrefix(l, "name: "); ok {
+			name = v
+		}
+	}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_kigumi/manifest":
+			fmt.Fprint(w, f.manifest)
+		case "/_kigumi/health":
+			if !f.healthy.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		case "/_kigumi/config":
+			f.pushes.Add(1)
+			if log != nil {
+				log.add(name)
+			}
+			f.healthy.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+type configLog struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (l *configLog) add(n string) { l.mu.Lock(); l.names = append(l.names, n); l.mu.Unlock() }
+func (l *configLog) get() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.names...)
+}
+
+func manifestYAML(name string, provides, requires []string, extra string) string {
+	j := func(s []string) string { b, _ := json.Marshal(s); return string(b) }
+	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 1.0.0\nprovides: %s\nrequires: %s\n%s", name, j(provides), j(requires), extra)
+}
+
+func TestBootConfiguresInDependencyOrder(t *testing.T) {
+	log := &configLog{}
+	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), log)
+	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), log)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n  - name: provider\n    url: %s\n", consumer.URL, provider.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(log.get(), ","); got != "provider,consumer" {
+		t.Errorf("configure order = %q, want provider,consumer", got)
+	}
+	for _, s := range c.reg.States() {
+		if s.Status != registry.StatusReady {
+			t.Errorf("%s status = %s, want ready", s.Name, s.Status)
+		}
+	}
+	rec := httptest.NewRecorder()
+	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/_kigumi/plugins", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"provider"`) {
+		t.Errorf("plugins endpoint: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestBootErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+		cfgExtra string // extra plugin fields
+		auth     string
+		want     string
+	}{
+		{"unmet requirement", manifestYAML("p", nil, []string{"missing.v1"}, ""), "", "guest: true", "missing.v1"},
+		{"config adds requirement", manifestYAML("p", nil, nil, ""), "    requires: [nope.v1]\n", "guest: true", "nope.v1"},
+		{"localFs external refused", manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), "", "guest: true", "localFs"},
+		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "guest: true", `"other"`},
+		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "guest: false",
+			"no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access"},
+		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "guest: true", "config"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t, tc.manifest, nil)
+			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  %s\nplugins:\n  - name: p\n    url: %s\n%s", tc.auth, f.URL, tc.cfgExtra))
+			err := newCore(t, cfg).Start(context.Background())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Start error = %v, want to contain %q", err, tc.want)
+			}
+			if f.pushes.Load() != 0 {
+				t.Errorf("plugin was configured despite boot error")
+			}
+		})
+	}
+}
+
+func TestExternalLocalFSAllowedWithSharedFS(t *testing.T) {
+	f := newFake(t, manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    sharedFs: true\n", f.URL))
+	if err := newCore(t, cfg).Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAuthProviderSatisfiesGuard(t *testing.T) {
+	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, ""), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n", f.URL))
+	if err := newCore(t, cfg).Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBootTimeouts(t *testing.T) {
+	t.Run("manifest unavailable", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+		defer srv.Close()
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", srv.URL))
+		c := newCore(t, cfg)
+		c.startupTimeout = 200 * time.Millisecond
+		err := c.Start(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "manifest") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("never healthy", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/_kigumi/manifest":
+				fmt.Fprint(w, manifestYAML("p", nil, nil, ""))
+			case "/_kigumi/config":
+				w.WriteHeader(204)
+			default:
+				w.WriteHeader(503)
+			}
+		}))
+		defer srv.Close()
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", srv.URL))
+		c := newCore(t, cfg)
+		c.startupTimeout = 200 * time.Millisecond
+		err := c.Start(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "healthy") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestStartTwice(t *testing.T) {
+	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", f.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(context.Background()); err == nil {
+		t.Fatal("second Start should fail")
+	}
+}
+
+func TestMonitorRepushesConfigAfterRecovery(t *testing.T) {
+	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", f.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before := f.pushes.Load()
+	f.healthy.Store(false)
+	deadline := time.Now().Add(3 * time.Second)
+	for f.pushes.Load() == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if f.pushes.Load() == before {
+		t.Fatal("config was not pushed again after the plugin went unhealthy")
+	}
+}
+
+// managed plugin tests boot the real echo binary.
+
+func echoConfig(t *testing.T, dir string, names ...string) *config.Config {
+	t.Helper()
+	bin := testplugin.Build(t)
+	var sb strings.Builder
+	sb.WriteString("auth:\n  guest: true\nplugins:\n")
+	for _, n := range names {
+		fmt.Fprintf(&sb, "  - name: %s\n    run: %s\n", n, bin)
+	}
+	return parseConfig(t, dir, sb.String())
+}
+
+func echoEnv(c *Core, manifests map[string]string) {
+	c.extraEnv = map[string]map[string]string{}
+	for n, m := range manifests {
+		c.extraEnv[n] = map[string]string{"ECHO_MANIFEST": m}
+	}
+}
+
+func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
+	dir := t.TempDir()
+	// pre-create a data dir with wider permissions; boot must tighten it
+	if err := os.MkdirAll(filepath.Join(dir, "data", "echo-a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := echoConfig(t, dir, "echo-a", "echo-b")
+	c := newCore(t, cfg)
+	echoEnv(c, map[string]string{
+		"echo-a": manifestYAML("echo-a", []string{"cap-a.v1"}, nil, ""),
+		"echo-b": manifestYAML("echo-b", nil, []string{"cap-a.v1"}, ""),
+	})
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, n := range []string{"echo-a", "echo-b"} {
+		fi, err := os.Stat(filepath.Join(dir, "data", n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s data dir mode = %v, want 0700", n, fi.Mode().Perm())
+		}
+		rec := httptest.NewRecorder()
+		c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/"+n+"/x", nil))
+		var got struct{ DataDir string }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: %v: %s", n, err, rec.Body)
+		}
+		if want := filepath.Join(dir, "data", n); got.DataDir != want {
+			t.Errorf("%s KIGUMI_DATA_DIR = %q, want %q", n, got.DataDir, want)
+		}
+	}
+
+	runtimeDir := c.runtimeDir
+	if fi, err := os.Stat(runtimeDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("runtime dir: %v %v", fi, err)
+	}
+	procs := c.procs
+	if len(procs) != 2 {
+		t.Fatalf("procs = %d", len(procs))
+	}
+	for _, p := range procs {
+		if !p.Running() {
+			t.Fatal("plugin process not running after Start")
+		}
+	}
+	for i := 0; i < 2; i++ { // idempotent
+		if err := c.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n, p := range procs {
+		if p.Running() {
+			t.Errorf("%s still running after Shutdown", n)
+		}
+	}
+	if _, err := os.Stat(runtimeDir); !os.IsNotExist(err) {
+		t.Errorf("runtime dir not removed: %v", err)
+	}
+	for _, s := range c.reg.States() {
+		if s.Status != registry.StatusStopped {
+			t.Errorf("%s status = %s, want stopped", s.Name, s.Status)
+		}
+	}
+}
+
+func TestBootErrorStopsStartedProcesses(t *testing.T) {
+	cfg := echoConfig(t, t.TempDir(), "echo-a")
+	c := newCore(t, cfg)
+	echoEnv(c, map[string]string{"echo-a": manifestYAML("echo-a", nil, []string{"missing.v1"}, "")})
+	if err := c.Start(context.Background()); err == nil {
+		t.Fatal("want error")
+	}
+	if len(c.procs) != 1 {
+		t.Fatalf("procs = %d", len(c.procs))
+	}
+	for n, p := range c.procs {
+		if p.Running() {
+			t.Errorf("%s still running after failed boot", n)
+		}
+	}
+	if _, err := os.Stat(c.runtimeDir); !os.IsNotExist(err) {
+		t.Errorf("runtime dir not removed after failed boot: %v", err)
+	}
+}

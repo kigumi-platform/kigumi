@@ -2,8 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRun(t *testing.T) {
@@ -17,12 +25,13 @@ func TestRun(t *testing.T) {
 		{"version", []string{"version"}, 0, "kigumi dev\n", ""},
 		{"no args", nil, 2, "", "usage:"},
 		{"unknown command", []string{"bogus"}, 2, "", "usage:"},
-		{"run not implemented", []string{"run"}, 1, "", "not implemented"},
-		{"validate not implemented", []string{"validate"}, 1, "", "not implemented"},
-		{"plugins list not implemented", []string{"plugins", "list"}, 1, "", "not implemented"},
-		{"plugins health not implemented", []string{"plugins", "health"}, 1, "", "not implemented"},
 		{"plugins no subcommand", []string{"plugins"}, 2, "", "usage:"},
 		{"plugins unknown subcommand", []string{"plugins", "x"}, 2, "", "usage:"},
+		{"validate bad flag", []string{"validate", "--nope"}, 2, "", "flag provided but not defined"},
+		{"validate extra arg", []string{"validate", "x"}, 2, "", "usage:"},
+		{"run bad flag", []string{"run", "--nope"}, 2, "", "flag provided but not defined"},
+		{"run missing config", []string{"run", "-c", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
+		{"plugins list bad flag", []string{"plugins", "list", "--nope"}, 2, "", "flag provided but not defined"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,5 +47,259 @@ func TestRun(t *testing.T) {
 				t.Errorf("stderr = %q, want to contain %q", stderr.String(), tt.wantStderr)
 			}
 		})
+	}
+}
+
+// writeProject writes kigumi.yml and, per plugin, a fake binary plus optional plugin.yml.
+func writeProject(t *testing.T, cfgBody string, manifests map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, m := range manifests {
+		pd := filepath.Join(dir, name)
+		if err := os.MkdirAll(pd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pd, name), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if m != "" {
+			if err := os.WriteFile(filepath.Join(pd, "plugin.yml"), []byte(m), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	path := filepath.Join(dir, "kigumi.yml")
+	if err := os.WriteFile(path, []byte("apiVersion: kigumi/v1\n"+cfgBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func mf(name, extra string) string {
+	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 1.0.0\n%s", name, extra)
+}
+
+func TestValidate(t *testing.T) {
+	plugins := "plugins:\n  - name: a\n    run: ./a/a\n  - name: b\n    run: ./b/b\n"
+	tests := []struct {
+		name       string
+		cfg        string
+		manifests  map[string]string
+		wantCode   int
+		wantStdout []string
+		wantStderr []string
+	}{
+		{"valid", "auth:\n  guest: true\n" + plugins,
+			map[string]string{"a": mf("a", "provides: [x.v1]\n"), "b": mf("b", "requires: [x.v1]\n")},
+			0, []string{"ok"}, nil},
+		{"config error", "auth:\n  guest: true\nplugins: []\n", nil,
+			1, nil, []string{"at least one plugin is required"}},
+		{"unmet requirement", "auth:\n  guest: true\n" + plugins,
+			map[string]string{"a": mf("a", ""), "b": mf("b", "requires: [x.v1]\n")},
+			1, nil, []string{"x.v1"}},
+		{"manifest invalid", "auth:\n  guest: true\n" + plugins,
+			map[string]string{"a": "apiVersion: kigumi/v1\nname: a\n", "b": mf("b", "")},
+			1, nil, []string{"a"}},
+		{"manifest name mismatch", "auth:\n  guest: true\n" + plugins,
+			map[string]string{"a": mf("zzz", ""), "b": mf("b", "")},
+			1, nil, []string{`"zzz"`}},
+		{"plugin config schema violation", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n    config:\n      n: x\n",
+			map[string]string{"a": mf("a", "configSchema:\n  type: object\n  properties:\n    n:\n      type: integer\n")},
+			1, nil, []string{"plugin a"}},
+		{"guest guard", "auth:\n  guest: false\n" + plugins,
+			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
+			1, nil, []string{"no auth plugin configured"}},
+		{"manifest unavailable skips graph", "auth:\n  guest: false\n" + plugins,
+			map[string]string{"a": mf("a", ""), "b": ""},
+			0, []string{"note: graph not checked, manifest unavailable for: b", "ok"}, nil},
+		{"external plugin unavailable", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n  - name: ext\n    url: http://ext:1\n",
+			map[string]string{"a": mf("a", "requires: [nothing.v1]\n")},
+			0, []string{"note: graph not checked, manifest unavailable for: ext", "ok"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeProject(t, tt.cfg, tt.manifests)
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"validate", "-c", path}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d\nstdout: %s\nstderr: %s", code, tt.wantCode, stdout.String(), stderr.String())
+			}
+			for _, w := range tt.wantStdout {
+				if !strings.Contains(stdout.String(), w) {
+					t.Errorf("stdout = %q, want to contain %q", stdout.String(), w)
+				}
+			}
+			for _, w := range tt.wantStderr {
+				if !strings.Contains(stderr.String(), w) {
+					t.Errorf("stderr = %q, want to contain %q", stderr.String(), w)
+				}
+			}
+			if tt.wantCode != 0 && strings.Contains(stdout.String(), "ok") {
+				t.Errorf("stdout must not say ok on failure: %q", stdout.String())
+			}
+		})
+	}
+}
+
+func coreStub(t *testing.T, healthCode int) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/_kigumi/plugins", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready"},{"name":"auth","mount":"/auth","version":"0.1.0","status":"degraded"}]`)
+	})
+	mux.HandleFunc("/_kigumi/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(healthCode)
+		if healthCode == 200 {
+			fmt.Fprint(w, `{"status":"ok"}`)
+		} else {
+			fmt.Fprint(w, `{"status":"degraded","plugins":{"catalog":"ready","auth":"degraded"}}`)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestPluginsList(t *testing.T) {
+	srv := coreStub(t, 200)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"plugins", "list", "--addr", srv.URL}, &stdout, &stderr); code != 0 {
+		t.Fatalf("code = %d, stderr %s", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("output = %q", stdout.String())
+	}
+	if f := strings.Fields(lines[0]); strings.Join(f, " ") != "NAME MOUNT VERSION STATUS" {
+		t.Errorf("header = %q", lines[0])
+	}
+	if f := strings.Fields(lines[1]); strings.Join(f, " ") != "catalog /catalog 1.2.0 ready" {
+		t.Errorf("row = %q", lines[1])
+	}
+}
+
+func TestPluginsListUnreachable(t *testing.T) {
+	srv := coreStub(t, 200)
+	addr := srv.URL
+	srv.Close()
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"plugins", "list", "--addr", addr}, &stdout, &stderr); code != 1 {
+		t.Errorf("code = %d, want 1", code)
+	}
+	if stderr.Len() == 0 {
+		t.Error("want error on stderr")
+	}
+}
+
+func TestPluginsHealth(t *testing.T) {
+	t.Run("all ready", func(t *testing.T) {
+		srv := coreStub(t, 200)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != 0 {
+			t.Fatalf("code = %d, stderr %s", code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "ok") {
+			t.Errorf("stdout = %q", stdout.String())
+		}
+	})
+	t.Run("degraded", func(t *testing.T) {
+		srv := coreStub(t, 503)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != 1 {
+			t.Fatalf("code = %d, want 1", code)
+		}
+		if got := strings.Fields(stdout.String()); strings.Join(got, " ") != "auth degraded catalog ready" {
+			t.Errorf("stdout = %q", stdout.String())
+		}
+	})
+}
+
+func TestResolveAddr(t *testing.T) {
+	dir := t.TempDir()
+	write := func(listen string) string {
+		p := filepath.Join(dir, strings.NewReplacer(":", "_", ".", "_").Replace(listen)+".yml")
+		body := fmt.Sprintf("apiVersion: kigumi/v1\nserver:\n  listen: %q\nplugins:\n  - name: a\n    run: ./a\n", listen)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	tests := []struct {
+		name, addr, cfg, want string
+	}{
+		{"default", "", "", "http://127.0.0.1:8080"},
+		{"explicit", "http://h:1", "", "http://h:1"},
+		{"config empty host", "", write(":9090"), "http://127.0.0.1:9090"},
+		{"config with host", "", write("10.0.0.5:9091"), "http://10.0.0.5:9091"},
+		{"explicit wins over config", "http://h:1", write(":9090"), "http://h:1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveAddr(tt.addr, tt.cfg)
+			if err != nil || got != tt.want {
+				t.Errorf("resolveAddr = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestServe(t *testing.T) {
+	ext := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_kigumi/manifest" {
+			fmt.Fprint(w, mf("p", ""))
+		}
+	}))
+	defer ext.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen := ln.Addr().String()
+	ln.Close()
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", listen, ext.URL), nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	var stderr bytes.Buffer
+	go func() { done <- serve(ctx, []string{"-c", path}, &stderr) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get("http://" + listen + "/_kigumi/plugins")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatalf("core never served: %v\n%s", err, stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Errorf("exit code = %d\n%s", code, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not return after cancel")
+	}
+}
+
+func TestServeBootError(t *testing.T) {
+	ext := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, mf("p", ""))
+	}))
+	defer ext.Close()
+	path := writeProject(t, "plugins:\n  - name: p\n    url: "+ext.URL+"\n", nil)
+	var stderr bytes.Buffer
+	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
+		t.Errorf("code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "no auth plugin configured") {
+		t.Errorf("stderr = %q", stderr.String())
 	}
 }

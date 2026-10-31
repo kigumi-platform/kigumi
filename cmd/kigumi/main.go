@@ -2,15 +2,35 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/config"
+	"github.com/kigumi/kigumi/internal/core"
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/manifest"
 )
 
 // version is set at build time via -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: kigumi <command>
+const (
+	usage = `usage: kigumi <command>
 
 commands:
   run             start the core
@@ -19,6 +39,10 @@ commands:
   plugins health  show plugin health
   version         print version
 `
+	defaultConfig = "kigumi.yml"
+	defaultAddr   = "http://127.0.0.1:8080"
+	httpGrace     = 10 * time.Second
+)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -33,18 +57,249 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintf(stdout, "kigumi %s\n", version)
 		return 0
-	case "run", "validate":
-		return notImplemented(stderr)
+	case "run":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return serve(ctx, args[1:], stderr)
+	case "validate":
+		return validate(args[1:], stdout, stderr)
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
-			return notImplemented(stderr)
+			return plugins(args[1], args[2:], stdout, stderr)
 		}
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
 }
 
-func notImplemented(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "not implemented")
-	return 1
+// parseFlags parses args into fs and reports whether the command may proceed.
+func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) bool {
+	fs.SetOutput(stderr)
+	if err := fs.Parse(args); err != nil {
+		return false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprint(stderr, usage)
+		return false
+	}
+	return true
+}
+
+// serve boots the core and serves HTTP until ctx is done.
+func serve(ctx context.Context, args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	path := fs.String("c", defaultConfig, "config file")
+	if !parseFlags(fs, args, stderr) {
+		return 2
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	c, err := core.New(cfg, logger)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	if err := c.Start(ctx); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	ln, err := net.Listen("tcp", cfg.Server.Listen)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		c.Shutdown(context.Background())
+		return 1
+	}
+	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+	logger.Info("listening", "addr", ln.Addr().String())
+
+	code := 0
+	select {
+	case <-ctx.Done():
+		logger.Info("shutting down")
+	case err := <-serveErr:
+		fmt.Fprintln(stderr, "error:", err)
+		code = 1
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), httpGrace)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		fmt.Fprintln(stderr, "error: http shutdown:", err)
+		code = 1
+	}
+	if err := c.Shutdown(context.Background()); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		code = 1
+	}
+	return code
+}
+
+// validate checks the config and, where plugin.yml files are available next
+// to managed plugin binaries, the manifests and the dependency graph. It
+// never starts a process.
+func validate(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
+	path := fs.String("c", defaultConfig, "config file")
+	if !parseFlags(fs, args, stderr) {
+		return 2
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+
+	var problems []string
+	var missing []string
+	var nodes []graph.Node
+	for _, ref := range cfg.Plugins {
+		if ref.Run == "" {
+			missing = append(missing, ref.Name)
+			continue
+		}
+		m, err := manifest.LoadFile(filepath.Join(filepath.Dir(ref.Run), "plugin.yml"))
+		if errors.Is(err, os.ErrNotExist) {
+			missing = append(missing, ref.Name)
+			continue
+		}
+		if err == nil {
+			err = m.Validate()
+		}
+		if err == nil && m.Name != ref.Name {
+			err = fmt.Errorf("manifest name is %q, must equal the configured name", m.Name)
+		}
+		if err == nil {
+			_, err = m.ResolveConfig(ref.Config)
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("plugin %s: %v", ref.Name, err))
+			continue
+		}
+		mount := ref.Mount
+		if mount == "" {
+			mount = m.DefaultMount()
+		}
+		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
+		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Mount: mount})
+	}
+
+	switch {
+	case len(missing) > 0:
+		if len(problems) == 0 {
+			fmt.Fprintf(stdout, "note: graph not checked, manifest unavailable for: %s\n", strings.Join(missing, ", "))
+		}
+	case len(problems) == 0:
+		g, err := graph.Resolve(nodes)
+		if err != nil {
+			problems = append(problems, err.Error())
+		} else if _, ok := g.Providers["auth.v1"]; !ok && !cfg.Auth.Guest {
+			problems = append(problems, "no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
+		}
+	}
+	if len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintln(stderr, "error:", p)
+		}
+		return 1
+	}
+	fmt.Fprintln(stdout, "ok")
+	return 0
+}
+
+// resolveAddr returns the core base URL for the plugins commands: addr if
+// set, else derived from the config's server.listen, else the default.
+func resolveAddr(addr, configPath string) (string, error) {
+	if addr != "" {
+		return addr, nil
+	}
+	if configPath == "" {
+		return defaultAddr, nil
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return "", err
+	}
+	host, port, err := net.SplitHostPort(cfg.Server.Listen)
+	if err != nil {
+		return "", err
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port), nil
+}
+
+func plugins(sub string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("plugins "+sub, flag.ContinueOnError)
+	addr := fs.String("addr", "", "core address (default derived from -c, else "+defaultAddr+")")
+	path := fs.String("c", "", "config file to derive the address from")
+	if !parseFlags(fs, args, stderr) {
+		return 2
+	}
+	base, err := resolveAddr(*addr, *path)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	base = strings.TrimRight(base, "/")
+
+	endpoint := "/_kigumi/plugins"
+	if sub == "health" {
+		endpoint = "/_kigumi/health"
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(base + endpoint)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+
+	if sub == "list" {
+		if resp.StatusCode != http.StatusOK {
+			fmt.Fprintf(stderr, "error: core answered %s\n", resp.Status)
+			return 1
+		}
+		var states []struct{ Name, Mount, Version, Status string }
+		if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
+			fmt.Fprintln(stderr, "error: decode response:", err)
+			return 1
+		}
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS")
+		for _, s := range states {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status)
+		}
+		tw.Flush()
+		return 0
+	}
+
+	var body struct {
+		Status  string
+		Plugins map[string]string
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		fmt.Fprintln(stderr, "error: decode response:", err)
+		return 1
+	}
+	if len(body.Plugins) == 0 {
+		fmt.Fprintln(stdout, body.Status)
+	}
+	names := make([]string, 0, len(body.Plugins))
+	for n := range body.Plugins {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		fmt.Fprintf(stdout, "%s %s\n", n, body.Plugins[n])
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

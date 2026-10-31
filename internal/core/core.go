@@ -1,0 +1,324 @@
+// Package core boots kigumi: it starts managed plugins, fetches manifests,
+// resolves the dependency graph, configures plugins in order and serves HTTP.
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/config"
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+	"github.com/kigumi/kigumi/internal/server"
+)
+
+const (
+	defaultStartupTimeout  = 10 * time.Second
+	defaultPollInterval    = 100 * time.Millisecond
+	defaultMonitorInterval = 2 * time.Second
+)
+
+// Core owns the plugin processes, the registry and the HTTP handler.
+type Core struct {
+	cfg    *config.Config
+	logger *slog.Logger
+	signer *identity.Signer
+
+	startupTimeout  time.Duration
+	pollInterval    time.Duration
+	monitorInterval time.Duration
+	extraEnv        map[string]map[string]string // per-plugin env added to managed processes; set by tests
+
+	handler atomic.Pointer[http.Handler]
+
+	mu          sync.Mutex
+	started     bool
+	stopped     bool
+	runtimeDir  string
+	procs       map[string]*plugin.Process
+	startOrder  []string // managed plugins in the order they were started
+	order       []string // graph order, once resolved
+	reg         *registry.Registry
+	stopMonitor context.CancelFunc
+	monitorDone chan struct{}
+}
+
+// New returns a Core for cfg. Nothing is started until Start.
+func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		return nil, fmt.Errorf("generate signing key: %w", err)
+	}
+	return &Core{
+		cfg:             cfg,
+		logger:          logger,
+		signer:          signer,
+		startupTimeout:  defaultStartupTimeout,
+		pollInterval:    defaultPollInterval,
+		monitorInterval: defaultMonitorInterval,
+		procs:           map[string]*plugin.Process{},
+	}, nil
+}
+
+// Handler returns the core HTTP handler. It answers 503 until Start succeeds.
+func (c *Core) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := c.handler.Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(w, `{"error":{"code":"starting","message":"core is starting"}}`)
+	})
+}
+
+// Start boots all plugins and returns once they are configured and healthy.
+// On error everything already started is stopped. It may be called once.
+func (c *Core) Start(ctx context.Context) error {
+	c.mu.Lock()
+	if c.started {
+		c.mu.Unlock()
+		return errors.New("core already started")
+	}
+	c.started = true
+	c.mu.Unlock()
+
+	if err := c.boot(ctx); err != nil {
+		c.teardown(context.Background())
+		return err
+	}
+	return nil
+}
+
+// Shutdown stops the monitor and all managed plugins and removes the runtime
+// directory. It is idempotent.
+func (c *Core) Shutdown(ctx context.Context) error {
+	return c.teardown(ctx)
+}
+
+type booted struct {
+	ref    config.PluginRef
+	client *plugin.Client
+	token  string
+	m      *manifest.Manifest
+	mount  string
+	reqs   []string
+}
+
+func (c *Core) boot(ctx context.Context) error {
+	runtimeDir, err := os.MkdirTemp("", "kg-")
+	if err != nil {
+		return fmt.Errorf("create runtime dir: %w", err)
+	}
+	c.mu.Lock()
+	c.runtimeDir = runtimeDir
+	c.mu.Unlock()
+
+	// Steps 2-3: create clients, start managed processes.
+	byName := map[string]*booted{}
+	for _, ref := range c.cfg.Plugins {
+		b := &booted{ref: ref, token: ref.Token}
+		if ref.Run != "" {
+			if b.token, err = identity.GenerateToken(); err != nil {
+				return fmt.Errorf("plugin %s: generate token: %w", ref.Name, err)
+			}
+			if b.client, err = c.startManaged(ctx, ref, runtimeDir, b.token); err != nil {
+				return err
+			}
+		} else if b.client, err = plugin.NewURLClient(ref.Name, ref.URL, ref.Token); err != nil {
+			return fmt.Errorf("plugin %s: %w", ref.Name, err)
+		}
+		byName[ref.Name] = b
+	}
+
+	// Steps 4-6: manifests, checks, graph.
+	mctx, cancel := context.WithTimeout(ctx, c.startupTimeout)
+	defer cancel()
+	nodes := make([]graph.Node, 0, len(c.cfg.Plugins))
+	for _, ref := range c.cfg.Plugins {
+		b := byName[ref.Name]
+		if err := c.retry(mctx, func() (err error) { b.m, err = b.client.Manifest(mctx); return }); err != nil {
+			return fmt.Errorf("plugin %s: fetch manifest: %w", ref.Name, err)
+		}
+		if b.m.Name != ref.Name {
+			return fmt.Errorf("plugin %s: manifest name is %q, must equal the configured name", ref.Name, b.m.Name)
+		}
+		if ref.URL != "" && b.m.Runtime.LocalFS && !ref.SharedFS {
+			return fmt.Errorf("plugin %s: manifest requires localFs but the plugin is external; set sharedFs: true if it shares core's filesystem", ref.Name)
+		}
+		b.mount = ref.Mount
+		if b.mount == "" {
+			b.mount = b.m.DefaultMount()
+		}
+		b.reqs = slices.Concat(b.m.Requires, ref.Requires)
+		slices.Sort(b.reqs)
+		b.reqs = slices.Compact(b.reqs)
+		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: b.m.Provides, Requires: b.reqs, Mount: b.mount})
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		return fmt.Errorf("resolve plugins: %w", err)
+	}
+	if _, ok := g.Providers["auth.v1"]; !ok && !c.cfg.Auth.Guest {
+		return errors.New("no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
+	}
+	reg := registry.New(g)
+	c.mu.Lock()
+	c.order, c.reg = g.Order, reg
+	c.mu.Unlock()
+
+	// Step 7: configure in graph order.
+	for _, name := range g.Order {
+		b := byName[name]
+		resolved, err := b.m.ResolveConfig(b.ref.Config)
+		if err != nil {
+			return fmt.Errorf("plugin %s: config: %w", name, err)
+		}
+		if p := c.procs[name]; p != nil {
+			raw, err := json.Marshal(resolved)
+			if err != nil {
+				return fmt.Errorf("plugin %s: encode config: %w", name, err)
+			}
+			p.SetEnv("KIGUMI_CONFIG", string(raw))
+		}
+		if err := b.client.PushConfig(ctx, resolved); err != nil {
+			return fmt.Errorf("plugin %s: push config: %w", name, err)
+		}
+		hctx, hcancel := context.WithTimeout(ctx, c.startupTimeout)
+		err = c.retry(hctx, func() error { return b.client.Health(hctx) })
+		hcancel()
+		if err != nil {
+			return fmt.Errorf("plugin %s: not healthy: %w", name, err)
+		}
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Config: resolved, Token: b.token})
+		reg.SetHealth(name, true, nil)
+	}
+
+	// Step 8: monitor.
+	mon, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	c.mu.Lock()
+	c.stopMonitor, c.monitorDone = stop, done
+	c.mu.Unlock()
+	go func() {
+		defer close(done)
+		reg.Monitor(mon, c.monitorInterval, func(name string) { c.repush(mon, reg, name) })
+	}()
+
+	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: server.PluginAuth{Registry: reg}, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
+	c.handler.Store(&h)
+	return nil
+}
+
+func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDir, token string) (*plugin.Client, error) {
+	dataDir := filepath.Join(c.cfg.Server.DataDir, ref.Name)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("plugin %s: create data dir: %w", ref.Name, err)
+	}
+	if err := os.Chmod(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("plugin %s: set data dir mode: %w", ref.Name, err)
+	}
+	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir}
+	for k, v := range c.extraEnv[ref.Name] {
+		env[k] = v
+	}
+	sock := filepath.Join(runtimeDir, ref.Name+".sock")
+	p := plugin.NewProcess(plugin.ProcessOptions{
+		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.cfg.Server.BaseURL,
+		Token: token, Env: env, Logger: c.logger,
+	})
+	if err := p.Start(ctx); err != nil {
+		return nil, fmt.Errorf("plugin %s: start: %w", ref.Name, err)
+	}
+	c.mu.Lock()
+	c.procs[ref.Name] = p
+	c.startOrder = append(c.startOrder, ref.Name)
+	c.mu.Unlock()
+	return plugin.NewUnixClient(ref.Name, sock, token), nil
+}
+
+// retry calls fn every pollInterval until it succeeds or ctx ends, in which
+// case it returns the last error from fn.
+func (c *Core) retry(ctx context.Context, fn func() error) error {
+	for {
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(c.pollInterval):
+		}
+	}
+}
+
+// repush sends the resolved config again to a plugin that went unhealthy,
+// which is how a restarted plugin gets configured.
+func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) {
+	e, ok := reg.Get(name)
+	if !ok {
+		return
+	}
+	pctx, cancel := context.WithTimeout(ctx, c.monitorInterval)
+	defer cancel()
+	if err := e.Client.PushConfig(pctx, e.Config); err != nil && ctx.Err() == nil {
+		c.logger.Warn("re-push config failed", "plugin", name, "error", err)
+	}
+}
+
+func (c *Core) teardown(ctx context.Context) error {
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		return nil
+	}
+	c.stopped = true
+	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
+	runtimeDir := c.runtimeDir
+	order := c.order
+	stopOrder := slices.Clone(c.startOrder)
+	if order != nil {
+		stopOrder = slices.DeleteFunc(slices.Clone(order), func(n string) bool { return c.procs[n] == nil })
+	}
+	c.mu.Unlock()
+
+	if stopMonitor != nil {
+		stopMonitor()
+		<-monitorDone
+	}
+	if reg != nil {
+		for _, n := range order {
+			reg.SetStopped(n)
+		}
+	}
+	var errs []error
+	for _, n := range slices.Backward(stopOrder) {
+		if err := c.procs[n].Stop(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if runtimeDir != "" {
+		if err := os.RemoveAll(runtimeDir); err != nil {
+			errs = append(errs, fmt.Errorf("remove runtime dir: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
