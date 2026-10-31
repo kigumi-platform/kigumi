@@ -187,7 +187,7 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 
 func TestCapabilityBrowser(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		h, env := capSetup(t, DevUserAuth{User: "alice"})
+		h, env := capSetup(t, fixedAuth{"alice"})
 		rec := do(h, "GET", "/api/_cap/catalog.v1/items?q=1", map[string]string{
 			"Authorization": "Bearer secret", "X-Kigumi-Caller": "spoofed", "X-Kigumi-Identity": "forged",
 		})
@@ -225,7 +225,8 @@ func TestCapabilityBrowser(t *testing.T) {
 		status       int
 		code         string
 	}{
-		{"unauthenticated", "/api/_cap/catalog.v1/x", failAuth{}, 401, "unauthenticated"},
+		{"auth unavailable", "/api/_cap/catalog.v1/x", failAuth{}, 503, "auth_unavailable"},
+		{"reserved", "/api/_cap/auth.v1/authenticate", failAuth{}, 403, "capability_reserved"},
 		{"malformed", "/api/_cap/nope/x", nil, 400, "bad_capability"},
 		{"missing", "/api/_cap", nil, 400, "bad_capability"},
 		{"missing slash", "/api/_cap/", nil, 400, "bad_capability"},

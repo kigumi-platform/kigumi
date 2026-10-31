@@ -320,8 +320,8 @@ func TestIdentity(t *testing.T) {
 			t.Error("present")
 		}
 	})
-	t.Run("dev user signed with audience", func(t *testing.T) {
-		h, env := setup(t, DevUserAuth{User: "alice"}, basic...)
+	t.Run("fixed user signed with audience", func(t *testing.T) {
+		h, env := setup(t, fixedAuth{"alice"}, basic...)
 		e := decodeEcho(t, do(h, "GET", "/api/docs/x", nil))
 		tok := e.Headers["X-Kigumi-Identity"]
 		if len(tok) != 1 {
@@ -341,6 +341,13 @@ func TestIdentity(t *testing.T) {
 	})
 }
 
+// fixedAuth authenticates every request as the given subject.
+type fixedAuth struct{ sub string }
+
+func (f fixedAuth) Authenticate(*http.Request) (*identity.Identity, error) {
+	return &identity.Identity{Subject: f.sub}, nil
+}
+
 type failAuth struct{}
 
 func (failAuth) Authenticate(*http.Request) (*identity.Identity, error) {
@@ -348,10 +355,10 @@ func (failAuth) Authenticate(*http.Request) (*identity.Identity, error) {
 }
 
 func TestErrors(t *testing.T) {
-	t.Run("unauthenticated", func(t *testing.T) {
+	t.Run("auth unavailable", func(t *testing.T) {
 		h, _ := setup(t, failAuth{}, basic...)
 		rec := do(h, "GET", "/catalog/x", nil)
-		if rec.Code != 401 || errCode(t, rec) != "unauthenticated" {
+		if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 		// core endpoints stay open

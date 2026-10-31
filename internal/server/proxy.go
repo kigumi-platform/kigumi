@@ -89,7 +89,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 
 	id, err := s.auth.Authenticate(r)
 	if err != nil {
-		writeError(sw, http.StatusUnauthorized, "unauthenticated", "authentication required")
+		s.authFailed(sw, err)
 		return
 	}
 	switch s.reg.Status(e.Name) {
@@ -165,4 +165,10 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// authFailed answers a failed authentication; it fails closed.
+func (s *server) authFailed(w http.ResponseWriter, err error) {
+	s.log.Warn("authentication unavailable", "error", err)
+	writeError(w, http.StatusServiceUnavailable, "auth_unavailable", "authentication unavailable")
 }

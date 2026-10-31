@@ -1,0 +1,65 @@
+openapi: 3.1.0
+info:
+  title: kigumi auth.v1
+  version: 1.0.0
+  description: >
+    Capability provided by an authentication plugin. Reserved for core: browsers
+    and other plugins cannot call it (403 capability_reserved). Core calls it for
+    every proxied request. If the provider answers anything other than a valid
+    200 body, or does not answer within 2 s, core answers the user
+    503 auth_unavailable (fail closed). The provider never denies a request.
+paths:
+  /_kigumi/cap/auth.v1/authenticate:
+    post:
+      operationId: authenticate
+      summary: Identify the caller of a proxied request
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthenticateRequest"
+      responses:
+        "200":
+          description: >
+            The identity, or null for an anonymous caller. Any other status is
+            treated by core as 503 auth_unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticateResponse"
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The provider's plugin token, sent by core.
+  schemas:
+    AuthenticateRequest:
+      type: object
+      required: [method, path, host, headers]
+      properties:
+        method: { type: string, examples: [GET] }
+        path: { type: string, examples: [/catalog/services] }
+        host: { type: string, examples: [idp.example.com] }
+        headers:
+          type: object
+          description: Only the Cookie and Authorization headers of the original request, when present.
+          properties:
+            Cookie: { type: array, items: { type: string } }
+            Authorization: { type: array, items: { type: string } }
+          additionalProperties: false
+    AuthenticateResponse:
+      type: object
+      required: [identity]
+      properties:
+        identity:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [sub]
+              properties:
+                sub: { type: string, minLength: 1 }
+                groups: { type: array, items: { type: string } }

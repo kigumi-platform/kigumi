@@ -62,6 +62,10 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
+	if capability == authCapability {
+		writeCapabilityReserved(sw)
+		return
+	}
 	declared := false
 	for _, c := range caller.Requires {
 		if c == capability {
@@ -94,14 +98,18 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	sw, rid, label, finish := s.observe(w, r)
 	defer finish()
 
-	id, err := s.auth.Authenticate(r)
-	if err != nil {
-		writeError(sw, http.StatusUnauthorized, "unauthenticated", "authentication required")
-		return
-	}
 	capability, outPath, ok := splitCapability(r.URL.Path, browserCapPrefix)
 	if !ok {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
+		return
+	}
+	if capability == authCapability {
+		writeCapabilityReserved(sw)
+		return
+	}
+	id, err := s.auth.Authenticate(r)
+	if err != nil {
+		s.authFailed(sw, err)
 		return
 	}
 	p := s.providerFor(sw, capability)
@@ -119,4 +127,8 @@ func (s *server) callerFromToken(r *http.Request) (*registry.Entry, bool) {
 		return nil, false
 	}
 	return s.reg.ByToken(tok)
+}
+
+func writeCapabilityReserved(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, "capability_reserved", authCapability+" is reserved for core")
 }
