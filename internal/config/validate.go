@@ -4,14 +4,9 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"regexp"
 	"strings"
-)
 
-var (
-	nameRe     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
-	capRe      = regexp.MustCompile(`^[a-z][a-z0-9-]*\.v[0-9]+$`)
-	reservedPf = []string{"/api", "/_kigumi"}
+	"github.com/kigumi/kigumi/internal/naming"
 )
 
 // FieldError is one problem found in the config.
@@ -57,8 +52,8 @@ func (c *Config) validate() Errors {
 		switch {
 		case p.Name == "":
 			add(field("name"), p.Line, "name is required")
-		case !nameRe.MatchString(p.Name):
-			add(field("name"), p.Line, "must match %s", nameRe)
+		case !naming.PluginName.MatchString(p.Name):
+			add(field("name"), p.Line, "must match %s", naming.PluginName)
 		case names[p.Name]:
 			add(field("name"), p.Line, "duplicate plugin name %q", p.Name)
 		}
@@ -76,7 +71,7 @@ func (c *Config) validate() Errors {
 			add(field("token"), p.Line, "token is only allowed with url")
 		}
 		if p.Mount != "" {
-			if msg := checkMount(p.Mount); msg != "" {
+			if msg := naming.CheckMount(p.Mount); msg != "" {
 				add(field("mount"), p.Line, "%s", msg)
 			} else if mounts[p.Mount] {
 				add(field("mount"), p.Line, "mount %q is used by another plugin", p.Mount)
@@ -84,27 +79,10 @@ func (c *Config) validate() Errors {
 			mounts[p.Mount] = true
 		}
 		for j, r := range p.Requires {
-			if !capRe.MatchString(r) {
-				add(fmt.Sprintf("%s[%d]", field("requires"), j), p.Line, "must match %s", capRe)
+			if !naming.Capability.MatchString(r) {
+				add(fmt.Sprintf("%s[%d]", field("requires"), j), p.Line, "must match %s", naming.Capability)
 			}
 		}
 	}
 	return errs
-}
-
-func checkMount(m string) string {
-	switch {
-	case !strings.HasPrefix(m, "/"):
-		return "must start with /"
-	case m == "/":
-		return "must not be /"
-	case strings.HasSuffix(m, "/"):
-		return "must not end with /"
-	}
-	for _, r := range reservedPf {
-		if m == r || strings.HasPrefix(m, r+"/") {
-			return fmt.Sprintf("must not be on or under reserved prefix %s", r)
-		}
-	}
-	return ""
 }
