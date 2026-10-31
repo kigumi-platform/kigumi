@@ -1,0 +1,442 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+type echoed struct {
+	Method  string              `json:"method"`
+	Path    string              `json:"path"`
+	Query   string              `json:"query"`
+	Headers map[string][]string `json:"headers"`
+}
+
+type spec struct {
+	name, mount string
+	nav         *manifest.Nav
+	entry       string
+	suffix      string // appended to the plugin server URL (base path)
+	nested      bool   // registered without the graph (which forbids nested mounts)
+}
+
+type env struct {
+	reg    *registry.Registry
+	signer *identity.Signer
+}
+
+func echoServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func setup(t *testing.T, auth Authenticator, specs ...spec) (http.Handler, env) {
+	t.Helper()
+	var nodes []graph.Node
+	for _, s := range specs {
+		if !s.nested {
+			nodes = append(nodes, graph.Node{Name: s.name, Mount: s.mount})
+		}
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, s := range specs {
+		srv := echoServer(t)
+		c, err := plugin.NewURLClient(s.name, srv.URL+s.suffix, "tok-"+s.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &manifest.Manifest{Version: "1.0.0"}
+		if s.nav != nil {
+			m.UI = &manifest.UI{Entry: s.entry, Nav: s.nav}
+		}
+		reg.Add(&registry.Entry{Name: s.name, Mount: s.mount, Manifest: m, Client: c})
+		reg.SetHealth(s.name, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Registry: reg, Signer: signer, Auth: auth})
+	return h, env{reg, signer}
+}
+
+func do(h http.Handler, method, target string, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, nil)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func decodeEcho(t *testing.T, rec *httptest.ResponseRecorder) echoed {
+	t.Helper()
+	var e echoed
+	if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	return e
+}
+
+func errCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("content-type = %q", ct)
+	}
+	var b struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	if b.Error.Message == "" {
+		t.Error("empty message")
+	}
+	return b.Error.Code
+}
+
+var basic = []spec{
+	{name: "catalog", mount: "/catalog", nav: &manifest.Nav{Label: "Catalog", Icon: "book", Order: 20}, entry: "/"},
+	{name: "docs", mount: "/docs", nav: &manifest.Nav{Label: "Docs <b>", Icon: "d", Order: 10}, entry: "/index"},
+	{name: "plain", mount: "/plain"},
+}
+
+func TestCoreEndpoints(t *testing.T) {
+	h, e := setup(t, nil, basic...)
+
+	t.Run("health ok", func(t *testing.T) {
+		rec := do(h, "GET", "/_kigumi/health", nil)
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"status":"ok"}` {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("plugins", func(t *testing.T) {
+		rec := do(h, "GET", "/_kigumi/plugins", nil)
+		var got []registry.PluginState
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 3 || rec.Code != 200 {
+			t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
+		}
+	})
+	t.Run("nav", func(t *testing.T) {
+		rec := do(h, "GET", "/_kigumi/nav", nil)
+		var got []map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("got %v", got)
+		}
+		if got[0]["label"] != "Docs <b>" || got[0]["path"] != "/docs/index" || got[0]["order"] != float64(10) || got[0]["icon"] != "d" {
+			t.Errorf("first = %v", got[0])
+		}
+		if got[1]["path"] != "/catalog/" {
+			t.Errorf("second path = %v", got[1]["path"])
+		}
+	})
+	t.Run("jwks", func(t *testing.T) {
+		rec := do(h, "GET", "/_kigumi/jwks", nil)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "keys") {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("unknown core path", func(t *testing.T) {
+		if rec := do(h, "GET", "/_kigumi/nope", nil); rec.Code != 404 || errCode(t, rec) != "not_found" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("health degraded", func(t *testing.T) {
+		e.reg.SetHealth("plain", false, errors.New("boom"))
+		rec := do(h, "GET", "/_kigumi/health", nil)
+		var b struct {
+			Status  string
+			Plugins map[string]string
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != 503 || b.Status != "degraded" || b.Plugins["plain"] != "unhealthy" || b.Plugins["catalog"] != "ready" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestNavJoin(t *testing.T) {
+	h, _ := setup(t, nil, spec{name: "a", mount: "/a", nav: &manifest.Nav{Label: "A"}, entry: "/x/"})
+	rec := do(h, "GET", "/_kigumi/nav", nil)
+	if !strings.Contains(rec.Body.String(), `"path":"/a/x/"`) {
+		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestRoot(t *testing.T) {
+	h, _ := setup(t, nil, basic...)
+	rec := do(h, "GET", "/", nil)
+	body := rec.Body.String()
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("%d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	for _, want := range []string{"<title>kigumi</title>", `href="/docs/index"`, "Docs &lt;b&gt;", "Catalog"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in %s", want, body)
+		}
+	}
+	if strings.Contains(body, "<b>") {
+		t.Error("label not escaped")
+	}
+}
+
+func TestRouting(t *testing.T) {
+	h, _ := setup(t, nil, append([]spec{{name: "deep", mount: "/catalog/docs", nested: true}}, basic...)...)
+	tests := []struct {
+		name, path, wantPrefix string
+		wantPath               string
+		code                   int
+		plugin                 string
+	}{
+		{"ui", "/catalog/x/y?a=1", "/catalog", "/catalog/x/y", 200, "catalog"},
+		{"mount exact", "/catalog", "/catalog", "/catalog", 200, "catalog"},
+		{"longest prefix", "/catalog/docs/a", "/catalog/docs", "/catalog/docs/a", 200, "deep"},
+		{"api", "/api/catalog/items?q=z", "/catalog", "/api/catalog/items", 200, "catalog"},
+		{"api longest", "/api/catalog/docs/p", "/catalog/docs", "/api/catalog/docs/p", 200, "deep"},
+		{"segment boundary", "/catalogue", "", "", 404, ""},
+		{"api alone", "/api", "", "", 404, ""},
+		{"api unmatched", "/api/zzz", "", "", 404, ""},
+		{"unknown", "/zzz", "", "", 404, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(h, "GET", tt.path, nil)
+			if rec.Code != tt.code {
+				t.Fatalf("code %d: %s", rec.Code, rec.Body)
+			}
+			if tt.code == 404 {
+				if errCode(t, rec) != "not_found" {
+					t.Error("code")
+				}
+				return
+			}
+			e := decodeEcho(t, rec)
+			if e.Path != tt.wantPath {
+				t.Errorf("path %q", e.Path)
+			}
+			if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != tt.wantPrefix {
+				t.Errorf("prefix %v", got)
+			}
+		})
+	}
+
+	t.Run("query preserved", func(t *testing.T) {
+		e := decodeEcho(t, do(h, "GET", "/api/catalog/items?q=z&b=2", nil))
+		if e.Query != "q=z&b=2" {
+			t.Errorf("query %q", e.Query)
+		}
+	})
+	t.Run("method preserved", func(t *testing.T) {
+		if e := decodeEcho(t, do(h, "POST", "/catalog/x", nil)); e.Method != "POST" {
+			t.Error(e.Method)
+		}
+	})
+}
+
+func TestProxyBasePath(t *testing.T) {
+	h, _ := setup(t, nil, spec{name: "ext", mount: "/ext", suffix: "/base"})
+	if e := decodeEcho(t, do(h, "GET", "/ext/a", nil)); e.Path != "/base/ext/a" {
+		t.Errorf("path %q", e.Path)
+	}
+}
+
+func TestHeaders(t *testing.T) {
+	h, _ := setup(t, nil, basic...)
+	rec := do(h, "GET", "/catalog/x", map[string]string{
+		"Authorization":      "Bearer secret",
+		"X-Kigumi-Identity":  "forged",
+		"X-Kigumi-Whatever":  "1",
+		"X-Forwarded-Prefix": "/evil",
+		"X-Request-Id":       "abc.DEF_1-2",
+	})
+	e := decodeEcho(t, rec)
+	if _, ok := e.Headers["Authorization"]; ok {
+		t.Error("authorization leaked")
+	}
+	for k := range e.Headers {
+		if strings.HasPrefix(k, "X-Kigumi-") {
+			t.Errorf("leaked %s", k)
+		}
+	}
+	if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
+		t.Errorf("prefix %v", got)
+	}
+	if got := e.Headers["X-Request-Id"]; len(got) != 1 || got[0] != "abc.DEF_1-2" {
+		t.Errorf("rid %v", got)
+	}
+	if rec.Header().Get("X-Request-Id") != "abc.DEF_1-2" {
+		t.Error("response rid")
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	h, _ := setup(t, nil, basic...)
+	for _, in := range []string{"", "bad id!", strings.Repeat("a", 129)} {
+		rec := do(h, "GET", "/catalog/x", map[string]string{"X-Request-Id": in})
+		got := decodeEcho(t, rec).Headers["X-Request-Id"]
+		if len(got) != 1 || len(got[0]) != 32 || got[0] == in {
+			t.Errorf("in %q: got %v", in, got)
+		}
+		if rec.Header().Get("X-Request-Id") != got[0] {
+			t.Error("response header differs")
+		}
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	t.Run("anonymous omits", func(t *testing.T) {
+		h, _ := setup(t, nil, basic...)
+		e := decodeEcho(t, do(h, "GET", "/catalog/x", map[string]string{"X-Kigumi-Identity": "forged"}))
+		if _, ok := e.Headers["X-Kigumi-Identity"]; ok {
+			t.Error("present")
+		}
+	})
+	t.Run("dev user signed with audience", func(t *testing.T) {
+		h, env := setup(t, DevUserAuth{User: "alice"}, basic...)
+		e := decodeEcho(t, do(h, "GET", "/api/docs/x", nil))
+		tok := e.Headers["X-Kigumi-Identity"]
+		if len(tok) != 1 {
+			t.Fatalf("headers %v", e.Headers)
+		}
+		id, err := env.signer.Verify(tok[0], time.Now())
+		if err != nil || id.Subject != "alice" {
+			t.Fatalf("%v %v", id, err)
+		}
+		var c jwt.RegisteredClaims
+		if _, _, err := jwt.NewParser().ParseUnverified(tok[0], &c); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.Audience) != 1 || c.Audience[0] != "docs" {
+			t.Errorf("aud %v", c.Audience)
+		}
+	})
+}
+
+type failAuth struct{}
+
+func (failAuth) Authenticate(*http.Request) (*identity.Identity, error) {
+	return nil, errors.New("nope")
+}
+
+func TestErrors(t *testing.T) {
+	t.Run("unauthenticated", func(t *testing.T) {
+		h, _ := setup(t, failAuth{}, basic...)
+		rec := do(h, "GET", "/catalog/x", nil)
+		if rec.Code != 401 || errCode(t, rec) != "unauthenticated" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		// core endpoints stay open
+		if rec := do(h, "GET", "/_kigumi/plugins", nil); rec.Code != 200 {
+			t.Errorf("plugins %d", rec.Code)
+		}
+	})
+	t.Run("unavailable", func(t *testing.T) {
+		h, e := setup(t, nil, basic...)
+		e.reg.SetHealth("plain", false, nil)
+		rec := do(h, "GET", "/plain/x", nil)
+		if rec.Code != 503 || errCode(t, rec) != "plugin_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		e.reg.SetStopped("plain")
+		if rec := do(h, "GET", "/plain/x", nil); rec.Code != 503 {
+			t.Errorf("stopped %d", rec.Code)
+		}
+	})
+	t.Run("degraded still proxies", func(t *testing.T) {
+		g, _ := graph.Resolve([]graph.Node{
+			{Name: "base", Provides: []string{"x.v1"}, Mount: "/base"},
+			{Name: "top", Requires: []string{"x.v1"}, Mount: "/top"},
+		})
+		reg := registry.New(g)
+		srv := echoServer(t)
+		for _, n := range []string{"base", "top"} {
+			c, _ := plugin.NewURLClient(n, srv.URL, "t")
+			en := &registry.Entry{Name: n, Mount: "/" + n, Client: c}
+			if n == "top" {
+				en.Requires = []string{"x.v1"}
+			}
+			reg.Add(en)
+		}
+		reg.SetHealth("top", true, nil)
+		reg.SetHealth("base", false, nil)
+		if reg.Status("top") != registry.StatusDegraded {
+			t.Fatal("setup")
+		}
+		sg, _ := identity.GenerateSigner()
+		if rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/top/a", nil); rec.Code != 200 {
+			t.Fatalf("%d", rec.Code)
+		}
+	})
+	t.Run("unreachable", func(t *testing.T) {
+		signer, _ := identity.GenerateSigner()
+		dead := httptest.NewServer(http.NotFoundHandler())
+		url := dead.URL
+		dead.Close()
+		c, _ := plugin.NewURLClient("dead", url, "t")
+		g, _ := graph.Resolve([]graph.Node{{Name: "dead", Mount: "/dead"}})
+		reg := registry.New(g)
+		reg.Add(&registry.Entry{Name: "dead", Mount: "/dead", Client: c})
+		reg.SetHealth("dead", true, nil)
+		h := New(Options{Registry: reg, Signer: signer})
+		rec := do(h, "GET", "/dead/x", nil)
+		if rec.Code != 502 || errCode(t, rec) != "plugin_unreachable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestMetrics(t *testing.T) {
+	h, e := setup(t, nil, basic...)
+	do(h, "GET", "/catalog/a", nil)
+	do(h, "GET", "/catalog/b", nil)
+	do(h, "GET", "/zzz", nil)
+	e.reg.SetHealth("plain", false, nil)
+	do(h, "GET", "/plain/a", nil)
+
+	rec := do(h, "GET", "/_kigumi/metrics", nil)
+	body, _ := io.ReadAll(rec.Body)
+	text := string(body)
+	for _, want := range []string{
+		`kigumi_requests_total{code="200",plugin="catalog"} 2`,
+		`kigumi_requests_total{code="503",plugin="plain"} 1`,
+		`kigumi_request_duration_seconds_count{plugin="catalog"} 2`,
+		`kigumi_plugin_up{plugin="catalog"} 1`,
+		`kigumi_plugin_up{plugin="plain"} 0`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, `plugin=""`) {
+		t.Error("non-proxied request recorded")
+	}
+}

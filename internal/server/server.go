@@ -1,0 +1,159 @@
+// Package server is core's HTTP surface: its own /_kigumi endpoints and the
+// reverse proxy to plugins.
+package server
+
+import (
+	"html/template"
+	"io"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+// Options configures the server.
+type Options struct {
+	Registry *registry.Registry
+	Signer   *identity.Signer
+	Auth     Authenticator // nil means AnonymousAuth
+	Logger   *slog.Logger  // nil discards logs
+}
+
+type server struct {
+	reg     *registry.Registry
+	signer  *identity.Signer
+	auth    Authenticator
+	log     *slog.Logger
+	metrics *metrics
+	promH   http.Handler
+	jwksH   http.Handler
+}
+
+// New returns the core HTTP handler.
+func New(opts Options) http.Handler {
+	s := &server{
+		reg:    opts.Registry,
+		signer: opts.Signer,
+		auth:   opts.Auth,
+		log:    opts.Logger,
+	}
+	if s.auth == nil {
+		s.auth = AnonymousAuth{}
+	}
+	if s.log == nil {
+		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	promReg := prometheus.NewRegistry()
+	s.metrics = newMetrics(promReg, s.reg)
+	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
+	s.jwksH = s.signer.JWKSHandler()
+	return http.HandlerFunc(s.route)
+}
+
+// route dispatches in match order. Add new route families before the
+// /api<mount> and <mount> proxy cases.
+func (s *server) route(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case p == "/_kigumi/health" && r.Method == http.MethodGet:
+		s.handleHealth(w, r)
+	case p == "/_kigumi/plugins" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, s.reg.States())
+	case p == "/_kigumi/nav" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, s.navItems())
+	case p == "/_kigumi/jwks" && r.Method == http.MethodGet:
+		s.jwksH.ServeHTTP(w, r)
+	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
+		s.promH.ServeHTTP(w, r)
+	case p == "/_kigumi" || strings.HasPrefix(p, "/_kigumi/"):
+		notFound(w)
+	case p == "/api" || strings.HasPrefix(p, "/api/"):
+		if e, ok := s.reg.ByMount(strings.TrimPrefix(p, "/api")); ok {
+			s.proxy(w, r, e)
+			return
+		}
+		notFound(w)
+	default:
+		if e, ok := s.reg.ByMount(p); ok {
+			s.proxy(w, r, e)
+			return
+		}
+		if p == "/" && r.Method == http.MethodGet {
+			s.handleRoot(w)
+			return
+		}
+		notFound(w)
+	}
+}
+
+func notFound(w http.ResponseWriter) {
+	writeError(w, http.StatusNotFound, "not_found", "not found")
+}
+
+func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	states := s.reg.States()
+	plugins := make(map[string]registry.Status, len(states))
+	ok := true
+	for _, st := range states {
+		plugins[st.Name] = st.Status
+		if st.Status != registry.StatusReady {
+			ok = false
+		}
+	}
+	if ok {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "degraded", "plugins": plugins})
+}
+
+type navItem struct {
+	Label string `json:"label"`
+	Icon  string `json:"icon"`
+	Order int    `json:"order"`
+	Path  string `json:"path"`
+}
+
+func (s *server) navItems() []navItem {
+	items := []navItem{}
+	for _, st := range s.reg.States() {
+		e, ok := s.reg.Get(st.Name)
+		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Nav == nil {
+			continue
+		}
+		n := e.Manifest.UI.Nav
+		items = append(items, navItem{
+			Label: n.Label,
+			Icon:  n.Icon,
+			Order: n.Order,
+			Path:  strings.TrimRight(e.Mount, "/") + "/" + strings.TrimLeft(e.Manifest.UI.Entry, "/"),
+		})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Order != items[j].Order {
+			return items[i].Order < items[j].Order
+		}
+		return items[i].Path < items[j].Path
+	})
+	return items
+}
+
+var rootTmpl = template.Must(template.New("root").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>kigumi</title></head>
+<body><h1>kigumi</h1><ul>
+{{range .}}<li><a href="{{.Path}}">{{.Label}}</a></li>
+{{end}}</ul></body></html>
+`))
+
+func (s *server) handleRoot(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := rootTmpl.Execute(w, s.navItems()); err != nil {
+		s.log.Warn("render root page", "error", err)
+	}
+}
