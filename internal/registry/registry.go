@@ -1,0 +1,283 @@
+// Package registry is core's concurrency-safe runtime view of configured
+// plugins: lookups by name, mount, capability and token, plus per-plugin
+// status computed from health results and dependency state.
+package registry
+
+import (
+	"context"
+	"crypto/subtle"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+)
+
+// Status is a plugin's runtime status.
+type Status string
+
+const (
+	StatusStarting  Status = "starting"
+	StatusReady     Status = "ready"
+	StatusDegraded  Status = "degraded"
+	StatusUnhealthy Status = "unhealthy"
+	StatusStopped   Status = "stopped"
+)
+
+// Entry is one configured plugin.
+type Entry struct {
+	Name     string
+	Mount    string
+	Manifest *manifest.Manifest
+	Client   *plugin.Client
+	Requires []string       // effective
+	Config   map[string]any // resolved
+	Token    string
+}
+
+// PluginState is the externally visible state of one plugin.
+type PluginState struct {
+	Name      string   `json:"name"`
+	Mount     string   `json:"mount"`
+	Version   string   `json:"version"`
+	Status    Status   `json:"status"`
+	Provides  []string `json:"provides"`
+	Requires  []string `json:"requires"`
+	LastError string   `json:"lastError,omitempty"`
+}
+
+type health struct {
+	seen        bool // a health result has been recorded
+	healthy     bool
+	everHealthy bool
+	stopped     bool
+	lastError   string
+}
+
+// Registry holds the configured plugins and their health.
+type Registry struct {
+	g *graph.Graph
+
+	mu      sync.RWMutex
+	entries map[string]*Entry
+	health  map[string]*health
+}
+
+// New returns an empty registry for the given dependency graph.
+func New(g *graph.Graph) *Registry {
+	return &Registry{
+		g:       g,
+		entries: map[string]*Entry{},
+		health:  map[string]*health{},
+	}
+}
+
+// Add registers an entry, replacing any entry of the same name.
+func (r *Registry) Add(e *Entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries[e.Name] = e
+	if r.health[e.Name] == nil {
+		r.health[e.Name] = &health{}
+	}
+}
+
+// Get returns the entry with the given name.
+func (r *Registry) Get(name string) (*Entry, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.entries[name]
+	return e, ok
+}
+
+// ByMount returns the entry with the longest mount that equals path or is a
+// path-segment prefix of it.
+func (r *Registry) ByMount(path string) (*Entry, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var best *Entry
+	for _, e := range r.entries {
+		if path != e.Mount && !strings.HasPrefix(path, e.Mount+"/") {
+			continue
+		}
+		if best == nil || len(e.Mount) > len(best.Mount) {
+			best = e
+		}
+	}
+	return best, best != nil
+}
+
+// Provider returns the added entry providing capability.
+func (r *Registry) Provider(capability string) (*Entry, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	name, ok := r.g.Providers[capability]
+	if !ok {
+		return nil, false
+	}
+	e, ok := r.entries[name]
+	return e, ok
+}
+
+// ByToken returns the entry whose token equals token, comparing in constant
+// time. An empty token never matches.
+func (r *Registry) ByToken(token string) (*Entry, bool) {
+	if token == "" {
+		return nil, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var found *Entry
+	for _, e := range r.entries {
+		if e.Token == "" {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(token), []byte(e.Token)) == 1 {
+			found = e
+		}
+	}
+	return found, found != nil
+}
+
+// SetHealth records a health result. It has no effect on stopped entries.
+func (r *Registry) SetHealth(name string, healthy bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[name]
+	if h == nil || h.stopped {
+		return
+	}
+	h.seen = true
+	h.healthy = healthy
+	if healthy {
+		h.everHealthy = true
+		h.lastError = ""
+		return
+	}
+	h.lastError = ""
+	if err != nil {
+		h.lastError = err.Error()
+	}
+}
+
+// SetStopped marks the entry stopped; later health results are ignored.
+func (r *Registry) SetStopped(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.health[name]; h != nil {
+		h.stopped = true
+	}
+}
+
+// Status returns the plugin's status, or "" if it is unknown.
+func (r *Registry) Status(name string) Status {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.statusLocked(name)
+}
+
+func (r *Registry) statusLocked(name string) Status {
+	e, h := r.entries[name], r.health[name]
+	if e == nil || h == nil {
+		return ""
+	}
+	switch {
+	case h.stopped:
+		return StatusStopped
+	case !h.seen:
+		return StatusStarting
+	case !h.healthy:
+		return StatusUnhealthy
+	}
+	for _, c := range e.Requires {
+		p, ok := r.g.Providers[c]
+		if !ok || r.statusLocked(p) != StatusReady {
+			return StatusDegraded
+		}
+	}
+	return StatusReady
+}
+
+// States returns the state of every added plugin in graph order.
+func (r *Registry) States() []PluginState {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]PluginState, 0, len(r.entries))
+	for _, name := range r.g.Order {
+		e := r.entries[name]
+		if e == nil {
+			continue
+		}
+		st := PluginState{
+			Name:      e.Name,
+			Mount:     e.Mount,
+			Status:    r.statusLocked(name),
+			Provides:  []string{},
+			Requires:  append([]string{}, e.Requires...),
+			LastError: r.health[name].lastError,
+		}
+		if e.Manifest != nil {
+			st.Version = e.Manifest.Version
+			st.Provides = append(st.Provides, e.Manifest.Provides...)
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// Monitor polls every non-stopped plugin's health each interval until ctx is
+// done. Polls run concurrently, each bounded by interval, and a tick waits for
+// all of them, so work for one plugin never overlaps. After a failed poll of a
+// plugin that was healthy at least once, onUnhealthy (if non-nil) is called
+// from that plugin's poll goroutine.
+func (r *Registry) Monitor(ctx context.Context, interval time.Duration, onUnhealthy func(name string)) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		r.pollAll(ctx, interval, onUnhealthy)
+	}
+}
+
+func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, onUnhealthy func(string)) {
+	r.mu.RLock()
+	var targets []*Entry
+	for _, name := range r.g.Order {
+		if e := r.entries[name]; e != nil && !r.health[name].stopped {
+			targets = append(targets, e)
+		}
+	}
+	r.mu.RUnlock()
+
+	var wg sync.WaitGroup
+	for _, e := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pctx, cancel := context.WithTimeout(ctx, timeout)
+			err := e.Client.Health(pctx)
+			cancel()
+			if ctx.Err() != nil {
+				return
+			}
+			r.SetHealth(e.Name, err == nil, err)
+			if err != nil && onUnhealthy != nil && r.wasHealthy(e.Name) {
+				onUnhealthy(e.Name)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func (r *Registry) wasHealthy(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	h := r.health[name]
+	return h != nil && h.everHealthy && !h.stopped
+}

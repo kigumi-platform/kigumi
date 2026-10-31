@@ -1,0 +1,364 @@
+package registry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+)
+
+func newEntry(t *testing.T, name, mount, token string, requires, provides []string, url string) *Entry {
+	t.Helper()
+	if url == "" {
+		url = "http://127.0.0.1:1"
+	}
+	c, err := plugin.NewURLClient(name, url, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Entry{
+		Name:     name,
+		Mount:    mount,
+		Manifest: &manifest.Manifest{Version: "1.2.3", Provides: provides},
+		Client:   c,
+		Requires: requires,
+		Token:    token,
+	}
+}
+
+// chainGraph: a provides a.v1; b requires a.v1 and provides b.v1; c requires b.v1.
+func chainGraph() *graph.Graph {
+	return &graph.Graph{
+		Order:     []string{"a", "b", "c"},
+		Providers: map[string]string{"a.v1": "a", "b.v1": "b"},
+	}
+}
+
+func chainRegistry(t *testing.T) *Registry {
+	r := New(chainGraph())
+	r.Add(newEntry(t, "a", "/a", "ta", nil, []string{"a.v1"}, ""))
+	r.Add(newEntry(t, "b", "/b", "tb", []string{"a.v1"}, []string{"b.v1"}, ""))
+	r.Add(newEntry(t, "c", "/c", "tc", []string{"b.v1"}, nil, ""))
+	return r
+}
+
+func TestStatusRules(t *testing.T) {
+	r := chainRegistry(t)
+	for _, n := range []string{"a", "b", "c"} {
+		if got := r.Status(n); got != StatusStarting {
+			t.Fatalf("%s before health = %q, want starting", n, got)
+		}
+	}
+	if got := r.Status("nope"); got != "" {
+		t.Fatalf("unknown = %q, want empty", got)
+	}
+
+	r.SetHealth("c", true, nil)
+	r.SetHealth("b", true, nil)
+	if got := r.Status("b"); got != StatusDegraded {
+		t.Fatalf("b with provider a not yet healthy = %q, want degraded", got)
+	}
+
+	r.SetHealth("a", true, nil)
+	for _, n := range []string{"a", "b", "c"} {
+		if got := r.Status(n); got != StatusReady {
+			t.Fatalf("%s = %q, want ready", n, got)
+		}
+	}
+
+	r.SetHealth("a", false, errors.New("boom"))
+	want := map[string]Status{"a": StatusUnhealthy, "b": StatusDegraded, "c": StatusDegraded}
+	for n, w := range want {
+		if got := r.Status(n); got != w {
+			t.Fatalf("%s = %q, want %q", n, got, w)
+		}
+	}
+
+	r.SetHealth("a", true, nil)
+	if got := r.Status("c"); got != StatusReady {
+		t.Fatalf("c after recovery = %q, want ready", got)
+	}
+}
+
+func TestDegradedWhenProviderNotAdded(t *testing.T) {
+	r := New(chainGraph())
+	r.Add(newEntry(t, "b", "/b", "tb", []string{"a.v1"}, nil, ""))
+	r.SetHealth("b", true, nil)
+	if got := r.Status("b"); got != StatusDegraded {
+		t.Fatalf("got %q, want degraded", got)
+	}
+}
+
+func TestStoppedIsSticky(t *testing.T) {
+	r := chainRegistry(t)
+	r.SetHealth("a", true, nil)
+	r.SetStopped("a")
+	if got := r.Status("a"); got != StatusStopped {
+		t.Fatalf("got %q, want stopped", got)
+	}
+	r.SetHealth("a", true, nil)
+	r.SetHealth("a", false, errors.New("x"))
+	if got := r.Status("a"); got != StatusStopped {
+		t.Fatalf("after SetHealth got %q, want stopped", got)
+	}
+	r.SetHealth("b", true, nil)
+	if got := r.Status("b"); got != StatusDegraded {
+		t.Fatalf("b with stopped provider = %q, want degraded", got)
+	}
+}
+
+func TestStatesOrderAndJSON(t *testing.T) {
+	r := New(chainGraph())
+	r.Add(newEntry(t, "c", "/c", "tc", []string{"b.v1"}, nil, ""))
+	r.Add(newEntry(t, "a", "/a", "ta", nil, []string{"a.v1"}, ""))
+	r.SetHealth("a", false, errors.New("down"))
+
+	st := r.States()
+	if len(st) != 2 || st[0].Name != "a" || st[1].Name != "c" {
+		t.Fatalf("states = %+v", st)
+	}
+	a := st[0]
+	if a.Mount != "/a" || a.Version != "1.2.3" || a.Status != StatusUnhealthy || a.LastError != "down" ||
+		!reflect.DeepEqual(a.Provides, []string{"a.v1"}) {
+		t.Fatalf("a = %+v", a)
+	}
+
+	b, err := json.Marshal(st[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["name"] != "c" || m["status"] != "starting" || m["version"] != "1.2.3" || m["mount"] != "/c" {
+		t.Fatalf("json = %s", b)
+	}
+	if _, ok := m["lastError"]; ok {
+		t.Fatalf("lastError should be omitted: %s", b)
+	}
+	if p, ok := m["provides"].([]any); !ok || len(p) != 0 {
+		t.Fatalf("provides should be []: %s", b)
+	}
+	if q, ok := m["requires"].([]any); !ok || len(q) != 1 {
+		t.Fatalf("requires: %s", b)
+	}
+
+	r.SetHealth("a", true, nil)
+	if got := r.States()[0].LastError; got != "" {
+		t.Fatalf("lastError not cleared: %q", got)
+	}
+}
+
+func TestByMount(t *testing.T) {
+	g := &graph.Graph{Order: []string{"root", "docs", "docsx"}}
+	r := New(g)
+	r.Add(newEntry(t, "docs", "/docs", "t1", nil, nil, ""))
+	r.Add(newEntry(t, "docsx", "/docs/extra", "t2", nil, nil, ""))
+	r.Add(newEntry(t, "root", "/", "t3", nil, nil, ""))
+	r.Add(newEntry(t, "other", "/other", "t4", nil, nil, ""))
+
+	tests := []struct {
+		path, want string
+	}{
+		{"/docs", "docs"},
+		{"/docs/", "docs"},
+		{"/docs/page", "docs"},
+		{"/docs/extra", "docsx"},
+		{"/docs/extra/deep", "docsx"},
+		{"/docs/extras", "docs"},
+		{"/documents", ""},
+		{"/other/x", "other"},
+		{"/otherwise", ""},
+	}
+	// "/" mount is a catch-all only when it is a segment prefix; "/" + "/" prefix
+	// means "//", so it matches just the exact path "/".
+	for _, tt := range tests {
+		e, ok := r.ByMount(tt.path)
+		got := ""
+		if ok {
+			got = e.Name
+		}
+		if got != tt.want {
+			t.Errorf("ByMount(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+	if e, ok := r.ByMount("/"); !ok || e.Name != "root" {
+		t.Errorf("ByMount(/) = %v %v", e, ok)
+	}
+}
+
+func TestByTokenAndGetAndProvider(t *testing.T) {
+	r := chainRegistry(t)
+	if e, ok := r.ByToken("tb"); !ok || e.Name != "b" {
+		t.Fatalf("ByToken(tb) = %v %v", e, ok)
+	}
+	for _, tok := range []string{"", "t", "tbb", "nope"} {
+		if _, ok := r.ByToken(tok); ok {
+			t.Errorf("ByToken(%q) matched", tok)
+		}
+	}
+	if e, ok := r.Get("c"); !ok || e.Name != "c" {
+		t.Fatal("Get(c)")
+	}
+	if _, ok := r.Get("zzz"); ok {
+		t.Fatal("Get(zzz)")
+	}
+	if e, ok := r.Provider("b.v1"); !ok || e.Name != "b" {
+		t.Fatalf("Provider(b.v1) = %v %v", e, ok)
+	}
+	if _, ok := r.Provider("missing.v1"); ok {
+		t.Fatal("Provider(missing.v1)")
+	}
+
+	// A provider in the graph that was never added is not returned.
+	r2 := New(chainGraph())
+	if _, ok := r2.Provider("a.v1"); ok {
+		t.Fatal("Provider for un-added plugin")
+	}
+	// Empty stored token never matches empty query.
+	r2.Add(newEntry(t, "a", "/a", "", nil, nil, ""))
+	if _, ok := r2.ByToken(""); ok {
+		t.Fatal("empty token matched")
+	}
+}
+
+// healthPlugin is an httptest plugin whose health can be flipped.
+func healthPlugin(t *testing.T, healthy bool) (*httptest.Server, *atomic.Bool) {
+	t.Helper()
+	var flag atomic.Bool
+	flag.Store(healthy)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/_kigumi/health" && flag.Load() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &flag
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", what)
+}
+
+type callLog struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (c *callLog) add(n string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.names = append(c.names, n)
+}
+
+func (c *callLog) count(n string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := 0
+	for _, x := range c.names {
+		if x == n {
+			k++
+		}
+	}
+	return k
+}
+
+func TestMonitor(t *testing.T) {
+	srvA, flagA := healthPlugin(t, true)
+	srvB, flagB := healthPlugin(t, false)
+	g := &graph.Graph{Order: []string{"a", "b"}, Providers: map[string]string{"a.v1": "a"}}
+	r := New(g)
+	r.Add(newEntry(t, "a", "/a", "ta", nil, []string{"a.v1"}, srvA.URL))
+	r.Add(newEntry(t, "b", "/b", "tb", []string{"a.v1"}, nil, srvB.URL))
+
+	var calls callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Monitor(ctx, 20*time.Millisecond, calls.add)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "a ready, b unhealthy", func() bool {
+		return r.Status("a") == StatusReady && r.Status("b") == StatusUnhealthy
+	})
+	if n := calls.count("b"); n != 0 {
+		t.Fatalf("onUnhealthy(b) called %d times before b was ever healthy", n)
+	}
+	if st := r.States()[1]; st.LastError == "" {
+		t.Fatal("b lastError empty")
+	}
+
+	flagB.Store(true)
+	waitFor(t, "b ready", func() bool { return r.Status("b") == StatusReady })
+
+	flagB.Store(false)
+	waitFor(t, "onUnhealthy(b)", func() bool { return calls.count("b") > 0 })
+	if r.Status("b") != StatusUnhealthy {
+		t.Fatalf("b = %q", r.Status("b"))
+	}
+	if n := calls.count("a"); n != 0 {
+		t.Fatalf("onUnhealthy(a) = %d", n)
+	}
+
+	flagA.Store(false)
+	flagB.Store(true)
+	waitFor(t, "a unhealthy, b degraded", func() bool {
+		return r.Status("a") == StatusUnhealthy && r.Status("b") == StatusDegraded
+	})
+
+	// Stopped entries are not polled.
+	r.SetStopped("a")
+	before := calls.count("a")
+	flagA.Store(true)
+	time.Sleep(100 * time.Millisecond) // negative check: nothing should change
+	if r.Status("a") != StatusStopped || calls.count("a") != before {
+		t.Fatalf("stopped entry changed: %q", r.Status("a"))
+	}
+}
+
+func TestMonitorHealthyBeforeStartCountsAndNilCallback(t *testing.T) {
+	srv, flag := healthPlugin(t, true)
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srv.URL))
+	r.SetHealth("a", true, nil) // boot-time health result
+
+	flag.Store(false)
+	var calls callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, calls.add) }()
+	waitFor(t, "onUnhealthy(a)", func() bool { return calls.count("a") > 0 })
+	cancel()
+	<-done
+
+	// nil callback must not panic.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := make(chan struct{})
+	go func() { defer close(done2); r.Monitor(ctx2, 20*time.Millisecond, nil) }()
+	waitFor(t, "unhealthy", func() bool { return r.Status("a") == StatusUnhealthy })
+	cancel2()
+	<-done2
+}
