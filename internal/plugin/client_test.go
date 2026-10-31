@@ -18,7 +18,7 @@ import (
 )
 
 // startEcho runs the echo binary on a unix socket and returns the socket path.
-func startEcho(t *testing.T, name, token string) string {
+func startEcho(t *testing.T, name, token string, env ...string) string {
 	t.Helper()
 	bin := testplugin.Build(t)
 	dir, err := os.MkdirTemp("", "kg")
@@ -33,6 +33,7 @@ func startEcho(t *testing.T, name, token string) string {
 		"KIGUMI_LISTEN=unix:"+sock,
 		"KIGUMI_TOKEN="+token,
 	)
+	cmd.Env = append(cmd.Env, env...)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		os.RemoveAll(dir)
@@ -267,5 +268,63 @@ func TestPostJSON(t *testing.T) {
 	}
 	if err := c.PostJSON(context.Background(), "/p", make(chan int), &out); err == nil {
 		t.Error("unencodable: want error")
+	}
+}
+
+func TestEchoAuthV1(t *testing.T) {
+	sock := startEcho(t, "auth", "s3cret", "ECHO_AUTH_SUB=alice", "ECHO_AUTH_GROUPS=dev,ops")
+	c := NewUnixClient("auth", sock, "s3cret")
+	ctx := context.Background()
+	last := func() any {
+		req, _ := http.NewRequest("GET", c.Target().String()+"/x", nil)
+		resp, err := (&http.Client{Transport: c.Transport()}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var got map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := got["lastAuthRequest"]
+		if !ok {
+			t.Fatal("lastAuthRequest key missing")
+		}
+		return v
+	}
+	if v := last(); v != nil {
+		t.Errorf("before any call: %v", v)
+	}
+	in := map[string]any{"method": "GET", "path": "/a"}
+	var out struct {
+		Identity struct {
+			Sub    string
+			Groups []string
+		}
+	}
+	if err := c.PostJSON(ctx, "/_kigumi/cap/auth.v1/authenticate", in, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Identity.Sub != "alice" || strings.Join(out.Identity.Groups, ",") != "dev,ops" {
+		t.Errorf("out = %+v", out)
+	}
+	if m, _ := last().(map[string]any); m["path"] != "/a" {
+		t.Errorf("lastAuthRequest = %v", last())
+	}
+	bad := NewUnixClient("auth", sock, "wrong")
+	if err := bad.PostJSON(ctx, "/_kigumi/cap/auth.v1/authenticate", in, &out); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("bad token: %v", err)
+	}
+}
+
+func TestEchoAuthV1NoGroups(t *testing.T) {
+	sock := startEcho(t, "auth", "", "ECHO_AUTH_SUB=bob")
+	c := NewUnixClient("auth", sock, "")
+	var out map[string]map[string]any
+	if err := c.PostJSON(context.Background(), "/_kigumi/cap/auth.v1/authenticate", map[string]any{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := out["identity"]["groups"]; has || out["identity"]["sub"] != "bob" {
+		t.Errorf("out = %v", out)
 	}
 }

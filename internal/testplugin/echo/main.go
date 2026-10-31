@@ -15,13 +15,18 @@ import (
 	"syscall"
 )
 
+const authPath = "/_kigumi/cap/auth.v1/authenticate"
+
 type server struct {
 	name, token, manifest string
 	failHealth            bool
+	authSub               string
+	authGroups            []string
 
 	mu         sync.Mutex
 	config     any
 	configured bool
+	lastAuth   json.RawMessage // last auth.v1 request body; nil until the first call
 }
 
 func main() {
@@ -38,6 +43,10 @@ func run() error {
 		manifest:   os.Getenv("ECHO_MANIFEST"),
 		failHealth: os.Getenv("ECHO_FAIL_HEALTH") == "1",
 		config:     map[string]any{},
+		authSub:    os.Getenv("ECHO_AUTH_SUB"),
+	}
+	if g := os.Getenv("ECHO_AUTH_GROUPS"); g != "" {
+		s.authGroups = strings.Split(g, ",")
 	}
 	if s.manifest == "" {
 		s.manifest = fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.0.0\n", s.name)
@@ -82,13 +91,32 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/_kigumi/test/exit":
 		os.Exit(1)
-	case "/_kigumi/manifest", "/_kigumi/health", "/_kigumi/config":
-		if !s.authorized(r) {
+	case "/_kigumi/manifest", "/_kigumi/health", "/_kigumi/config", authPath:
+		if (r.URL.Path != authPath || s.authSub != "") && !s.authorized(r) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 	}
 	switch r.URL.Path {
+	case authPath:
+		if s.authSub == "" {
+			s.catchAll(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		s.lastAuth = body
+		s.mu.Unlock()
+		id := map[string]any{"sub": s.authSub}
+		if len(s.authGroups) > 0 {
+			id["groups"] = s.authGroups
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"identity": id})
 	case "/_kigumi/manifest":
 		w.Header().Set("Content-Type", "application/yaml")
 		io.WriteString(w, s.manifest)
@@ -112,17 +140,22 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		s.mu.Lock()
-		cfg := s.config
-		s.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"plugin":  s.name,
-			"method":  r.Method,
-			"path":    r.URL.Path,
-			"query":   r.URL.RawQuery,
-			"headers": r.Header,
-			"config":  cfg,
-		})
+		s.catchAll(w, r)
 	}
+}
+
+func (s *server) catchAll(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, last := s.config, s.lastAuth
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"plugin":          s.name,
+		"method":          r.Method,
+		"path":            r.URL.Path,
+		"query":           r.URL.RawQuery,
+		"headers":         r.Header,
+		"config":          cfg,
+		"lastAuthRequest": last,
+	})
 }
