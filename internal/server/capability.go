@@ -1,0 +1,122 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/naming"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+const (
+	pluginCapPrefix  = "/_kigumi/cap"
+	browserCapPrefix = "/api/_cap"
+)
+
+// splitCapability splits the path below prefix into the capability segment
+// and the provider-side path (/_kigumi/cap/<capability>[/<rest>], keeping a
+// trailing slash). ok is false when the capability segment is missing or
+// malformed.
+func splitCapability(p, prefix string) (capability, outPath string, ok bool) {
+	rest := strings.TrimPrefix(strings.TrimPrefix(p, prefix), "/")
+	capability, tail, hasTail := strings.Cut(rest, "/")
+	if !naming.Capability.MatchString(capability) {
+		return "", "", false
+	}
+	outPath = pluginCapPrefix + "/" + capability
+	if hasTail {
+		outPath += "/" + tail
+	}
+	return capability, outPath, true
+}
+
+// providerFor resolves the ready provider of capability, writing the error
+// response and returning nil when there is none.
+func (s *server) providerFor(w http.ResponseWriter, capability string) *registry.Entry {
+	p, ok := s.reg.Provider(capability)
+	if !ok {
+		writeError(w, http.StatusNotFound, "capability_not_found", "no provider for capability "+capability)
+		return nil
+	}
+	switch s.reg.Status(p.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+		return p
+	}
+	writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider of capability "+capability+" is not available")
+	return nil
+}
+
+// pluginCapability serves /_kigumi/cap/...: a plugin calling a capability.
+func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
+	sw, rid, label, finish := s.observe(w, r)
+	defer finish()
+
+	caller, ok := s.callerFromToken(r)
+	if !ok {
+		writeError(sw, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	capability, outPath, ok := splitCapability(r.URL.Path, pluginCapPrefix)
+	if !ok {
+		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
+		return
+	}
+	declared := false
+	for _, c := range caller.Requires {
+		if c == capability {
+			declared = true
+			break
+		}
+	}
+	if !declared {
+		writeError(sw, http.StatusForbidden, "capability_not_required", "plugin "+caller.Name+" does not require "+capability)
+		return
+	}
+	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, unreachableCode: "provider_unreachable"}
+	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
+		id, err := s.signer.Verify(tok, time.Now())
+		if err != nil {
+			writeError(sw, http.StatusUnauthorized, "invalid_identity", "invalid identity")
+			return
+		}
+		spec.id = &id
+	}
+	if spec.target = s.providerFor(sw, capability); spec.target == nil {
+		return
+	}
+	*label = spec.target.Name
+	s.forward(sw, r, spec)
+}
+
+// browserCapability serves /api/_cap/...: a user calling a capability.
+func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
+	sw, rid, label, finish := s.observe(w, r)
+	defer finish()
+
+	id, err := s.auth.Authenticate(r)
+	if err != nil {
+		writeError(sw, http.StatusUnauthorized, "unauthenticated", "authentication required")
+		return
+	}
+	capability, outPath, ok := splitCapability(r.URL.Path, browserCapPrefix)
+	if !ok {
+		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
+		return
+	}
+	p := s.providerFor(sw, capability)
+	if p == nil {
+		return
+	}
+	*label = p.Name
+	s.forward(sw, r, forwardSpec{target: p, id: id, rid: rid, path: outPath, unreachableCode: "provider_unreachable"})
+}
+
+// callerFromToken returns the plugin identified by the request's bearer token.
+func (s *server) callerFromToken(r *http.Request) (*registry.Entry, bool) {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return nil, false
+	}
+	return s.reg.ByToken(tok)
+}

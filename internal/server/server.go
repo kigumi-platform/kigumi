@@ -75,8 +75,12 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
 		s.promH.ServeHTTP(w, r)
+	case p == pluginCapPrefix || strings.HasPrefix(p, pluginCapPrefix+"/"):
+		s.pluginCapability(w, r)
 	case p == "/_kigumi" || strings.HasPrefix(p, "/_kigumi/"):
 		notFound(w)
+	case p == browserCapPrefix || strings.HasPrefix(p, browserCapPrefix+"/"):
+		s.browserCapability(w, r)
 	case p == "/api" || strings.HasPrefix(p, "/api/"):
 		if e, ok := s.reg.ByMount(strings.TrimPrefix(p, "/api")); ok {
 			s.proxy(w, r, e)

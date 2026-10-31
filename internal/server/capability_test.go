@@ -1,0 +1,265 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+// capSetup builds "catalog" (provides catalog.v1), "app" (requires it) and
+// "other" (requires nothing). Tokens are "tok-<name>".
+func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
+	t.Helper()
+	g, err := graph.Resolve([]graph.Node{
+		{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"},
+		{Name: "app", Requires: []string{"catalog.v1"}, Mount: "/app"},
+		{Name: "other", Mount: "/other"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, n := range []string{"catalog", "app", "other"} {
+		srv := echoServer(t)
+		c, err := plugin.NewURLClient(n, srv.URL, "tok-"+n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+		if n == "app" {
+			e.Requires = []string{"catalog.v1"}
+		}
+		reg.Add(e)
+		reg.SetHealth(n, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(Options{Registry: reg, Signer: signer, Auth: auth}), env{reg, signer}
+}
+
+func bearer(n string) map[string]string { return map[string]string{"Authorization": "Bearer tok-" + n} }
+
+func TestCapabilityPluginToPlugin(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		h, env := capSetup(t, nil)
+		idTok, err := env.signer.Sign(identity.Identity{Subject: "alice"}, "app", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hdr := bearer("app")
+		hdr["X-Kigumi-Identity"] = idTok
+		hdr["X-Kigumi-Caller"] = "spoofed"
+		hdr["X-Forwarded-Prefix"] = "/evil"
+		rec := do(h, "POST", "/_kigumi/cap/catalog.v1/items/1?x=1&y=a%20b", hdr)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		e := decodeEcho(t, rec)
+		if e.Method != "POST" || e.Path != "/_kigumi/cap/catalog.v1/items/1" || e.Query != "x=1&y=a%20b" {
+			t.Errorf("%+v", e)
+		}
+		if got := e.Headers["X-Kigumi-Caller"]; len(got) != 1 || got[0] != "app" {
+			t.Errorf("caller %v", got)
+		}
+		if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
+			t.Errorf("prefix %v", got)
+		}
+		if _, ok := e.Headers["Authorization"]; ok {
+			t.Error("token leaked to provider")
+		}
+		got := e.Headers["X-Kigumi-Identity"]
+		if len(got) != 1 || got[0] == idTok {
+			t.Fatalf("identity not re-signed: %v", got)
+		}
+		id, err := env.signer.Verify(got[0], time.Now())
+		if err != nil || id.Subject != "alice" {
+			t.Errorf("%v %v", id, err)
+		}
+	})
+	t.Run("anonymous and trailing slash", func(t *testing.T) {
+		h, _ := capSetup(t, nil)
+		e := decodeEcho(t, do(h, "GET", "/_kigumi/cap/catalog.v1/", bearer("app")))
+		if e.Path != "/_kigumi/cap/catalog.v1/" {
+			t.Errorf("path %q", e.Path)
+		}
+		if _, ok := e.Headers["X-Kigumi-Identity"]; ok {
+			t.Error("identity present")
+		}
+		e = decodeEcho(t, do(h, "GET", "/_kigumi/cap/catalog.v1", bearer("app")))
+		if e.Path != "/_kigumi/cap/catalog.v1" {
+			t.Errorf("path %q", e.Path)
+		}
+	})
+	errs := []struct {
+		name   string
+		target string
+		hdr    func(env) map[string]string
+		status int
+		code   string
+	}{
+		{"no token", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string { return nil }, 401, "unauthenticated"},
+		{"bad token", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string {
+			return map[string]string{"Authorization": "Bearer nope"}
+		}, 401, "unauthenticated"},
+		{"not bearer", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string {
+			return map[string]string{"Authorization": "tok-app"}
+		}, 401, "unauthenticated"},
+		{"not required", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string { return bearer("other") }, 403, "capability_not_required"},
+		{"malformed", "/_kigumi/cap/Bad_Cap/x", func(env) map[string]string { return bearer("app") }, 400, "bad_capability"},
+		{"missing", "/_kigumi/cap/", func(env) map[string]string { return bearer("app") }, 400, "bad_capability"},
+		{"missing no slash", "/_kigumi/cap", func(env) map[string]string { return bearer("app") }, 400, "bad_capability"},
+		{"forged identity", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string {
+			h := bearer("app")
+			h["X-Kigumi-Identity"] = "forged"
+			return h
+		}, 401, "invalid_identity"},
+		{"foreign signer", "/_kigumi/cap/catalog.v1/x", func(env) map[string]string {
+			other, _ := identity.GenerateSigner()
+			tok, _ := other.Sign(identity.Identity{Subject: "mallory"}, "app", time.Now())
+			h := bearer("app")
+			h["X-Kigumi-Identity"] = tok
+			return h
+		}, 401, "invalid_identity"},
+	}
+	for _, tt := range errs {
+		t.Run(tt.name, func(t *testing.T) {
+			h, env := capSetup(t, failAuth{}) // auth must not apply here
+			rec := do(h, "GET", tt.target, tt.hdr(env))
+			if rec.Code != tt.status || errCode(t, rec) != tt.code {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	t.Run("unknown capability", func(t *testing.T) {
+		// "app" requires a capability nobody provides: build such a registry.
+		g, _ := graph.Resolve([]graph.Node{{Name: "app", Mount: "/app"}})
+		reg := registry.New(g)
+		c, _ := plugin.NewURLClient("app", "http://127.0.0.1:1", "tok-app")
+		reg.Add(&registry.Entry{Name: "app", Mount: "/app", Client: c, Token: "tok-app", Requires: []string{"ghost.v1"}})
+		reg.SetHealth("app", true, nil)
+		sg, _ := identity.GenerateSigner()
+		rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/_kigumi/cap/ghost.v1/x", bearer("app"))
+		if rec.Code != 404 || errCode(t, rec) != "capability_not_found" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("provider down", func(t *testing.T) {
+		h, env := capSetup(t, nil)
+		env.reg.SetHealth("catalog", false, nil)
+		rec := do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+		if rec.Code != 503 || errCode(t, rec) != "provider_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("provider unreachable", func(t *testing.T) {
+		g, _ := graph.Resolve([]graph.Node{
+			{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"},
+			{Name: "app", Requires: []string{"catalog.v1"}, Mount: "/app"},
+		})
+		reg := registry.New(g)
+		dead := httptest.NewServer(http.NotFoundHandler())
+		url := dead.URL
+		dead.Close()
+		for _, n := range []string{"catalog", "app"} {
+			c, _ := plugin.NewURLClient(n, url, "tok-"+n)
+			e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+			if n == "app" {
+				e.Requires = []string{"catalog.v1"}
+			}
+			reg.Add(e)
+			reg.SetHealth(n, true, nil)
+		}
+		sg, _ := identity.GenerateSigner()
+		rec := do(New(Options{Registry: reg, Signer: sg}), "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+		if rec.Code != 502 || errCode(t, rec) != "provider_unreachable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestCapabilityBrowser(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		h, env := capSetup(t, DevUserAuth{User: "alice"})
+		rec := do(h, "GET", "/api/_cap/catalog.v1/items?q=1", map[string]string{
+			"Authorization": "Bearer secret", "X-Kigumi-Caller": "spoofed", "X-Kigumi-Identity": "forged",
+		})
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		e := decodeEcho(t, rec)
+		if e.Path != "/_kigumi/cap/catalog.v1/items" || e.Query != "q=1" {
+			t.Errorf("%+v", e)
+		}
+		if _, ok := e.Headers["X-Kigumi-Caller"]; ok {
+			t.Error("caller present")
+		}
+		if _, ok := e.Headers["Authorization"]; ok {
+			t.Error("authorization leaked")
+		}
+		if got := e.Headers["X-Forwarded-Prefix"]; len(got) != 1 || got[0] != "/catalog" {
+			t.Errorf("prefix %v", got)
+		}
+		id, err := env.signer.Verify(e.Headers["X-Kigumi-Identity"][0], time.Now())
+		if err != nil || id.Subject != "alice" {
+			t.Errorf("%v %v", id, err)
+		}
+	})
+	t.Run("anonymous", func(t *testing.T) {
+		h, _ := capSetup(t, nil)
+		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1/", nil))
+		if e.Path != "/_kigumi/cap/catalog.v1/" {
+			t.Errorf("path %q", e.Path)
+		}
+	})
+	errs := []struct {
+		name, target string
+		auth         Authenticator
+		status       int
+		code         string
+	}{
+		{"unauthenticated", "/api/_cap/catalog.v1/x", failAuth{}, 401, "unauthenticated"},
+		{"malformed", "/api/_cap/nope/x", nil, 400, "bad_capability"},
+		{"missing", "/api/_cap", nil, 400, "bad_capability"},
+		{"missing slash", "/api/_cap/", nil, 400, "bad_capability"},
+		{"unknown", "/api/_cap/ghost.v1/x", nil, 404, "capability_not_found"},
+	}
+	for _, tt := range errs {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := capSetup(t, tt.auth)
+			rec := do(h, "GET", tt.target, nil)
+			if rec.Code != tt.status || errCode(t, rec) != tt.code {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	t.Run("provider down", func(t *testing.T) {
+		h, env := capSetup(t, nil)
+		env.reg.SetStopped("catalog")
+		rec := do(h, "GET", "/api/_cap/catalog.v1/x", nil)
+		if rec.Code != 503 || errCode(t, rec) != "provider_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestCapabilityBasePath(t *testing.T) {
+	g, _ := graph.Resolve([]graph.Node{{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"}})
+	reg := registry.New(g)
+	srv := echoServer(t)
+	c, _ := plugin.NewURLClient("catalog", srv.URL+"/base", "t")
+	reg.Add(&registry.Entry{Name: "catalog", Mount: "/catalog", Client: c})
+	reg.SetHealth("catalog", true, nil)
+	sg, _ := identity.GenerateSigner()
+	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg}), "GET", "/api/_cap/catalog.v1/a", nil))
+	if e.Path != "/base/_kigumi/cap/catalog.v1/a" {
+		t.Errorf("path %q", e.Path)
+	}
+}
