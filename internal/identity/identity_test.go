@@ -282,3 +282,20 @@ func TestProfileClaims(t *testing.T) {
 		t.Errorf("empty profile claims present: %s", payload)
 	}
 }
+
+func TestVerifyForChecksAudience(t *testing.T) {
+	s, err := GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := s.Sign(Identity{Subject: "alice"}, "a", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyFor(tok, "a", t0); err != nil {
+		t.Fatalf("matching audience: %v", err)
+	}
+	if _, err := s.VerifyFor(tok, "b", t0); err == nil {
+		t.Fatal("expected error for another audience")
+	}
+}

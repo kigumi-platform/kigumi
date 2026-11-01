@@ -128,6 +128,12 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			h["X-Kigumi-Identity"] = tok
 			return h
 		}, 401, "invalid_identity"},
+		{"identity for another plugin", "/_kigumi/cap/catalog.v1/x", func(e env) map[string]string {
+			tok, _ := e.signer.Sign(identity.Identity{Subject: "alice"}, "other", time.Now())
+			h := bearer("app")
+			h["X-Kigumi-Identity"] = tok
+			return h
+		}, 401, "invalid_identity"},
 	}
 	for _, tt := range errs {
 		t.Run(tt.name, func(t *testing.T) {

@@ -79,7 +79,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 	}
 	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, unreachableCode: "provider_unreachable"}
 	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
-		id, err := s.signer.Verify(tok, time.Now())
+		id, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
 		if err != nil {
 			writeError(sw, http.StatusUnauthorized, "invalid_identity", "invalid identity")
 			return

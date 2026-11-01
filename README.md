@@ -263,7 +263,7 @@ Request rules:
   | `X-Request-Id` | Trace ID. Pass it on when you call other plugins. |
   | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. |
 
-- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received. The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`).
+- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`).
 - To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
 - Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml) and [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml).
 

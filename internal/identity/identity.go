@@ -96,18 +96,27 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 // Verify checks signature, algorithm, issuer and expiry (not audience) and
 // returns the identity, using now as the clock.
 func (s *Signer) Verify(token string, now time.Time) (Identity, error) {
+	return s.verify(token, now)
+}
+
+// VerifyFor is Verify that also requires the audience to be audience.
+func (s *Signer) VerifyFor(token, audience string, now time.Time) (Identity, error) {
+	return s.verify(token, now, jwt.WithAudience(audience))
+}
+
+func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (Identity, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {
 		if kid, ok := t.Header["kid"]; ok && kid != s.kid {
 			return nil, errors.New("unknown kid")
 		}
 		return s.pub, nil
-	},
+	}, append([]jwt.ParserOption{
 		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(issuer),
 		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(func() time.Time { return now }),
-	)
+	}, opts...)...)
 	if err != nil {
 		return Identity{}, fmt.Errorf("verify identity: %w", err)
 	}
