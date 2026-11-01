@@ -133,8 +133,8 @@ In another terminal:
 
 ```console
 $ ./bin/kigumi plugins list
-NAME   MOUNT   VERSION  STATUS
-hello  /hello  0.0.0    ready
+NAME   MOUNT   VERSION  STATUS  OPTIONAL
+hello  /hello  0.0.0    ready   -
 
 $ curl -s http://127.0.0.1:8080/_kigumi/health
 {"status":"ok"}
@@ -287,7 +287,7 @@ Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when eve
 |---|---|
 | `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s each, and after 60 s in total). Logs are JSON on stderr; plugin output is logged at `INFO` with a `plugin` attribute; a stderr line that is a JSON object with a `level` field (`debug`, `info`, `warn` or `error`) is logged at that level. |
 | `kigumi validate [-c kigumi.yml]` | Check the config. Where a managed plugin has a `plugin.yml` next to its binary, also check the manifest, the plugin's config against its schema, the dependency graph and the auth rules. Never starts a process. Exits 1 on any error. |
-| `kigumi plugins list [--addr URL] [-c file]` | Table of name, mount, version and status from a running core. |
+| `kigumi plugins list [--addr URL] [-c file]` | Table of name, mount, version, status and optional capabilities from a running core. |
 | `kigumi plugins health [--addr URL] [-c file]` | One line per plugin; exits 1 if any plugin is not `ready`. |
 | `kigumi version` | Print the version. |
 

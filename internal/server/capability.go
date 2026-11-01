@@ -67,14 +67,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityReserved(sw)
 		return
 	}
-	declared := false
-	for _, c := range slices.Concat(caller.Requires, caller.Optional) {
-		if c == capability {
-			declared = true
-			break
-		}
-	}
-	if !declared {
+	if !slices.Contains(caller.Requires, capability) && !slices.Contains(caller.Optional, capability) {
 		writeError(sw, http.StatusForbidden, "capability_not_required", "plugin "+caller.Name+" does not require "+capability)
 		return
 	}
