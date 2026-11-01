@@ -1,0 +1,173 @@
+openapi: 3.1.0
+info:
+  title: kigumi catalog.v1
+  version: 1.0.0
+  description: >
+    The software catalog: services, APIs, resources, systems, domains, and the
+    people and teams who own them. Entities use Backstage's shape. Accepted
+    apiVersions are kigumi/v1, backstage.io/v1alpha1 and backstage.io/v1beta1.
+    Read-only in v1. Refs are always returned in full form, kind:namespace/name
+    with a lowercase kind (user:default/alice). Core also calls the user lookup
+    to resolve sign-ins when auth.users is catalog.
+paths:
+  /_kigumi/cap/catalog.v1/entities:
+    get:
+      operationId: listEntities
+      summary: List entities
+      description: All filters are optional and combined with AND.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: namespace, in: query, schema: { type: string } }
+        - name: owner
+          in: query
+          description: Entity ref of the owner.
+          schema: { type: string }
+        - name: label
+          in: query
+          description: Label selector, k=v.
+          schema: { type: string, examples: [tier=1] }
+        - name: q
+          in: query
+          description: Case-insensitive match on name, title and description.
+          schema: { type: string }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: The matching page of entities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityList"
+  /_kigumi/cap/catalog.v1/entities/{kind}/{namespace}/{name}:
+    get:
+      operationId: getEntity
+      summary: Get one entity
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: kind, in: path, required: true, description: Lowercase entity kind., schema: { type: string, examples: [user] } }
+        - { name: namespace, in: path, required: true, schema: { type: string, examples: [default] } }
+        - { name: name, in: path, required: true, schema: { type: string, examples: [alice] } }
+      responses:
+        "200":
+          description: The entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Entity"
+        "404":
+          description: No such entity (error code entity_not_found).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/problems:
+    get:
+      operationId: listProblems
+      summary: List load problems
+      description: >
+        Files or entities that could not be loaded (bad YAML, missing fields,
+        duplicates, dangling refs).
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The problems.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemList"
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The caller's plugin token (core sends the provider's own token when it calls the provider).
+  schemas:
+    Entity:
+      type: object
+      required: [apiVersion, kind, metadata]
+      properties:
+        apiVersion:
+          type: string
+          enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
+        kind:
+          type: string
+          enum: [Component, API, Resource, System, Domain, Group, User]
+        metadata:
+          type: object
+          required: [name]
+          properties:
+            name: { type: string }
+            namespace: { type: string, default: default }
+            title: { type: string }
+            description: { type: string }
+            labels: { type: object, additionalProperties: { type: string } }
+            annotations: { type: object, additionalProperties: { type: string } }
+            tags: { type: array, items: { type: string } }
+        spec:
+          type: object
+          description: >
+            Kind specific. Component, API and others: type, lifecycle, owner (group ref),
+            system, dependsOn, providesApis, consumesApis. User: profile (displayName,
+            email, picture) and memberOf (group refs). Group: type, profile, parent
+            and members (user refs).
+          additionalProperties: true
+        relations:
+          type: array
+          description: Computed by the provider, in both directions.
+          items:
+            $ref: "#/components/schemas/Relation"
+    Relation:
+      type: object
+      required: [type, targetRef]
+      properties:
+        type:
+          type: string
+          description: >
+            ownedBy, ownerOf, partOf, hasPart, dependsOn, dependencyOf, providesApi,
+            apiProvidedBy, consumesApi, apiConsumedBy, memberOf, hasMember, childOf or parentOf.
+          examples: [memberOf]
+        targetRef:
+          type: string
+          description: Full entity ref of the other end.
+          examples: ["group:default/dev"]
+    EntityList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Entity"
+        total:
+          type: integer
+          description: Number of matching entities before limit and offset.
+    ProblemList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Problem"
+    Problem:
+      type: object
+      required: [source, line, message]
+      properties:
+        source: { type: string, description: File or entity that could not be loaded. }
+        line: { type: integer }
+        message: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [entity_not_found] }
+            message: { type: string }
