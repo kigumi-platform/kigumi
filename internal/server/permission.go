@@ -40,9 +40,9 @@ type PermissionChecker struct {
 }
 
 type permKey struct {
-	sub, groups string
-	guest       bool
-	plugin      string
+	sub, email, groups string // groups: sorted, length-prefixed so no two lists collide
+	guest              bool
+	plugin             string
 }
 
 type permEntry struct {
@@ -67,7 +67,11 @@ func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, p
 	out := make(map[string]bool, len(plugins))
 	groups := slices.Clone(id.Groups)
 	slices.Sort(groups)
-	base := permKey{sub: id.Subject, groups: strings.Join(groups, "\n"), guest: id.Guest}
+	var gk strings.Builder
+	for _, g := range groups {
+		fmt.Fprintf(&gk, "%d:%s", len(g), g)
+	}
+	base := permKey{sub: id.Subject, email: id.Email, groups: gk.String(), guest: id.Guest}
 	now := c.now()
 
 	var missing []string

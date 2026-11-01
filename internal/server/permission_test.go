@@ -289,6 +289,15 @@ func TestPermissionCache(t *testing.T) {
 			t.Errorf("calls after expiry = %d, want 2", n)
 		}
 	})
+	t.Run("distinct group lists and emails do not share entries", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a\nb"}}, "app")
+		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a", "b"}}, "app")
+		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a", "b"}, Email: "x@example.com"}, "app")
+		if n := e.fake.calls.Load(); n != 3 {
+			t.Errorf("calls = %d, want 3", n)
+		}
+	})
 	t.Run("only missing plugins are asked", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{}, false, nil)
 		ask(t, e, alice, "app")

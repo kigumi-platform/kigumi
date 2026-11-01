@@ -188,6 +188,10 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if r.Header.Get("X-Kigumi-Identity") == "" {
+		http.Error(w, `{"error":{"code":"identity_required","message":"identity required"}}`, http.StatusBadRequest)
+		return
+	}
 	var in struct {
 		Checks []struct {
 			Permission string `json:"permission"`
