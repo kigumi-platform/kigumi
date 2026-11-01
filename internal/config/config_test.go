@@ -91,12 +91,19 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestServerFlags(t *testing.T) {
-	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  insecure: true\n  devUser: bob\n"+okPlugin), "/d", env(nil))
+	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  insecure: true\n"+okPlugin), "/d", env(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Server.Insecure || cfg.Server.DevUser != "bob" {
+	if !cfg.Server.Insecure {
 		t.Errorf("got %+v", cfg.Server)
+	}
+}
+
+func TestDevUserRejected(t *testing.T) {
+	_, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  devUser: bob\n"+okPlugin), "/d", env(nil))
+	if err == nil || !strings.Contains(err.Error(), "server.devUser: unknown key") {
+		t.Fatalf("got %v", err)
 	}
 }
 

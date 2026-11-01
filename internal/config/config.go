@@ -28,7 +28,6 @@ type Server struct {
 	Listen   string `yaml:"listen"`  // default ":8080"
 	BaseURL  string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
 	Insecure bool   `yaml:"insecure"`
-	DevUser  string `yaml:"devUser"` // if set, every request is authenticated as this user
 }
 
 // PluginRef is one entry of the plugins list.
@@ -46,7 +45,7 @@ type PluginRef struct {
 
 var (
 	rootKeys   = []string{"apiVersion", "server", "plugins"}
-	serverKeys = []string{"listen", "baseUrl", "insecure", "devUser"}
+	serverKeys = []string{"listen", "baseUrl", "insecure"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
