@@ -134,6 +134,7 @@ func TestValidate(t *testing.T) {
 		{"empty version", func(m *Manifest) { m.Version = "" }, "version: is required"},
 		{"bad provides", func(m *Manifest) { m.Provides = []string{"catalog"} }, "provides[0]: must match"},
 		{"bad requires", func(m *Manifest) { m.Requires = []string{"ok.v1", "X.v1"} }, "requires[1]: must match"},
+		{"duplicate provides", func(m *Manifest) { m.Provides = []string{"a.v1", "b.v1", "a.v1"} }, `provides[2]: duplicate capability "a.v1"`},
 		{"provides and requires", func(m *Manifest) {
 			m.Provides = []string{"a.v1"}
 			m.Requires = []string{"a.v1"}

@@ -100,6 +100,9 @@ func (m *Manifest) Validate() error {
 		if !naming.Capability.MatchString(c) {
 			add("provides[%d]: must match %s", i, naming.Capability)
 		}
+		if provided[c] {
+			add("provides[%d]: duplicate capability %q", i, c)
+		}
 		provided[c] = true
 	}
 	for i, c := range m.Requires {

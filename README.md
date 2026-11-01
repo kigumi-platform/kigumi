@@ -187,7 +187,7 @@ plugins:                         # at least one
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
 | `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
-| `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api` or `/_kigumi`. Mounts must be unique. |
+| `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api`, `/_kigumi` or `/_cap` (a mount under `/_cap` would put the plugin's API on `/api/_cap/*`, which is the browser capability route). Mounts must be unique. |
 | `plugins[].requires` | none | Extra capabilities, added to the manifest's. Each must look like `name.v1`. |
 | `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |

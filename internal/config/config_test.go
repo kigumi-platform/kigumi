@@ -242,6 +242,7 @@ func TestValidation(t *testing.T) {
 		{"mount trailing", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x/\n", []string{"plugins[0].mount:"}},
 		{"mount reserved api", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /api\n", []string{"plugins[0].mount:", "reserved"}},
 		{"mount under reserved", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /_kigumi/x\n", []string{"plugins[0].mount:", "reserved"}},
+		{"mount under cap route", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /_cap\n", []string{"plugins[0].mount:", "reserved"}},
 		{"mount unique", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x\n  - name: b\n    run: ./b\n    mount: /x\n", []string{"line 8: plugins[1].mount:"}},
 		{"requires regex", hdr + "plugins:\n  - name: a\n    run: ./a\n    requires: [catalog]\n", []string{"plugins[0].requires[0]:"}},
 		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},

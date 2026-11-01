@@ -63,6 +63,9 @@ func TestCheckMount(t *testing.T) {
 		{"/api/x", "must not be on or under reserved prefix /api"},
 		{"/_kigumi", "must not be on or under reserved prefix /_kigumi"},
 		{"/_kigumi/x", "must not be on or under reserved prefix /_kigumi"},
+		{"/_cap", "must not be on or under reserved prefix /_cap"},
+		{"/_cap/x", "must not be on or under reserved prefix /_cap"},
+		{"/_capx", ""},
 	}
 	for _, tt := range tests {
 		if got := CheckMount(tt.in); got != tt.wantMsg {

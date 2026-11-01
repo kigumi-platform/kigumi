@@ -13,7 +13,9 @@ var (
 	// Capability matches valid capability identifiers such as catalog.v1.
 	Capability = regexp.MustCompile(`^[a-z][a-z0-9-]*\.v[0-9]+$`)
 
-	reservedPrefixes = []string{"/api", "/_kigumi"}
+	// /_cap is reserved because /api/_cap/* is the browser capability route, so
+	// the API path of a plugin mounted there would be unreachable.
+	reservedPrefixes = []string{"/api", "/_kigumi", "/_cap"}
 )
 
 // ReservedPluginName is the caller name core uses for its own capability calls,
