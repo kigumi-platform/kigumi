@@ -1,7 +1,7 @@
 .PHONY: build test vet
 
 build:
-	go build -o bin/kigumi ./cmd/kigumi
+	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
 
 test:
 	go test ./...
