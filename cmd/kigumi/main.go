@@ -102,20 +102,26 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if err := c.Start(ctx); err != nil {
-		fmt.Fprintln(stderr, "error:", err)
-		return 1
-	}
+	// Listen before Start so a busy port fails fast and plugins can reach
+	// core while they are configured; the handler answers 503 until ready.
 	ln, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
-		c.Shutdown(context.Background())
 		return 1
 	}
 	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())
+
+	if err := c.Start(ctx); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		sctx, cancel := context.WithTimeout(context.Background(), httpGrace)
+		defer cancel()
+		srv.Shutdown(sctx)
+		return 1
+	}
+	logger.Info("ready")
 
 	code := 0
 	select {

@@ -43,6 +43,7 @@ type Core struct {
 	extraEnv        map[string]map[string]string // per-plugin env added to managed processes; set by tests
 
 	handler atomic.Pointer[http.Handler]
+	ready   atomic.Bool // boot finished; /_kigumi/health answers 503 until then
 
 	mu          sync.Mutex
 	started     bool
@@ -76,10 +77,12 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 	}, nil
 }
 
-// Handler returns the core HTTP handler. It answers 503 until Start succeeds.
+// Handler returns the core HTTP handler. It answers 503 until Start has built
+// the registry, and from then on serves capability calls to providers that are
+// already registered; /_kigumi/health stays 503 until Start succeeds.
 func (c *Core) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h := c.handler.Load(); h != nil {
+		if h := c.handler.Load(); h != nil && (c.ready.Load() || r.URL.Path != "/_kigumi/health") {
 			(*h).ServeHTTP(w, r)
 			return
 		}
@@ -187,6 +190,15 @@ func (c *Core) boot(ctx context.Context) error {
 	c.order, c.reg = g.Order, reg
 	c.mu.Unlock()
 
+	// Serve from here on: a requirer may call its provider (registered
+	// earlier, in graph order) while it is being configured.
+	auth := server.PluginAuth{Registry: reg}
+	if c.cfg.Auth.Users == "catalog" {
+		auth.Catalog = server.NewCatalogResolver(reg)
+	}
+	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
+	c.handler.Store(&h)
+
 	// Step 7: configure in graph order.
 	for _, name := range g.Order {
 		b := byName[name]
@@ -201,6 +213,9 @@ func (c *Core) boot(ctx context.Context) error {
 			}
 			p.SetEnv("KIGUMI_CONFIG", string(raw))
 		}
+		// Registered before the push so the plugin can call its providers with
+		// its token while it becomes healthy; it stays "starting" until then.
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Config: resolved, Token: b.token})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}
@@ -210,7 +225,6 @@ func (c *Core) boot(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("plugin %s: not healthy: %w", name, err)
 		}
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Config: resolved, Token: b.token})
 		reg.SetHealth(name, true, nil)
 	}
 
@@ -225,12 +239,7 @@ func (c *Core) boot(ctx context.Context) error {
 		reg.Monitor(mon, c.monitorInterval, func(name string) { c.repush(mon, reg, name) })
 	}()
 
-	auth := server.PluginAuth{Registry: reg}
-	if c.cfg.Auth.Users == "catalog" {
-		auth.Catalog = server.NewCatalogResolver(reg)
-	}
-	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
-	c.handler.Store(&h)
+	c.ready.Store(true)
 	return nil
 }
 

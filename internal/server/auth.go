@@ -36,7 +36,8 @@ type AnonymousAuth struct{}
 func (AnonymousAuth) Authenticate(*http.Request) (*identity.Identity, error) { return nil, nil }
 
 // PluginAuth asks the plugin providing auth.v1 who the caller is. Without a
-// provider every request is anonymous.
+// provider in the graph every request is anonymous; a provider that is not
+// registered yet (core is still starting) fails closed.
 type PluginAuth struct {
 	Registry *registry.Registry
 	// Catalog, when set, replaces the groups and profile the provider returned
@@ -56,6 +57,9 @@ func (a PluginAuth) timeoutOrDefault() time.Duration {
 func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 	p, ok := a.Registry.Provider(authCapability)
 	if !ok {
+		if a.Registry.HasProvider(authCapability) {
+			return nil, fmt.Errorf("%w: auth provider is not registered yet", ErrAuthUnavailable)
+		}
 		return nil, nil
 	}
 	switch a.Registry.Status(p.Name) {

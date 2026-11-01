@@ -62,6 +62,31 @@ func TestPluginAuth(t *testing.T) {
 		}
 	})
 
+	t.Run("provider in graph but not registered fails closed", func(t *testing.T) {
+		g, err := graph.Resolve([]graph.Node{
+			{Name: "app", Mount: "/app"},
+			{Name: "idp", Provides: []string{"auth.v1"}, Mount: "/auth"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := registry.New(g)
+		c, _ := plugin.NewURLClient("app", echoServer(t).URL, "tok-app")
+		reg.Add(&registry.Entry{Name: "app", Mount: "/app", Client: c, Token: "tok-app"})
+		reg.SetHealth("app", true, nil)
+		signer, _ := identity.GenerateSigner()
+
+		id, err := PluginAuth{Registry: reg}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
+		if id != nil || !errors.Is(err, ErrAuthUnavailable) {
+			t.Fatalf("%v %v", id, err)
+		}
+		h := New(Options{Registry: reg, Signer: signer, Auth: PluginAuth{Registry: reg}, GuestAccess: true})
+		rec := do(h, "GET", "/api/app/x", nil)
+		if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+
 	tests := []struct {
 		name    string
 		handler http.HandlerFunc

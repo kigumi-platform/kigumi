@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -317,5 +318,27 @@ func TestServeBootError(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "no auth plugin configured") {
 		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
+func TestServeListenErrorBeforeBoot(t *testing.T) {
+	var manifestHits atomic.Int32
+	ext := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		manifestHits.Add(1)
+		fmt.Fprint(w, mf("p", ""))
+	}))
+	defer ext.Close()
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: t\n", busy.Addr(), ext.URL), nil)
+	var stderr bytes.Buffer
+	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
+		t.Errorf("code = %d, want 1", code)
+	}
+	if manifestHits.Load() != 0 {
+		t.Errorf("plugin was contacted %d times before the listen error", manifestHits.Load())
 	}
 }

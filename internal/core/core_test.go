@@ -51,6 +51,8 @@ type fakePlugin struct {
 	manifest string
 	healthy  atomic.Bool
 	pushes   atomic.Int32
+	capCalls atomic.Int32 // requests received under /_kigumi/cap/
+	check    func() bool  // when set, health is 200 only if it returns true
 }
 
 func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
@@ -63,11 +65,14 @@ func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
 		}
 	}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/_kigumi/cap/") {
+			f.capCalls.Add(1)
+		}
 		switch r.URL.Path {
 		case "/_kigumi/manifest":
 			fmt.Fprint(w, f.manifest)
 		case "/_kigumi/health":
-			if !f.healthy.Load() {
+			if !f.healthy.Load() || (f.check != nil && !f.check()) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}
 		case "/_kigumi/config":
@@ -342,5 +347,52 @@ func TestBootErrorStopsStartedProcesses(t *testing.T) {
 	}
 	if _, err := os.Stat(c.runtimeDir); !os.IsNotExist(err) {
 		t.Errorf("runtime dir not removed after failed boot: %v", err)
+	}
+}
+
+func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
+	var coreURL atomic.Value
+	var healthDuringBoot atomic.Int32
+	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), nil)
+	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), nil)
+	// The consumer is healthy only once the provider answered a capability
+	// call made through core, which must already be listening.
+	consumer.check = func() bool {
+		base, _ := coreURL.Load().(string)
+		if resp, err := http.Get(base + "/_kigumi/health"); err == nil {
+			healthDuringBoot.Store(int32(resp.StatusCode))
+			resp.Body.Close()
+		}
+		req, _ := http.NewRequest("GET", base+"/_kigumi/cap/cap-a.v1/ping", nil)
+		req.Header.Set("Authorization", "Bearer tok-consumer")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n", consumer.URL, provider.URL))
+	c := newCore(t, cfg)
+	srv := httptest.NewServer(c.Handler())
+	t.Cleanup(srv.Close)
+	coreURL.Store(srv.URL)
+
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.capCalls.Load() == 0 {
+		t.Error("provider never received the capability call")
+	}
+	if got := healthDuringBoot.Load(); got != http.StatusServiceUnavailable {
+		t.Errorf("/_kigumi/health during boot = %d, want 503", got)
+	}
+	resp, err := http.Get(srv.URL + "/_kigumi/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("/_kigumi/health after boot = %d, want 200", resp.StatusCode)
 	}
 }

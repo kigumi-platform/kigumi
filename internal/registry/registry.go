@@ -121,6 +121,13 @@ func (r *Registry) Provider(capability string) (*Entry, bool) {
 	return e, ok
 }
 
+// HasProvider reports whether the graph names a provider of capability,
+// whether or not it has been added yet.
+func (r *Registry) HasProvider(capability string) bool {
+	_, ok := r.g.Providers[capability]
+	return ok
+}
+
 // ByToken returns the entry whose token equals token, comparing in constant
 // time. An empty token never matches.
 func (r *Registry) ByToken(token string) (*Entry, bool) {
