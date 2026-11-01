@@ -122,7 +122,12 @@ func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
 // GetJSON GETs path and decodes the 2xx JSON response into out. A non-2xx
 // answer is returned as an error wrapping *StatusError.
 func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
-	resp, err := c.do(ctx, http.MethodGet, path, nil)
+	return c.GetJSONAs(ctx, "", path, out)
+}
+
+// GetJSONAs is GetJSON that sends caller as X-Kigumi-Caller when non-empty.
+func (c *Client) GetJSONAs(ctx context.Context, caller, path string, out any) error {
+	resp, err := c.doAs(ctx, caller, http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}
@@ -141,6 +146,10 @@ type StatusError struct {
 func (e *StatusError) Error() string { return e.msg }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+	return c.doAs(ctx, "", method, path, body)
+}
+
+func (c *Client) doAs(ctx context.Context, caller, method, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
 	var rd io.Reader
@@ -156,6 +165,9 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]by
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if caller != "" {
+		req.Header.Set("X-Kigumi-Caller", caller)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

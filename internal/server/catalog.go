@@ -19,6 +19,7 @@ const (
 	catalogCapability = "catalog.v1"
 	catalogUserPath   = "/_kigumi/cap/catalog.v1/entities/user/"
 	catalogCacheTTL   = 30 * time.Second
+	coreCaller        = "kigumi" // X-Kigumi-Caller on calls core makes on its own behalf
 )
 
 // CatalogResolver looks up the User entity of a signed-in user through the
@@ -93,7 +94,7 @@ func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*ident
 		} `json:"relations"`
 	}
 	path := catalogUserPath + user.Namespace + "/" + user.Name
-	if err := p.Client.GetJSON(ctx, path, &entity); err != nil {
+	if err := p.Client.GetJSONAs(ctx, coreCaller, path, &entity); err != nil {
 		var se *plugin.StatusError
 		if errors.As(err, &se) && se.Code == http.StatusNotFound {
 			return nil, nil

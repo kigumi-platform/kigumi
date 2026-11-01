@@ -259,11 +259,11 @@ Request rules:
   | Header | Meaning |
   |---|---|
   | `X-Forwarded-Prefix` | The plugin's mount. Build all links from it. |
-  | `X-Kigumi-Identity` | Signed JWT (EdDSA, valid 5 minutes, audience = plugin name). Claims: `sub` (`user:default/alice`), `groups` (`group:default/dev`), `guest`, `name`, `email`. Omitted only on the auth provider's own mount when nobody is logged in. Verify it with the key at `GET /_kigumi/jwks`. |
+  | `X-Kigumi-Identity` | Signed JWT (EdDSA, valid 5 minutes, audience = plugin name). Claims: `sub` (`user:default/alice`), `groups` (`group:default/dev`), `guest`, `name`, `email`. Omitted on the auth provider's own mount when nobody is logged in, and on a capability call whose caller forwarded none (see below). Verify it with the key at `GET /_kigumi/jwks`. |
   | `X-Request-Id` | Trace ID. Pass it on when you call other plugins. |
-  | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. |
+  | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. Core's own calls (catalog user lookups) use `kigumi`. |
 
-- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`).
+- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`). A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
 - To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
 - Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml) and [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml).
 

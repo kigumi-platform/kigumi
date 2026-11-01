@@ -75,7 +75,7 @@ func userCatalog(body string, status int, hits *atomic.Int32) http.HandlerFunc {
 		if hits != nil {
 			hits.Add(1)
 		}
-		if r.URL.Path != catPath || r.Header.Get("Authorization") != "Bearer tok-cat" || r.Method != "GET" {
+		if r.URL.Path != catPath || r.Header.Get("Authorization") != "Bearer tok-cat" || r.Header.Get("X-Kigumi-Caller") != "kigumi" || r.Method != "GET" {
 			w.WriteHeader(418)
 			return
 		}
@@ -93,6 +93,27 @@ func catalogAuth(reg *registry.Registry) (PluginAuth, *CatalogResolver) {
 
 func authenticate(a PluginAuth) (*identity.Identity, error) {
 	return a.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
+}
+
+func TestCatalogLookupIsMadeAsCore(t *testing.T) {
+	var caller, identityHdr atomic.Value
+	cat := func(w http.ResponseWriter, r *http.Request) {
+		caller.Store(r.Header.Get("X-Kigumi-Caller"))
+		identityHdr.Store(r.Header.Get("X-Kigumi-Identity"))
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(entityNotFound))
+	}
+	reg, _ := catalogSetup(t, reply(`{"identity":{"sub":"alice"}}`, 200), cat)
+	a, _ := catalogAuth(reg)
+	if _, err := authenticate(a); err != nil {
+		t.Fatal(err)
+	}
+	if got := caller.Load(); got != "kigumi" {
+		t.Errorf("X-Kigumi-Caller = %v, want kigumi", got)
+	}
+	if got := identityHdr.Load(); got != "" {
+		t.Errorf("X-Kigumi-Identity = %v, want none", got)
+	}
 }
 
 func TestCatalogSignIn(t *testing.T) {
