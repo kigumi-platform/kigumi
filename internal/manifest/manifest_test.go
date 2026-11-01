@@ -130,6 +130,7 @@ func TestValidate(t *testing.T) {
 		{"bad apiVersion", func(m *Manifest) { m.APIVersion = "kigumi/v2" }, `apiVersion: must be "kigumi/v1"`},
 		{"empty name", func(m *Manifest) { m.Name = "" }, "name: must match"},
 		{"bad name", func(m *Manifest) { m.Name = "Bad_Name" }, "name: must match"},
+		{"reserved name", func(m *Manifest) { m.Name = "kigumi" }, `name: "kigumi" is reserved`},
 		{"empty version", func(m *Manifest) { m.Version = "" }, "version: is required"},
 		{"bad provides", func(m *Manifest) { m.Provides = []string{"catalog"} }, "provides[0]: must match"},
 		{"bad requires", func(m *Manifest) { m.Requires = []string{"ok.v1", "X.v1"} }, "requires[1]: must match"},

@@ -208,6 +208,7 @@ func TestValidation(t *testing.T) {
 		{"plugins absent", hdr, []string{"plugins:"}},
 		{"name required", hdr + "plugins:\n  - run: ./a\n", []string{"line 3: plugins[0].name:"}},
 		{"name regex", hdr + "plugins:\n  - name: Bad_Name\n    run: ./a\n", []string{"plugins[0].name:"}},
+		{"name reserved", hdr + "plugins:\n  - name: kigumi\n    run: ./a\n", []string{`line 3: plugins[0].name: "kigumi" is reserved`}},
 		{"name unique", hdr + "plugins:\n  - name: a\n    run: ./a\n  - name: a\n    run: ./b\n", []string{"line 5: plugins[1].name: duplicate"}},
 		{"neither run nor url", hdr + "plugins:\n  - name: a\n", []string{"plugins[0]:", "run"}},
 		{"both run and url", hdr + "plugins:\n  - name: a\n    run: ./a\n    url: http://x\n", []string{"plugins[0]:", "run"}},

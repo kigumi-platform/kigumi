@@ -88,6 +88,8 @@ func (m *Manifest) Validate() error {
 	}
 	if !naming.PluginName.MatchString(m.Name) {
 		add("name: must match %s", naming.PluginName)
+	} else if m.Name == naming.ReservedPluginName {
+		add("name: %q is reserved for core", m.Name)
 	}
 	if m.Version == "" {
 		add("version: is required")

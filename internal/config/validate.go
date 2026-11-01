@@ -57,6 +57,8 @@ func (c *Config) validate() Errors {
 			add(field("name"), p.Line, "name is required")
 		case !naming.PluginName.MatchString(p.Name):
 			add(field("name"), p.Line, "must match %s", naming.PluginName)
+		case p.Name == naming.ReservedPluginName:
+			add(field("name"), p.Line, "%q is reserved for core", p.Name)
 		case names[p.Name]:
 			add(field("name"), p.Line, "duplicate plugin name %q", p.Name)
 		}

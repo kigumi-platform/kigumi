@@ -16,6 +16,10 @@ var (
 	reservedPrefixes = []string{"/api", "/_kigumi"}
 )
 
+// ReservedPluginName is the caller name core uses for its own capability calls,
+// so no plugin may take it.
+const ReservedPluginName = "kigumi"
+
 // CheckMount returns "" if m is a valid plugin mount path, else the problem.
 func CheckMount(m string) string {
 	switch {
