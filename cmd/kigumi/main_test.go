@@ -118,7 +118,7 @@ func TestValidate(t *testing.T) {
 		{"manifest unavailable skips graph", "auth:\n  guest: false\n" + plugins,
 			map[string]string{"a": mf("a", ""), "b": ""},
 			0, []string{"note: graph not checked, manifest unavailable for: b", "ok"}, nil},
-		{"external plugin unavailable", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n  - name: ext\n    url: http://ext:1\n",
+		{"external plugin unavailable", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n  - name: ext\n    url: http://ext:1\n    token: t\n",
 			map[string]string{"a": mf("a", "requires: [nothing.v1]\n")},
 			0, []string{"note: graph not checked, manifest unavailable for: ext", "ok"}, nil},
 	}
@@ -272,7 +272,7 @@ func TestServe(t *testing.T) {
 	}
 	listen := ln.Addr().String()
 	ln.Close()
-	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", listen, ext.URL), nil)
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: t\n", listen, ext.URL), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -310,7 +310,7 @@ func TestServeBootError(t *testing.T) {
 		fmt.Fprint(w, mf("p", ""))
 	}))
 	defer ext.Close()
-	path := writeProject(t, "plugins:\n  - name: p\n    url: "+ext.URL+"\n", nil)
+	path := writeProject(t, "plugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\n", nil)
 	var stderr bytes.Buffer
 	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)

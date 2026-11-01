@@ -70,6 +70,9 @@ func (c *Config) validate() Errors {
 				add(field("url"), p.Line, "must be a valid http or https URL")
 			}
 		}
+		if p.URL != "" && p.Token == "" {
+			add(field("token"), p.Line, "token is required for external plugins")
+		}
 		if p.Token != "" && p.URL == "" {
 			add(field("token"), p.Line, "token is only allowed with url")
 		}

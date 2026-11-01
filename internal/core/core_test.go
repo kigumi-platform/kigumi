@@ -104,7 +104,7 @@ func TestBootConfiguresInDependencyOrder(t *testing.T) {
 	log := &configLog{}
 	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), log)
 	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), log)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n  - name: provider\n    url: %s\n", consumer.URL, provider.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok\n  - name: provider\n    url: %s\n    token: tok\n", consumer.URL, provider.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestBootErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, tc.manifest, nil)
-			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  %s\nplugins:\n  - name: p\n    url: %s\n%s", tc.auth, f.URL, tc.cfgExtra))
+			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  %s\nplugins:\n  - name: p\n    url: %s\n    token: tok\n%s", tc.auth, f.URL, tc.cfgExtra))
 			err := newCore(t, cfg).Start(context.Background())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Start error = %v, want to contain %q", err, tc.want)
@@ -159,7 +159,7 @@ func TestBootErrors(t *testing.T) {
 
 func TestExternalLocalFSAllowedWithSharedFS(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    sharedFs: true\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    sharedFs: true\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestExternalLocalFSAllowedWithSharedFS(t *testing.T) {
 
 func TestAuthProviderSatisfiesGuard(t *testing.T) {
 	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestBootTimeouts(t *testing.T) {
 	t.Run("manifest unavailable", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", srv.URL))
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", srv.URL))
 		c := newCore(t, cfg)
 		c.startupTimeout = 200 * time.Millisecond
 		err := c.Start(context.Background())
@@ -197,7 +197,7 @@ func TestBootTimeouts(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", srv.URL))
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", srv.URL))
 		c := newCore(t, cfg)
 		c.startupTimeout = 200 * time.Millisecond
 		err := c.Start(context.Background())
@@ -209,7 +209,7 @@ func TestBootTimeouts(t *testing.T) {
 
 func TestStartTwice(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestStartTwice(t *testing.T) {
 
 func TestMonitorRepushesConfigAfterRecovery(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)

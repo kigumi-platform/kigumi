@@ -213,6 +213,7 @@ func TestValidation(t *testing.T) {
 		{"both run and url", hdr + "plugins:\n  - name: a\n    run: ./a\n    url: http://x\n", []string{"plugins[0]:", "run"}},
 		{"url scheme", hdr + "plugins:\n  - name: a\n    url: ftp://x\n", []string{"plugins[0].url:"}},
 		{"url unparsable", hdr + "plugins:\n  - name: a\n    url: \"://x\"\n", []string{"plugins[0].url:"}},
+		{"url without token", hdr + "plugins:\n  - name: a\n    url: http://x\n", []string{"line 3: plugins[0].token: token is required for external plugins"}},
 		{"token with run", hdr + "plugins:\n  - name: a\n    run: ./a\n    token: t\n", []string{"plugins[0].token:"}},
 		{"mount no slash", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: x\n", []string{"plugins[0].mount:"}},
 		{"mount root", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /\n", []string{"plugins[0].mount:"}},

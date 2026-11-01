@@ -168,7 +168,7 @@ plugins:                         # at least one
   - name: catalog-fs             # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
     run: ./plugins/catalog-fs    # managed: path to the executable. Exactly one of run / url
     # url: http://catalog:8080   # external: http(s) URL
-    # token: ${CATALOG_TOKEN}    # external only: bearer token core sends to the plugin
+    # token: ${CATALOG_TOKEN}    # external only, required with url: bearer token core sends to the plugin
     mount: /catalog              # optional, default from the manifest, else "/<name>"
     requires: [catalog.v1]       # optional, added to the manifest's requires
     sharedFs: false              # external only: allow a plugin whose manifest says runtime.localFs
@@ -186,7 +186,7 @@ plugins:                         # at least one
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
-| `plugins[].token` | none | Only with `url`. Managed plugins get a random token per run. |
+| `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
 | `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api` or `/_kigumi`. Mounts must be unique. |
 | `plugins[].requires` | none | Extra capabilities, added to the manifest's. Each must look like `name.v1`. |
 | `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
