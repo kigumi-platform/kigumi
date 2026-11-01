@@ -368,3 +368,23 @@ func TestGetJSON(t *testing.T) {
 		t.Errorf("bad json: %v", err)
 	}
 }
+
+func TestEchoCatalogUsers(t *testing.T) {
+	sock := startEcho(t, "cat", "s3cret", `ECHO_CATALOG_USERS={"default/alice":{"kind":"User","metadata":{"name":"alice"}}}`)
+	c := NewUnixClient("cat", sock, "s3cret")
+	ctx := context.Background()
+	const base = "/_kigumi/cap/catalog.v1/entities/user/"
+
+	var out map[string]any
+	if err := c.GetJSON(ctx, base+"default/alice", &out); err != nil || out["kind"] != "User" {
+		t.Fatalf("known user: %v %v", out, err)
+	}
+	var se *StatusError
+	err := c.GetJSON(ctx, base+"default/bob", &out)
+	if !errors.As(err, &se) || se.Code != 404 || !strings.Contains(err.Error(), `"code":"entity_not_found"`) {
+		t.Errorf("unknown user: %v", err)
+	}
+	if err := NewUnixClient("cat", sock, "wrong").GetJSON(ctx, base+"default/alice", &out); !errors.As(err, &se) || se.Code != 401 {
+		t.Errorf("bad token: %v", err)
+	}
+}

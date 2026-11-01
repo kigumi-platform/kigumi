@@ -15,13 +15,17 @@ import (
 	"syscall"
 )
 
-const authPath = "/_kigumi/cap/auth.v1/authenticate"
+const (
+	authPath        = "/_kigumi/cap/auth.v1/authenticate"
+	catalogUserPath = "/_kigumi/cap/catalog.v1/entities/user/"
+)
 
 type server struct {
 	name, token, manifest string
 	failHealth            bool
 	authSub               string
 	authGroups            []string
+	catalogUsers          map[string]json.RawMessage // "namespace/name" -> User entity; nil disables the lookup
 
 	mu         sync.Mutex
 	config     any
@@ -47,6 +51,11 @@ func run() error {
 	}
 	if g := os.Getenv("ECHO_AUTH_GROUPS"); g != "" {
 		s.authGroups = strings.Split(g, ",")
+	}
+	if raw := os.Getenv("ECHO_CATALOG_USERS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &s.catalogUsers); err != nil {
+			return fmt.Errorf("parse ECHO_CATALOG_USERS: %w", err)
+		}
 	}
 	if s.manifest == "" {
 		s.manifest = fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.0.0\n", s.name)
@@ -88,6 +97,10 @@ func (s *server) authorized(r *http.Request) bool {
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if ref, ok := strings.CutPrefix(r.URL.Path, catalogUserPath); ok && s.catalogUsers != nil {
+		s.catalogUser(w, r, ref)
+		return
+	}
 	switch r.URL.Path {
 	case "/_kigumi/test/exit":
 		os.Exit(1)
@@ -142,6 +155,22 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.catchAll(w, r)
 	}
+}
+
+// catalogUser answers a catalog.v1 user lookup from the configured entities.
+func (s *server) catalogUser(w http.ResponseWriter, r *http.Request, ref string) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	entity, ok := s.catalogUsers[ref]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":{"code":"entity_not_found","message":"not found"}}`)
+		return
+	}
+	w.Write(entity)
 }
 
 func (s *server) catchAll(w http.ResponseWriter, r *http.Request) {
