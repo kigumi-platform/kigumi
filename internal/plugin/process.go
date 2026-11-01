@@ -162,6 +162,14 @@ func (p *Process) Stop(ctx context.Context) error {
 	}
 }
 
+// inheritedEnv names the variables of core's environment a managed plugin
+// receives; LC_* is allowed as a prefix. Everything else stays with core, so
+// a plugin only sees the secrets configured for it.
+var inheritedEnv = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "LANG": true, "TZ": true,
+	"TMPDIR": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+}
+
 func (p *Process) environ() []string {
 	managed := map[string]string{
 		"KIGUMI_PLUGIN_NAME": p.opts.Name,
@@ -184,7 +192,7 @@ func (p *Process) environ() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if _, ok := override[k]; !ok {
+		if _, ok := override[k]; !ok && (inheritedEnv[k] || strings.HasPrefix(k, "LC_")) {
 			env = append(env, kv)
 		}
 	}

@@ -187,5 +187,6 @@ func (s *server) catchAll(w http.ResponseWriter, r *http.Request) {
 		"config":          cfg,
 		"lastAuthRequest": last,
 		"dataDir":         os.Getenv("KIGUMI_DATA_DIR"),
+		"env":             os.Environ(),
 	})
 }

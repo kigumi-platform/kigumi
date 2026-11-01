@@ -240,7 +240,7 @@ configSchema:               # JSON Schema for the plugin's `config:` section
 
 A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides` and `requires` must not overlap, and capability names look like `catalog.v1`.
 
-Environment for managed plugins (core also passes its own environment through):
+Environment for managed plugins. Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) plus the variables below; secrets go through `${VAR}` in that plugin's config.
 
 | Variable | Value |
 |---|---|

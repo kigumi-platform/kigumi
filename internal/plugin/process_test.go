@@ -107,6 +107,28 @@ func TestProcessEnvironment(t *testing.T) {
 	}
 }
 
+func TestProcessEnvironmentIsAllowlisted(t *testing.T) {
+	t.Setenv("SECRET_X", "hunter2")
+	t.Setenv("LC_ALL", "C")
+	p, c, _ := newEchoProcess(t, nil)
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	waitHealthy(t, c)
+	env := map[string]string{}
+	list, _ := echoBody(t, c)["env"].([]any)
+	for _, kv := range list {
+		k, v, _ := strings.Cut(kv.(string), "=")
+		env[k] = v
+	}
+	if _, ok := env["SECRET_X"]; ok {
+		t.Fatal("SECRET_X leaked into the plugin environment")
+	}
+	if env["PATH"] == "" || env["LC_ALL"] != "C" || env["KIGUMI_TOKEN"] != "tok" {
+		t.Fatalf("allowlisted variables missing: PATH=%q LC_ALL=%q KIGUMI_TOKEN=%q", env["PATH"], env["LC_ALL"], env["KIGUMI_TOKEN"])
+	}
+}
+
 func TestProcessSetEnvAppliesOnRestartAndWins(t *testing.T) {
 	p, c, _ := newEchoProcess(t, func(o *ProcessOptions) {
 		o.Env = map[string]string{"KIGUMI_CONFIG": `{"x":"opt"}`}
