@@ -3,8 +3,11 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -215,6 +218,123 @@ func TestProcessStopPreventsRestart(t *testing.T) {
 	time.Sleep(400 * time.Millisecond) // longer than the backoff: prove no respawn
 	if p.Running() || p.Restarts() != 0 {
 		t.Fatalf("respawned after Stop: running=%v restarts=%d", p.Running(), p.Restarts())
+	}
+}
+
+// writeScript writes an executable shell script and returns its path.
+func writeScript(t *testing.T, dir, body string) string {
+	t.Helper()
+	script := filepath.Join(dir, "plugin.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// detachedGrandchild returns script text that starts a long-lived grandchild
+// in its own session, holding the plugin's stdout and stderr and out of reach
+// of the process-group kill, and records its pid in pidFile for cleanup.
+func detachedGrandchild(t *testing.T, pidFile string) string {
+	t.Helper()
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid not available")
+	}
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	return "setsid sleep 30 &\necho $! > " + pidFile + "\n"
+}
+
+func TestProcessGrandchildHoldingPipesDoesNotDelayRestart(t *testing.T) {
+	dir := t.TempDir()
+	script := writeScript(t, dir, detachedGrandchild(t, filepath.Join(dir, "pid"))+"echo started\nexit 1\n")
+	logger, _ := newBufLogger()
+	p := NewProcess(ProcessOptions{
+		Name: "gc", Path: script, SocketPath: filepath.Join(dir, "s.sock"), Logger: logger,
+		BackoffMin: 10 * time.Millisecond, BackoffMax: 10 * time.Millisecond,
+	})
+	t.Cleanup(func() { p.Stop(context.Background()) })
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// The grandchild lives for 30s; without WaitDelay the first exit would
+	// not even be noticed until then.
+	eventually(t, waitDelay+3*time.Second, "restart despite the grandchild", func() bool { return p.Restarts() >= 1 })
+}
+
+func TestProcessStopIsBoundedWithGrandchildHoldingPipes(t *testing.T) {
+	dir := t.TempDir()
+	script := writeScript(t, dir, detachedGrandchild(t, filepath.Join(dir, "pid"))+"echo started\nsleep 60\n")
+	logger, buf := newBufLogger()
+	p := NewProcess(ProcessOptions{
+		Name: "gc", Path: script, SocketPath: filepath.Join(dir, "s.sock"), Logger: logger,
+		StopGrace: 200 * time.Millisecond,
+	})
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "script started", func() bool { return strings.Contains(buf.String(), "started") })
+	start := time.Now()
+	if err := p.Stop(ctxTimeout(t, 10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > waitDelay+2*time.Second {
+		t.Fatalf("Stop took %v with a grandchild holding the pipes", d)
+	}
+}
+
+func TestProcessStderrLogLevels(t *testing.T) {
+	dir := t.TempDir()
+	body := "echo plain stderr >&2\n" +
+		`echo '{"level":"error","msg":"boom"}' >&2` + "\n" +
+		`echo '{"level":"DEBUG","msg":"detail"}' >&2` + "\n" +
+		"echo done\nsleep 60\n"
+	logger, buf := newBufLogger()
+	p := NewProcess(ProcessOptions{Name: "lv", Path: writeScript(t, dir, body), SocketPath: filepath.Join(dir, "s.sock"), Logger: logger})
+	t.Cleanup(func() { p.Stop(context.Background()) })
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "script output", func() bool { return strings.Contains(buf.String(), "msg=done") })
+	eventually(t, 5*time.Second, "stderr output", func() bool { return strings.Count(buf.String(), "plugin=lv") >= 4 })
+	for _, want := range []string{
+		"level=INFO msg=\"plain stderr\" plugin=lv",
+		"level=ERROR msg=\"{\\\"level\\\":\\\"error\\\"",
+		"level=DEBUG msg=\"{\\\"level\\\":\\\"DEBUG\\\"",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("logs missing %s:\n%s", want, buf.String())
+		}
+	}
+	if strings.Contains(buf.String(), "level=WARN") {
+		t.Errorf("unexpected WARN:\n%s", buf.String())
+	}
+}
+
+func TestLineLevel(t *testing.T) {
+	tests := []struct {
+		line string
+		want slog.Level
+	}{
+		{"plain text", slog.LevelInfo},
+		{"", slog.LevelInfo},
+		{`{"level":"debug"}`, slog.LevelDebug},
+		{`{"level":"INFO"}`, slog.LevelInfo},
+		{`{"level":"Warn"}`, slog.LevelWarn},
+		{`{"level":"ERROR","msg":"x"}`, slog.LevelError},
+		{`{"level":"verbose"}`, slog.LevelInfo},
+		{`{"level":3}`, slog.LevelInfo},
+		{`{"msg":"no level"}`, slog.LevelInfo},
+		{`{not json`, slog.LevelInfo},
+	}
+	for _, tc := range tests {
+		if got := lineLevel(tc.line); got != tc.want {
+			t.Errorf("lineLevel(%q) = %v, want %v", tc.line, got, tc.want)
+		}
 	}
 }
 

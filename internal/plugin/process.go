@@ -3,6 +3,7 @@ package plugin
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,9 @@ const (
 	defaultBackoffReset = 60 * time.Second
 	defaultStopGrace    = 10 * time.Second
 	maxLogLine          = 1 << 20
+	// waitDelay bounds how long Wait lingers for output pipes after the
+	// process exits; a grandchild holding them open must not delay a restart.
+	waitDelay = 2 * time.Second
 )
 
 // ProcessOptions configures a managed plugin process.
@@ -211,27 +215,28 @@ func (p *Process) spawn() (*child, error) {
 	cmd := exec.Command(p.opts.Path)
 	cmd.Env = p.environ()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
+	cmd.WaitDelay = waitDelay
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	cmd.Stdout, cmd.Stderr = outW, errW
 	if err := cmd.Start(); err != nil {
+		outW.Close()
+		errW.Close()
 		return nil, fmt.Errorf("start plugin %s: %w", p.opts.Name, err)
 	}
 	c := &child{cmd: cmd, started: time.Now(), exited: make(chan struct{})}
 
 	var logs sync.WaitGroup
 	logs.Add(2)
-	go p.pump(&logs, stdout, slog.LevelInfo)
-	go p.pump(&logs, stderr, slog.LevelWarn)
+	go p.pump(&logs, outR, false)
+	go p.pump(&logs, errR, true)
 	go func() {
-		// Pipes must be drained before Wait, which closes them.
-		logs.Wait()
+		// Wait returns once the process has exited and its output has been
+		// copied, or waitDelay after exit if a grandchild still holds the pipes.
 		cmd.Wait()
+		outW.Close()
+		errW.Close()
+		logs.Wait()
 		p.mu.Lock()
 		if p.child == c {
 			p.child = nil
@@ -246,17 +251,39 @@ func (p *Process) spawn() (*child, error) {
 	return c, nil
 }
 
-func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, level slog.Level) {
+// pump logs each line of a plugin's output at INFO. A stderr line that is a
+// JSON object with a "level" field is logged at that level instead.
+func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, stderr bool) {
 	defer wg.Done()
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), maxLogLine)
 	for sc.Scan() {
+		level := slog.LevelInfo
+		if stderr {
+			level = lineLevel(sc.Text())
+		}
 		p.logger.Log(context.Background(), level, sc.Text())
 	}
 	if err := sc.Err(); err != nil {
 		p.logger.Warn("plugin log capture stopped", "error", err)
 		io.Copy(io.Discard, r) // keep draining so the child never blocks on a full pipe
 	}
+}
+
+// lineLevel returns the level named by a JSON log line's "level" field
+// (DEBUG, INFO, WARN or ERROR, any case), and INFO for any other line.
+func lineLevel(line string) slog.Level {
+	if !strings.HasPrefix(line, "{") {
+		return slog.LevelInfo
+	}
+	var l struct {
+		Level string `json:"level"`
+	}
+	var lv slog.Level
+	if json.Unmarshal([]byte(line), &l) != nil || lv.UnmarshalText([]byte(l.Level)) != nil {
+		return slog.LevelInfo
+	}
+	return lv
 }
 
 // supervise runs until Stop, restarting the child whenever it exits.

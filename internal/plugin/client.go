@@ -19,6 +19,7 @@ import (
 const (
 	callTimeout  = 5 * time.Second
 	maxErrorBody = 512
+	maxBody      = 1 << 20 // largest control or auth answer core reads
 )
 
 // Client talks to a single plugin's control endpoints.
@@ -89,7 +90,7 @@ func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 
 // Health returns nil only when the plugin answers 200.
 func (c *Client) Health(ctx context.Context) error {
-	_, err := c.do(ctx, http.MethodGet, "/_kigumi/health", nil)
+	_, err := c.request(ctx, "", http.MethodGet, "/_kigumi/health", nil, true)
 	return err
 }
 
@@ -103,13 +104,14 @@ func (c *Client) PushConfig(ctx context.Context, cfg map[string]any) error {
 	return err
 }
 
-// PostJSON POSTs in as JSON to path and decodes the 2xx JSON response into out.
+// PostJSON POSTs in as JSON to path and decodes the JSON response into out.
+// Only a 200 answer is accepted; any other status is an error.
 func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
 	b, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("plugin %s: encode %s: %w", c.name, path, err)
 	}
-	resp, err := c.do(ctx, http.MethodPost, path, b)
+	resp, err := c.request(ctx, "", http.MethodPost, path, b, true)
 	if err != nil {
 		return err
 	}
@@ -127,7 +129,7 @@ func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
 
 // GetJSONAs is GetJSON that sends caller as X-Kigumi-Caller when non-empty.
 func (c *Client) GetJSONAs(ctx context.Context, caller, path string, out any) error {
-	resp, err := c.doAs(ctx, caller, http.MethodGet, path, nil)
+	resp, err := c.request(ctx, caller, http.MethodGet, path, nil, false)
 	if err != nil {
 		return err
 	}
@@ -146,10 +148,12 @@ type StatusError struct {
 func (e *StatusError) Error() string { return e.msg }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
-	return c.doAs(ctx, "", method, path, body)
+	return c.request(ctx, "", method, path, body, false)
 }
 
-func (c *Client) doAs(ctx context.Context, caller, method, path string, body []byte) ([]byte, error) {
+// request sends one control call and returns the body of a successful answer:
+// 200 when only200 is set, else any 2xx. The body is read up to maxBody.
+func (c *Client) request(ctx context.Context, caller, method, path string, body []byte, only200 bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
 	var rd io.Reader
@@ -174,16 +178,15 @@ func (c *Client) doAs(ctx context.Context, caller, method, path string, body []b
 		return nil, fmt.Errorf("plugin %s: %s %s: %w", c.name, method, path, err)
 	}
 	defer resp.Body.Close()
-	if method == http.MethodGet && path == "/_kigumi/health" {
-		if resp.StatusCode != http.StatusOK {
-			return nil, statusError(c.name, method, path, resp)
-		}
-	} else if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	if (only200 && resp.StatusCode != http.StatusOK) || resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, statusError(c.name, method, path, resp)
 	}
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: read %s: %w", c.name, path, err)
+	}
+	if len(b) > maxBody {
+		return nil, fmt.Errorf("plugin %s: %s %s: response larger than %d bytes", c.name, method, path, maxBody)
 	}
 	return b, nil
 }

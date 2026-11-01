@@ -283,7 +283,7 @@ Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when eve
 
 | Command | What it does |
 |---|---|
-| `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s). Logs are JSON on stderr; plugin output is logged with a `plugin` attribute. |
+| `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s). Logs are JSON on stderr; plugin output is logged at `INFO` with a `plugin` attribute; a stderr line that is a JSON object with a `level` field (`debug`, `info`, `warn` or `error`) is logged at that level. |
 | `kigumi validate [-c kigumi.yml]` | Check the config. Where a managed plugin has a `plugin.yml` next to its binary, also check the manifest, the plugin's config against its schema, the dependency graph and the auth rules. Never starts a process. Exits 1 on any error. |
 | `kigumi plugins list [--addr URL] [-c file]` | Table of name, mount, version and status from a running core. |
 | `kigumi plugins health [--addr URL] [-c file]` | One line per plugin; exits 1 if any plugin is not `ready`. |

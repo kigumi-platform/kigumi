@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -282,6 +283,49 @@ func TestPostJSON(t *testing.T) {
 	}
 	if err := c.PostJSON(context.Background(), "/p", make(chan int), &out); err == nil {
 		t.Error("unencodable: want error")
+	}
+}
+
+func TestPostJSONRequiresStatus200(t *testing.T) {
+	for _, code := range []int{201, 202, 204, 299} {
+		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(code)
+				io.WriteString(w, `{"identity":null}`)
+			}))
+			defer srv.Close()
+			c, _ := NewURLClient("x", srv.URL, "")
+			var out map[string]any
+			err := c.PostJSON(context.Background(), "/p", struct{}{}, &out)
+			if err == nil || !strings.Contains(err.Error(), "status "+strconv.Itoa(code)) {
+				t.Errorf("got %v, want status error", err)
+			}
+		})
+	}
+}
+
+func TestResponseBodyIsBounded(t *testing.T) {
+	tests := []struct {
+		name string
+		size int
+		ok   bool
+	}{
+		{"at the limit", maxBody, true},
+		{"over the limit", maxBody + 1, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, `"`+strings.Repeat("a", tc.size-2)+`"`)
+			}))
+			defer srv.Close()
+			c, _ := NewURLClient("x", srv.URL, "")
+			var out string
+			err := c.GetJSON(context.Background(), "/p", &out)
+			if (err == nil) != tc.ok {
+				t.Errorf("err = %v, want ok=%v", err, tc.ok)
+			}
+		})
 	}
 }
 
