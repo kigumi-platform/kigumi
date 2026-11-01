@@ -18,6 +18,7 @@ import (
 const (
 	authPath        = "/_kigumi/cap/auth.v1/authenticate"
 	catalogUserPath = "/_kigumi/cap/catalog.v1/entities/user/"
+	permissionPath  = "/_kigumi/cap/permission.v1/authorize"
 )
 
 type server struct {
@@ -26,6 +27,14 @@ type server struct {
 	authSub               string
 	authGroups            []string
 	catalogUsers          map[string]json.RawMessage // "namespace/name" -> User entity; nil disables the lookup
+	// permission.v1 provider mode, on when permission is set: allows every check
+	// except plugin.access for the plugins in permDeny; permFail answers 500;
+	// permLog, when set, gets one line per authorize call (the checked plugin
+	// names, comma-separated).
+	permission bool
+	permDeny   map[string]bool
+	permFail   bool
+	permLog    string
 
 	mu         sync.Mutex
 	config     any
@@ -57,6 +66,18 @@ func run() error {
 			return fmt.Errorf("parse ECHO_CATALOG_USERS: %w", err)
 		}
 	}
+	if deny, ok := os.LookupEnv("ECHO_PERMISSION_DENY"); ok {
+		s.permission, s.permDeny = true, map[string]bool{}
+		for _, n := range strings.Split(deny, ",") {
+			if n != "" {
+				s.permDeny[n] = true
+			}
+		}
+	}
+	if os.Getenv("ECHO_PERMISSION_FAIL") == "1" {
+		s.permission, s.permFail = true, true
+	}
+	s.permLog = os.Getenv("ECHO_PERMISSION_LOG")
 	if s.manifest == "" {
 		s.manifest = fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.0.0\n", s.name)
 	}
@@ -99,6 +120,10 @@ func (s *server) authorized(r *http.Request) bool {
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if ref, ok := strings.CutPrefix(r.URL.Path, catalogUserPath); ok && s.catalogUsers != nil {
 		s.catalogUser(w, r, ref)
+		return
+	}
+	if r.URL.Path == permissionPath && s.permission {
+		s.authorize(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -155,6 +180,51 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.catchAll(w, r)
 	}
+}
+
+// authorize answers a permission.v1 authorize call.
+func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var in struct {
+		Checks []struct {
+			Permission string `json:"permission"`
+			Resource   struct{ Type, Ref string }
+		} `json:"checks"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if s.permLog != "" {
+		var names []string
+		for _, c := range in.Checks {
+			names = append(names, c.Resource.Ref)
+		}
+		if f, err := os.OpenFile(s.permLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			fmt.Fprintln(f, strings.Join(names, ","))
+			f.Close()
+		}
+	}
+	if s.permFail {
+		http.Error(w, "permission provider failing", http.StatusInternalServerError)
+		return
+	}
+	type result struct {
+		Allow  bool   `json:"allow"`
+		Reason string `json:"reason"`
+	}
+	results := make([]result, len(in.Checks))
+	for i, c := range in.Checks {
+		results[i] = result{Allow: true, Reason: "echo-allow"}
+		if c.Permission == "plugin.access" && c.Resource.Type == "plugin" && s.permDeny[c.Resource.Ref] {
+			results[i] = result{Reason: "echo-deny"}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"results": results})
 }
 
 // catalogUser answers a catalog.v1 user lookup from the configured entities.

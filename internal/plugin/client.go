@@ -90,7 +90,7 @@ func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 
 // Health returns nil only when the plugin answers 200.
 func (c *Client) Health(ctx context.Context) error {
-	_, err := c.request(ctx, "", http.MethodGet, "/_kigumi/health", nil, true)
+	_, err := c.request(ctx, "", "", http.MethodGet, "/_kigumi/health", nil, true)
 	return err
 }
 
@@ -107,11 +107,17 @@ func (c *Client) PushConfig(ctx context.Context, cfg map[string]any) error {
 // PostJSON POSTs in as JSON to path and decodes the JSON response into out.
 // Only a 200 answer is accepted; any other status is an error.
 func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
+	return c.PostJSONAs(ctx, "", "", path, in, out)
+}
+
+// PostJSONAs is PostJSON that sends caller as X-Kigumi-Caller and identity as
+// X-Kigumi-Identity, each when non-empty.
+func (c *Client) PostJSONAs(ctx context.Context, caller, identity, path string, in, out any) error {
 	b, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("plugin %s: encode %s: %w", c.name, path, err)
 	}
-	resp, err := c.request(ctx, "", http.MethodPost, path, b, true)
+	resp, err := c.request(ctx, caller, identity, http.MethodPost, path, b, true)
 	if err != nil {
 		return err
 	}
@@ -129,7 +135,7 @@ func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
 
 // GetJSONAs is GetJSON that sends caller as X-Kigumi-Caller when non-empty.
 func (c *Client) GetJSONAs(ctx context.Context, caller, path string, out any) error {
-	resp, err := c.request(ctx, caller, http.MethodGet, path, nil, false)
+	resp, err := c.request(ctx, caller, "", http.MethodGet, path, nil, false)
 	if err != nil {
 		return err
 	}
@@ -148,12 +154,12 @@ type StatusError struct {
 func (e *StatusError) Error() string { return e.msg }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
-	return c.request(ctx, "", method, path, body, false)
+	return c.request(ctx, "", "", method, path, body, false)
 }
 
 // request sends one control call and returns the body of a successful answer:
 // 200 when only200 is set, else any 2xx. The body is read up to maxBody.
-func (c *Client) request(ctx context.Context, caller, method, path string, body []byte, only200 bool) ([]byte, error) {
+func (c *Client) request(ctx context.Context, caller, identity, method, path string, body []byte, only200 bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
 	var rd io.Reader
@@ -172,6 +178,9 @@ func (c *Client) request(ctx context.Context, caller, method, path string, body 
 	}
 	if caller != "" {
 		req.Header.Set("X-Kigumi-Caller", caller)
+	}
+	if identity != "" {
+		req.Header.Set("X-Kigumi-Identity", identity)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

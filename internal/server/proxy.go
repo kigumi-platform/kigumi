@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -101,6 +102,9 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if !ok {
 		return
 	}
+	if s.perms != nil && authProvider != e && !s.pluginAllowed(sw, r, id, e) {
+		return
+	}
 	switch s.reg.Status(e.Name) {
 	case registry.StatusReady, registry.StatusDegraded:
 	default:
@@ -108,6 +112,43 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 		return
 	}
 	s.forward(sw, r, forwardSpec{target: e, id: id, rid: rid, unreachableCode: "plugin_unreachable"})
+}
+
+// pluginAllowed checks plugin.access for id on e. It returns false after
+// writing a 403 or, when the provider cannot answer, a 503.
+func (s *server) pluginAllowed(w http.ResponseWriter, r *http.Request, id *identity.Identity, e *registry.Entry) bool {
+	if id == nil { // only the exempt auth mount may be anonymous
+		s.permissionFailed(w, errors.New("no identity"))
+		return false
+	}
+	allowed, err := s.perms.Allowed(r.Context(), *id, []string{e.Name})
+	if err != nil {
+		s.permissionFailed(w, err)
+		return false
+	}
+	if allowed[e.Name] {
+		return true
+	}
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		writeError(w, http.StatusForbidden, "forbidden", "access to plugin "+e.Name+" is not allowed")
+		return false
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = io.WriteString(w, forbiddenPage)
+	return false
+}
+
+const forbiddenPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Forbidden</title></head>
+<body><h1>Forbidden</h1><p>You are not allowed to use this page.</p><p><a href="/">Back to start</a></p></body></html>
+`
+
+// permissionFailed answers a permission check that could not be decided; it
+// fails closed.
+func (s *server) permissionFailed(w http.ResponseWriter, err error) {
+	s.log.Warn("permission check unavailable", "error", err)
+	writeError(w, http.StatusServiceUnavailable, "permission_unavailable", "permission check unavailable")
 }
 
 // forwardSpec parameterises forward.
@@ -205,7 +246,7 @@ func (s *server) applyGuestPolicy(w http.ResponseWriter, r *http.Request, id *id
 	if exempt {
 		return nil, true
 	}
-	if r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") {
+	if r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/_kigumi/") {
 		if p, ok := s.reg.Provider(authCapability); ok && p.Manifest != nil && p.Manifest.UI != nil {
 			http.Redirect(w, r, loginURL(p, r.URL.RequestURI()), http.StatusFound)
 			return nil, false

@@ -3,10 +3,13 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,6 +29,10 @@ type Options struct {
 
 	// GuestAccess lets requests without a logged-in user in as identity.Guest().
 	GuestAccess bool
+
+	// Permissions, when set, checks plugin.access before proxying to a plugin
+	// and when building the nav.
+	Permissions *PermissionChecker
 }
 
 type server struct {
@@ -34,6 +41,7 @@ type server struct {
 	auth    Authenticator
 	log     *slog.Logger
 	guest   bool
+	perms   *PermissionChecker
 	metrics *metrics
 	promH   http.Handler
 	jwksH   http.Handler
@@ -47,6 +55,7 @@ func New(opts Options) http.Handler {
 		auth:   opts.Auth,
 		log:    opts.Logger,
 		guest:  opts.GuestAccess,
+		perms:  opts.Permissions,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
@@ -75,7 +84,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	case p == "/_kigumi/plugins" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, s.reg.States())
 	case p == "/_kigumi/nav" && r.Method == http.MethodGet:
-		writeJSON(w, http.StatusOK, s.navItems())
+		s.handleNav(w, r)
 	case p == "/_kigumi/jwks" && isGetOrHead(r):
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
@@ -91,7 +100,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	default:
 		if p == "/" && r.Method == http.MethodGet {
 			if _, ok := s.reg.ByMount(p); !ok {
-				s.handleRoot(w)
+				s.handleRoot(w, r)
 				return
 			}
 		}
@@ -166,20 +175,60 @@ type navItem struct {
 	Path  string `json:"path"`
 }
 
-func (s *server) navItems() []navItem {
-	items := []navItem{}
+// navEntry is a nav item and the plugin it belongs to.
+type navEntry struct {
+	plugin string
+	item   navItem
+}
+
+func (s *server) navEntries() []navEntry {
+	var entries []navEntry
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
 		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Nav == nil {
 			continue
 		}
 		n := e.Manifest.UI.Nav
-		items = append(items, navItem{
+		entries = append(entries, navEntry{st.Name, navItem{
 			Label: n.Label,
 			Icon:  n.Icon,
 			Order: n.Order,
 			Path:  strings.TrimRight(e.Mount, "/") + "/" + strings.TrimLeft(e.Manifest.UI.Entry, "/"),
+		}})
+	}
+	return entries
+}
+
+// navItems lists the nav items id may see: all of them without a permission
+// checker, else those of plugins plugin.access allows (the auth provider
+// stays listed, as it stays reachable). A nil id is anonymous. It fails closed.
+func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem, error) {
+	entries := s.navEntries()
+	if s.perms != nil {
+		authProvider, _ := s.reg.Provider(authCapability)
+		var names []string
+		for _, e := range entries {
+			if authProvider == nil || e.plugin != authProvider.Name {
+				names = append(names, e.plugin)
+			}
+		}
+		allowed := map[string]bool{}
+		if len(names) > 0 {
+			if id == nil {
+				return nil, errors.New("no identity")
+			}
+			var err error
+			if allowed, err = s.perms.Allowed(ctx, *id, names); err != nil {
+				return nil, err
+			}
+		}
+		entries = slices.DeleteFunc(entries, func(e navEntry) bool {
+			return !allowed[e.plugin] && (authProvider == nil || e.plugin != authProvider.Name)
 		})
+	}
+	items := make([]navItem, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, e.item)
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Order != items[j].Order {
@@ -190,7 +239,35 @@ func (s *server) navItems() []navItem {
 		}
 		return items[i].Path < items[j].Path
 	})
-	return items
+	return items, nil
+}
+
+// navIdentity authenticates the requester for a nav listing. With no
+// permission checker nothing depends on who asks and it returns (nil, true).
+// It returns false after writing a response when the request must not proceed.
+func (s *server) navIdentity(w http.ResponseWriter, r *http.Request) (*identity.Identity, bool) {
+	if s.perms == nil {
+		return nil, true
+	}
+	id, err := s.auth.Authenticate(r)
+	if err != nil {
+		s.authFailed(w, err)
+		return nil, false
+	}
+	return s.applyGuestPolicy(w, r, id, false)
+}
+
+func (s *server) handleNav(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.navIdentity(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.navItems(r.Context(), id)
+	if err != nil {
+		s.permissionFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
 }
 
 var rootTmpl = template.Must(template.New("root").Parse(`<!doctype html>
@@ -200,9 +277,26 @@ var rootTmpl = template.Must(template.New("root").Parse(`<!doctype html>
 {{end}}</ul></body></html>
 `))
 
-func (s *server) handleRoot(w http.ResponseWriter) {
+const permissionUnavailablePage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>kigumi</title></head>
+<body><h1>Permissions unavailable</h1><p>Access could not be checked. Try again shortly.</p></body></html>
+`
+
+func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.navIdentity(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.navItems(r.Context(), id)
+	if err != nil {
+		s.log.Warn("permission check unavailable", "error", err)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, permissionUnavailablePage)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := rootTmpl.Execute(w, s.navItems()); err != nil {
+	if err := rootTmpl.Execute(w, items); err != nil {
 		s.log.Warn("render root page", "error", err)
 	}
 }

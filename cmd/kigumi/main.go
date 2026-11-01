@@ -210,6 +210,8 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			problems = append(problems, "no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
 		} else if _, ok := g.Providers["catalog.v1"]; !ok && cfg.Auth.Users == "catalog" {
 			problems = append(problems, "auth.users is catalog but no plugin provides catalog.v1")
+		} else if _, ok := g.Providers["permission.v1"]; !ok && cfg.Permissions.PluginAccess {
+			problems = append(problems, "permissions.pluginAccess is true but no plugin provides permission.v1")
 		}
 	}
 	if len(problems) > 0 {

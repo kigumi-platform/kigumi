@@ -327,3 +327,149 @@ plugins:
 		}
 	}
 }
+
+// runCore starts kigumi on a config with pluginAccess enabled and the given
+// plugin scripts (name -> script path, in order) and waits for health. It
+// returns the base URL.
+func runCore(t *testing.T, work, kigumi string, names []string, scripts map[string]string) string {
+	t.Helper()
+	addr := freeAddr(t)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "apiVersion: kigumi/v1\nserver:\n  listen: %s\npermissions:\n  pluginAccess: true\nplugins:\n", addr)
+	for _, n := range names {
+		fmt.Fprintf(&sb, "  - name: %s\n    run: %s\n", n, scripts[n])
+	}
+	cfgPath := filepath.Join(work, "kigumi.yml")
+	if err := os.WriteFile(cfgPath, []byte(sb.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	cmd := exec.Command(kigumi, "run", "-c", cfgPath)
+	cmd.Env = append(os.Environ(), "TMPDIR="+work)
+	cmd.Stdout, cmd.Stderr = &logs, &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(20 * time.Second):
+			cmd.Process.Kill()
+			<-exited
+		}
+		if t.Failed() {
+			t.Logf("kigumi output:\n%s", logs.String())
+		}
+	})
+	base := "http://" + addr
+	eventually(t, 10*time.Second, "/_kigumi/health 200", func() bool {
+		resp, err := http.Get(base + "/_kigumi/health")
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == 200
+	})
+	return base
+}
+
+func status(t *testing.T, url string) (int, string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestPluginAccess(t *testing.T) {
+	if testing.Short() {
+		t.Skip("end-to-end test skipped in short mode")
+	}
+	work, err := os.MkdirTemp("", "kgpa") // short path: unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	kigumi, echo := filepath.Join(work, "kigumi"), filepath.Join(work, "echo")
+	goBuild(t, kigumi, "./cmd/kigumi")
+	goBuild(t, echo, "./internal/testplugin/echo")
+
+	names := []string{"alpha", "beta", "gate", "perm"}
+	scripts := func(permEnv map[string]string) map[string]string {
+		nav := func(n, label string) string {
+			return manifest(n, nil, nil, "ui:\n  entry: /\n  nav:\n    label: "+label+"\n")
+		}
+		return map[string]string{
+			"alpha": writePlugin(t, work, echo, "alpha", map[string]string{"ECHO_MANIFEST": nav("alpha", "Alpha")}),
+			"beta":  writePlugin(t, work, echo, "beta", map[string]string{"ECHO_MANIFEST": nav("beta", "Beta")}),
+			"gate": writePlugin(t, work, echo, "gate", map[string]string{
+				"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, ""), "ECHO_AUTH_SUB": "alice"}),
+			"perm": writePlugin(t, work, echo, "perm", permEnv),
+		}
+	}
+	permManifest := manifest("perm", []string{"permission.v1"}, nil, "")
+
+	t.Run("allow deny and cache", func(t *testing.T) {
+		permLog := filepath.Join(work, "perm.log")
+		base := runCore(t, work, kigumi, names, scripts(map[string]string{
+			"ECHO_MANIFEST": permManifest, "ECHO_PERMISSION_DENY": "beta,gate", "ECHO_PERMISSION_LOG": permLog,
+		}))
+		calls := func() int {
+			b, _ := os.ReadFile(permLog)
+			return strings.Count(string(b), "\n")
+		}
+
+		if code, body := status(t, base+"/alpha/x"); code != 200 {
+			t.Fatalf("allowed plugin: %d %s", code, body)
+		}
+		if code, body := status(t, base+"/api/alpha/x"); code != 200 {
+			t.Fatalf("allowed plugin API: %d %s", code, body)
+		}
+		for _, p := range []string{"/beta/x", "/api/beta/x"} {
+			if code, body := status(t, base+p); code != 403 {
+				t.Errorf("GET %s = %d, want 403: %s", p, code, body)
+			}
+		}
+		if code, body := status(t, base+"/gate/login"); code != 200 {
+			t.Errorf("auth mount while denied: %d %s", code, body)
+		}
+
+		code, body := status(t, base+"/_kigumi/nav")
+		if code != 200 || !strings.Contains(body, "Alpha") || strings.Contains(body, "Beta") {
+			t.Errorf("nav = %d %s, want Alpha only", code, body)
+		}
+
+		// Everything asked so far is cached: no new authorize call.
+		before := calls()
+		if before == 0 {
+			t.Fatal("the provider was never asked")
+		}
+		for _, p := range []string{"/alpha/y", "/api/alpha/y", "/beta/y"} {
+			status(t, base+p)
+		}
+		if after := calls(); after != before {
+			t.Errorf("authorize calls grew from %d to %d within the cache ttl", before, after)
+		}
+	})
+
+	t.Run("provider failing", func(t *testing.T) {
+		base := runCore(t, work, kigumi, names, scripts(map[string]string{
+			"ECHO_MANIFEST": permManifest, "ECHO_PERMISSION_FAIL": "1",
+		}))
+		for _, p := range []string{"/alpha/x", "/api/alpha/x", "/_kigumi/nav"} {
+			code, body := status(t, base+p)
+			if code != 503 || !strings.Contains(body, "permission_unavailable") {
+				t.Errorf("GET %s = %d, want 503 permission_unavailable: %s", p, code, body)
+			}
+		}
+		if code, body := status(t, base+"/gate/login"); code != 200 {
+			t.Errorf("auth mount with failing provider: %d %s", code, body)
+		}
+	})
+}

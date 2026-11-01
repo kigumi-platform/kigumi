@@ -224,6 +224,9 @@ func (c *Core) boot(ctx context.Context) error {
 	if _, ok := g.Providers["catalog.v1"]; !ok && c.cfg.Auth.Users == "catalog" {
 		return errors.New("auth.users is catalog but no plugin provides catalog.v1")
 	}
+	if _, ok := g.Providers["permission.v1"]; !ok && c.cfg.Permissions.PluginAccess {
+		return errors.New("permissions.pluginAccess is true but no plugin provides permission.v1")
+	}
 	reg := registry.New(g)
 	c.mu.Lock()
 	c.order, c.reg = g.Order, reg
@@ -235,7 +238,11 @@ func (c *Core) boot(ctx context.Context) error {
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
-	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
+	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest}
+	if c.cfg.Permissions.PluginAccess {
+		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
+	}
+	h := server.New(opts)
 	c.handler.Store(&h)
 
 	// Step 7: configure in graph order.

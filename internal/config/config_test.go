@@ -402,3 +402,31 @@ func TestAuthUsers(t *testing.T) {
 		})
 	}
 }
+
+func TestPermissionsPluginAccess(t *testing.T) {
+	tests := []struct {
+		name, perm, wantErr string
+		want                bool
+	}{
+		{name: "default"},
+		{name: "false", perm: "permissions:\n  pluginAccess: false\n"},
+		{name: "true", perm: "permissions:\n  pluginAccess: true\n", want: true},
+		{name: "unknown key", perm: "permissions:\n  plugin: true\n", wantErr: "line 3: permissions.plugin: unknown key"},
+		{name: "not a bool", perm: "permissions:\n  pluginAccess: maybe\n", wantErr: "line 3"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.perm+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Permissions.PluginAccess != tc.want {
+				t.Errorf("pluginAccess = %v, want %v", cfg.Permissions.PluginAccess, tc.want)
+			}
+		})
+	}
+}

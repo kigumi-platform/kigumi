@@ -1,0 +1,170 @@
+package server
+
+import (
+	"container/list"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+const (
+	permissionCapability = "permission.v1"
+	permissionPath       = "/_kigumi/cap/permission.v1/authorize"
+	pluginAccessName     = "plugin.access"
+	permissionTimeout    = 2 * time.Second
+	permissionCacheTTL   = 10 * time.Second
+	permissionCacheMax   = 10000
+)
+
+// PermissionChecker asks the permission.v1 provider whether an identity may
+// access plugins (permission plugin.access) and caches the answers. It fails
+// closed: whatever keeps the provider from answering is an error, never an
+// allow.
+type PermissionChecker struct {
+	reg    *registry.Registry
+	signer *identity.Signer
+	now    func() time.Time
+	ttl    time.Duration
+	max    int
+
+	mu    sync.Mutex
+	cache map[permKey]*list.Element // value: *permEntry
+	order *list.List                // oldest insertion at the front
+}
+
+type permKey struct {
+	sub, groups string
+	guest       bool
+	plugin      string
+}
+
+type permEntry struct {
+	key     permKey
+	allow   bool
+	expires time.Time
+}
+
+// NewPermissionChecker returns a checker that reads from reg's permission.v1
+// provider and signs identities for it with signer.
+func NewPermissionChecker(reg *registry.Registry, signer *identity.Signer) *PermissionChecker {
+	return &PermissionChecker{
+		reg: reg, signer: signer, now: time.Now, ttl: permissionCacheTTL, max: permissionCacheMax,
+		cache: map[permKey]*list.Element{}, order: list.New(),
+	}
+}
+
+// Allowed reports for each of plugins whether id may access it, with one
+// authorize call (one plugin.access check per name not answered by the cache).
+// Any failure returns an error and no decisions.
+func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, plugins []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(plugins))
+	groups := slices.Clone(id.Groups)
+	slices.Sort(groups)
+	base := permKey{sub: id.Subject, groups: strings.Join(groups, "\n"), guest: id.Guest}
+	now := c.now()
+
+	var missing []string
+	c.mu.Lock()
+	for _, name := range plugins {
+		if _, done := out[name]; done || slices.Contains(missing, name) {
+			continue
+		}
+		k := base
+		k.plugin = name
+		if el, ok := c.cache[k]; ok {
+			e := el.Value.(*permEntry)
+			if now.Before(e.expires) {
+				out[name] = e.allow
+				continue
+			}
+			c.remove(el)
+		}
+		missing = append(missing, name)
+	}
+	c.mu.Unlock()
+	if len(missing) == 0 {
+		return out, nil
+	}
+
+	results, err := c.authorize(ctx, id, missing)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	for i, name := range missing {
+		out[name] = results[i]
+		k := base
+		k.plugin = name
+		if el, ok := c.cache[k]; ok {
+			c.remove(el)
+		}
+		for len(c.cache) >= c.max && c.order.Len() > 0 {
+			c.remove(c.order.Front())
+		}
+		c.cache[k] = c.order.PushBack(&permEntry{key: k, allow: results[i], expires: now.Add(c.ttl)})
+	}
+	c.mu.Unlock()
+	return out, nil
+}
+
+// remove drops el from the cache; the caller holds mu.
+func (c *PermissionChecker) remove(el *list.Element) {
+	delete(c.cache, el.Value.(*permEntry).key)
+	c.order.Remove(el)
+}
+
+func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity, plugins []string) ([]bool, error) {
+	p, ok := c.reg.Provider(permissionCapability)
+	if !ok {
+		return nil, errors.New("no provider for " + permissionCapability)
+	}
+	switch c.reg.Status(p.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+	default:
+		return nil, fmt.Errorf("permission provider %s is not available", p.Name)
+	}
+	token, err := c.signer.Sign(id, p.Name, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("sign identity: %w", err)
+	}
+	type resource struct {
+		Type string `json:"type"`
+		Ref  string `json:"ref"`
+	}
+	type check struct {
+		Permission string   `json:"permission"`
+		Resource   resource `json:"resource"`
+	}
+	checks := make([]check, len(plugins))
+	for i, name := range plugins {
+		checks[i] = check{pluginAccessName, resource{"plugin", name}}
+	}
+	var resp struct {
+		Results []struct {
+			Allow *bool `json:"allow"`
+		} `json:"results"`
+	}
+	ctx, cancel := context.WithTimeout(ctx, permissionTimeout)
+	defer cancel()
+	if err := p.Client.PostJSONAs(ctx, coreCaller, token, permissionPath, map[string]any{"checks": checks}, &resp); err != nil {
+		return nil, fmt.Errorf("authorize: %w", err)
+	}
+	if len(resp.Results) != len(plugins) {
+		return nil, fmt.Errorf("authorize: %d results for %d checks", len(resp.Results), len(plugins))
+	}
+	allow := make([]bool, len(plugins))
+	for i, r := range resp.Results {
+		if r.Allow == nil {
+			return nil, fmt.Errorf("authorize: result %d has no allow", i)
+		}
+		allow[i] = *r.Allow
+	}
+	return allow, nil
+}

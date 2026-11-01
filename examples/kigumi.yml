@@ -13,6 +13,10 @@ auth:
   guest: false                          # default false. true: requests without a login become the guest identity
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
 
+permissions:
+  pluginAccess: false                   # default false. true: ask the permission.v1 provider whether the user may access each plugin
+                                        # (needs a plugin that provides permission.v1; boot fails without one)
+
 plugins:
   # Managed plugin: core starts and supervises the process.
   - name: auth-basic

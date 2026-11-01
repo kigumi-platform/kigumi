@@ -1,0 +1,439 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+// fakePerm is a permission.v1 provider denying plugin.access for deny.
+type fakePerm struct {
+	deny   map[string]bool
+	status int    // 0 means 200
+	raw    string // non-empty replaces the computed body
+	short  bool   // answer one result too few
+
+	calls atomic.Int32
+	mu    sync.Mutex
+	last  struct {
+		caller, auth, identity string
+		perms                  []string
+		refs                   []string
+	}
+}
+
+func (f *fakePerm) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != permissionPath || r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusTeapot)
+		return
+	}
+	f.calls.Add(1)
+	var in struct {
+		Checks []struct {
+			Permission string `json:"permission"`
+			Resource   struct{ Type, Ref string }
+		}
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	f.mu.Lock()
+	f.last.caller, f.last.auth, f.last.identity = r.Header.Get("X-Kigumi-Caller"), r.Header.Get("Authorization"), r.Header.Get("X-Kigumi-Identity")
+	f.last.perms, f.last.refs = nil, nil
+	for _, c := range in.Checks {
+		f.last.perms = append(f.last.perms, c.Permission)
+		f.last.refs = append(f.last.refs, c.Resource.Type+":"+c.Resource.Ref)
+	}
+	f.mu.Unlock()
+	if f.status != 0 {
+		w.WriteHeader(f.status)
+		return
+	}
+	if f.raw != "" {
+		_, _ = w.Write([]byte(f.raw))
+		return
+	}
+	type result struct {
+		Allow  bool   `json:"allow"`
+		Reason string `json:"reason"`
+	}
+	var res []result
+	for _, c := range in.Checks {
+		res = append(res, result{!f.deny[c.Resource.Type+":"+c.Resource.Ref], "test"})
+	}
+	if f.short && len(res) > 0 {
+		res = res[1:]
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"results": res})
+}
+
+type permEnv struct {
+	h      http.Handler
+	reg    *registry.Registry
+	signer *identity.Signer
+	pc     *PermissionChecker
+	fake   *fakePerm
+	now    *time.Time
+}
+
+// permSetup builds app and other (with nav), idp (auth.v1, mount /auth, with
+// nav) and perm (permission.v1, unless fake is nil).
+func permSetup(t *testing.T, fake *fakePerm, guest bool, auth Authenticator) *permEnv {
+	t.Helper()
+	nodes := []graph.Node{
+		{Name: "app", Mount: "/app"}, {Name: "other", Mount: "/other"},
+		{Name: "idp", Mount: "/auth", Provides: []string{"auth.v1"}},
+	}
+	if fake != nil {
+		nodes = append(nodes, graph.Node{Name: "perm", Mount: "/perm", Provides: []string{"permission.v1"}})
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, n := range nodes {
+		var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
+		})
+		if n.Name == "perm" {
+			h = fake
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		c, err := plugin.NewURLClient(n.Name, srv.URL, "tok-"+n.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &manifest.Manifest{Version: "1.0.0", UI: &manifest.UI{Entry: "/", Nav: &manifest.Nav{Label: n.Name, Order: len(n.Name)}}}
+		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Manifest: m, Client: c, Token: "tok-" + n.Name})
+		reg.SetHealth(n.Name, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc := NewPermissionChecker(reg, signer)
+	now := time.Unix(1_000_000, 0)
+	pc.now = func() time.Time { return now }
+	if auth == nil {
+		auth = staticAuth{&identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev"}}}
+	}
+	h := New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: guest, Permissions: pc})
+	return &permEnv{h, reg, signer, pc, fake, &now}
+}
+
+func TestPluginAccessRouting(t *testing.T) {
+	tests := []struct {
+		name     string
+		fake     *fakePerm
+		method   string // default GET
+		path     string
+		want     int
+		wantCode string // error code of a JSON answer
+		wantHTML string
+		calls    int32
+	}{
+		{name: "ui allowed", fake: &fakePerm{}, path: "/app/x", want: 200, calls: 1},
+		{name: "api allowed", fake: &fakePerm{}, path: "/api/app/x", want: 200, calls: 1},
+		{name: "ui denied", fake: &fakePerm{deny: map[string]bool{"plugin:app": true}}, path: "/app/x", want: 403, wantHTML: `href="/"`, calls: 1},
+		{name: "api denied", fake: &fakePerm{deny: map[string]bool{"plugin:app": true}}, path: "/api/app/x", want: 403, wantCode: "forbidden", calls: 1},
+		{name: "other plugin allowed", fake: &fakePerm{deny: map[string]bool{"plugin:app": true}}, path: "/other/x", want: 200, calls: 1},
+		{name: "provider 500", fake: &fakePerm{status: 500}, path: "/app/x", want: 503, wantCode: "permission_unavailable", calls: 1},
+		{name: "provider 500 api", fake: &fakePerm{status: 500}, path: "/api/app/x", want: 503, wantCode: "permission_unavailable", calls: 1},
+		{name: "wrong length", fake: &fakePerm{short: true}, path: "/app/x", want: 503, wantCode: "permission_unavailable", calls: 1},
+		{name: "malformed", fake: &fakePerm{raw: `{"results":[{"reason":"x"}]}`}, path: "/app/x", want: 503, wantCode: "permission_unavailable", calls: 1},
+		{name: "not json", fake: &fakePerm{raw: `nope`}, path: "/app/x", want: 503, wantCode: "permission_unavailable", calls: 1},
+		{name: "no provider", fake: nil, path: "/app/x", want: 503, wantCode: "permission_unavailable"},
+		{name: "auth mount exempt", fake: &fakePerm{deny: map[string]bool{"plugin:idp": true}}, path: "/auth/login", want: 200},
+		{name: "auth mount exempt api", fake: &fakePerm{status: 500}, path: "/api/auth/x", want: 200},
+		{name: "browser capability not checked (500 is the provider's own answer)", fake: &fakePerm{status: 500}, method: "POST", path: "/api/_cap/permission.v1/authorize", want: 500},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := permSetup(t, tc.fake, false, nil)
+			if tc.method == "" {
+				tc.method = "GET"
+			}
+			rec := do(e.h, tc.method, tc.path, nil)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.want, rec.Body)
+			}
+			if tc.wantCode != "" {
+				if got := errCode(t, rec); got != tc.wantCode {
+					t.Errorf("code = %q, want %q", got, tc.wantCode)
+				}
+			}
+			if tc.wantHTML != "" {
+				if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") || !strings.Contains(rec.Body.String(), tc.wantHTML) {
+					t.Errorf("not the HTML page: %q %q", ct, rec.Body)
+				}
+			}
+			if tc.fake != nil && tc.method == "GET" {
+				if got := tc.fake.calls.Load(); got != tc.calls {
+					t.Errorf("authorize calls = %d, want %d", got, tc.calls)
+				}
+			}
+		})
+	}
+}
+
+func TestPluginAccessDeniedNeverReachesPlugin(t *testing.T) {
+	fake := &fakePerm{deny: map[string]bool{"plugin:app": true}}
+	e := permSetup(t, fake, false, nil)
+	rec := do(e.h, "GET", "/app/x", nil)
+	if rec.Code != 403 || strings.Contains(rec.Body.String(), `"plugin"`) {
+		t.Errorf("denied request reached the plugin: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPluginAccessCallShape(t *testing.T) {
+	fake := &fakePerm{}
+	e := permSetup(t, fake, false, nil)
+	if rec := do(e.h, "GET", "/app/x", nil); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.last.caller != "kigumi" || fake.last.auth != "Bearer tok-perm" {
+		t.Errorf("caller %q auth %q", fake.last.caller, fake.last.auth)
+	}
+	if len(fake.last.perms) != 1 || fake.last.perms[0] != "plugin.access" || fake.last.refs[0] != "plugin:app" {
+		t.Errorf("checks = %v %v", fake.last.perms, fake.last.refs)
+	}
+	id, err := e.signer.VerifyFor(fake.last.identity, "perm", time.Now())
+	if err != nil || id.Subject != "user:default/alice" || len(id.Groups) != 1 {
+		t.Errorf("identity for provider: %+v %v", id, err)
+	}
+}
+
+func TestPluginAccessGuest(t *testing.T) {
+	fake := &fakePerm{deny: map[string]bool{"plugin:app": true}}
+	e := permSetup(t, fake, true, staticAuth{})
+	if rec := do(e.h, "GET", "/app/x", nil); rec.Code != 403 {
+		t.Errorf("guest status = %d", rec.Code)
+	}
+	fake.mu.Lock()
+	tok := fake.last.identity
+	fake.mu.Unlock()
+	id, err := e.signer.VerifyFor(tok, "perm", time.Now())
+	if err != nil || !id.Guest || id.Subject != "user:default/guest" {
+		t.Errorf("guest identity for provider: %+v %v", id, err)
+	}
+}
+
+func TestPluginAccessNeedsLogin(t *testing.T) {
+	e := permSetup(t, &fakePerm{}, false, staticAuth{})
+	if rec := do(e.h, "GET", "/app/x", nil); rec.Code != 302 {
+		t.Errorf("anonymous UI status = %d, want 302 to login", rec.Code)
+	}
+	if rec := do(e.h, "GET", "/api/app/x", nil); rec.Code != 401 {
+		t.Errorf("anonymous API status = %d, want 401", rec.Code)
+	}
+	if calls := e.fake.calls.Load(); calls != 0 {
+		t.Errorf("provider called %d times for anonymous requests", calls)
+	}
+}
+
+func TestPermissionBootRegistryPartial(t *testing.T) {
+	// A pending plugin still answers 503 starting, before any permission call.
+	nodes := []graph.Node{{Name: "app", Mount: "/app"}, {Name: "perm", Mount: "/perm", Provides: []string{"permission.v1"}}}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	signer, _ := identity.GenerateSigner()
+	h := New(Options{Registry: reg, Signer: signer, Auth: staticAuth{&identity.Identity{Subject: "user:default/a"}}, Permissions: NewPermissionChecker(reg, signer)})
+	rec := do(h, "GET", "/app/x", nil)
+	if rec.Code != 503 || errCode(t, rec) != "starting" {
+		t.Errorf("status %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPermissionCache(t *testing.T) {
+	alice := identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/b", "group:default/a"}}
+	ask := func(t *testing.T, e *permEnv, id identity.Identity, plugins ...string) map[string]bool {
+		t.Helper()
+		got, err := e.pc.Allowed(t.Context(), id, plugins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	t.Run("hit within ttl and expiry", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{deny: map[string]bool{"plugin:other": true}}, false, nil)
+		for i := range 3 {
+			got := ask(t, e, alice, "app", "other")
+			if !got["app"] || got["other"] {
+				t.Fatalf("round %d: %v", i, got)
+			}
+			*e.now = e.now.Add(3 * time.Second)
+		}
+		if n := e.fake.calls.Load(); n != 1 {
+			t.Fatalf("calls within ttl = %d, want 1", n)
+		}
+		*e.now = e.now.Add(2 * time.Second) // 11 s after the first answer
+		ask(t, e, alice, "app", "other")
+		if n := e.fake.calls.Load(); n != 2 {
+			t.Errorf("calls after expiry = %d, want 2", n)
+		}
+	})
+	t.Run("only missing plugins are asked", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		ask(t, e, alice, "app")
+		ask(t, e, alice, "app", "other")
+		e.fake.mu.Lock()
+		refs := e.fake.last.refs
+		e.fake.mu.Unlock()
+		if len(refs) != 1 || refs[0] != "plugin:other" {
+			t.Errorf("second call checks = %v", refs)
+		}
+	})
+	t.Run("key is sub, sorted groups, guest and plugin", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		ask(t, e, alice, "app")
+		reordered := alice
+		reordered.Groups = []string{"group:default/a", "group:default/b"}
+		ask(t, e, reordered, "app")
+		if n := e.fake.calls.Load(); n != 1 {
+			t.Fatalf("group order changed the key: %d calls", n)
+		}
+		for _, id := range []identity.Identity{
+			{Subject: "user:default/bob", Groups: alice.Groups},
+			{Subject: alice.Subject, Groups: []string{"group:default/a"}},
+			{Subject: alice.Subject, Groups: alice.Groups, Guest: true},
+		} {
+			ask(t, e, id, "app")
+		}
+		if n := e.fake.calls.Load(); n != 4 {
+			t.Errorf("calls = %d, want 4 (each distinct identity asks once)", n)
+		}
+	})
+	t.Run("errors are not cached", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{status: 500}, false, nil)
+		for range 2 {
+			if _, err := e.pc.Allowed(t.Context(), alice, []string{"app"}); err == nil {
+				t.Fatal("want error")
+			}
+		}
+		e.fake.status = 0
+		if got := ask(t, e, alice, "app"); !got["app"] {
+			t.Error("recovered provider not asked")
+		}
+	})
+	t.Run("bounded, oldest evicted", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		e.pc.max = 3
+		for i := range 5 {
+			ask(t, e, identity.Identity{Subject: fmt.Sprintf("user:default/u%d", i)}, "app")
+			*e.now = e.now.Add(time.Millisecond)
+		}
+		if n := len(e.pc.cache); n != 3 || e.pc.order.Len() != 3 {
+			t.Fatalf("cache size = %d/%d, want 3", n, e.pc.order.Len())
+		}
+		before := e.fake.calls.Load()
+		ask(t, e, identity.Identity{Subject: "user:default/u4"}, "app") // newest: cached
+		if e.fake.calls.Load() != before {
+			t.Error("newest entry was evicted")
+		}
+		ask(t, e, identity.Identity{Subject: "user:default/u0"}, "app") // oldest: evicted
+		if e.fake.calls.Load() != before+1 {
+			t.Error("oldest entry was not evicted")
+		}
+	})
+	t.Run("no plugins no call", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		if got := ask(t, e, alice); len(got) != 0 || e.fake.calls.Load() != 0 {
+			t.Errorf("got %v after %d calls", got, e.fake.calls.Load())
+		}
+	})
+	t.Run("provider not ready", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		e.reg.SetHealth("perm", false, nil)
+		if _, err := e.pc.Allowed(t.Context(), alice, []string{"app"}); err == nil {
+			t.Error("want error from a provider that is not ready")
+		}
+		if e.fake.calls.Load() != 0 {
+			t.Error("not-ready provider was called")
+		}
+	})
+}
+
+func TestNavFiltering(t *testing.T) {
+	labels := func(t *testing.T, rec *httptest.ResponseRecorder) []string {
+		t.Helper()
+		var items []navItem
+		if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+			t.Fatalf("decode %q: %v", rec.Body, err)
+		}
+		var out []string
+		for _, it := range items {
+			out = append(out, it.Label)
+		}
+		return out
+	}
+	t.Run("denied plugins are hidden, auth mount stays", func(t *testing.T) {
+		fake := &fakePerm{deny: map[string]bool{"plugin:app": true, "plugin:idp": true, "plugin:perm": true}}
+		e := permSetup(t, fake, false, nil)
+		rec := do(e.h, "GET", "/_kigumi/nav", nil)
+		if rec.Code != 200 {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		if got := strings.Join(labels(t, rec), ","); got != "idp,other" {
+			t.Errorf("nav = %q, want idp,other", got)
+		}
+		if n := fake.calls.Load(); n != 1 {
+			t.Errorf("authorize calls = %d, want one batched call", n)
+		}
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if strings.Join(fake.last.refs, ",") != "plugin:app,plugin:other,plugin:perm" {
+			t.Errorf("checks = %v", fake.last.refs)
+		}
+	})
+	t.Run("root page filtered", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{deny: map[string]bool{"plugin:app": true}}, false, nil)
+		rec := do(e.h, "GET", "/", nil)
+		if rec.Code != 200 || strings.Contains(rec.Body.String(), `href="/app/"`) || !strings.Contains(rec.Body.String(), `href="/other/"`) {
+			t.Errorf("root: %d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("provider error", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{status: 500}, false, nil)
+		rec := do(e.h, "GET", "/_kigumi/nav", nil)
+		if rec.Code != 503 || errCode(t, rec) != "permission_unavailable" {
+			t.Errorf("nav: %d %s", rec.Code, rec.Body)
+		}
+		rec = do(e.h, "GET", "/", nil)
+		if rec.Code != 503 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("root: %d %q %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+		}
+	})
+	t.Run("anonymous", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, staticAuth{})
+		if rec := do(e.h, "GET", "/_kigumi/nav", nil); rec.Code != 401 {
+			t.Errorf("nav status = %d, want 401", rec.Code)
+		}
+		if rec := do(e.h, "GET", "/", nil); rec.Code != 302 {
+			t.Errorf("root status = %d, want 302 to login", rec.Code)
+		}
+	})
+	t.Run("disabled lists everything without authenticating", func(t *testing.T) {
+		h, _ := setup(t, staticAuth{}, basic...)
+		rec := do(h, "GET", "/_kigumi/nav", nil)
+		if rec.Code != 200 || len(labels(t, rec)) != 2 {
+			t.Errorf("nav: %d %s", rec.Code, rec.Body)
+		}
+	})
+}

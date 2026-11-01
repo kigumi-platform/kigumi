@@ -19,6 +19,7 @@ Status: early development, core only. APIs will change.
 - Signed identity forwarding: an EdDSA JWT in `X-Kigumi-Identity` with entity refs (`user:default/alice`), verifiable with the public key at `/_kigumi/jwks`.
 - Authorization by delegation: a plugin that provides `permission.v1` answers "may this user do this?" for core and for other plugins; if it cannot answer, the answer is no.
 - Optional catalog sign-in (`auth.users: catalog`): groups and profile come from the catalog's `User` entity.
+- Optional plugin access check (`permissions.pluginAccess: true`): core asks the `permission.v1` provider whether the user may use each plugin, before proxying and when building the nav. Fails closed.
 - Health polling, restart with exponential backoff, and `degraded` status for plugins whose provider is down.
 - Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
 - Prometheus metrics at `/_kigumi/metrics`.
@@ -165,6 +166,9 @@ auth:
   guest: false                   # default false. true: requests without a logged-in user are the guest identity
   users: auth                    # "auth" (default) or "catalog"
 
+permissions:
+  pluginAccess: false            # default false. true: ask the permission.v1 provider whether the user may access each plugin
+
 plugins:                         # at least one
   - name: catalog-fs             # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
     run: ./plugins/catalog-fs    # managed: path to the executable. Exactly one of run / url
@@ -185,6 +189,7 @@ plugins:                         # at least one
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `auth.guest` | `false` | If `false` and no plugin provides `auth.v1`, core refuses to start. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
+| `permissions.pluginAccess` | `false` | `true` makes core check `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav; boot (and `kigumi validate`) fails if nothing provides `permission.v1`. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
 | `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
@@ -198,6 +203,7 @@ Behaviours worth knowing:
 - Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`auth.guest`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
 - `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in. Catalog lookups are cached for 30 seconds per user.
+- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/`. If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugin's mount, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so policy changes can take that long to apply.
 - With `guest: false` and an auth plugin installed, a request without a logged-in user gets `302` to the auth plugin's login page (`<auth mount><ui.entry>?next=<path>`) for UI paths and `401 unauthenticated` for `/api/*`. The auth plugin's own mount stays reachable so login works.
 - `guest: true` gives requests without a logged-in user the identity `user:default/guest` in `group:default/guest` with the claim `guest: true`. Plugins decide what a guest may do.
 - Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.

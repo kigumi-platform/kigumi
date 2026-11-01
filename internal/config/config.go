@@ -16,11 +16,12 @@ import (
 
 // Config is the parsed kigumi.yml.
 type Config struct {
-	APIVersion string      `yaml:"apiVersion"`
-	Server     Server      `yaml:"server"`
-	Auth       Auth        `yaml:"auth"`
-	Plugins    []PluginRef `yaml:"plugins"`
-	Dir        string      `yaml:"-"` // directory of the config file
+	APIVersion  string      `yaml:"apiVersion"`
+	Server      Server      `yaml:"server"`
+	Auth        Auth        `yaml:"auth"`
+	Permissions Permissions `yaml:"permissions"`
+	Plugins     []PluginRef `yaml:"plugins"`
+	Dir         string      `yaml:"-"` // directory of the config file
 
 	lines map[string]int // YAML path -> line of its key
 }
@@ -79,6 +80,11 @@ type Auth struct {
 	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
 }
 
+// Permissions holds authorization settings.
+type Permissions struct {
+	PluginAccess bool `yaml:"pluginAccess"` // ask the permission.v1 provider whether the user may access each plugin
+}
+
 // PluginRef is one entry of the plugins list.
 type PluginRef struct {
 	Name     string         `yaml:"name"`
@@ -93,9 +99,10 @@ type PluginRef struct {
 }
 
 var (
-	rootKeys   = []string{"apiVersion", "server", "auth", "plugins"}
+	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "plugins"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir"}
 	authKeys   = []string{"guest", "users"}
+	permKeys   = []string{"pluginAccess"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
@@ -133,6 +140,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		}
 		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(au, "auth", authKeys)...)
+		}
+		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
+			errs = append(errs, checkKeys(pm, "permissions", permKeys)...)
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
