@@ -68,8 +68,8 @@ func TestPluginAuth(t *testing.T) {
 		want    *identity.Identity // nil means anonymous
 		wantErr bool
 	}{
-		{"identity", reply(`{"identity":{"sub":"alice","groups":["dev","ops"]}}`, 200), &identity.Identity{Subject: "alice", Groups: []string{"dev", "ops"}}, false},
-		{"identity without groups", reply(`{"identity":{"sub":"bob"}}`, 200), &identity.Identity{Subject: "bob"}, false},
+		{"identity", reply(`{"identity":{"sub":"alice","groups":["dev","ops"]}}`, 200), &identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev", "group:default/ops"}}, false},
+		{"identity without groups", reply(`{"identity":{"sub":"bob"}}`, 200), &identity.Identity{Subject: "user:default/bob"}, false},
 		{"null is anonymous", reply(`{"identity":null}`, 200), nil, false},
 		{"missing identity key", reply(`{}`, 200), nil, true},
 		{"empty sub", reply(`{"identity":{"sub":""}}`, 200), nil, true},
@@ -193,7 +193,7 @@ func TestPluginAuthServer(t *testing.T) {
 				t.Fatalf("%s headers %v", target, e.Headers)
 			}
 			id, err := signer.Verify(tok[0], time.Now())
-			if err != nil || id.Subject != "alice" || len(id.Groups) != 1 || id.Groups[0] != "dev" {
+			if err != nil || id.Subject != "user:default/alice" || len(id.Groups) != 1 || id.Groups[0] != "group:default/dev" {
 				t.Fatalf("%s: %v %v", target, id, err)
 			}
 		}
@@ -248,4 +248,49 @@ func TestAuthV1Reserved(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginAuthNormalization(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantSub    string
+		wantGroups string
+		wantErr    bool
+	}{
+		{name: "plain", body: `{"sub":"alice","groups":["dev","ops"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev,group:default/ops"},
+		{name: "full refs", body: `{"sub":"user:default/alice","groups":["group:default/dev"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev"},
+		{name: "namespaced", body: `{"sub":"corp/alice","groups":["corp/dev"]}`, wantSub: "user:corp/alice", wantGroups: "group:corp/dev"},
+		{name: "case folded", body: `{"sub":"Alice","groups":["DEV"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev"},
+		{name: "deduplicated and sorted", body: `{"sub":"alice","groups":["ops","dev","group:default/ops","DEV"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev,group:default/ops"},
+		{name: "no groups", body: `{"sub":"alice"}`, wantSub: "user:default/alice"},
+		{name: "wrong sub kind", body: `{"sub":"group:default/dev"}`, wantErr: true},
+		{name: "wrong group kind", body: `{"sub":"alice","groups":["user:default/bob"]}`, wantErr: true},
+		{name: "invalid sub", body: `{"sub":"not valid!"}`, wantErr: true},
+		{name: "invalid group", body: `{"sub":"alice","groups":["ok","bad group"]}`, wantErr: true},
+		{name: "empty group", body: `{"sub":"alice","groups":[""]}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reg, _ := authSetup(t, reply(`{"identity":`+tt.body+`}`, 200))
+			id, err := PluginAuth{Registry: reg}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
+			if tt.wantErr {
+				if !errors.Is(err, ErrAuthUnavailable) || id != nil {
+					t.Fatalf("%+v %v", id, err)
+				}
+				return
+			}
+			if err != nil || id.Subject != tt.wantSub || strings.Join(id.Groups, ",") != tt.wantGroups {
+				t.Fatalf("%+v %v", id, err)
+			}
+		})
+	}
+
+	t.Run("users auth keeps provider groups and profile", func(t *testing.T) {
+		reg, _ := authSetup(t, reply(`{"identity":{"sub":"alice","groups":["dev"],"name":"Alice","email":"a@example.com"}}`, 200))
+		id, err := PluginAuth{Registry: reg}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
+		if err != nil || id.Name != "Alice" || id.Email != "a@example.com" || strings.Join(id.Groups, ",") != "group:default/dev" {
+			t.Fatalf("%+v %v", id, err)
+		}
+	})
 }

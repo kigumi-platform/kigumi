@@ -1,0 +1,134 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/kigumi/kigumi/internal/entityref"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+const (
+	catalogCapability = "catalog.v1"
+	catalogUserPath   = "/_kigumi/cap/catalog.v1/entities/user/"
+	catalogCacheTTL   = 30 * time.Second
+)
+
+// CatalogResolver looks up the User entity of a signed-in user through the
+// catalog.v1 provider and caches the answers.
+//
+// The cache has no size bound: it holds one entry per distinct user ref that
+// authenticated within the process lifetime, and expired entries are only
+// replaced on the next lookup of the same ref.
+type CatalogResolver struct {
+	reg *registry.Registry
+	now func() time.Time
+	ttl time.Duration
+
+	mu    sync.Mutex
+	cache map[string]catalogEntry
+}
+
+// catalogEntry is a cached lookup result; id is nil when the user has no entity.
+type catalogEntry struct {
+	id      *identity.Identity
+	expires time.Time
+}
+
+// NewCatalogResolver returns a resolver that reads from reg's catalog.v1 provider.
+func NewCatalogResolver(reg *registry.Registry) *CatalogResolver {
+	return &CatalogResolver{reg: reg, now: time.Now, ttl: catalogCacheTTL, cache: map[string]catalogEntry{}}
+}
+
+// Resolve returns the identity of user taken from its User entity, or nil when
+// the catalog has no such entity. Failures are returned and never cached. The
+// returned identity is the caller's to modify.
+func (c *CatalogResolver) Resolve(ctx context.Context, user entityref.Ref) (*identity.Identity, error) {
+	key := user.String()
+	now := c.now()
+	c.mu.Lock()
+	hit, ok := c.cache[key]
+	c.mu.Unlock()
+	if ok && now.Before(hit.expires) {
+		return cloneIdentity(hit.id), nil
+	}
+
+	id, err := c.fetch(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.cache[key] = catalogEntry{id: id, expires: now.Add(c.ttl)}
+	c.mu.Unlock()
+	return cloneIdentity(id), nil
+}
+
+func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*identity.Identity, error) {
+	p, ok := c.reg.Provider(catalogCapability)
+	if !ok {
+		return nil, errors.New("no provider for " + catalogCapability)
+	}
+	switch c.reg.Status(p.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+	default:
+		return nil, fmt.Errorf("catalog provider %s is not available", p.Name)
+	}
+	var entity struct {
+		Spec struct {
+			Profile struct {
+				DisplayName string `json:"displayName"`
+				Email       string `json:"email"`
+			} `json:"profile"`
+		} `json:"spec"`
+		Relations []struct {
+			Type      string `json:"type"`
+			TargetRef string `json:"targetRef"`
+		} `json:"relations"`
+	}
+	path := catalogUserPath + user.Namespace + "/" + user.Name
+	if err := p.Client.GetJSON(ctx, path, &entity); err != nil {
+		var se *plugin.StatusError
+		if errors.As(err, &se) && se.Code == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("look up %s: %w", user, err)
+	}
+	var groups []string
+	for _, rel := range entity.Relations {
+		if rel.Type != "memberOf" {
+			continue
+		}
+		g, err := entityref.Parse(rel.TargetRef, "group")
+		if err != nil || g.Kind != "group" {
+			return nil, fmt.Errorf("look up %s: memberOf target %q is not a group ref", user, rel.TargetRef)
+		}
+		groups = append(groups, g.String())
+	}
+	return &identity.Identity{
+		Subject: user.String(),
+		Groups:  sortedUnique(groups),
+		Name:    entity.Spec.Profile.DisplayName,
+		Email:   entity.Spec.Profile.Email,
+	}, nil
+}
+
+func cloneIdentity(id *identity.Identity) *identity.Identity {
+	if id == nil {
+		return nil
+	}
+	c := *id
+	c.Groups = slices.Clone(id.Groups)
+	return &c
+}
+
+func sortedUnique(s []string) []string {
+	slices.Sort(s)
+	return slices.Compact(s)
+}

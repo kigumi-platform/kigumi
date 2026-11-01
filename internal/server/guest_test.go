@@ -140,7 +140,7 @@ func TestGuestPolicy(t *testing.T) {
 						t.Errorf("forwarded identity %+v, want none", id)
 					}
 				case tc.wantGuest:
-					if id == nil || id.Subject != "guest" || !id.Guest || len(id.Groups) != 1 || id.Groups[0] != "guest" {
+					if id == nil || id.Subject != "user:default/guest" || !id.Guest || len(id.Groups) != 1 || id.Groups[0] != "group:default/guest" {
 						t.Errorf("forwarded identity %+v, want guest", id)
 					}
 				default:

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kigumi/kigumi/internal/entityref"
 	"github.com/kigumi/kigumi/internal/identity"
 	"github.com/kigumi/kigumi/internal/registry"
 )
@@ -38,7 +39,10 @@ func (AnonymousAuth) Authenticate(*http.Request) (*identity.Identity, error) { r
 // provider every request is anonymous.
 type PluginAuth struct {
 	Registry *registry.Registry
-	timeout  time.Duration // zero means authTimeout
+	// Catalog, when set, replaces the groups and profile the provider returned
+	// with those of the user's catalog User entity.
+	Catalog *CatalogResolver
+	timeout time.Duration // zero means authTimeout
 }
 
 func (a PluginAuth) timeoutOrDefault() time.Duration {
@@ -86,5 +90,37 @@ func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 	if id.Subject == "" {
 		return nil, fmt.Errorf("%w: identity has no sub", ErrAuthUnavailable)
 	}
+	sub, err := entityref.Parse(id.Subject, "user")
+	if err != nil || sub.Kind != "user" {
+		return nil, fmt.Errorf("%w: sub %q is not a user ref", ErrAuthUnavailable, id.Subject)
+	}
+	id.Subject = sub.String()
+	if a.Catalog != nil {
+		return a.resolveFromCatalog(r.Context(), sub)
+	}
+	groups := make([]string, 0, len(id.Groups))
+	for _, g := range id.Groups {
+		ref, err := entityref.Parse(g, "group")
+		if err != nil || ref.Kind != "group" {
+			return nil, fmt.Errorf("%w: group %q is not a group ref", ErrAuthUnavailable, g)
+		}
+		groups = append(groups, ref.String())
+	}
+	id.Groups = sortedUnique(groups)
+	if len(id.Groups) == 0 {
+		id.Groups = nil
+	}
 	return &id, nil
+}
+
+// resolveFromCatalog takes the identity of sub from its catalog User entity. A
+// nil identity with a nil error means the catalog has no such user.
+func (a PluginAuth) resolveFromCatalog(parent context.Context, sub entityref.Ref) (*identity.Identity, error) {
+	ctx, cancel := context.WithTimeout(parent, a.timeoutOrDefault())
+	defer cancel()
+	id, err := a.Catalog.Resolve(ctx, sub)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAuthUnavailable, err)
+	}
+	return id, nil
 }
