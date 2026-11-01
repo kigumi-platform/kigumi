@@ -291,3 +291,29 @@ func TestDataDir(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthUsers(t *testing.T) {
+	tests := []struct {
+		name, auth, want, wantErr string
+	}{
+		{name: "default", want: "auth"},
+		{name: "auth", auth: "auth:\n  users: auth\n", want: "auth"},
+		{name: "catalog", auth: "auth:\n  users: catalog\n", want: "catalog"},
+		{name: "other", auth: "auth:\n  users: ldap\n", wantErr: "line 3: auth.users: must be auth or catalog"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.auth+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auth.Users != tc.want {
+				t.Errorf("users = %q, want %q", cfg.Auth.Users, tc.want)
+			}
+		})
+	}
+}

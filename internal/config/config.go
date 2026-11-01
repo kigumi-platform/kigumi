@@ -33,7 +33,8 @@ type Server struct {
 
 // Auth holds authentication settings.
 type Auth struct {
-	Guest bool `yaml:"guest"` // let requests without a logged-in user in as the guest identity
+	Guest bool   `yaml:"guest"` // let requests without a logged-in user in as the guest identity
+	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
 }
 
 // PluginRef is one entry of the plugins list.
@@ -52,7 +53,7 @@ type PluginRef struct {
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "plugins"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir"}
-	authKeys   = []string{"guest"}
+	authKeys   = []string{"guest", "users"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
@@ -119,6 +120,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 }
 
 func (c *Config) applyDefaults() {
+	if c.Auth.Users == "" {
+		c.Auth.Users = "auth"
+	}
 	if c.Server.Listen == "" {
 		c.Server.Listen = ":8080"
 	}

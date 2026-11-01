@@ -39,6 +39,9 @@ func (c *Config) validate() Errors {
 	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
 		add("server.listen", c.line("server", 1), "invalid listen address: %v", err)
 	}
+	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
+		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
+	}
 	if len(c.Plugins) == 0 {
 		add("plugins", 1, "at least one plugin is required")
 	}
