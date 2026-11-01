@@ -194,7 +194,7 @@ plugins:                         # at least one
 
 Behaviours worth knowing:
 
-- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error.
+- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`auth.guest`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
 - `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in. Catalog lookups are cached for 30 seconds per user.
 - With `guest: false` and an auth plugin installed, a request without a logged-in user gets `302` to the auth plugin's login page (`<auth mount><ui.entry>?next=<path>`) for UI paths and `401 unauthenticated` for `/api/*`. The auth plugin's own mount stays reachable so login works.

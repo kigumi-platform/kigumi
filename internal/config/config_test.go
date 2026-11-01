@@ -177,6 +177,26 @@ func TestEnvUnset(t *testing.T) {
 	assertErrContains(t, err, "line 6", "MISSING")
 }
 
+func TestDecodeTypeErrorKeepsOtherErrors(t *testing.T) {
+	tests := []struct {
+		name, src string
+		want      []string
+	}{
+		{"type error and unknown key", "apiVersion: kigumi/v1\nbogus: 1\nauth:\n  guest: maybe\n" + okPlugin,
+			[]string{"line 2: bogus: unknown key", "line 4: cannot unmarshal"}},
+		{"type error and unset variable", "apiVersion: kigumi/v1\nauth:\n  guest: maybe\nplugins:\n  - name: a\n    run: ./a\n    config:\n      k: ${MISSING}\n",
+			[]string{"line 3: cannot unmarshal", "line 8", "MISSING"}},
+		{"env expansion in a bool field", "apiVersion: kigumi/v1\nauth:\n  guest: ${G}\n" + okPlugin,
+			[]string{"line 3: cannot unmarshal"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.src), "/d", env(map[string]string{"G": "true"}))
+			assertErrContains(t, err, tc.want...)
+		})
+	}
+}
+
 func TestMalformedYAML(t *testing.T) {
 	_, err := Parse([]byte("apiVersion: [\n"), "/d", env(nil))
 	if err == nil {
@@ -213,6 +233,7 @@ func TestValidation(t *testing.T) {
 		{"neither run nor url", hdr + "plugins:\n  - name: a\n", []string{"plugins[0]:", "run"}},
 		{"both run and url", hdr + "plugins:\n  - name: a\n    run: ./a\n    url: http://x\n", []string{"plugins[0]:", "run"}},
 		{"url scheme", hdr + "plugins:\n  - name: a\n    url: ftp://x\n", []string{"plugins[0].url:"}},
+		{"url without host", hdr + "plugins:\n  - name: a\n    url: http://\n    token: t\n", []string{"plugins[0].url:"}},
 		{"url unparsable", hdr + "plugins:\n  - name: a\n    url: \"://x\"\n", []string{"plugins[0].url:"}},
 		{"url without token", hdr + "plugins:\n  - name: a\n    url: http://x\n", []string{"line 3: plugins[0].token: token is required for external plugins"}},
 		{"token with run", hdr + "plugins:\n  - name: a\n    run: ./a\n    token: t\n", []string{"plugins[0].token:"}},
@@ -253,8 +274,8 @@ func TestCollectsAllErrors(t *testing.T) {
 }
 
 func TestErrorsFormat(t *testing.T) {
-	e := Errors{{Path: "a", Line: 1, Msg: "x"}, {Path: "b.c", Line: 22, Msg: "y"}}
-	if got, want := e.Error(), "line 1: a: x\nline 22: b.c: y"; got != want {
+	e := Errors{{Path: "a", Line: 1, Msg: "x"}, {Path: "b.c", Line: 22, Msg: "y"}, {Line: 3, Msg: "z"}}
+	if got, want := e.Error(), "line 1: a: x\nline 22: b.c: y\nline 3: z"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }

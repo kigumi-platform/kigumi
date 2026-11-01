@@ -101,7 +101,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		}
 		errs = append(errs, expand(root, "", lookupEnv, cfg.lines)...)
 		if err := root.Decode(cfg); err != nil {
-			return nil, fmt.Errorf("decode config: %w", err)
+			// Keep the key and ${VAR} errors found so far; the partly decoded
+			// config is not validated.
+			return nil, append(errs, decodeErrors(err)...)
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
@@ -117,6 +119,27 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		return nil, errs
 	}
 	return cfg, nil
+}
+
+var typeErrLine = regexp.MustCompile(`^line (\d+): (.*)$`)
+
+// decodeErrors turns a yaml decode error into field errors, one per type
+// mismatch, taking the line from yaml's "line N: " prefix.
+func decodeErrors(err error) Errors {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return Errors{{Line: 1, Msg: err.Error()}}
+	}
+	var errs Errors
+	for _, msg := range te.Errors {
+		fe := FieldError{Line: 1, Msg: msg}
+		if m := typeErrLine.FindStringSubmatch(msg); m != nil {
+			fe.Line, _ = strconv.Atoi(m[1])
+			fe.Msg = m[2]
+		}
+		errs = append(errs, fe)
+	}
+	return errs
 }
 
 func (c *Config) applyDefaults() {

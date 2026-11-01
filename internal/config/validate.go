@@ -11,7 +11,7 @@ import (
 
 // FieldError is one problem found in the config.
 type FieldError struct {
-	Path string // e.g. "plugins[1].mount"
+	Path string // e.g. "plugins[1].mount"; empty for a decode error
 	Line int
 	Msg  string
 }
@@ -22,6 +22,10 @@ type Errors []FieldError
 func (e Errors) Error() string {
 	lines := make([]string, len(e))
 	for i, fe := range e {
+		if fe.Path == "" {
+			lines[i] = fmt.Sprintf("line %d: %s", fe.Line, fe.Msg)
+			continue
+		}
 		lines[i] = fmt.Sprintf("line %d: %s: %s", fe.Line, fe.Path, fe.Msg)
 	}
 	return strings.Join(lines, "\n")
@@ -68,8 +72,8 @@ func (c *Config) validate() Errors {
 			add(base, p.Line, "exactly one of run or url is required")
 		}
 		if p.URL != "" {
-			if u, err := url.Parse(p.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-				add(field("url"), p.Line, "must be a valid http or https URL")
+			if u, err := url.Parse(p.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				add(field("url"), p.Line, "must be a valid http or https URL with a host")
 			}
 		}
 		if p.URL != "" && p.Token == "" {
