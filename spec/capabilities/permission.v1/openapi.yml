@@ -1,0 +1,150 @@
+openapi: 3.1.0
+info:
+  title: kigumi permission.v1
+  version: 1.0.0
+  description: >
+    Capability provided by an authorization plugin. Plugins and core ask it
+    whether the current user may do something. The identity is the
+    X-Kigumi-Identity that core forwards (re-signed for the provider);
+    X-Kigumi-Caller names the calling plugin (kigumi for core). A call without
+    X-Kigumi-Identity is refused (400 identity_required). Callers pass the
+    attributes of the resource they ask about, so the provider needs no catalog
+    access to decide. Decisions are default deny; how policies are written is
+    the provider's business. If the provider cannot answer, callers must treat
+    the check as denied (core answers 503 permission_unavailable, fail closed).
+paths:
+  /_kigumi/cap/permission.v1/authorize:
+    post:
+      operationId: authorize
+      summary: Decide a batch of permission checks for the current user
+      description: >
+        Returns one result per check, in the same order and with the same
+        length as the request. Permission names are owned by the plugin that
+        checks them and prefixed with its domain (catalog.entity.read). Core
+        owns plugin.access, checked with resource type plugin and the plugin
+        name as ref.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: X-Kigumi-Identity
+          in: header
+          required: true
+          description: >
+            EdDSA JWT issued by core for the provider (aud is the provider's
+            plugin name). Required; a call without it is 400 identity_required.
+          schema: { type: string }
+        - name: X-Kigumi-Caller
+          in: header
+          description: Name of the calling plugin, kigumi when core calls.
+          schema: { type: string, examples: [catalog-fs] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizeRequest"
+      responses:
+        "200":
+          description: One result per check, same order and length as checks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizeResponse"
+        "400":
+          description: >
+            Malformed body, an invalid permission name or a check count outside
+            1 to 1000 (error code bad_request), or no X-Kigumi-Identity header
+            (error code identity_required).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: The identity is invalid (error code invalid_identity).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: >
+            The provider is not ready to decide, for example its policies are
+            not loaded yet (error code policies_unavailable). Core reports a
+            provider that cannot answer as permission_unavailable to its own
+            callers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The provider's plugin token, sent by core.
+  schemas:
+    AuthorizeRequest:
+      type: object
+      required: [checks]
+      properties:
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/Check"
+    Check:
+      type: object
+      required: [permission]
+      properties:
+        permission:
+          type: string
+          pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          examples: [catalog.entity.read]
+        resource:
+          $ref: "#/components/schemas/Resource"
+    Resource:
+      type: object
+      description: >
+        Optional. Omit it for global permissions such as catalog.entity.create.
+      required: [type, ref]
+      properties:
+        type: { type: string, examples: [catalog-entity, plugin] }
+        ref: { type: string, examples: ["component:default/payments"] }
+        attributes:
+          type: object
+          description: >
+            Attributes of the resource, supplied by the caller (for a catalog
+            entity, the full entity). The provider decides with these and does
+            not look the resource up itself.
+          additionalProperties: true
+    AuthorizeResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          description: Same order and length as the request's checks.
+          items:
+            $ref: "#/components/schemas/Result"
+    Result:
+      type: object
+      required: [allow, reason]
+      properties:
+        allow: { type: boolean }
+        reason:
+          type: string
+          description: >
+            Names the deciding rule. The format is defined by the provider.
+          examples: [default-deny, "rolebinding/dev-editors"]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [identity_required, invalid_identity, bad_request, policies_unavailable]
+            message: { type: string }
