@@ -45,6 +45,59 @@ func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true}), env{reg, signer}
 }
 
+func TestCapabilityOptional(t *testing.T) {
+	build := func(t *testing.T, withProvider bool) http.Handler {
+		t.Helper()
+		nodes := []graph.Node{{Name: "app", Optional: []string{"catalog.v1"}, Mount: "/app"}, {Name: "other", Mount: "/other"}}
+		names := []string{"app", "other"}
+		if withProvider {
+			nodes = append(nodes, graph.Node{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"})
+			names = append(names, "catalog")
+		}
+		g, err := graph.Resolve(nodes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := registry.New(g)
+		for _, n := range names {
+			c, err := plugin.NewURLClient(n, echoServer(t).URL, "tok-"+n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+			if n == "app" {
+				e.Optional = []string{"catalog.v1"}
+			}
+			reg.Add(e)
+			reg.SetHealth(n, true, nil)
+		}
+		sg, err := identity.GenerateSigner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return New(Options{Registry: reg, Signer: sg, GuestAccess: true})
+	}
+	tests := []struct {
+		name     string
+		provider bool
+		caller   string
+		status   int
+		code     string
+	}{
+		{"declared optional, provider present", true, "app", 200, ""},
+		{"declared optional, no provider", false, "app", 404, "capability_not_found"},
+		{"undeclared", true, "other", 403, "capability_not_required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(build(t, tt.provider), "GET", "/_kigumi/cap/catalog.v1/x", bearer(tt.caller))
+			if rec.Code != tt.status || (tt.code != "" && errCode(t, rec) != tt.code) {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func bearer(n string) map[string]string { return map[string]string{"Authorization": "Bearer tok-" + n} }
 
 func TestCapabilityPluginToPlugin(t *testing.T) {

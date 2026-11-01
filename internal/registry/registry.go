@@ -33,6 +33,7 @@ type Entry struct {
 	Manifest *manifest.Manifest
 	Client   *plugin.Client
 	Requires []string       // effective
+	Optional []string       // from the manifest; never affects status or order
 	Config   map[string]any // resolved
 	Token    string
 }
@@ -45,6 +46,7 @@ type PluginState struct {
 	Status    Status   `json:"status"`
 	Provides  []string `json:"provides"`
 	Requires  []string `json:"requires"`
+	Optional  []string `json:"optional"`
 	LastError string   `json:"-"` // internal detail (socket paths, URLs): never served
 }
 
@@ -237,6 +239,7 @@ func (r *Registry) States() []PluginState {
 			Status:    r.statusLocked(name),
 			Provides:  []string{},
 			Requires:  append([]string{}, e.Requires...),
+			Optional:  append([]string{}, e.Optional...),
 			LastError: r.health[name].lastError,
 		}
 		if e.Manifest != nil {

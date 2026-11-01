@@ -13,6 +13,9 @@ type Node struct {
 	Name     string
 	Provides []string
 	Requires []string
+	// Optional capabilities are used only when installed. They never make the
+	// graph invalid and never affect configuration order.
+	Optional []string
 	Mount    string
 }
 

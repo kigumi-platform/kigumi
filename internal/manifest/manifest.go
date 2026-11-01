@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -20,6 +21,7 @@ type Manifest struct {
 	Description  string         `yaml:"description" json:"description,omitempty"`
 	Provides     []string       `yaml:"provides" json:"provides,omitempty"`
 	Requires     []string       `yaml:"requires" json:"requires,omitempty"`
+	Optional     []string       `yaml:"optional" json:"optional,omitempty"`
 	Mount        string         `yaml:"mount" json:"mount,omitempty"`
 	Runtime      Runtime        `yaml:"runtime" json:"runtime"`
 	UI           *UI            `yaml:"ui" json:"ui,omitempty"`
@@ -111,6 +113,22 @@ func (m *Manifest) Validate() error {
 		}
 		if provided[c] {
 			add("requires[%d]: %q is in both provides and requires", i, c)
+		}
+	}
+	optional := map[string]bool{}
+	for i, c := range m.Optional {
+		if !naming.Capability.MatchString(c) {
+			add("optional[%d]: must match %s", i, naming.Capability)
+		}
+		if optional[c] {
+			add("optional[%d]: duplicate capability %q", i, c)
+		}
+		optional[c] = true
+		if slices.Contains(m.Requires, c) {
+			add("optional[%d]: %q is in both requires and optional", i, c)
+		}
+		if provided[c] {
+			add("optional[%d]: %q is in both provides and optional", i, c)
 		}
 	}
 

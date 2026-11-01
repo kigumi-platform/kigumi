@@ -194,7 +194,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			mount = m.DefaultMount()
 		}
 		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
-		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Mount: mount})
+		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount})
 	}
 
 	switch {
@@ -271,7 +271,10 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: core answered %s\n", resp.Status)
 		return 1
 	}
-	var states []struct{ Name, Mount, Version, Status string }
+	var states []struct {
+		Name, Mount, Version, Status string
+		Optional                     []string
+	}
 	if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
 		fmt.Fprintln(stderr, "error: decode response:", err)
 		return 1
@@ -279,11 +282,15 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	code := 0
 	if sub == "list" {
-		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS")
+		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS\tOPTIONAL")
 	}
 	for _, s := range states {
 		if sub == "list" {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status)
+			opt := "-"
+			if len(s.Optional) > 0 {
+				opt = strings.Join(s.Optional, ",")
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status, opt)
 		} else {
 			fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
 		}

@@ -212,7 +212,7 @@ func (c *Core) boot(ctx context.Context) error {
 		b.reqs = slices.Concat(b.m.Requires, ref.Requires)
 		slices.Sort(b.reqs)
 		b.reqs = slices.Compact(b.reqs)
-		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: b.m.Provides, Requires: b.reqs, Mount: b.mount})
+		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: b.m.Provides, Requires: b.reqs, Optional: b.m.Optional, Mount: b.mount})
 	}
 	g, err := graph.Resolve(nodes)
 	if err != nil {
@@ -257,7 +257,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		// Registered before the push so the plugin can call its providers with
 		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Config: resolved, Token: b.token})
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, Token: b.token})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}

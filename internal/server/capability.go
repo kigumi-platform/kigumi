@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,7 +68,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	declared := false
-	for _, c := range caller.Requires {
+	for _, c := range slices.Concat(caller.Requires, caller.Optional) {
 		if c == capability {
 			declared = true
 			break

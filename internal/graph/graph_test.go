@@ -39,6 +39,21 @@ func TestResolveOrder(t *testing.T) {
 			want: []string{"z", "m", "a"},
 		},
 		{
+			name: "optional provider configured later does not reorder",
+			nodes: []Node{
+				{Name: "catalog-fs", Provides: []string{"catalog.v1"}, Optional: []string{"permission.v1"}},
+				{Name: "permission-rbac", Provides: []string{"permission.v1"}, Requires: []string{"catalog.v1"}},
+			},
+			want: []string{"catalog-fs", "permission-rbac"},
+		},
+		{
+			name: "optional without provider resolves",
+			nodes: []Node{
+				{Name: "a", Optional: []string{"ghost.v1"}},
+			},
+			want: []string{"a"},
+		},
+		{
 			name: "duplicate requires entries are allowed",
 			nodes: []Node{
 				{Name: "b", Requires: []string{"a.v1", "a.v1"}},

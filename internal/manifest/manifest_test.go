@@ -139,6 +139,17 @@ func TestValidate(t *testing.T) {
 			m.Provides = []string{"a.v1"}
 			m.Requires = []string{"a.v1"}
 		}, `"a.v1" is in both provides and requires`},
+		{"bad optional", func(m *Manifest) { m.Optional = []string{"ok.v1", "X.v1"} }, "optional[1]: must match"},
+		{"duplicate optional", func(m *Manifest) { m.Optional = []string{"a.v1", "a.v1"} }, `optional[1]: duplicate capability "a.v1"`},
+		{"optional and requires", func(m *Manifest) {
+			m.Requires = []string{"a.v1"}
+			m.Optional = []string{"a.v1"}
+		}, `"a.v1" is in both requires and optional`},
+		{"optional and provides", func(m *Manifest) {
+			m.Provides = []string{"a.v1"}
+			m.Optional = []string{"a.v1"}
+		}, `"a.v1" is in both provides and optional`},
+		{"optional ok", func(m *Manifest) { m.Optional = []string{"permission.v1"} }, ""},
 		{"mount relative", func(m *Manifest) { m.Mount = "x" }, "mount: must start with /"},
 		{"mount root", func(m *Manifest) { m.Mount = "/" }, "mount: must not be /"},
 		{"mount trailing slash", func(m *Manifest) { m.Mount = "/x/" }, "mount: must not end with /"},

@@ -152,7 +152,7 @@ func coreStub(t *testing.T, authStatus string) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/_kigumi/plugins", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready"},{"name":"auth","mount":"/auth","version":"0.1.0","status":%q}]`, authStatus)
+		fmt.Fprintf(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready","optional":["permission.v1","x.v1"]},{"name":"auth","mount":"/auth","version":"0.1.0","status":%q}]`, authStatus)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -169,11 +169,14 @@ func TestPluginsList(t *testing.T) {
 	if len(lines) != 3 {
 		t.Fatalf("output = %q", stdout.String())
 	}
-	if f := strings.Fields(lines[0]); strings.Join(f, " ") != "NAME MOUNT VERSION STATUS" {
+	if f := strings.Fields(lines[0]); strings.Join(f, " ") != "NAME MOUNT VERSION STATUS OPTIONAL" {
 		t.Errorf("header = %q", lines[0])
 	}
-	if f := strings.Fields(lines[1]); strings.Join(f, " ") != "catalog /catalog 1.2.0 ready" {
+	if f := strings.Fields(lines[1]); strings.Join(f, " ") != "catalog /catalog 1.2.0 ready permission.v1,x.v1" {
 		t.Errorf("row = %q", lines[1])
+	}
+	if f := strings.Fields(lines[2]); strings.Join(f, " ") != "auth /auth 0.1.0 ready -" {
+		t.Errorf("row = %q", lines[2])
 	}
 }
 

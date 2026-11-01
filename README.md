@@ -87,7 +87,7 @@ sequenceDiagram
     K-->>A: response
 ```
 
-A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires`, and forwards the call to the single provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. This gives one place for auth, request IDs and error handling.
+A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the single provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. This gives one place for auth, request IDs and error handling.
 
 ## Quick start
 
@@ -223,6 +223,7 @@ version: 0.1.0              # required
 description: Says hello
 provides: [greet.v1]        # capabilities this plugin implements (at most one provider per capability)
 requires: []                # capabilities it needs; providers boot first
+optional: []                # capabilities used only when installed; never affects boot order
 mount: /hello               # optional, default "/<name>"
 runtime:
   localFs: false            # true: needs core's filesystem; external only with sharedFs: true
@@ -238,7 +239,7 @@ configSchema:               # JSON Schema for the plugin's `config:` section
     greeting: { type: string, default: hello }
 ```
 
-A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides` and `requires` must not overlap, and capability names look like `catalog.v1`.
+A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides`, `requires` and `optional` must not overlap, and capability names look like `catalog.v1`.
 
 Environment for managed plugins. Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) plus the variables below; secrets go through `${VAR}` in that plugin's config.
 
@@ -264,7 +265,7 @@ Request rules:
   | `X-Request-Id` | Trace ID. Pass it on when you call other plugins. |
   | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. Core's own calls (catalog user lookups) use `kigumi`. |
 
-- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`). A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
+- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires` or `optional`; for an optional one, expect `404 capability_not_found` when nothing provides it and `503 provider_unavailable` when the provider is not ready. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`). A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
 - To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
 - Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml) and [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml).
 

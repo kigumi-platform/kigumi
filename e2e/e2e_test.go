@@ -274,7 +274,7 @@ plugins:
 	for _, name := range []string{"alpha", "beta"} {
 		found := false
 		for _, line := range strings.Split(list, "\n") {
-			if f := strings.Fields(line); len(f) == 4 && f[0] == name && f[3] == "ready" {
+			if f := strings.Fields(line); len(f) == 5 && f[0] == name && f[3] == "ready" {
 				found = true
 			}
 		}
