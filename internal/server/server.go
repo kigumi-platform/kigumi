@@ -70,13 +70,13 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case p == "/_kigumi/health" && r.Method == http.MethodGet:
+	case p == "/_kigumi/health" && isGetOrHead(r):
 		s.handleHealth(w, r)
 	case p == "/_kigumi/plugins" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, s.reg.States())
 	case p == "/_kigumi/nav" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, s.navItems())
-	case p == "/_kigumi/jwks" && r.Method == http.MethodGet:
+	case p == "/_kigumi/jwks" && isGetOrHead(r):
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
 		s.promH.ServeHTTP(w, r)
@@ -91,7 +91,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 			s.proxy(w, r, e)
 			return
 		}
-		notFound(w)
+		s.notMounted(w, strings.TrimPrefix(p, "/api"))
 	default:
 		if e, ok := s.reg.ByMount(p); ok {
 			s.proxy(w, r, e)
@@ -101,8 +101,22 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 			s.handleRoot(w)
 			return
 		}
-		notFound(w)
+		s.notMounted(w, p)
 	}
+}
+
+func isGetOrHead(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+// notMounted answers a request to a path no registered plugin serves: 503
+// while the plugin that will serve it is still starting, else 404.
+func (s *server) notMounted(w http.ResponseWriter, mount string) {
+	if s.reg.Pending(mount) {
+		writeError(w, http.StatusServiceUnavailable, "starting", "core is starting")
+		return
+	}
+	notFound(w)
 }
 
 // cleanPath reports whether the decoded path is absolute and free of empty,

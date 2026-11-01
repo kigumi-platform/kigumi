@@ -25,16 +25,16 @@ const (
 // CatalogResolver looks up the User entity of a signed-in user through the
 // catalog.v1 provider and caches the answers.
 //
-// The cache has no size bound: it holds one entry per distinct user ref that
-// authenticated within the process lifetime, and expired entries are only
-// replaced on the next lookup of the same ref.
+// Keys are user refs that authenticated, so the cache is bounded by the user
+// count; expired entries are swept at most once per ttl.
 type CatalogResolver struct {
 	reg *registry.Registry
 	now func() time.Time
 	ttl time.Duration
 
-	mu    sync.Mutex
-	cache map[string]catalogEntry
+	mu        sync.Mutex
+	cache     map[string]catalogEntry
+	nextSweep time.Time
 }
 
 // catalogEntry is a cached lookup result; id is nil when the user has no entity.
@@ -66,6 +66,14 @@ func (c *CatalogResolver) Resolve(ctx context.Context, user entityref.Ref) (*ide
 		return nil, err
 	}
 	c.mu.Lock()
+	if !now.Before(c.nextSweep) {
+		for k, e := range c.cache {
+			if !now.Before(e.expires) {
+				delete(c.cache, k)
+			}
+		}
+		c.nextSweep = now.Add(c.ttl)
+	}
 	c.cache[key] = catalogEntry{id: id, expires: now.Add(c.ttl)}
 	c.mu.Unlock()
 	return cloneIdentity(id), nil

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -133,6 +134,10 @@ func TestStatesOrderAndJSON(t *testing.T) {
 		t.Fatalf("a = %+v", a)
 	}
 
+	if ab, err := json.Marshal(a); err != nil || strings.Contains(string(ab), "lastError") || strings.Contains(string(ab), "down") {
+		t.Fatalf("an error detail must never be serialised: %v %s", err, ab)
+	}
+
 	b, err := json.Marshal(st[1])
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +162,32 @@ func TestStatesOrderAndJSON(t *testing.T) {
 	r.SetHealth("a", true, nil)
 	if got := r.States()[0].LastError; got != "" {
 		t.Fatalf("lastError not cleared: %q", got)
+	}
+}
+
+func TestPending(t *testing.T) {
+	g := &graph.Graph{Order: []string{"a", "b"}, Mounts: map[string]string{"/a": "a", "/b": "b"}}
+	r := New(g)
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, ""))
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"/b", true},
+		{"/b/x", true},
+		{"/bx", false},
+		{"/a", false}, // added
+		{"/a/x", false},
+		{"/zzz", false},
+	}
+	for _, tt := range tests {
+		if got := r.Pending(tt.path); got != tt.want {
+			t.Errorf("Pending(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+	r.Add(newEntry(t, "b", "/b", "tb", nil, nil, ""))
+	if r.Pending("/b") {
+		t.Error("Pending after Add")
 	}
 }
 

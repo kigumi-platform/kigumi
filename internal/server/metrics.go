@@ -15,11 +15,11 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 	m := &metrics{
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_requests_total",
-			Help: "Proxied requests by plugin and status code.",
+			Help: "Requests forwarded to plugins by plugin and status code.",
 		}, []string{"plugin", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "kigumi_request_duration_seconds",
-			Help:    "Proxied request duration by plugin.",
+			Help:    "Forwarded request duration by plugin.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"plugin"}),
 	}

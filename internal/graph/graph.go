@@ -22,6 +22,8 @@ type Graph struct {
 	Order []string
 	// Providers maps capability to the plugin providing it.
 	Providers map[string]string
+	// Mounts maps each plugin's mount to its name.
+	Mounts map[string]string
 
 	dependents map[string]map[string]bool // provider -> requirers
 }
@@ -139,9 +141,14 @@ func Resolve(nodes []Node) (*Graph, error) {
 		return nil, errors.Join(errs...)
 	}
 
-	g := &Graph{Providers: providers, dependents: map[string]map[string]bool{}}
+	g := &Graph{Providers: providers, Mounts: map[string]string{}, dependents: map[string]map[string]bool{}}
 	for _, i := range order {
 		g.Order = append(g.Order, nodes[i].Name)
+	}
+	for _, n := range nodes {
+		if n.Mount != "" {
+			g.Mounts[n.Mount] = n.Name
+		}
 	}
 	for i, ds := range deps {
 		for _, j := range ds {

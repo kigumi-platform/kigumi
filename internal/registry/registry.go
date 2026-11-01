@@ -45,7 +45,7 @@ type PluginState struct {
 	Status    Status   `json:"status"`
 	Provides  []string `json:"provides"`
 	Requires  []string `json:"requires"`
-	LastError string   `json:"lastError,omitempty"`
+	LastError string   `json:"-"` // internal detail (socket paths, URLs): never served
 }
 
 type health struct {
@@ -126,6 +126,19 @@ func (r *Registry) Provider(capability string) (*Entry, bool) {
 func (r *Registry) HasProvider(capability string) bool {
 	_, ok := r.g.Providers[capability]
 	return ok
+}
+
+// Pending reports whether path is on the mount of a plugin that the graph
+// names but that has not been added yet.
+func (r *Registry) Pending(path string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for mount, name := range r.g.Mounts {
+		if (path == mount || strings.HasPrefix(path, mount+"/")) && r.entries[name] == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ByToken returns the entry whose token equals token, comparing in constant

@@ -163,6 +163,24 @@ func TestCoreEndpoints(t *testing.T) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	})
+	t.Run("head", func(t *testing.T) {
+		for _, p := range []string{"/_kigumi/health", "/_kigumi/jwks"} {
+			if rec := do(h, "HEAD", p, nil); rec.Code != 200 {
+				t.Errorf("HEAD %s: %d", p, rec.Code)
+			}
+		}
+		if rec := do(h, "POST", "/_kigumi/health", nil); rec.Code != 404 {
+			t.Errorf("POST health: %d", rec.Code)
+		}
+	})
+	t.Run("plugins omit error details", func(t *testing.T) {
+		e.reg.SetHealth("plain", false, errors.New("dial unix /run/kg/plain.sock: refused"))
+		defer e.reg.SetHealth("plain", true, nil)
+		rec := do(h, "GET", "/_kigumi/plugins", nil)
+		if strings.Contains(rec.Body.String(), "lastError") || strings.Contains(rec.Body.String(), "plain.sock") {
+			t.Errorf("error detail served: %s", rec.Body)
+		}
+	})
 	t.Run("unknown core path", func(t *testing.T) {
 		if rec := do(h, "GET", "/_kigumi/nope", nil); rec.Code != 404 || errCode(t, rec) != "not_found" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
@@ -301,6 +319,79 @@ func TestHeaders(t *testing.T) {
 	}
 }
 
+func TestTrailersStripped(t *testing.T) {
+	var got http.Header
+	var gotTrailer http.Header
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		got, gotTrailer = r.Header.Clone(), r.Trailer.Clone()
+	}))
+	defer up.Close()
+	c, _ := plugin.NewURLClient("app", up.URL, "tok")
+	g, _ := graph.Resolve([]graph.Node{{Name: "app", Mount: "/app"}})
+	reg := registry.New(g)
+	reg.Add(&registry.Entry{Name: "app", Mount: "/app", Manifest: &manifest.Manifest{Version: "1"}, Client: c})
+	reg.SetHealth("app", true, nil)
+	signer, _ := identity.GenerateSigner()
+	h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+
+	req := httptest.NewRequest("POST", "/app/x", strings.NewReader("body"))
+	req.Header.Set("Trailer", "X-Kigumi-Identity, X-Other")
+	req.ContentLength = -1 // chunked, the only encoding that carries trailers
+	req.Trailer = http.Header{"X-Kigumi-Identity": {"forged"}, "X-Other": {"1"}}
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	if got == nil {
+		t.Fatal("request did not reach the plugin")
+	}
+	if gotTrailer.Get("X-Other") != "1" {
+		t.Fatalf("control: trailer X-Other = %q, trailers are not being forwarded", gotTrailer.Get("X-Other"))
+	}
+	for k := range gotTrailer {
+		if strings.HasPrefix(k, "X-Kigumi-") {
+			t.Errorf("trailer %s reached the plugin", k)
+		}
+	}
+	if strings.Contains(got.Get("Trailer"), "X-Kigumi") {
+		t.Errorf("Trailer announcement %q reached the plugin", got.Get("Trailer"))
+	}
+}
+
+func TestStartingMounts(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{{Name: "up", Mount: "/up"}, {Name: "later", Mount: "/later"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	c, _ := plugin.NewURLClient("up", echoServer(t).URL, "tok")
+	reg.Add(&registry.Entry{Name: "up", Mount: "/up", Manifest: &manifest.Manifest{Version: "1"}, Client: c})
+	reg.SetHealth("up", true, nil)
+	signer, _ := identity.GenerateSigner()
+	h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+
+	tests := []struct {
+		name, path string
+		code       int
+		err        string
+	}{
+		{"pending mount", "/later/x", 503, "starting"},
+		{"pending mount root", "/later", 503, "starting"},
+		{"pending api", "/api/later/x", 503, "starting"},
+		{"registered", "/up/x", 200, ""},
+		{"similar prefix", "/laterx", 404, "not_found"},
+		{"unknown", "/zzz", 404, "not_found"},
+		{"unknown api", "/api/zzz", 404, "not_found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(h, "GET", tt.path, nil)
+			if rec.Code != tt.code || (tt.err != "" && errCode(t, rec) != tt.err) {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestRequestID(t *testing.T) {
 	h, _ := setup(t, nil, basic...)
 	for _, in := range []string{"", "bad id!", strings.Repeat("a", 129)} {
@@ -431,14 +522,14 @@ func TestMetrics(t *testing.T) {
 	do(h, "GET", "/catalog/b", nil)
 	do(h, "GET", "/zzz", nil)
 	e.reg.SetHealth("plain", false, nil)
-	do(h, "GET", "/plain/a", nil)
+	do(h, "GET", "/plain/a", nil)                  // 503 from core: plugin not available
+	do(h, "GET", "/_kigumi/cap/catalog.v1/x", nil) // 401 from core: no plugin token
 
 	rec := do(h, "GET", "/_kigumi/metrics", nil)
 	body, _ := io.ReadAll(rec.Body)
 	text := string(body)
 	for _, want := range []string{
 		`kigumi_requests_total{code="200",plugin="catalog"} 2`,
-		`kigumi_requests_total{code="503",plugin="plain"} 1`,
 		`kigumi_request_duration_seconds_count{plugin="catalog"} 2`,
 		`kigumi_plugin_up{plugin="catalog"} 1`,
 		`kigumi_plugin_up{plugin="plain"} 0`,
@@ -447,8 +538,10 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("missing %s in\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, `plugin=""`) {
-		t.Error("non-proxied request recorded")
+	for _, bad := range []string{`plugin=""`, `plugin="unknown"`, `code="401"`, `code="503"`, `code="404"`} {
+		if strings.Contains(text, bad) {
+			t.Errorf("a request core answered itself was counted (%s):\n%s", bad, text)
+		}
 	}
 }
 

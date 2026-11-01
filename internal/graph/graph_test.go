@@ -74,6 +74,21 @@ func TestResolveProviders(t *testing.T) {
 	}
 }
 
+func TestResolveMounts(t *testing.T) {
+	g, err := Resolve([]Node{
+		{Name: "a", Mount: "/a"},
+		{Name: "b", Mount: "/x/b"},
+		{Name: "c"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"/a": "a", "/x/b": "b"}
+	if !reflect.DeepEqual(g.Mounts, want) {
+		t.Errorf("Mounts = %v, want %v", g.Mounts, want)
+	}
+}
+
 func TestResolveErrors(t *testing.T) {
 	tests := []struct {
 		name  string

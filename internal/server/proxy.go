@@ -22,7 +22,8 @@ var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 // statusWriter records the response status and passes flushing through.
 type statusWriter struct {
 	http.ResponseWriter
-	status int
+	status    int
+	forwarded bool // the request was handed to a plugin
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -73,8 +74,10 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 		if code == 0 {
 			code = http.StatusOK
 		}
-		s.metrics.requests.WithLabelValues(*label, strconv.Itoa(code)).Inc()
-		s.metrics.duration.WithLabelValues(*label).Observe(d.Seconds())
+		if sw.forwarded { // answers core gave itself (401, 503, ...) are not plugin traffic
+			s.metrics.requests.WithLabelValues(*label, strconv.Itoa(code)).Inc()
+			s.metrics.duration.WithLabelValues(*label).Observe(d.Seconds())
+		}
 		s.log.Info("proxied request",
 			"method", r.Method, "path", r.URL.Path, "plugin", *label,
 			"status", code, "duration", d, "request_id", rid)
@@ -132,6 +135,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		}
 	}
 
+	if sw, ok := w.(*statusWriter); ok {
+		sw.forwarded = true
+	}
 	rp := &httputil.ReverseProxy{
 		Transport: e.Client.Transport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -147,9 +153,11 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				// Lets the plugin tell core's requests from anyone else's.
 				h.Set("Authorization", "Bearer "+e.Token)
 			}
-			for k := range h {
-				if strings.HasPrefix(http.CanonicalHeaderKey(k), "X-Kigumi-") {
-					delete(h, k)
+			for _, hdr := range []http.Header{h, pr.Out.Trailer} {
+				for k := range hdr {
+					if strings.HasPrefix(http.CanonicalHeaderKey(k), "X-Kigumi-") {
+						delete(hdr, k)
+					}
 				}
 			}
 			h.Set("X-Forwarded-Prefix", e.Mount)

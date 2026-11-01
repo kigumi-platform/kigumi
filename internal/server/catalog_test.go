@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kigumi/kigumi/internal/entityref"
 	"github.com/kigumi/kigumi/internal/graph"
 	"github.com/kigumi/kigumi/internal/identity"
 	"github.com/kigumi/kigumi/internal/manifest"
@@ -251,6 +253,25 @@ func TestCatalogCache(t *testing.T) {
 		_, _ = authenticate(a)
 		if hits.Load() != 2 {
 			t.Fatalf("hits %d after 31s, want 2", hits.Load())
+		}
+	})
+
+	t.Run("expired entries are swept", func(t *testing.T) {
+		reg, _ := catalogSetup(t, idp, userCatalog(aliceEntity, 200, nil))
+		_, cr := catalogAuth(reg)
+		cr.now = clock
+		cr.cache["user:default/gone"] = catalogEntry{expires: clock().Add(-time.Second)}
+		cr.cache["user:default/live"] = catalogEntry{expires: clock().Add(time.Minute)}
+		if _, err := cr.Resolve(context.Background(), entityref.Ref{Kind: "user", Namespace: "default", Name: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cr.cache["user:default/gone"]; ok {
+			t.Error("expired entry still cached")
+		}
+		for _, k := range []string{"user:default/live", "user:default/alice"} {
+			if _, ok := cr.cache[k]; !ok {
+				t.Errorf("%s was dropped", k)
+			}
 		}
 	})
 
