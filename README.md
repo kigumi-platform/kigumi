@@ -1,0 +1,330 @@
+# kigumi
+
+A minimal, plugin-first internal developer platform.
+
+*Kigumi* (木組み) is Japanese wood joinery: pieces that interlock by shape, with no nails or glue. That is the design goal here too. The core is a small Go binary that loads a YAML file, runs plugins, routes traffic to them and signs who the caller is. Everything else, including login and the software catalog, is a plugin that fits by contract. A plugin is any process that speaks HTTP, in any language.
+
+Status: early development, core only. APIs will change.
+
+## Features
+
+- Single static Go binary. The only runtime dependencies are the plugins you configure.
+- One YAML file (`kigumi.yml`), validated on load. Errors name the line and the YAML path. `${VAR}` expands from the environment.
+- Language-agnostic plugins: any HTTP server that implements the plugin protocol (see [Writing a plugin](#writing-a-plugin)).
+- Two run modes: managed (core starts and supervises the process on a unix socket) and external (core talks to a `url:`, with a bearer token).
+- Capability wiring: plugins declare `provides` and `requires` (for example `catalog.v1`). Core resolves the graph, rejects unmet requirements and configures plugins providers-first.
+- Mount-based routing: a plugin owns `<mount>/*` for its UI and `/api<mount>/*` for its API. Core forwards paths unchanged.
+- Capability proxy: plugins call each other through core (`/_kigumi/cap/*`), and browsers call a capability rather than a specific plugin (`/api/_cap/*`).
+- Authentication by delegation: a plugin that provides `auth.v1` answers "who is this request?". Core adds an optional guest identity and signs the result.
+- Signed identity forwarding: an EdDSA JWT in `X-Kigumi-Identity` with entity refs (`user:default/alice`), verifiable with the public key at `/_kigumi/jwks`.
+- Optional catalog sign-in (`auth.users: catalog`): groups and profile come from the catalog's `User` entity.
+- Health polling, restart with exponential backoff, and `degraded` status for plugins whose provider is down.
+- Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
+- Prometheus metrics at `/_kigumi/metrics`.
+- CLI: `run`, `validate`, `plugins list`, `plugins health`, `version`.
+
+## Why kigumi
+
+| Project | What it is | Gap kigumi aims at |
+|---|---|---|
+| Backstage | Plugin-based portal (Node/React) | Heavy monolith. The catalog is core, frontend and backend are built and versioned together, and upgrades are painful. |
+| OpenChoreo | Kubernetes-native, opinionated platform (Go) | Fixed opinions and runtime-first, with a thin portal side. |
+
+Other tools in the area (Port, Cortex, OpsLevel, Kratix, Crossplane, CNOE, Score) are hosted SaaS, Kubernetes-only, infrastructure frameworks, recipes or specs. None is a tiny kernel where even the catalog is a swappable plugin. That is the niche: small, fast and composable. The trade-off is that a kernel is only useful once plugins exist, so the first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) matter as much as core. See [SPEC.md](SPEC.md) section 0 for the full comparison and the risks.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    B["Browser / CLI"] --> C
+
+    subgraph C["kigumi core"]
+        direction TB
+        CFG["Config"]
+        LC["Lifecycle"]
+        AU["Auth + identity"]
+        RT["Router"]
+        CP["Capability proxy"]
+        RG["Registry"]
+    end
+
+    C -- "unix socket" --> M1["Managed plugin"]
+    C -- "unix socket" --> M2["Managed plugin"]
+    C -- "HTTP + token" --> E1["Sidecar / remote plugin"]
+```
+
+Core has no feature logic of its own. A request comes in, core authenticates it (by asking the `auth.v1` plugin), finds the plugin that owns the path in its registry and reverse-proxies the request with a signed identity header. Managed plugins are child processes that listen on a unix socket in a private runtime directory. External plugins (sidecars or remote services) listen wherever they like and are reached over HTTP. The protocol is identical in both modes.
+
+```mermaid
+sequenceDiagram
+    participant K as kigumi core
+    participant P as Plugins
+
+    K->>P: start managed processes
+    K->>P: GET /_kigumi/manifest (retry up to 10 s)
+    P-->>K: manifests
+    Note over K: validate config, resolve provides/requires, compute order
+    loop providers first
+        K->>P: PUT /_kigumi/config
+        K->>P: GET /_kigumi/health until 200
+    end
+    Note over K: register mounts and capabilities, start the health monitor
+    K->>K: serve HTTP
+```
+
+Boot is fail-fast: a missing provider, a mount collision, a config that does not match a plugin's schema or a plugin that never becomes healthy aborts startup and stops everything already started. After boot, core polls each plugin's health every 2 seconds. A managed plugin that exits is restarted with backoff, and core pushes its config again when its health check fails.
+
+```mermaid
+sequenceDiagram
+    participant A as Plugin A
+    participant K as kigumi core
+    participant B as Provider B
+
+    A->>K: GET /_kigumi/cap/catalog.v1/entities<br/>Bearer token of A, X-Kigumi-Identity
+    Note over K: identify A by token, check A requires catalog.v1, verify identity
+    K->>B: GET /_kigumi/cap/catalog.v1/entities<br/>Bearer token of B, identity re-signed for B, X-Kigumi-Caller: A
+    B-->>K: response
+    K-->>A: response
+```
+
+A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires`, and forwards the call to the single provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. This gives one place for auth, request IDs and error handling.
+
+## Quick start
+
+Prerequisites: Go 1.27 or newer, `make`, `curl`. All commands run from the repository root.
+
+Build core and the echo test plugin (a tiny plugin that replies with a JSON description of every request it receives):
+
+```sh
+make build
+go build -o bin/echo ./internal/testplugin/echo
+```
+
+Write a minimal config. `auth.guest: true` lets requests without a login in as the guest identity, so no auth plugin is needed:
+
+```sh
+cat > kigumi.yml <<'EOF'
+apiVersion: kigumi/v1
+server:
+  listen: 127.0.0.1:8080
+auth:
+  guest: true
+plugins:
+  - name: hello
+    run: ./bin/echo
+EOF
+```
+
+Validate it. `validate` never starts a process; it checks the dependency graph only for plugins that ship a `plugin.yml` next to the binary, and says so when it cannot:
+
+```console
+$ ./bin/kigumi validate
+note: graph not checked, manifest unavailable for: hello
+ok
+```
+
+Run core (it logs JSON to stderr and stops cleanly on Ctrl-C or SIGTERM):
+
+```sh
+./bin/kigumi run
+```
+
+In another terminal:
+
+```console
+$ ./bin/kigumi plugins list
+NAME   MOUNT   VERSION  STATUS
+hello  /hello  0.0.0    ready
+
+$ curl -s http://127.0.0.1:8080/_kigumi/health
+{"status":"ok"}
+
+$ curl -s http://127.0.0.1:8080/hello/world | grep -o '"X-Forwarded-Prefix":\[[^]]*\]'
+"X-Forwarded-Prefix":["/hello"]
+```
+
+The full response from `/hello/world` also shows the headers core added: `Authorization` (the plugin's token), `X-Kigumi-Identity` (a signed JWT for `user:default/guest`) and `X-Request-Id`. With no `mount:` in the config, a plugin mounts at `/<name>`. Core also created `data/hello/` next to `kigumi.yml` and passed it to the plugin as `KIGUMI_DATA_DIR`.
+
+For a real setup, use the first-party plugins from [kigumi-plugins](https://github.com/kigumi/kigumi-plugins): `auth-basic` (username and password login, provides `auth.v1`) and `catalog-fs` (a software catalog read from YAML files, provides `catalog.v1`). [`examples/kigumi.yml`](examples/kigumi.yml) wires them together with `auth.users: catalog`. Build the plugins, adjust the `run:` paths and run `kigumi validate -c examples/kigumi.yml`.
+
+## Configuration
+
+Core reads `kigumi.yml` from the current directory, or the file given with `-c`. Unknown keys are errors. Relative paths (`run`, `server.dataDir`) resolve against the config file's directory.
+
+```yaml
+apiVersion: kigumi/v1            # required, must be kigumi/v1
+
+server:
+  listen: :8080                  # host:port to serve on. Default ":8080"
+  baseUrl: http://localhost:8080 # public URL, passed to managed plugins as KIGUMI_CORE.
+                                 # Default "http://localhost:<listen port>"
+  dataDir: data                  # parent of per-plugin data dirs. Default "data"
+
+auth:
+  guest: false                   # default false. true: requests without a logged-in user are the guest identity
+  users: auth                    # "auth" (default) or "catalog"
+
+plugins:                         # at least one
+  - name: catalog-fs             # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
+    run: ./plugins/catalog-fs    # managed: path to the executable. Exactly one of run / url
+    # url: http://catalog:8080   # external: http(s) URL
+    # token: ${CATALOG_TOKEN}    # external only: bearer token core sends to the plugin
+    mount: /catalog              # optional, default from the manifest, else "/<name>"
+    requires: [catalog.v1]       # optional, added to the manifest's requires
+    sharedFs: false              # external only: allow a plugin whose manifest says runtime.localFs
+    config:                      # optional, validated against the plugin's configSchema
+      root: ./services
+```
+
+| Key | Default | Notes |
+|---|---|---|
+| `apiVersion` | none (required) | Must be `kigumi/v1`. |
+| `server.listen` | `:8080` | Must be `host:port`. |
+| `server.baseUrl` | `http://localhost:<port of listen>` | Given to managed plugins as `KIGUMI_CORE`. Set it to the URL plugins can reach core on. |
+| `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
+| `auth.guest` | `false` | If `false` and no plugin provides `auth.v1`, core refuses to start. |
+| `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
+| `plugins[].name` | required | Also the default mount (`/<name>`). |
+| `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
+| `plugins[].token` | none | Only with `url`. Managed plugins get a random token per run. |
+| `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api` or `/_kigumi`. Mounts must be unique. |
+| `plugins[].requires` | none | Extra capabilities, added to the manifest's. Each must look like `name.v1`. |
+| `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
+| `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
+
+Behaviours worth knowing:
+
+- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error.
+- Core does not hot-reload the file. Restart to apply changes.
+- `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in. Catalog lookups are cached for 30 seconds per user.
+- With `guest: false` and an auth plugin installed, a request without a logged-in user gets `302` to the auth plugin's login page (`<auth mount><ui.entry>?next=<path>`) for UI paths and `401 unauthenticated` for `/api/*`. The auth plugin's own mount stays reachable so login works.
+- `guest: true` gives requests without a logged-in user the identity `user:default/guest` in `group:default/guest` with the claim `guest: true`. Plugins decide what a guest may do.
+- Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.
+
+## Writing a plugin
+
+A plugin is an HTTP server. The protocol, in brief:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /_kigumi/manifest` | The plugin's manifest (YAML or JSON). |
+| `GET /_kigumi/health` | `200` when ready for traffic, `503` otherwise. A plugin answers `503` until it has received its config. |
+| `PUT /_kigumi/config` | Core delivers the validated config as JSON, defaults applied. The plugin applies it and becomes ready. |
+| `<mount>/*` | The plugin's UI. Core forwards the full path (no prefix stripping). |
+| `/api<mount>/*` | The plugin's API. |
+| `/_kigumi/cap/<capability>/*` | One subtree per capability the plugin provides. |
+
+Manifest example:
+
+```yaml
+apiVersion: kigumi/v1
+name: hello                 # must equal the name in kigumi.yml
+version: 0.1.0              # required
+description: Says hello
+provides: [greet.v1]        # capabilities this plugin implements (at most one provider per capability)
+requires: []                # capabilities it needs; providers boot first
+mount: /hello               # optional, default "/<name>"
+runtime:
+  localFs: false            # true: needs core's filesystem; external only with sharedFs: true
+ui:
+  entry: /                  # path under the mount that serves the UI
+  nav:
+    label: Hello            # shown on the root page and at /_kigumi/nav
+    icon: smile
+    order: 10
+configSchema:               # JSON Schema for the plugin's `config:` section
+  type: object
+  properties:
+    greeting: { type: string, default: hello }
+```
+
+A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides` and `requires` must not overlap, and capability names look like `catalog.v1`.
+
+Environment for managed plugins (core also passes its own environment through):
+
+| Variable | Value |
+|---|---|
+| `KIGUMI_PLUGIN_NAME` | The configured name. |
+| `KIGUMI_LISTEN` | `unix:<absolute socket path>`. Listen there. |
+| `KIGUMI_CORE` | Core's base URL (`server.baseUrl`), for capability calls. |
+| `KIGUMI_TOKEN` | The plugin's bearer token. |
+| `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |
+| `KIGUMI_DATA_DIR` | Absolute path of the plugin's private data directory. Keep durable state here. |
+
+Request rules:
+
+- Every request core sends to a plugin, control calls and forwarded traffic alike, carries `Authorization: Bearer <that plugin's token>`. Reject requests without it, so only core can reach the plugin. Core drops the client's own `Authorization` header.
+- Core adds these headers to proxied requests, and deletes any `X-Kigumi-*` header sent by the client:
+
+  | Header | Meaning |
+  |---|---|
+  | `X-Forwarded-Prefix` | The plugin's mount. Build all links from it. |
+  | `X-Kigumi-Identity` | Signed JWT (EdDSA, valid 5 minutes, audience = plugin name). Claims: `sub` (`user:default/alice`), `groups` (`group:default/dev`), `guest`, `name`, `email`. Omitted only on the auth provider's own mount when nobody is logged in. Verify it with the key at `GET /_kigumi/jwks`. |
+  | `X-Request-Id` | Trace ID. Pass it on when you call other plugins. |
+  | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. |
+
+- To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received. The capability must be in your `requires`. `auth.v1` is reserved for core and cannot be called by plugins or browsers (`403 capability_reserved`).
+- To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
+- Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml) and [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml).
+
+Errors generated by core always have this shape, with a snake_case code:
+
+```json
+{"error":{"code":"plugin_unavailable","message":"plugin hello is not available"}}
+```
+
+Codes you may see include `bad_path` (400), `unauthenticated` (401), `capability_reserved` and `capability_not_required` (403), `not_found` and `capability_not_found` (404), `auth_unavailable`, `plugin_unavailable` and `provider_unavailable` (503), and `plugin_unreachable` and `provider_unreachable` (502).
+
+Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status), `nav`, `jwks` and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider is not ready), `unhealthy` and `stopped`.
+
+[`internal/testplugin/echo`](internal/testplugin/echo/main.go) is a minimal reference implementation in about 200 lines of Go. Its behaviour is set through the environment: `ECHO_MANIFEST` replaces the manifest, and `ECHO_AUTH_SUB`, `ECHO_AUTH_GROUPS` and `ECHO_CATALOG_USERS` make it answer `auth.v1` and `catalog.v1` user lookups. The end-to-end test in [`e2e/`](e2e/e2e_test.go) shows them in use. The first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) are real examples.
+
+## CLI
+
+| Command | What it does |
+|---|---|
+| `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s). Logs are JSON on stderr; plugin output is logged with a `plugin` attribute. |
+| `kigumi validate [-c kigumi.yml]` | Check the config. Where a managed plugin has a `plugin.yml` next to its binary, also check the manifest, the plugin's config against its schema, the dependency graph and the auth rules. Never starts a process. Exits 1 on any error. |
+| `kigumi plugins list [--addr URL] [-c file]` | Table of name, mount, version and status from a running core. |
+| `kigumi plugins health [--addr URL] [-c file]` | One line per plugin; exits 1 if any plugin is not `ready`. |
+| `kigumi version` | Print the version. |
+
+The core address for `plugins` is `--addr`, else derived from `server.listen` in the config given with `-c`, else `http://127.0.0.1:8080`.
+
+## Project layout
+
+```
+cmd/kigumi/             CLI entry point
+internal/config/        kigumi.yml loading and validation
+internal/manifest/      plugin manifest and config schema checks
+internal/graph/         provides/requires resolution and boot order
+internal/plugin/        managed process supervision and the plugin HTTP client
+internal/registry/      live plugin state, mounts, capability providers, health monitor
+internal/identity/      identity JWT signing, JWKS, plugin tokens
+internal/entityref/     entity ref parsing (user:default/alice)
+internal/server/        HTTP routing, reverse proxy, capability proxy, auth, metrics
+internal/core/          boot sequence tying the above together
+internal/testplugin/    echo plugin used as a test fixture
+spec/capabilities/      OpenAPI contracts: auth.v1, catalog.v1
+e2e/                    end-to-end test with the real binary
+examples/               example kigumi.yml
+SPEC.md                 design specification, including open questions
+```
+
+## Roadmap
+
+- Catalog plugin ([`catalog-fs`](https://github.com/kigumi/kigumi-plugins) is in development) and a first set of first-party plugins.
+- Shell UI: navigation and layout built from plugin manifests. Today `/` is a plain list of nav links.
+- Further `auth.v1` plugins (SSO/OIDC, Microsoft Entra), and sign-in matching by email or annotation.
+- SDKs for plugin authors in Go, Python and TypeScript.
+- Web-component UI integration in addition to page-per-plugin.
+
+Details, open questions and the full design are in [SPEC.md](SPEC.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Run `make test` (and `make vet`) before opening a PR; `go test -short ./...` skips the end-to-end test. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(config): add server.dataDir`.
+
+## License
+
+License: TBD

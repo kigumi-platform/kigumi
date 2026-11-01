@@ -1,0 +1,36 @@
+# Example kigumi.yml: login with auth-basic, users and groups from a
+# catalog served by catalog-fs. The plugins come from
+# https://github.com/kigumi/kigumi-plugins; build them first and adjust the
+# `run` paths. Check this file with: kigumi validate -c examples/kigumi.yml
+apiVersion: kigumi/v1
+
+server:
+  listen: :8080                         # default ":8080"
+  baseUrl: https://idp.example.com      # default "http://localhost:<listen port>"
+  dataDir: data                         # default "data"; relative to this file. Each managed plugin gets <dataDir>/<name>/
+
+auth:
+  guest: false                          # default false. true: requests without a login become the guest identity
+  users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
+
+plugins:
+  # Managed plugin: core starts and supervises the process.
+  - name: auth-basic
+    run: ./kigumi-plugins/auth-basic/bin/auth-basic
+    config:                             # validated against the plugin's configSchema
+      sessionTTL: 12h
+      secureCookie: true
+
+  - name: catalog-fs
+    run: ./kigumi-plugins/catalog-fs/bin/catalog-fs
+    mount: /catalog                     # optional; default comes from the plugin's manifest (or "/<name>")
+    config:
+      root: /srv/catalog
+
+  # External plugin: something else runs it (compose, Kubernetes, another host).
+  # Uncomment to try; core only needs the URL and the bearer token.
+  # - name: scaffolder
+  #   url: http://scaffolder:8080
+  #   token: ${SCAFFOLDER_TOKEN}        # ${VAR} expands from core's environment
+  #   requires: [catalog.v1]            # added to the manifest's requires
+  #   sharedFs: false                   # true: the plugin shares core's filesystem (needed for plugins that declare runtime.localFs)

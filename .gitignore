@@ -1,3 +1,5 @@
 /bin/
 *.sock
 .superpowers/
+/data/
+/kigumi.yml
