@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -470,5 +471,46 @@ func TestProcessKillsSameGroupGrandchildren(t *testing.T) {
 			}
 			eventually(t, 2*time.Second, "old grandchild gone", func() bool { return !alive(first) })
 		})
+	}
+}
+
+// TestProcessKillsGroupBeforeReaping checks that the exit group kill happens
+// while the leader is still an unreaped zombie, so its group id cannot have
+// been reused by another process group.
+func TestProcessKillsGroupBeforeReaping(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	dir := t.TempDir()
+	logger, _ := newBufLogger()
+	p := NewProcess(ProcessOptions{
+		Name: "z", Path: writeScript(t, dir, "exit 1\n"), SocketPath: filepath.Join(dir, "s.sock"),
+		Logger: logger, BackoffMin: time.Minute, BackoffMax: time.Minute,
+	})
+	states := make(chan string, 1)
+	p.afterGroupKill = func(pid int) {
+		b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			states <- err.Error()
+			return
+		}
+		// The state follows the parenthesised command name.
+		_, rest, _ := strings.Cut(string(b), ") ")
+		states <- rest[:1]
+		if c := p.current(); c != nil {
+			c.signalGroup(syscall.SIGKILL) // must be a no-op once the child is dead
+		}
+	}
+	t.Cleanup(func() { p.Stop(ctxTimeout(t, 5*time.Second)) })
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-states:
+		if s != "Z" {
+			t.Fatalf("leader state at group kill = %q, want zombie Z", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("group kill hook not called")
 	}
 }

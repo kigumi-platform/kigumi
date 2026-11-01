@@ -53,6 +53,8 @@ type Process struct {
 	stopOnce sync.Once
 	stopCh   chan struct{}
 	done     chan struct{} // closed when supervision has fully ended
+
+	afterGroupKill func(pid int) // test hook: runs after the exit group kill, before reaping
 }
 
 // child is one spawned OS process plus its log readers.
@@ -60,7 +62,37 @@ type child struct {
 	cmd     *exec.Cmd
 	started time.Time
 	exited  chan struct{} // closed after logs are drained and the process is reaped
+
+	// mu orders group signals against reaping: dead is set before the leader
+	// is reaped, and no group signal is sent once it is set.
+	mu   sync.Mutex
+	dead bool
 }
+
+// signalGroup sends sig to the child's process group unless the leader may
+// already be reaped. A leader that is still a zombie keeps its pid reserved,
+// and with it the group id, so the signal cannot reach a reused group.
+func (c *child) signalGroup(sig syscall.Signal) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.dead {
+		syscall.Kill(-c.cmd.Process.Pid, sig)
+	}
+}
+
+// markDead stops further group signals; with kill set it first SIGKILLs the
+// group, which the caller must only do while the leader is unreaped.
+func (c *child) markDead(kill bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if kill && !c.dead {
+		syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
+	}
+	c.dead = true
+}
+
+// waitidWarn reports once that exits cannot be observed without reaping.
+var waitidWarn sync.Once
 
 // NewProcess returns an unstarted supervisor.
 func NewProcess(opts ProcessOptions) *Process {
@@ -111,14 +143,19 @@ func (p *Process) Running() bool {
 	return p.child != nil
 }
 
-// pid returns the current child's pid, or 0 when none is alive.
-func (p *Process) pid() int {
+// current returns the live child, or nil when none is alive.
+func (p *Process) current() *child {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.child == nil {
-		return 0
+	return p.child
+}
+
+// pid returns the current child's pid, or 0 when none is alive.
+func (p *Process) pid() int {
+	if c := p.current(); c != nil {
+		return c.cmd.Process.Pid
 	}
-	return p.child.cmd.Process.Pid
+	return 0
 }
 
 // Start spawns the process and begins supervision. ctx only bounds the first
@@ -163,8 +200,8 @@ func (p *Process) Stop(ctx context.Context) error {
 	case <-p.done:
 		return nil
 	case <-ctx.Done():
-		if pid := p.pid(); pid > 0 {
-			syscall.Kill(-pid, syscall.SIGKILL)
+		if c := p.current(); c != nil {
+			c.signalGroup(syscall.SIGKILL)
 		}
 		return fmt.Errorf("stop plugin %s: %w", p.opts.Name, ctx.Err())
 	}
@@ -235,12 +272,27 @@ func (p *Process) spawn() (*child, error) {
 	go p.pump(&logs, outR, false)
 	go p.pump(&logs, errR, true)
 	go func() {
-		// Wait returns once the process has exited and its output has been
-		// copied, or waitDelay after exit if a grandchild still holds the pipes.
-		cmd.Wait()
-		// Nothing in the plugin's group may outlive it. The group id stays
-		// reserved while any member lives, so this cannot hit a reused pid.
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		// Nothing in the plugin's group may outlive it, but once the leader is
+		// reaped its group id can be reused even while grandchildren run, so
+		// the group is killed while the exited leader is still a zombie.
+		pid := cmd.Process.Pid
+		if err := waitExited(pid); err != nil {
+			waitidWarn.Do(func() {
+				p.logger.Warn("cannot observe plugin exit without reaping; grandchildren may outlive plugins", "error", err)
+			})
+			// Without that observation the group cannot be signalled safely
+			// after Wait; terminate's signals can still race the reap here.
+			cmd.Wait()
+			c.markDead(false)
+		} else {
+			c.markDead(true)
+			if p.afterGroupKill != nil {
+				p.afterGroupKill(pid)
+			}
+			// Wait reaps the leader and returns once its output has been copied,
+			// or waitDelay later if a grandchild outside the group holds the pipes.
+			cmd.Wait()
+		}
 		outW.Close()
 		errW.Close()
 		logs.Wait()
@@ -337,13 +389,12 @@ func (p *Process) supervise(c *child) {
 
 // terminate stops the child's process group: SIGTERM, then SIGKILL after grace.
 func (p *Process) terminate(c *child) {
-	pid := c.cmd.Process.Pid
 	select {
 	case <-c.exited:
 		return
 	default:
 	}
-	syscall.Kill(-pid, syscall.SIGTERM)
+	c.signalGroup(syscall.SIGTERM)
 	t := time.NewTimer(p.opts.StopGrace)
 	defer t.Stop()
 	select {
@@ -352,6 +403,6 @@ func (p *Process) terminate(c *child) {
 	case <-t.C:
 	}
 	p.logger.Warn("plugin ignored SIGTERM, killing", "grace", p.opts.StopGrace)
-	syscall.Kill(-pid, syscall.SIGKILL)
+	c.signalGroup(syscall.SIGKILL)
 	<-c.exited
 }
