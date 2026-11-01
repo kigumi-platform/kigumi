@@ -238,6 +238,9 @@ func (p *Process) spawn() (*child, error) {
 		// Wait returns once the process has exited and its output has been
 		// copied, or waitDelay after exit if a grandchild still holds the pipes.
 		cmd.Wait()
+		// Nothing in the plugin's group may outlive it. The group id stays
+		// reserved while any member lives, so this cannot hit a reused pid.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		outW.Close()
 		errW.Close()
 		logs.Wait()

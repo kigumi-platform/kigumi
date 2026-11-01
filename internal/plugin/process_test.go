@@ -258,7 +258,7 @@ func TestProcessGrandchildHoldingPipesDoesNotDelayRestart(t *testing.T) {
 		Name: "gc", Path: script, SocketPath: filepath.Join(dir, "s.sock"), Logger: logger,
 		BackoffMin: 10 * time.Millisecond, BackoffMax: 10 * time.Millisecond,
 	})
-	t.Cleanup(func() { p.Stop(context.Background()) })
+	t.Cleanup(func() { p.Stop(ctxTimeout(t, 5*time.Second)) })
 	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestProcessStderrLogLevels(t *testing.T) {
 		"echo done\nsleep 60\n"
 	logger, buf := newBufLogger()
 	p := NewProcess(ProcessOptions{Name: "lv", Path: writeScript(t, dir, body), SocketPath: filepath.Join(dir, "s.sock"), Logger: logger})
-	t.Cleanup(func() { p.Stop(context.Background()) })
+	t.Cleanup(func() { p.Stop(ctxTimeout(t, 5*time.Second)) })
 	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -415,5 +415,60 @@ func TestProcessStartFailureReturnsError(t *testing.T) {
 	}
 	if err := p.Stop(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestProcessKillsSameGroupGrandchildren checks that a background process in
+// the plugin's own group dies with the plugin, on a crash and on Stop.
+func TestProcessKillsSameGroupGrandchildren(t *testing.T) {
+	alive := func(pid int) bool { return syscall.Kill(pid, 0) == nil }
+	tests := []struct {
+		name string
+		tail string // what the script does after starting the grandchild
+		stop bool   // stop the process instead of waiting for a crash restart
+	}{
+		{"crash then restart", "exit 1\n", false},
+		{"stop", "sleep 60\n", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "pids")
+			t.Cleanup(func() {
+				b, _ := os.ReadFile(pidFile)
+				for _, f := range strings.Fields(string(b)) {
+					if pid, err := strconv.Atoi(f); err == nil {
+						syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+			script := writeScript(t, dir, "sleep 30 &\necho $! >> "+pidFile+"\n"+tc.tail)
+			p := NewProcess(ProcessOptions{
+				Name: "gc", Path: script, SocketPath: filepath.Join(dir, "s.sock"),
+				BackoffMin: 10 * time.Millisecond, BackoffMax: 10 * time.Millisecond, StopGrace: 200 * time.Millisecond,
+			})
+			t.Cleanup(func() { p.Stop(ctxTimeout(t, 5*time.Second)) })
+			if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			var first int
+			eventually(t, 5*time.Second, "grandchild pid", func() bool {
+				b, _ := os.ReadFile(pidFile)
+				f := strings.Fields(string(b))
+				if len(f) == 0 {
+					return false
+				}
+				first, _ = strconv.Atoi(f[0])
+				return first > 0
+			})
+			if tc.stop {
+				if err := p.Stop(ctxTimeout(t, 5*time.Second)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				eventually(t, 5*time.Second, "restart", func() bool { return p.Restarts() >= 1 })
+			}
+			eventually(t, 2*time.Second, "old grandchild gone", func() bool { return !alive(first) })
+		})
 	}
 }
