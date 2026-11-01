@@ -59,6 +59,19 @@ func startEcho(t *testing.T, name, token string, env ...string) string {
 	}
 }
 
+func TestUnixClientIgnoresProxyEnvironment(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	sock := startEcho(t, "demo", "s3cret")
+	c := NewUnixClient("demo", sock, "s3cret")
+	if tr, ok := c.Transport().(*http.Transport); !ok || tr.Proxy != nil {
+		t.Fatal("unix transport must not use a proxy")
+	}
+	if _, err := c.Manifest(context.Background()); err != nil {
+		t.Fatalf("Manifest with unreachable proxy: %v", err)
+	}
+}
+
 func TestUnixClientAgainstEcho(t *testing.T) {
 	sock := startEcho(t, "demo", "s3cret")
 	c := NewUnixClient("demo", sock, "s3cret")

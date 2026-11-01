@@ -32,6 +32,7 @@ type Client struct {
 // NewUnixClient returns a client that dials the plugin's unix socket.
 func NewUnixClient(name, socketPath, token string) *Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil // a unix socket must not be reached through HTTP_PROXY
 	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", socketPath)
