@@ -166,28 +166,28 @@ func TestStatesOrderAndJSON(t *testing.T) {
 }
 
 func TestPending(t *testing.T) {
-	g := &graph.Graph{Order: []string{"a", "b"}, Mounts: map[string]string{"/a": "a", "/b": "b"}}
+	g := &graph.Graph{Order: []string{"a", "b", "c"}, Mounts: map[string]string{"/a": "a", "/b": "b", "/a/sub": "c"}}
 	r := New(g)
 	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, ""))
 	tests := []struct {
-		path string
-		want bool
+		path, want string
 	}{
-		{"/b", true},
-		{"/b/x", true},
-		{"/bx", false},
-		{"/a", false}, // added
-		{"/a/x", false},
-		{"/zzz", false},
+		{"/b", "/b"},
+		{"/b/x", "/b"},
+		{"/bx", ""},
+		{"/a", ""}, // added
+		{"/a/x", ""},
+		{"/a/sub/x", "/a/sub"}, // pending, nested under an added mount
+		{"/zzz", ""},
 	}
 	for _, tt := range tests {
 		if got := r.Pending(tt.path); got != tt.want {
-			t.Errorf("Pending(%q) = %v, want %v", tt.path, got, tt.want)
+			t.Errorf("Pending(%q) = %q, want %q", tt.path, got, tt.want)
 		}
 	}
 	r.Add(newEntry(t, "b", "/b", "tb", nil, nil, ""))
-	if r.Pending("/b") {
-		t.Error("Pending after Add")
+	if got := r.Pending("/b"); got != "" {
+		t.Errorf("Pending after Add = %q", got)
 	}
 }
 

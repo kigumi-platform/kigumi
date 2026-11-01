@@ -128,17 +128,18 @@ func (r *Registry) HasProvider(capability string) bool {
 	return ok
 }
 
-// Pending reports whether path is on the mount of a plugin that the graph
-// names but that has not been added yet.
-func (r *Registry) Pending(path string) bool {
+// Pending returns the longest mount that the graph names for a plugin not yet
+// added and that equals path or is a path-segment prefix of it, or "".
+func (r *Registry) Pending(path string) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	best := ""
 	for mount, name := range r.g.Mounts {
-		if (path == mount || strings.HasPrefix(path, mount+"/")) && r.entries[name] == nil {
-			return true
+		if (path == mount || strings.HasPrefix(path, mount+"/")) && r.entries[name] == nil && len(mount) > len(best) {
+			best = mount
 		}
 	}
-	return false
+	return best
 }
 
 // ByToken returns the entry whose token equals token, comparing in constant

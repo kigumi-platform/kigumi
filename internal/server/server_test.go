@@ -362,6 +362,9 @@ func TestStartingMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The graph rejects nested mounts, so add one by hand to check that a
+	// pending mount wins over a registered parent.
+	g.Mounts["/up/nested"] = "nested"
 	reg := registry.New(g)
 	c, _ := plugin.NewURLClient("up", echoServer(t).URL, "tok")
 	reg.Add(&registry.Entry{Name: "up", Mount: "/up", Manifest: &manifest.Manifest{Version: "1"}, Client: c})
@@ -378,6 +381,8 @@ func TestStartingMounts(t *testing.T) {
 		{"pending mount root", "/later", 503, "starting"},
 		{"pending api", "/api/later/x", 503, "starting"},
 		{"registered", "/up/x", 200, ""},
+		{"pending nested under registered", "/up/nested/x", 503, "starting"},
+		{"pending nested api", "/api/up/nested", 503, "starting"},
 		{"similar prefix", "/laterx", 404, "not_found"},
 		{"unknown", "/zzz", 404, "not_found"},
 		{"unknown api", "/api/zzz", 404, "not_found"},

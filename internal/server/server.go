@@ -87,21 +87,15 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	case p == browserCapPrefix || strings.HasPrefix(p, browserCapPrefix+"/"):
 		s.browserCapability(w, r)
 	case p == "/api" || strings.HasPrefix(p, "/api/"):
-		if e, ok := s.reg.ByMount(strings.TrimPrefix(p, "/api")); ok {
-			s.proxy(w, r, e)
-			return
-		}
-		s.notMounted(w, strings.TrimPrefix(p, "/api"))
+		s.serveMount(w, r, strings.TrimPrefix(p, "/api"))
 	default:
-		if e, ok := s.reg.ByMount(p); ok {
-			s.proxy(w, r, e)
-			return
-		}
 		if p == "/" && r.Method == http.MethodGet {
-			s.handleRoot(w)
-			return
+			if _, ok := s.reg.ByMount(p); !ok {
+				s.handleRoot(w)
+				return
+			}
 		}
-		s.notMounted(w, p)
+		s.serveMount(w, r, p)
 	}
 }
 
@@ -109,14 +103,21 @@ func isGetOrHead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
-// notMounted answers a request to a path no registered plugin serves: 503
-// while the plugin that will serve it is still starting, else 404.
-func (s *server) notMounted(w http.ResponseWriter, mount string) {
-	if s.reg.Pending(mount) {
+// serveMount proxies to the plugin mounted at path. During boot it answers
+// 503 instead when a plugin that is not registered yet owns a longer mount
+// matching path (so a registered parent mount does not take its requests), and
+// 404 when no plugin serves path.
+func (s *server) serveMount(w http.ResponseWriter, r *http.Request, path string) {
+	e, ok := s.reg.ByMount(path)
+	if pending := s.reg.Pending(path); pending != "" && (!ok || len(pending) > len(e.Mount)) {
 		writeError(w, http.StatusServiceUnavailable, "starting", "core is starting")
 		return
 	}
-	notFound(w)
+	if !ok {
+		notFound(w)
+		return
+	}
+	s.proxy(w, r, e)
 }
 
 // cleanPath reports whether the decoded path is absolute and free of empty,
