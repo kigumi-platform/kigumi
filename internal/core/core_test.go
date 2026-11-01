@@ -138,6 +138,8 @@ func TestBootErrors(t *testing.T) {
 		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "guest: true", `"other"`},
 		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "guest: false",
 			"no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access"},
+		{"catalog users without catalog", manifestYAML("p", nil, nil, ""), "", "guest: true\n  users: catalog",
+			"auth.users is catalog but no plugin provides catalog.v1"},
 		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "guest: true", "config"},
 	}
 	for _, tc := range tests {

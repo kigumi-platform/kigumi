@@ -179,6 +179,9 @@ func (c *Core) boot(ctx context.Context) error {
 	if _, ok := g.Providers["auth.v1"]; !ok && !c.cfg.Auth.Guest {
 		return errors.New("no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
 	}
+	if _, ok := g.Providers["catalog.v1"]; !ok && c.cfg.Auth.Users == "catalog" {
+		return errors.New("auth.users is catalog but no plugin provides catalog.v1")
+	}
 	reg := registry.New(g)
 	c.mu.Lock()
 	c.order, c.reg = g.Order, reg
@@ -222,7 +225,11 @@ func (c *Core) boot(ctx context.Context) error {
 		reg.Monitor(mon, c.monitorInterval, func(name string) { c.repush(mon, reg, name) })
 	}()
 
-	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: server.PluginAuth{Registry: reg}, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
+	auth := server.PluginAuth{Registry: reg}
+	if c.cfg.Auth.Users == "catalog" {
+		auth.Catalog = server.NewCatalogResolver(reg)
+	}
+	h := server.New(server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest})
 	c.handler.Store(&h)
 	return nil
 }
