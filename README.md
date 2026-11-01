@@ -156,7 +156,7 @@ apiVersion: kigumi/v1            # required, must be kigumi/v1
 
 server:
   listen: :8080                  # host:port to serve on. Default ":8080"
-  baseUrl: http://localhost:8080 # public URL, passed to managed plugins as KIGUMI_CORE.
+  baseUrl: http://localhost:8080 # public URL, passed to managed plugins as KIGUMI_BASE_URL.
                                  # Default "http://localhost:<listen port>"
   dataDir: data                  # parent of per-plugin data dirs. Default "data"
 
@@ -180,7 +180,7 @@ plugins:                         # at least one
 |---|---|---|
 | `apiVersion` | none (required) | Must be `kigumi/v1`. |
 | `server.listen` | `:8080` | Must be `host:port`. |
-| `server.baseUrl` | `http://localhost:<port of listen>` | Given to managed plugins as `KIGUMI_CORE`. Set it to the URL plugins can reach core on. |
+| `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, a loopback URL derived from `listen`, never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `auth.guest` | `false` | If `false` and no plugin provides `auth.v1`, core refuses to start. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
@@ -246,7 +246,8 @@ Environment for managed plugins. Plugins receive only an allowlisted part of cor
 |---|---|
 | `KIGUMI_PLUGIN_NAME` | The configured name. |
 | `KIGUMI_LISTEN` | `unix:<absolute socket path>`. Listen there. |
-| `KIGUMI_CORE` | Core's base URL (`server.baseUrl`), for capability calls. |
+| `KIGUMI_CORE` | Core's URL on the loopback interface (from `server.listen`), for capability calls. |
+| `KIGUMI_BASE_URL` | Core's public URL (`server.baseUrl`), for links and redirects. |
 | `KIGUMI_TOKEN` | The plugin's bearer token. |
 | `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |
 | `KIGUMI_DATA_DIR` | Absolute path of the plugin's private data directory. Keep durable state here. |
@@ -283,7 +284,7 @@ Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when eve
 
 | Command | What it does |
 |---|---|
-| `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s). Logs are JSON on stderr; plugin output is logged at `INFO` with a `plugin` attribute; a stderr line that is a JSON object with a `level` field (`debug`, `info`, `warn` or `error`) is logged at that level. |
+| `kigumi run [-c kigumi.yml]` | Boot core and serve until SIGINT or SIGTERM, then stop plugins in reverse dependency order (SIGTERM, SIGKILL after 10 s each, and after 60 s in total). Logs are JSON on stderr; plugin output is logged at `INFO` with a `plugin` attribute; a stderr line that is a JSON object with a `level` field (`debug`, `info`, `warn` or `error`) is logged at that level. |
 | `kigumi validate [-c kigumi.yml]` | Check the config. Where a managed plugin has a `plugin.yml` next to its binary, also check the manifest, the plugin's config against its schema, the dependency graph and the auth rules. Never starts a process. Exits 1 on any error. |
 | `kigumi plugins list [--addr URL] [-c file]` | Table of name, mount, version and status from a running core. |
 | `kigumi plugins health [--addr URL] [-c file]` | One line per plugin; exits 1 if any plugin is not `ready`. |

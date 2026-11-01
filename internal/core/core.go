@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,7 +30,10 @@ const (
 	defaultStartupTimeout  = 10 * time.Second
 	defaultPollInterval    = 100 * time.Millisecond
 	defaultMonitorInterval = 2 * time.Second
+	failedStartStopTimeout = 30 * time.Second // bounds stopping plugins after a failed Start
 )
+
+var errShuttingDown = errors.New("core is shutting down")
 
 // Core owns the plugin processes, the registry and the HTTP handler.
 type Core struct {
@@ -104,14 +108,18 @@ func (c *Core) Start(ctx context.Context) error {
 	c.mu.Unlock()
 
 	if err := c.boot(ctx); err != nil {
-		c.teardown(context.Background())
+		sctx, cancel := context.WithTimeout(context.Background(), failedStartStopTimeout)
+		defer cancel()
+		c.teardown(sctx)
 		return err
 	}
 	return nil
 }
 
 // Shutdown stops the monitor and all managed plugins and removes the runtime
-// directory. It is idempotent.
+// directory. It is idempotent. A plugin still running when ctx ends is killed.
+// It may run while Start is in progress: Start then fails with a shutdown
+// error and starts nothing more.
 func (c *Core) Shutdown(ctx context.Context) error {
 	return c.teardown(ctx)
 }
@@ -232,6 +240,11 @@ func (c *Core) boot(ctx context.Context) error {
 	mon, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		stop()
+		return errShuttingDown
+	}
 	c.stopMonitor, c.monitorDone = stop, done
 	c.mu.Unlock()
 	go func() {
@@ -244,6 +257,9 @@ func (c *Core) boot(ctx context.Context) error {
 }
 
 func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDir, token string) (*plugin.Client, error) {
+	if c.isStopped() {
+		return nil, errShuttingDown
+	}
 	dataDir := filepath.Join(c.cfg.Server.DataDir, ref.Name)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("plugin %s: create data dir: %w", ref.Name, err)
@@ -251,23 +267,37 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 	if err := os.Chmod(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("plugin %s: set data dir mode: %w", ref.Name, err)
 	}
-	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir}
+	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL}
 	for k, v := range c.extraEnv[ref.Name] {
 		env[k] = v
 	}
 	sock := filepath.Join(runtimeDir, ref.Name+".sock")
 	p := plugin.NewProcess(plugin.ProcessOptions{
-		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.cfg.Server.BaseURL,
+		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.cfg.Server.InternalURL(),
 		Token: token, Env: env, Logger: c.logger,
 	})
 	if err := p.Start(ctx); err != nil {
 		return nil, fmt.Errorf("plugin %s: start: %w", ref.Name, err)
 	}
 	c.mu.Lock()
+	if c.stopped {
+		// Shutdown took its snapshot before this process existed.
+		c.mu.Unlock()
+		sctx, cancel := context.WithTimeout(context.Background(), failedStartStopTimeout)
+		defer cancel()
+		p.Stop(sctx)
+		return nil, errShuttingDown
+	}
 	c.procs[ref.Name] = p
 	c.startOrder = append(c.startOrder, ref.Name)
 	c.mu.Unlock()
 	return plugin.NewUnixClient(ref.Name, sock, token), nil
+}
+
+func (c *Core) isStopped() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stopped
 }
 
 // retry calls fn every pollInterval until it succeeds or ctx ends, in which
@@ -310,9 +340,10 @@ func (c *Core) teardown(ctx context.Context) error {
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
 	runtimeDir := c.runtimeDir
 	order := c.order
+	procs := maps.Clone(c.procs)
 	stopOrder := slices.Clone(c.startOrder)
 	if order != nil {
-		stopOrder = slices.DeleteFunc(slices.Clone(order), func(n string) bool { return c.procs[n] == nil })
+		stopOrder = slices.DeleteFunc(slices.Clone(order), func(n string) bool { return procs[n] == nil })
 	}
 	c.mu.Unlock()
 
@@ -327,7 +358,7 @@ func (c *Core) teardown(ctx context.Context) error {
 	}
 	var errs []error
 	for _, n := range slices.Backward(stopOrder) {
-		if err := c.procs[n].Stop(ctx); err != nil {
+		if err := procs[n].Stop(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}

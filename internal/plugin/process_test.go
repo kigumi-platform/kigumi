@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -336,6 +337,31 @@ func TestLineLevel(t *testing.T) {
 			t.Errorf("lineLevel(%q) = %v, want %v", tc.line, got, tc.want)
 		}
 	}
+}
+
+func TestProcessStopDeadlineKillsTheGroup(t *testing.T) {
+	dir := t.TempDir()
+	script := writeScript(t, dir, "trap '' TERM\necho started\nsleep 60\n")
+	logger, buf := newBufLogger()
+	p := NewProcess(ProcessOptions{
+		Name: "stubborn", Path: script, SocketPath: filepath.Join(dir, "s.sock"),
+		Logger: logger, StopGrace: time.Minute,
+	})
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "script started", func() bool { return strings.Contains(buf.String(), "started") })
+	pid := p.pid()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := p.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Stop = %v, want deadline exceeded", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Stop took %v with a 200ms deadline", d)
+	}
+	eventually(t, 3*time.Second, "process group killed", func() bool { return syscall.Kill(-pid, 0) != nil })
 }
 
 func TestProcessStopBeforeStart(t *testing.T) {

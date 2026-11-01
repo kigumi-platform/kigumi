@@ -27,8 +27,22 @@ type Config struct {
 // Server holds core server settings.
 type Server struct {
 	Listen  string `yaml:"listen"`  // default ":8080"
-	BaseURL string `yaml:"baseUrl"` // default "http://localhost" + port of Listen
+	BaseURL string `yaml:"baseUrl"` // public URL, default "http://localhost" + port of Listen
 	DataDir string `yaml:"dataDir"` // default "data"; relative paths resolve against the config directory
+}
+
+// InternalURL returns the URL managed plugins use to reach core: its listen
+// address on the loopback interface when it listens on all interfaces. It
+// never goes through the public ingress that BaseURL names.
+func (s Server) InternalURL() string {
+	host, port, err := net.SplitHostPort(s.Listen)
+	if err != nil {
+		return s.BaseURL
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // Auth holds authentication settings.

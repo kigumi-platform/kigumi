@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +17,9 @@ import (
 	"time"
 
 	"github.com/kigumi/kigumi/internal/config"
+	"github.com/kigumi/kigumi/internal/graph"
 	"github.com/kigumi/kigumi/internal/registry"
+	"github.com/kigumi/kigumi/internal/server"
 	"github.com/kigumi/kigumi/internal/testplugin"
 )
 
@@ -269,6 +273,8 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := echoConfig(t, dir, "echo-a", "echo-b")
+	cfg.Server.Listen = "0.0.0.0:18080"
+	cfg.Server.BaseURL = "https://idp.example.com"
 	c := newCore(t, cfg)
 	echoEnv(c, map[string]string{
 		"echo-a": manifestYAML("echo-a", []string{"cap-a.v1"}, nil, ""),
@@ -288,12 +294,21 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/"+n+"/x", nil))
-		var got struct{ DataDir string }
+		var got struct {
+			DataDir string
+			Env     []string
+		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("%s: %v: %s", n, err, rec.Body)
 		}
 		if want := filepath.Join(dir, "data", n); got.DataDir != want {
 			t.Errorf("%s KIGUMI_DATA_DIR = %q, want %q", n, got.DataDir, want)
+		}
+		// Plugins reach core on loopback, never through the public URL.
+		for _, want := range []string{"KIGUMI_CORE=http://127.0.0.1:18080", "KIGUMI_BASE_URL=https://idp.example.com"} {
+			if !slices.Contains(got.Env, want) {
+				t.Errorf("%s env missing %s", n, want)
+			}
 		}
 	}
 
@@ -350,17 +365,94 @@ func TestBootErrorStopsStartedProcesses(t *testing.T) {
 	}
 }
 
+func TestHandlerHealthIsGatedUntilReady(t *testing.T) {
+	// A published handler over an empty registry would answer 200 for health;
+	// the ready gate keeps it 503 until boot has finished.
+	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
+	c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL)))
+	g, err := graph.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := server.New(server.Options{Registry: registry.New(g), Signer: c.signer})
+	c.handler.Store(&h)
+
+	tests := []struct {
+		name  string
+		ready bool
+		path  string
+		code  int
+	}{
+		{"health before ready", false, "/_kigumi/health", 503},
+		{"jwks before ready", false, "/_kigumi/jwks", 200},
+		{"health after ready", true, "/_kigumi/health", 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c.ready.Store(tt.ready)
+			rec := httptest.NewRecorder()
+			c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", tt.path, nil))
+			if rec.Code != tt.code {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if !tt.ready && tt.code == 503 && !strings.Contains(rec.Body.String(), `"starting"`) {
+				t.Errorf("body %s", rec.Body)
+			}
+		})
+	}
+}
+
+func TestShutdownDuringStart(t *testing.T) {
+	t.Run("before managed plugins start", func(t *testing.T) {
+		c := newCore(t, echoConfig(t, t.TempDir(), "echo-a"))
+		if err := c.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		err := c.Start(context.Background())
+		if !errors.Is(err, errShuttingDown) {
+			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
+		}
+		if len(c.procs) != 0 {
+			t.Errorf("started %d processes after Shutdown", len(c.procs))
+		}
+	})
+	t.Run("before the monitor starts", func(t *testing.T) {
+		var c *Core
+		var once sync.Once
+		f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
+		f.check = func() bool {
+			once.Do(func() { c.Shutdown(context.Background()) })
+			return true
+		}
+		c = newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL)))
+		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
+			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
+		}
+		if c.monitorDone != nil {
+			t.Error("monitor was started after Shutdown")
+		}
+		if c.ready.Load() {
+			t.Error("core reports ready after Shutdown")
+		}
+	})
+}
+
 func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 	var coreURL atomic.Value
-	var healthDuringBoot atomic.Int32
+	var healthDuringBoot, pendingDuringBoot atomic.Int32
 	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), nil)
-	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), nil)
+	consumer := newFake(t, manifestYAML("consumer", []string{"cap-b.v1"}, []string{"cap-a.v1"}, ""), nil)
+	tail := newFake(t, manifestYAML("tail", nil, []string{"cap-b.v1"}, ""), nil) // configured after the consumer
 	// The consumer is healthy only once the provider answered a capability
 	// call made through core, which must already be listening.
 	consumer.check = func() bool {
 		base, _ := coreURL.Load().(string)
 		if resp, err := http.Get(base + "/_kigumi/health"); err == nil {
 			healthDuringBoot.Store(int32(resp.StatusCode))
+			resp.Body.Close()
+		}
+		if resp, err := http.Get(base + "/tail/x"); err == nil { // in the graph, not registered yet
+			pendingDuringBoot.Store(int32(resp.StatusCode))
 			resp.Body.Close()
 		}
 		req, _ := http.NewRequest("GET", base+"/_kigumi/cap/cap-a.v1/ping", nil)
@@ -372,7 +464,7 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n", consumer.URL, provider.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n  - name: tail\n    url: %s\n    token: tok-tail\n", consumer.URL, provider.URL, tail.URL))
 	c := newCore(t, cfg)
 	srv := httptest.NewServer(c.Handler())
 	t.Cleanup(srv.Close)
@@ -386,6 +478,9 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 	}
 	if got := healthDuringBoot.Load(); got != http.StatusServiceUnavailable {
 		t.Errorf("/_kigumi/health during boot = %d, want 503", got)
+	}
+	if got := pendingDuringBoot.Load(); got != http.StatusServiceUnavailable {
+		t.Errorf("mount of a plugin not registered yet during boot = %d, want 503", got)
 	}
 	resp, err := http.Get(srv.URL + "/_kigumi/health")
 	if err != nil {

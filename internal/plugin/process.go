@@ -149,7 +149,8 @@ func (p *Process) Start(ctx context.Context) error {
 }
 
 // Stop sends SIGTERM to the process group, SIGKILL after the grace period, and
-// prevents further restarts. It is idempotent and a no-op before Start.
+// prevents further restarts. It is idempotent and a no-op before Start. If ctx
+// ends first, Stop kills the process group at once and returns ctx's error.
 func (p *Process) Stop(ctx context.Context) error {
 	p.mu.Lock()
 	started := p.started
@@ -162,6 +163,9 @@ func (p *Process) Stop(ctx context.Context) error {
 	case <-p.done:
 		return nil
 	case <-ctx.Done():
+		if pid := p.pid(); pid > 0 {
+			syscall.Kill(-pid, syscall.SIGKILL)
+		}
 		return fmt.Errorf("stop plugin %s: %w", p.opts.Name, ctx.Err())
 	}
 }

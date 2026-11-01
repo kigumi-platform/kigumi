@@ -311,13 +311,24 @@ func TestServeBootError(t *testing.T) {
 		fmt.Fprint(w, mf("p", ""))
 	}))
 	defer ext.Close()
-	path := writeProject(t, "plugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\n", nil)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	path := writeProject(t, "server:\n  listen: "+addr+"\nplugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\n", nil)
 	var stderr bytes.Buffer
 	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if !strings.Contains(stderr.String(), "no auth plugin configured") {
 		t.Errorf("stderr = %q", stderr.String())
+	}
+	// serve listened before the failed boot; it must have closed the server.
+	if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+		conn.Close()
+		t.Errorf("%s still accepts connections after serve returned", addr)
 	}
 }
 

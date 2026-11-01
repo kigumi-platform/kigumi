@@ -90,6 +90,29 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestInternalURL(t *testing.T) {
+	tests := []struct {
+		listen, want string
+	}{
+		{":8080", "http://127.0.0.1:8080"},
+		{"0.0.0.0:9", "http://127.0.0.1:9"},
+		{"[::]:9", "http://127.0.0.1:9"},
+		{"127.0.0.1:7", "http://127.0.0.1:7"},
+		{"10.1.2.3:7", "http://10.1.2.3:7"},
+		{"[::1]:7", "http://[::1]:7"},
+		{"localhost:7", "http://localhost:7"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.listen, func(t *testing.T) {
+			// baseUrl is public and must never leak into the internal URL.
+			s := Server{Listen: tc.listen, BaseURL: "https://idp.example.com"}
+			if got := s.InternalURL(); got != tc.want {
+				t.Errorf("InternalURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAuthGuest(t *testing.T) {
 	tests := []struct {
 		name, auth string

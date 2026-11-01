@@ -6,7 +6,7 @@ apiVersion: kigumi/v1
 
 server:
   listen: :8080                         # default ":8080"
-  baseUrl: https://idp.example.com      # default "http://localhost:<listen port>"
+  baseUrl: https://idp.example.com      # public URL, KIGUMI_BASE_URL for managed plugins. Default "http://localhost:<listen port>"
   dataDir: data                         # default "data"; relative to this file. Each managed plugin gets <dataDir>/<name>/
 
 auth:

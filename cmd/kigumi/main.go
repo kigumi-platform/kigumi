@@ -41,6 +41,7 @@ commands:
 	defaultConfig = "kigumi.yml"
 	defaultAddr   = "http://127.0.0.1:8080"
 	httpGrace     = 10 * time.Second
+	stopGrace     = 60 * time.Second // bounds stopping all plugins on shutdown
 )
 
 func main() {
@@ -137,7 +138,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: http shutdown:", err)
 		code = 1
 	}
-	if err := c.Shutdown(context.Background()); err != nil {
+	pctx, pcancel := context.WithTimeout(context.Background(), stopGrace)
+	defer pcancel()
+	if err := c.Shutdown(pctx); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		code = 1
 	}
