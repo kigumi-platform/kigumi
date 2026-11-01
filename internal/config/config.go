@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -31,18 +32,45 @@ type Server struct {
 	DataDir string `yaml:"dataDir"` // default "data"; relative paths resolve against the config directory
 }
 
-// InternalURL returns the URL managed plugins use to reach core: its listen
-// address on the loopback interface when it listens on all interfaces. It
-// never goes through the public ingress that BaseURL names.
+// InternalURL returns the URL managed plugins use to reach core, derived from
+// the configured listen address; see InternalURLFor. It never goes through the
+// public ingress that BaseURL names.
 func (s Server) InternalURL() string {
 	host, port, err := net.SplitHostPort(s.Listen)
 	if err != nil {
 		return s.BaseURL
 	}
+	return internalURL(host, port)
+}
+
+// InternalURLFor returns the URL for the address a listener actually bound, or
+// "" for an address that is not TCP. An unspecified address maps to the
+// loopback address of its family; a specific address is used as it is.
+func InternalURLFor(a net.Addr) string {
+	t, ok := a.(*net.TCPAddr)
+	if !ok || t == nil {
+		return ""
+	}
+	host := ""
+	if t.IP != nil {
+		host = t.IP.String()
+	}
+	if t.Zone != "" {
+		host += "%" + t.Zone
+	}
+	return internalURL(host, strconv.Itoa(t.Port))
+}
+
+// internalURL builds the URL of host:port, replacing a wildcard host by the
+// loopback address of its family and escaping an IPv6 zone.
+func internalURL(host, port string) string {
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
+		if ip != nil && ip.To4() == nil {
+			host = "::1"
+		}
 	}
-	return "http://" + net.JoinHostPort(host, port)
+	return "http://" + strings.Replace(net.JoinHostPort(host, port), "%", "%25", 1)
 }
 
 // Auth holds authentication settings.

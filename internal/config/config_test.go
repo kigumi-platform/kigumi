@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,7 +97,7 @@ func TestInternalURL(t *testing.T) {
 	}{
 		{":8080", "http://127.0.0.1:8080"},
 		{"0.0.0.0:9", "http://127.0.0.1:9"},
-		{"[::]:9", "http://127.0.0.1:9"},
+		{"[::]:9", "http://[::1]:9"},
 		{"127.0.0.1:7", "http://127.0.0.1:7"},
 		{"10.1.2.3:7", "http://10.1.2.3:7"},
 		{"[::1]:7", "http://[::1]:7"},
@@ -110,6 +111,43 @@ func TestInternalURL(t *testing.T) {
 				t.Errorf("InternalURL() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestInternalURLFor(t *testing.T) {
+	tests := []struct {
+		name string
+		addr net.Addr
+		want string
+	}{
+		{"port 0 is not special", &net.TCPAddr{IP: net.IPv4zero, Port: 43211}, "http://127.0.0.1:43211"},
+		{"0.0.0.0", &net.TCPAddr{IP: net.IPv4zero, Port: 8080}, "http://127.0.0.1:8080"},
+		{"[::]", &net.TCPAddr{IP: net.IPv6unspecified, Port: 8080}, "http://[::1]:8080"},
+		{"nil ip", &net.TCPAddr{Port: 8080}, "http://127.0.0.1:8080"},
+		{"specific ip", &net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 8080}, "http://10.1.2.3:8080"},
+		{"loopback v6", &net.TCPAddr{IP: net.IPv6loopback, Port: 8080}, "http://[::1]:8080"},
+		{"zone escaped", &net.TCPAddr{IP: net.ParseIP("fe80::1"), Port: 8080, Zone: "eth0"}, "http://[fe80::1%25eth0]:8080"},
+		{"not tcp", &net.UnixAddr{Name: "/x", Net: "unix"}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := InternalURLFor(tc.addr); got != tc.want {
+				t.Errorf("InternalURLFor() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInternalURLForBoundListener(t *testing.T) {
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer ln.Close()
+	got := InternalURLFor(ln.Addr())
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	if got != "http://127.0.0.1:"+port && got != "http://[::1]:"+port {
+		t.Errorf("InternalURLFor(%v) = %q", ln.Addr(), got)
 	}
 }
 

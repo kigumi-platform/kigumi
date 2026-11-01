@@ -180,7 +180,7 @@ plugins:                         # at least one
 |---|---|---|
 | `apiVersion` | none (required) | Must be `kigumi/v1`. |
 | `server.listen` | `:8080` | Must be `host:port`. |
-| `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, a loopback URL derived from `listen`, never through this URL. |
+| `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `auth.guest` | `false` | If `false` and no plugin provides `auth.v1`, core refuses to start. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
@@ -246,7 +246,7 @@ Environment for managed plugins. Plugins receive only an allowlisted part of cor
 |---|---|
 | `KIGUMI_PLUGIN_NAME` | The configured name. |
 | `KIGUMI_LISTEN` | `unix:<absolute socket path>`. Listen there. |
-| `KIGUMI_CORE` | Core's URL on the loopback interface (from `server.listen`), for capability calls. |
+| `KIGUMI_CORE` | Core's local address, for capability calls: the address core's listener bound, with a wildcard host (`0.0.0.0`, `::`) replaced by `127.0.0.1` (`::1`); a specific listen IP is used as it is. |
 | `KIGUMI_BASE_URL` | Core's public URL (`server.baseUrl`), for links and redirects. |
 | `KIGUMI_TOKEN` | The plugin's bearer token. |
 | `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,6 +46,7 @@ type Core struct {
 	pollInterval    time.Duration
 	monitorInterval time.Duration
 	extraEnv        map[string]map[string]string // per-plugin env added to managed processes; set by tests
+	internalURL     string                       // KIGUMI_CORE for managed plugins; derived from server.listen when empty
 
 	handler atomic.Pointer[http.Handler]
 	ready   atomic.Bool // boot finished; /_kigumi/health answers 503 until then
@@ -53,6 +55,7 @@ type Core struct {
 	started     bool
 	stopped     bool
 	runtimeDir  string
+	cancelBoot  context.CancelFunc
 	procs       map[string]*plugin.Process
 	startOrder  []string // managed plugins in the order they were started
 	order       []string // graph order, once resolved
@@ -96,6 +99,15 @@ func (c *Core) Handler() http.Handler {
 	})
 }
 
+// SetListenAddr tells core the address its HTTP listener actually bound, which
+// managed plugins reach core on. Call it before Start; without it the URL is
+// derived from server.listen.
+func (c *Core) SetListenAddr(a net.Addr) {
+	if u := config.InternalURLFor(a); u != "" {
+		c.internalURL = u
+	}
+}
+
 // Start boots all plugins and returns once they are configured and healthy.
 // On error everything already started is stopped. It may be called once.
 func (c *Core) Start(ctx context.Context) error {
@@ -105,9 +117,22 @@ func (c *Core) Start(ctx context.Context) error {
 		return errors.New("core already started")
 	}
 	c.started = true
+	if c.internalURL == "" {
+		c.internalURL = c.cfg.Server.InternalURL()
+	}
+	ctx, c.cancelBoot = context.WithCancel(ctx)
+	defer c.cancelBoot()
+	stopped := c.stopped
 	c.mu.Unlock()
 
-	if err := c.boot(ctx); err != nil {
+	err := errShuttingDown
+	if !stopped {
+		err = c.boot(ctx)
+	}
+	if err != nil {
+		if c.isStopped() {
+			err = errShuttingDown // a failure caused by Shutdown reports as such
+		}
 		sctx, cancel := context.WithTimeout(context.Background(), failedStartStopTimeout)
 		defer cancel()
 		c.teardown(sctx)
@@ -118,8 +143,8 @@ func (c *Core) Start(ctx context.Context) error {
 
 // Shutdown stops the monitor and all managed plugins and removes the runtime
 // directory. It is idempotent. A plugin still running when ctx ends is killed.
-// It may run while Start is in progress: Start then fails with a shutdown
-// error and starts nothing more.
+// It may run while Start is in progress: Start then stops promptly with a
+// shutdown error and starts and pushes nothing more.
 func (c *Core) Shutdown(ctx context.Context) error {
 	return c.teardown(ctx)
 }
@@ -139,6 +164,12 @@ func (c *Core) boot(ctx context.Context) error {
 		return fmt.Errorf("create runtime dir: %w", err)
 	}
 	c.mu.Lock()
+	if c.stopped {
+		// teardown ran before it could see the directory.
+		c.mu.Unlock()
+		os.RemoveAll(runtimeDir)
+		return errShuttingDown
+	}
 	c.runtimeDir = runtimeDir
 	c.mu.Unlock()
 
@@ -209,6 +240,9 @@ func (c *Core) boot(ctx context.Context) error {
 
 	// Step 7: configure in graph order.
 	for _, name := range g.Order {
+		if c.isStopped() {
+			return errShuttingDown
+		}
 		b := byName[name]
 		resolved, err := b.m.ResolveConfig(b.ref.Config)
 		if err != nil {
@@ -273,7 +307,7 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 	}
 	sock := filepath.Join(runtimeDir, ref.Name+".sock")
 	p := plugin.NewProcess(plugin.ProcessOptions{
-		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.cfg.Server.InternalURL(),
+		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.internalURL,
 		Token: token, Env: env, Logger: c.logger,
 	})
 	if err := p.Start(ctx); err != nil {
@@ -301,12 +335,16 @@ func (c *Core) isStopped() bool {
 }
 
 // retry calls fn every pollInterval until it succeeds or ctx ends, in which
-// case it returns the last error from fn.
+// case it returns the last error from fn. It gives up with errShuttingDown
+// once Shutdown has started.
 func (c *Core) retry(ctx context.Context, fn func() error) error {
 	for {
 		err := fn()
 		if err == nil {
 			return nil
+		}
+		if c.isStopped() {
+			return errShuttingDown
 		}
 		select {
 		case <-ctx.Done():
@@ -337,6 +375,9 @@ func (c *Core) teardown(ctx context.Context) error {
 		return nil
 	}
 	c.stopped = true
+	if c.cancelBoot != nil {
+		c.cancelBoot()
+	}
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
 	runtimeDir := c.runtimeDir
 	order := c.order

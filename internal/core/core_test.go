@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -435,6 +436,95 @@ func TestShutdownDuringStart(t *testing.T) {
 			t.Error("core reports ready after Shutdown")
 		}
 	})
+}
+
+func TestShutdownDuringStartLeavesNoRuntimeDir(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	c := newCore(t, echoConfig(t, t.TempDir(), "echo-a"))
+	if err := c.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
+		t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("runtime dir leaked: %v", left)
+	}
+}
+
+func TestShutdownStopsBootPromptly(t *testing.T) {
+	cfgFor := func(urls ...string) string {
+		body := "auth:\n  guest: true\nplugins:\n"
+		for i, u := range urls {
+			body += fmt.Sprintf("  - name: p%d\n    url: %s\n    token: tok\n", i, u)
+		}
+		return body
+	}
+	t.Run("while waiting for a manifest", func(t *testing.T) {
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+		t.Cleanup(down.Close)
+		c := newCore(t, parseConfig(t, t.TempDir(), cfgFor(down.URL)))
+		c.startupTimeout = 30 * time.Second
+		go func() { time.Sleep(100 * time.Millisecond); c.Shutdown(context.Background()) }()
+		start := time.Now()
+		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
+			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
+		}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("boot took %v to stop", d)
+		}
+	})
+	t.Run("no config pushed after Shutdown", func(t *testing.T) {
+		var c *Core
+		var once sync.Once
+		first := newFake(t, manifestYAML("p0", nil, nil, ""), nil)
+		first.check = func() bool {
+			once.Do(func() { c.Shutdown(context.Background()) })
+			return true
+		}
+		second := newFake(t, manifestYAML("p1", nil, nil, ""), nil)
+		c = newCore(t, parseConfig(t, t.TempDir(), cfgFor(first.URL, second.URL)))
+		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
+			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
+		}
+		if n := second.pushes.Load(); n != 0 {
+			t.Errorf("second plugin got %d config pushes after Shutdown", n)
+		}
+	})
+}
+
+func TestSetListenAddrBuildsKigumiCore(t *testing.T) {
+	tests := []struct {
+		name string
+		addr net.Addr // nil: not set, derive from server.listen
+		want string
+	}{
+		{"derived from listen", nil, "http://127.0.0.1:18080"},
+		{"bound :0", &net.TCPAddr{IP: net.IPv6unspecified, Port: 43001}, "http://[::1]:43001"},
+		{"bound 0.0.0.0", &net.TCPAddr{IP: net.IPv4zero, Port: 43002}, "http://127.0.0.1:43002"},
+		{"bound [::]", &net.TCPAddr{IP: net.IPv6unspecified, Port: 43003}, "http://[::1]:43003"},
+		{"bound specific ip", &net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 43004}, "http://10.1.2.3:43004"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := echoConfig(t, t.TempDir(), "echo-a")
+			cfg.Server.Listen = "0.0.0.0:18080"
+			c := newCore(t, cfg)
+			echoEnv(c, map[string]string{"echo-a": manifestYAML("echo-a", nil, nil, "")})
+			if tc.addr != nil {
+				c.SetListenAddr(tc.addr)
+			}
+			if err := c.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/echo-a/x", nil))
+			if want := "KIGUMI_CORE=" + tc.want; !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("plugin env lacks %s: %s", want, rec.Body)
+			}
+		})
+	}
 }
 
 func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
