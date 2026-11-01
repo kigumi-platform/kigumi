@@ -118,6 +118,27 @@ func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
 	return nil
 }
 
+// GetJSON GETs path and decodes the 2xx JSON response into out. A non-2xx
+// answer is returned as an error wrapping *StatusError.
+func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
+	resp, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(resp, out); err != nil {
+		return fmt.Errorf("plugin %s: decode %s: %w", c.name, path, err)
+	}
+	return nil
+}
+
+// StatusError is returned when a plugin answers with an unexpected HTTP status.
+type StatusError struct {
+	Code int
+	msg  string
+}
+
+func (e *StatusError) Error() string { return e.msg }
+
 func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
@@ -156,5 +177,5 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]by
 
 func statusError(name, method, path string, resp *http.Response) error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-	return fmt.Errorf("plugin %s: %s %s: status %d: %s", name, method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+	return &StatusError{Code: resp.StatusCode, msg: fmt.Sprintf("plugin %s: %s %s: status %d: %s", name, method, path, resp.StatusCode, strings.TrimSpace(string(b)))}
 }

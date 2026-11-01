@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -326,5 +327,44 @@ func TestEchoAuthV1NoGroups(t *testing.T) {
 	}
 	if _, has := out["identity"]["groups"]; has || out["identity"]["sub"] != "bob" {
 		t.Errorf("out = %v", out)
+	}
+}
+
+func TestGetJSON(t *testing.T) {
+	var gotAuth, gotMethod string
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth, gotMethod = r.Header.Get("Authorization"), r.Method
+		w.WriteHeader(status)
+		io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	c, _ := NewURLClient("x", srv.URL, "tok")
+
+	var out struct{ OK bool }
+	if err := c.GetJSON(context.Background(), "/p", &out); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != "GET" || gotAuth != "Bearer tok" || !out.OK {
+		t.Errorf("%q %q %+v", gotMethod, gotAuth, out)
+	}
+
+	for _, code := range []int{404, 500} {
+		status = code
+		err := c.GetJSON(context.Background(), "/p", &out)
+		var se *StatusError
+		if !errors.As(err, &se) || se.Code != code || !strings.Contains(err.Error(), "status ") {
+			t.Errorf("status %d: %v", code, err)
+		}
+	}
+
+	status = 200
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "not json") }))
+	defer bad.Close()
+	c2, _ := NewURLClient("y", bad.URL, "")
+	err := c2.GetJSON(context.Background(), "/p", &out)
+	var se *StatusError
+	if err == nil || errors.As(err, &se) {
+		t.Errorf("bad json: %v", err)
 	}
 }
