@@ -217,11 +217,11 @@ func TestGenerateToken(t *testing.T) {
 
 func TestGuest(t *testing.T) {
 	g := Guest()
-	if g.Subject != "guest" || len(g.Groups) != 1 || g.Groups[0] != "guest" || !g.Guest {
+	if g.Subject != "user:default/guest" || len(g.Groups) != 1 || g.Groups[0] != "group:default/guest" || !g.Guest {
 		t.Fatalf("got %+v", g)
 	}
 	g.Groups[0] = "mutated"
-	if Guest().Groups[0] != "guest" {
+	if Guest().Groups[0] != "group:default/guest" {
 		t.Error("Guest shares its Groups slice between calls")
 	}
 }
@@ -259,5 +259,26 @@ func TestGuestClaim(t *testing.T) {
 				t.Errorf("verified %+v", out)
 			}
 		})
+	}
+}
+
+func TestProfileClaims(t *testing.T) {
+	s := mustSigner(t)
+	in := Identity{Subject: "user:default/alice", Name: "Alice A", Email: "alice@example.com"}
+	tok, err := s.Sign(in, "grafana", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Verify(tok, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Name != "Alice A" || out.Email != "alice@example.com" {
+		t.Fatalf("got %+v", out)
+	}
+	tok, _ = s.Sign(Identity{Subject: "user:default/bob"}, "grafana", t0)
+	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[1])
+	if strings.Contains(string(payload), `"name"`) || strings.Contains(string(payload), `"email"`) {
+		t.Errorf("empty profile claims present: %s", payload)
 	}
 }
