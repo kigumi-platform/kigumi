@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,7 +53,8 @@ func waitHealthy(t *testing.T, c *Client) {
 	eventually(t, 5*time.Second, "plugin socket", func() bool {
 		// 503 (not configured) still means the process is serving.
 		err := c.Health(context.Background())
-		return err == nil || strings.Contains(err.Error(), "503")
+		var se *StatusError
+		return err == nil || errors.As(err, &se) && se.Code == http.StatusServiceUnavailable
 	})
 }
 
