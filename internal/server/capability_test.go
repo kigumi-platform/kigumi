@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 // "other" (requires nothing). Tokens are "tok-<name>".
 func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	t.Helper()
+
 	g, err := graph.Resolve([]graph.Node{
 		{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"},
 		{Name: "app", Requires: []string{"catalog.v1"}, Mount: "/app"},
@@ -301,6 +303,7 @@ func TestCapabilityBrowser(t *testing.T) {
 	}{
 		{"auth unavailable", "/api/_cap/catalog.v1/x", failAuth{}, 503, "auth_unavailable"},
 		{"reserved", "/api/_cap/auth.v1/authenticate", failAuth{}, 403, "capability_reserved"},
+		{"reserved permission", "/api/_cap/permission.v1/authorize", failAuth{}, 403, "capability_reserved"},
 		{"malformed", "/api/_cap/nope/x", nil, 400, "bad_capability"},
 		{"missing", "/api/_cap", nil, 400, "bad_capability"},
 		{"missing slash", "/api/_cap/", nil, 400, "bad_capability"},
@@ -347,4 +350,50 @@ func TestMountForwardsTargetToken(t *testing.T) {
 			t.Errorf("%s: authorization %v", target, got)
 		}
 	}
+}
+
+func TestCapabilityPermissionReserved(t *testing.T) {
+	build := func(t *testing.T) http.Handler {
+		t.Helper()
+		g, err := graph.Resolve([]graph.Node{
+			{Name: "perm", Provides: []string{"permission.v1"}, Mount: "/perm"},
+			{Name: "app", Requires: []string{"permission.v1"}, Mount: "/app"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := registry.New(g)
+		for _, n := range []string{"perm", "app"} {
+			c, err := plugin.NewURLClient(n, echoServer(t).URL, "tok-"+n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+			if n == "app" {
+				e.Requires = []string{"permission.v1"}
+			}
+			reg.Add(e)
+			reg.SetHealth(n, true, nil)
+		}
+		signer, err := identity.GenerateSigner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+	}
+	t.Run("browser", func(t *testing.T) {
+		rec := do(build(t), "POST", "/api/_cap/permission.v1/authorize", nil)
+		if rec.Code != 403 || errCode(t, rec) != "capability_reserved" || !strings.Contains(rec.Body.String(), "permission.v1 is reserved for plugins and core") {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("plugin", func(t *testing.T) {
+		rec := do(build(t), "POST", "/_kigumi/cap/permission.v1/authorize", bearer("app"))
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if e := decodeEcho(t, rec); e.Path != "/_kigumi/cap/permission.v1/authorize" {
+			t.Errorf("path %q", e.Path)
+		}
+	})
 }

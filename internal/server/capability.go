@@ -15,6 +15,13 @@ const (
 	browserCapPrefix = "/api/_cap"
 )
 
+// pluginReserved capabilities cannot be called by plugins, browserReserved
+// ones cannot be called by browsers.
+var (
+	pluginReserved  = []string{authCapability}
+	browserReserved = []string{authCapability, permissionCapability}
+)
+
 // splitCapability splits the path below prefix into the capability segment
 // and the provider-side path (/_kigumi/cap/<capability>[/<rest>], keeping a
 // trailing slash). ok is false when the capability segment is missing or
@@ -69,8 +76,8 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
-	if capability == authCapability {
-		writeCapabilityReserved(sw)
+	if slices.Contains(pluginReserved, capability) {
+		writeCapabilityReserved(sw, capability)
 		return
 	}
 	if !slices.Contains(caller.Requires, capability) && !slices.Contains(caller.Optional, capability) {
@@ -103,8 +110,8 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
-	if capability == authCapability {
-		writeCapabilityReserved(sw)
+	if slices.Contains(browserReserved, capability) {
+		writeCapabilityReserved(sw, capability)
 		return
 	}
 	id, err := s.auth.Authenticate(r)
@@ -133,6 +140,10 @@ func (s *server) callerFromToken(r *http.Request) (*registry.Entry, bool) {
 	return s.reg.ByToken(tok)
 }
 
-func writeCapabilityReserved(w http.ResponseWriter) {
-	writeError(w, http.StatusForbidden, "capability_reserved", authCapability+" is reserved for core")
+func writeCapabilityReserved(w http.ResponseWriter, capability string) {
+	who := "core"
+	if capability == permissionCapability {
+		who = "plugins and core"
+	}
+	writeError(w, http.StatusForbidden, "capability_reserved", capability+" is reserved for "+who)
 }

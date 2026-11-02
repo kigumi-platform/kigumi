@@ -165,7 +165,7 @@ func TestPluginAccessRouting(t *testing.T) {
 		{name: "no provider", fake: nil, path: "/app/x", want: 503, wantCode: "permission_unavailable"},
 		{name: "auth mount exempt", fake: &fakePerm{deny: map[string]bool{"plugin:idp": true}}, path: "/auth/login", want: 200},
 		{name: "auth mount exempt api", fake: &fakePerm{status: 500}, path: "/api/auth/x", want: 200},
-		{name: "browser capability not checked (500 is the provider's own answer)", fake: &fakePerm{status: 500}, method: "POST", path: "/api/_cap/permission.v1/authorize", want: 500},
+		{name: "browser permission capability reserved, never reaches the provider", fake: &fakePerm{status: 500}, method: "POST", path: "/api/_cap/permission.v1/authorize", want: 403, wantCode: "capability_reserved"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
