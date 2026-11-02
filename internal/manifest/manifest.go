@@ -37,6 +37,9 @@ type Runtime struct {
 type UI struct {
 	Entry string `yaml:"entry" json:"entry"`
 	Nav   *Nav   `yaml:"nav" json:"nav,omitempty"`
+	// Logout is the path under mount that signs the user out on POST. Only the
+	// auth.v1 provider's value is used, by /_kigumi/me.
+	Logout string `yaml:"logout" json:"logout,omitempty"`
 }
 
 // Nav describes the plugin's navigation entry.
@@ -141,6 +144,18 @@ func (m *Manifest) Validate() error {
 	if m.UI != nil {
 		if !strings.HasPrefix(m.UI.Entry, "/") {
 			add("ui.entry: must start with /")
+		}
+		if l := m.UI.Logout; l != "" {
+			switch {
+			case !strings.HasPrefix(l, "/"):
+				add("ui.logout: must start with /")
+			case strings.ContainsAny(l, "?#"):
+				add("ui.logout: must not contain ? or #")
+			case l != "/" && slices.ContainsFunc(strings.Split(l[1:], "/"), func(seg string) bool {
+				return seg == "" || seg == "." || seg == ".."
+			}):
+				add("ui.logout: must not contain empty or dot segments")
+			}
 		}
 		if m.UI.Nav != nil && m.UI.Nav.Label == "" {
 			add("ui.nav.label: is required")

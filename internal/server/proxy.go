@@ -262,10 +262,15 @@ func (s *server) applyGuestPolicy(w http.ResponseWriter, r *http.Request, id *id
 	return nil, false
 }
 
+// loginPath is the auth provider's login page, without next.
+func loginPath(p *registry.Entry) string {
+	return strings.TrimRight(p.Mount, "/") + "/" + strings.TrimLeft(p.Manifest.UI.Entry, "/")
+}
+
 // loginURL is the auth provider's login page with next set to the page the
 // user asked for.
 func loginURL(p *registry.Entry, next string) string {
-	u := strings.TrimRight(p.Mount, "/") + "/" + strings.TrimLeft(p.Manifest.UI.Entry, "/")
+	u := loginPath(p)
 	sep := "?"
 	if strings.Contains(u, "?") {
 		sep = "&"

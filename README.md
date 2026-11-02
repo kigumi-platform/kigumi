@@ -23,6 +23,7 @@ Status: early development, core only. APIs will change.
 - Health polling, restart with exponential backoff, and `degraded` status for plugins whose provider is down.
 - Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
 - Prometheus metrics at `/_kigumi/metrics`.
+- `GET /_kigumi/me` reports the logged-in user and the auth plugin's login and logout URLs (from its `ui.entry` and `ui.logout`), for UI shells. It never redirects; an anonymous caller gets `"user": null`.
 - CLI: `run`, `validate`, `plugins list`, `plugins health`, `version`.
 
 ## Why kigumi

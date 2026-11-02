@@ -157,6 +157,14 @@ func TestValidate(t *testing.T) {
 		{"mount ok", func(m *Manifest) { m.Mount = "/x" }, ""},
 		{"ui entry relative", func(m *Manifest) { m.UI = &UI{Entry: "app"} }, "ui.entry: must start with /"},
 		{"ui entry ok", func(m *Manifest) { m.UI = &UI{Entry: "/app"} }, ""},
+		{"ui logout ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/logout"} }, ""},
+		{"ui logout root ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/"} }, ""},
+		{"ui logout relative", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "logout"} }, "ui.logout: must start with /"},
+		{"ui logout query", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a?b"} }, "ui.logout: must not contain ? or #"},
+		{"ui logout fragment", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a#b"} }, "ui.logout: must not contain ? or #"},
+		{"ui logout empty segment", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "//x"} }, "ui.logout: must not contain empty or dot segments"},
+		{"ui logout dotdot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/../b"} }, "ui.logout: must not contain empty or dot segments"},
+		{"ui logout dot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/./b"} }, "ui.logout: must not contain empty or dot segments"},
 		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
 		{"schema does not compile", func(m *Manifest) {
 			m.ConfigSchema = map[string]any{"type": "bogus"}

@@ -1,0 +1,158 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/kigumi/kigumi/internal/graph"
+	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/manifest"
+	"github.com/kigumi/kigumi/internal/plugin"
+	"github.com/kigumi/kigumi/internal/registry"
+)
+
+// meSetup builds an auth.v1 provider "idp" at /auth with the given ui section
+// (nil for none); withAuth false leaves the provider out entirely.
+func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI) http.Handler {
+	t.Helper()
+	nodes := []graph.Node{{Name: "app", Mount: "/app"}}
+	if withAuth {
+		nodes = append(nodes, graph.Node{Name: "idp", Mount: "/auth", Provides: []string{"auth.v1"}})
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, n := range nodes {
+		c, err := plugin.NewURLClient(n.Name, echoServer(t).URL, "tok-"+n.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &manifest.Manifest{Version: "1.0.0"}
+		if n.Name == "idp" {
+			m.UI = ui
+		}
+		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Manifest: m, Client: c, Token: "tok-" + n.Name})
+		reg.SetHealth(n.Name, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: guest})
+}
+
+func decodeMe(t *testing.T, rec *httptest.ResponseRecorder) meResponse {
+	t.Helper()
+	var got meResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("body %q: %v", rec.Body.String(), err)
+	}
+	return got
+}
+
+func TestMe(t *testing.T) {
+	t.Run("logged in", func(t *testing.T) {
+		auth := staticAuth{&identity.Identity{
+			Subject: "user:default/alice", Name: "Alice", Email: "alice@example.com",
+			Groups: []string{"group:default/admins"},
+		}}
+		h := meSetup(t, false, auth, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		rec := do(h, "GET", "/_kigumi/me", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		got := decodeMe(t, rec)
+		u := got.User
+		if u == nil || u.Sub != "user:default/alice" || u.Name != "Alice" || u.Email != "alice@example.com" || u.Guest ||
+			len(u.Groups) != 1 || u.Groups[0] != "group:default/admins" {
+			t.Errorf("user = %+v", u)
+		}
+		if got.Login == nil || *got.Login != "/auth/login" {
+			t.Errorf("login = %v", got.Login)
+		}
+		if got.Logout == nil || *got.Logout != "/auth/logout" {
+			t.Errorf("logout = %v", got.Logout)
+		}
+	})
+
+	t.Run("no groups is an empty array", func(t *testing.T) {
+		h := meSetup(t, false, staticAuth{&identity.Identity{Subject: "user:default/bob"}}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		rec := do(h, "GET", "/_kigumi/me", nil)
+		if !strings.Contains(rec.Body.String(), `"groups":[]`) {
+			t.Errorf("body = %s", rec.Body.String())
+		}
+	})
+
+	t.Run("anonymous without guest", func(t *testing.T) {
+		h := meSetup(t, false, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		rec := do(h, "GET", "/_kigumi/me", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), `"user":null`) {
+			t.Errorf("body = %s", rec.Body.String())
+		}
+		if got := decodeMe(t, rec); got.Login == nil || *got.Login != "/auth/login" {
+			t.Errorf("login = %v", got.Login)
+		}
+	})
+
+	t.Run("anonymous with guest", func(t *testing.T) {
+		h := meSetup(t, true, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
+		if got.User == nil || !got.User.Guest || got.User.Sub != identity.Guest().Subject {
+			t.Errorf("user = %+v", got.User)
+		}
+	})
+
+	t.Run("auth provider without ui", func(t *testing.T) {
+		h := meSetup(t, false, staticAuth{}, true, nil)
+		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
+		if got.Login != nil || got.Logout != nil {
+			t.Errorf("login = %v, logout = %v", got.Login, got.Logout)
+		}
+	})
+
+	t.Run("no auth provider", func(t *testing.T) {
+		h := meSetup(t, true, staticAuth{}, false, nil)
+		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
+		if got.Login != nil || got.Logout != nil {
+			t.Errorf("login = %v, logout = %v", got.Login, got.Logout)
+		}
+	})
+
+	t.Run("ui without logout", func(t *testing.T) {
+		h := meSetup(t, false, staticAuth{}, true, &manifest.UI{Entry: "/login"})
+		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
+		if got.Login == nil || got.Logout != nil {
+			t.Errorf("login = %v, logout = %v", got.Login, got.Logout)
+		}
+	})
+
+	t.Run("auth unavailable", func(t *testing.T) {
+		h := meSetup(t, true, failAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		rec := do(h, "GET", "/_kigumi/me", nil)
+		if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "auth_unavailable" {
+			t.Errorf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("only GET", func(t *testing.T) {
+		h := meSetup(t, true, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		if rec := do(h, "POST", "/_kigumi/me", nil); rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d", rec.Code)
+		}
+	})
+
+	t.Run("no-store", func(t *testing.T) {
+		h := meSetup(t, true, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		if cc := do(h, "GET", "/_kigumi/me", nil).Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("Cache-Control = %q", cc)
+		}
+	})
+}

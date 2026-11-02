@@ -85,6 +85,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.reg.States())
 	case p == "/_kigumi/nav" && r.Method == http.MethodGet:
 		s.handleNav(w, r)
+	case p == "/_kigumi/me" && r.Method == http.MethodGet:
+		s.handleMe(w, r)
 	case p == "/_kigumi/jwks" && isGetOrHead(r):
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
