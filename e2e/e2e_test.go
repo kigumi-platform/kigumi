@@ -473,3 +473,79 @@ func TestPluginAccess(t *testing.T) {
 		}
 	})
 }
+
+func TestUIShell(t *testing.T) {
+	if testing.Short() {
+		t.Skip("end-to-end test skipped in short mode")
+	}
+	work, err := os.MkdirTemp("", "kgui") // short path: unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	kigumi, echo := filepath.Join(work, "kigumi"), filepath.Join(work, "echo")
+	goBuild(t, kigumi, "./cmd/kigumi")
+	goBuild(t, echo, "./internal/testplugin/echo")
+
+	names := []string{"gate", "shell", "perm"} // perm: runCore turns pluginAccess on
+	base := runCore(t, work, kigumi, names, map[string]string{
+		"gate": writePlugin(t, work, echo, "gate", map[string]string{
+			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, "mount: /auth\nui:\n  entry: /login\n  logout: /logout\n"),
+			"ECHO_AUTH_SUB": "alice"}),
+		"shell": writePlugin(t, work, echo, "shell", map[string]string{
+			"ECHO_MANIFEST": manifest("shell", []string{"ui.v1"}, nil, "mount: /home\nui:\n  entry: /\n"),
+			"ECHO_UI":       "1"}),
+		"perm": writePlugin(t, work, echo, "perm", map[string]string{
+			"ECHO_MANIFEST": manifest("perm", []string{"permission.v1"}, nil, ""), "ECHO_PERMISSION_DENY": ""}),
+	})
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(path string, hdr map[string]string) (*http.Response, string) {
+		t.Helper()
+		req, err := http.NewRequest("GET", base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+
+	if resp, _ := get("/", nil); resp.StatusCode != 302 || resp.Header.Get("Location") != "/home/" {
+		t.Errorf("GET / = %d Location %q, want 302 /home/", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	resp, body := get("/_kigumi/ui/kit.css", map[string]string{"Cookie": "s=1"})
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/css" {
+		t.Fatalf("kit.css = %d %q: %s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	if strings.Contains(body, "Cookie") || strings.Contains(body, "X-Kigumi-Identity") {
+		t.Errorf("shell received credentials: %s", body)
+	}
+	if resp.Header.Get("Set-Cookie") != "" || resp.Header.Get("X-Secret") != "" {
+		t.Errorf("provider headers leaked: %v", resp.Header)
+	}
+	if resp, _ := get("/_kigumi/ui/kit.css", map[string]string{"If-None-Match": `"e1"`}); resp.StatusCode != 304 {
+		t.Errorf("conditional kit.css = %d, want 304", resp.StatusCode)
+	}
+
+	resp, body = get("/_kigumi/me", nil)
+	var me struct {
+		User   struct{ Sub string }
+		Login  string
+		Logout string
+	}
+	if err := json.Unmarshal([]byte(body), &me); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("/_kigumi/me = %d %s", resp.StatusCode, body)
+	}
+	if me.User.Sub != "user:default/alice" || me.Login != "/auth/login" || me.Logout != "/auth/logout" {
+		t.Errorf("/_kigumi/me = %s", body)
+	}
+}

@@ -19,6 +19,7 @@ const (
 	authPath        = "/_kigumi/cap/auth.v1/authenticate"
 	catalogUserPath = "/_kigumi/cap/catalog.v1/entities/user/"
 	permissionPath  = "/_kigumi/cap/permission.v1/authorize"
+	uiPath          = "/_kigumi/cap/ui.v1/"
 )
 
 type server struct {
@@ -35,6 +36,7 @@ type server struct {
 	permDeny   map[string]bool
 	permFail   bool
 	permLog    string
+	ui         bool // ui.v1 provider mode: serves kit.css
 
 	mu         sync.Mutex
 	config     any
@@ -78,6 +80,7 @@ func run() error {
 		s.permission, s.permFail = true, true
 	}
 	s.permLog = os.Getenv("ECHO_PERMISSION_LOG")
+	s.ui = os.Getenv("ECHO_UI") == "1"
 	if s.manifest == "" {
 		s.manifest = fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.0.0\n", s.name)
 	}
@@ -124,6 +127,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == permissionPath && s.permission {
 		s.authorize(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, uiPath) && s.ui {
+		s.uiAsset(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -180,6 +187,29 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.catchAll(w, r)
 	}
+}
+
+// uiAsset answers a ui.v1 file request. kit.css carries a JSON dump of the
+// request headers plus headers core must not pass on to the browser.
+func (s *server) uiAsset(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead || r.URL.Path != uiPath+"kit.css" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css")
+	w.Header().Set("ETag", `"e1"`)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Set-Cookie", "leak=1")
+	w.Header().Set("X-Secret", "1")
+	if r.Header.Get("If-None-Match") == `"e1"` {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	json.NewEncoder(w).Encode(r.Header)
 }
 
 // authorize answers a permission.v1 authorize call.

@@ -24,6 +24,7 @@ Status: early development, core only. APIs will change.
 - Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
 - Prometheus metrics at `/_kigumi/metrics`.
 - `GET /_kigumi/me` reports the logged-in user and the auth plugin's login and logout URLs (from its `ui.entry` and `ui.logout`), for UI shells. It never redirects; an anonymous caller gets `"user": null`.
+- UI shell as a plugin: a plugin providing `ui.v1` serves the shell's stylesheet, script and icons; core exposes them publicly at `/_kigumi/ui/*` (no cookies forwarded, header allowlists both ways) and redirects `/` to the shell's mount.
 - CLI: `run`, `validate`, `plugins list`, `plugins health`, `version`.
 
 ## Why kigumi
@@ -220,6 +221,7 @@ A plugin is an HTTP server. The protocol, in brief:
 | `PUT /_kigumi/config` | Core delivers the validated config as JSON, defaults applied. The plugin applies it and becomes ready. |
 | `<mount>/*` | The plugin's UI. Core forwards the full path (no prefix stripping). |
 | `/api<mount>/*` | The plugin's API. |
+| `/_kigumi/cap/ui.v1/<file>` | Only for a `ui.v1` provider: the shell's static files, which core serves at `/_kigumi/ui/<file>`. |
 | `/_kigumi/cap/<capability>/*` | One subtree per capability the plugin provides. |
 
 Manifest example:

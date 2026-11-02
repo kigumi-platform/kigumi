@@ -1,0 +1,65 @@
+openapi: 3.1.0
+info:
+  title: kigumi ui.v1
+  version: 1.0.0
+  description: >
+    Capability provided by a UI shell plugin: the static files (stylesheet,
+    script, icons) that give plugin pages a shared look. At most one provider.
+    No plugin needs to require it. Core serves these files to browsers, without
+    authentication, at GET|HEAD /_kigumi/ui/{file}, so that the login page can
+    load them. The provider must serve at least kit.css, shell.js and icons.svg
+    and may serve others. Core's calls carry the plugin bearer token like every
+    core-to-plugin request, but no X-Kigumi-Identity and no X-Kigumi-Caller:
+    the provider never learns who is asking. Of the browser's request headers
+    core forwards only Accept, Accept-Encoding, If-None-Match and
+    If-Modified-Since. Of the provider's response headers core passes only
+    Content-Type, Content-Length, Content-Encoding, ETag, Last-Modified and
+    Cache-Control, and adds X-Content-Type-Options nosniff. With no provider
+    core answers 404 capability_not_found, with one that is not ready 503
+    provider_unavailable, and with one it cannot reach 502 provider_unreachable.
+paths:
+  /_kigumi/cap/ui.v1/{file}:
+    parameters:
+      - name: file
+        in: path
+        required: true
+        description: The file name, for example kit.css, shell.js or icons.svg.
+        schema: { type: string }
+      - name: If-None-Match
+        in: header
+        required: false
+        schema: { type: string }
+    get:
+      operationId: getFile
+      summary: Get a static file of the shell
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The file. Should carry an ETag.
+          content:
+            text/css: { schema: { type: string } }
+            text/javascript: { schema: { type: string } }
+            image/svg+xml: { schema: { type: string } }
+        "304":
+          description: If-None-Match matches the current ETag.
+        "404":
+          description: The provider has no such file.
+    head:
+      operationId: headFile
+      summary: Get the headers of a static file of the shell
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: Same headers as GET, no body.
+        "304":
+          description: If-None-Match matches the current ETag.
+        "404":
+          description: The provider has no such file.
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The provider's plugin token, sent by core.

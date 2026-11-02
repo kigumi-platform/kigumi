@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,7 +166,15 @@ type forwardSpec struct {
 	path            string // outgoing path below the target base path; empty keeps the request path
 	caller          string // calling plugin, sent as X-Kigumi-Caller when non-empty
 	unreachableCode string // error code for transport failures
+	public          bool   // a public asset: only allowlisted headers cross in either direction
 }
+
+// publicRequestHeaders pass from the browser to a public asset request;
+// everything else, cookies and Authorization included, is dropped.
+var publicRequestHeaders = []string{"Accept", "Accept-Encoding", "If-None-Match", "If-Modified-Since"}
+
+// publicResponseHeaders pass from the provider back to the browser.
+var publicResponseHeaders = []string{"Content-Type", "Content-Length", "Content-Encoding", "Etag", "Last-Modified", "Cache-Control"}
 
 // forward signs the identity for the target and reverse-proxies r to it,
 // stripping credentials and client-supplied X-Kigumi-* headers.
@@ -193,8 +202,18 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				pr.Out.URL.Path = strings.TrimRight(e.Client.Target().Path, "/") + f.path
 				pr.Out.URL.RawPath = ""
 			}
-			pr.SetXForwarded()
 			h := pr.Out.Header
+			if f.public {
+				h = http.Header{}
+				for _, k := range publicRequestHeaders {
+					if v, ok := pr.In.Header[k]; ok {
+						h[k] = v
+					}
+				}
+				pr.Out.Header = h
+			} else {
+				pr.SetXForwarded()
+			}
 			h.Del("Authorization")
 			if e.Token != "" {
 				// Lets the plugin tell core's requests from anyone else's.
@@ -215,6 +234,18 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			if f.caller != "" {
 				h.Set("X-Kigumi-Caller", f.caller)
 			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if !f.public {
+				return nil
+			}
+			for k := range resp.Header {
+				if !slices.Contains(publicResponseHeaders, http.CanonicalHeaderKey(k)) {
+					delete(resp.Header, k)
+				}
+			}
+			resp.Header.Set("X-Content-Type-Options", "nosniff")
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
 			if errors.Is(err, context.Canceled) {

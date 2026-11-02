@@ -93,6 +93,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.promH.ServeHTTP(w, r)
 	case p == pluginCapPrefix || strings.HasPrefix(p, pluginCapPrefix+"/"):
 		s.pluginCapability(w, r)
+	case strings.HasPrefix(p, uiPrefix) && len(p) > len(uiPrefix) && isGetOrHead(r):
+		s.uiAsset(w, r)
 	case p == "/_kigumi" || strings.HasPrefix(p, "/_kigumi/"):
 		notFound(w)
 	case p == browserCapPrefix || strings.HasPrefix(p, browserCapPrefix+"/"):
@@ -285,6 +287,13 @@ const permissionUnavailablePage = `<!doctype html>
 `
 
 func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	if p, ok := s.reg.Provider(uiCapability); ok && p.Manifest != nil && p.Manifest.UI != nil {
+		switch s.reg.Status(p.Name) {
+		case registry.StatusReady, registry.StatusDegraded:
+			http.Redirect(w, r, strings.TrimRight(p.Mount, "/")+"/", http.StatusFound)
+			return
+		}
+	}
 	id, ok := s.navIdentity(w, r)
 	if !ok {
 		return
