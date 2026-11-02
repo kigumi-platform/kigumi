@@ -92,6 +92,8 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		spec.id = &id
+	} else {
+		sw.system = true
 	}
 	if spec.target = s.providerFor(sw, capability); spec.target == nil {
 		return

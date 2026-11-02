@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +19,12 @@ import (
 // "other" (requires nothing). Tokens are "tok-<name>".
 func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	t.Helper()
+	return capSetupLog(t, auth, nil)
+}
 
+// capSetupLog is capSetup with core logging to log.
+func capSetupLog(t *testing.T, auth Authenticator, log *slog.Logger) (http.Handler, env) {
+	t.Helper()
 	g, err := graph.Resolve([]graph.Node{
 		{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"},
 		{Name: "app", Requires: []string{"catalog.v1"}, Mount: "/app"},
@@ -44,7 +51,7 @@ func capSetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true}), env{reg, signer}
+	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true, Logger: log}), env{reg, signer}
 }
 
 func TestCapabilityOptional(t *testing.T) {
@@ -394,6 +401,59 @@ func TestCapabilityPermissionReserved(t *testing.T) {
 		}
 		if e := decodeEcho(t, rec); e.Path != "/_kigumi/cap/permission.v1/authorize" {
 			t.Errorf("path %q", e.Path)
+		}
+	})
+}
+
+func TestCapabilityLogLevel(t *testing.T) {
+	// requestLevel returns the level of the "proxied request" record.
+	requestLevel := func(t *testing.T, method, target string, hdr func(env) map[string]string) string {
+		t.Helper()
+		var buf bytes.Buffer
+		h, env := capSetupLog(t, nil, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		do(h, method, target, hdr(env))
+		for _, f := range strings.Fields(buf.String()) {
+			if lv, ok := strings.CutPrefix(f, "level="); ok {
+				return lv
+			}
+		}
+		t.Fatalf("no log record: %q", buf.String())
+		return ""
+	}
+	withIdentity := func(e env) map[string]string {
+		tok, err := e.signer.Sign(identity.Identity{Subject: "alice"}, "app", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := bearer("app")
+		h["X-Kigumi-Identity"] = tok
+		return h
+	}
+	system := func(env) map[string]string { return bearer("app") }
+	tests := []struct {
+		name, target string
+		hdr          func(env) map[string]string
+		want         string
+	}{
+		{"system call", "/_kigumi/cap/catalog.v1/x", system, "DEBUG"},
+		{"user call", "/_kigumi/cap/catalog.v1/x", withIdentity, "INFO"},
+		{"system client error", "/_kigumi/cap/ghost.v1/x", system, "INFO"},
+		{"browser call", "/api/_cap/catalog.v1/x", func(env) map[string]string { return nil }, "INFO"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := requestLevel(t, "GET", tt.target, tt.hdr); got != tt.want {
+				t.Errorf("level %s, want %s", got, tt.want)
+			}
+		})
+	}
+	t.Run("system server error", func(t *testing.T) {
+		var buf bytes.Buffer
+		h, e := capSetupLog(t, nil, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		e.reg.SetStopped("catalog")
+		do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+		if !strings.Contains(buf.String(), "level=INFO") {
+			t.Errorf("want INFO for 5xx: %q", buf.String())
 		}
 	})
 }

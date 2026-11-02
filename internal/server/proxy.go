@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -25,6 +26,7 @@ type statusWriter struct {
 	http.ResponseWriter
 	status    int
 	forwarded bool // the request was handed to a plugin
+	system    bool // a plugin's own capability call, made without a user identity
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -79,7 +81,11 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 			s.metrics.requests.WithLabelValues(*label, strconv.Itoa(code)).Inc()
 			s.metrics.duration.WithLabelValues(*label).Observe(d.Seconds())
 		}
-		s.log.Info("proxied request",
+		level := slog.LevelInfo
+		if sw.system && code < 400 { // routine plugin chatter; errors stay visible
+			level = slog.LevelDebug
+		}
+		s.log.Log(r.Context(), level, "proxied request",
 			"method", r.Method, "path", r.URL.Path, "plugin", *label,
 			"status", code, "duration", d, "request_id", rid)
 	}
