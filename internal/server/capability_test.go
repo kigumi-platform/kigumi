@@ -210,6 +210,21 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	})
+	t.Run("provider in graph but not registered yet", func(t *testing.T) {
+		g, _ := graph.Resolve([]graph.Node{
+			{Name: "app", Mount: "/app", Optional: []string{"ghost.v1"}},
+			{Name: "ghost", Mount: "/ghost", Provides: []string{"ghost.v1"}},
+		})
+		reg := registry.New(g)
+		c, _ := plugin.NewURLClient("app", "http://127.0.0.1:1", "tok-app")
+		reg.Add(&registry.Entry{Name: "app", Mount: "/app", Client: c, Token: "tok-app", Optional: []string{"ghost.v1"}})
+		reg.SetHealth("app", true, nil)
+		sg, _ := identity.GenerateSigner()
+		rec := do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/_kigumi/cap/ghost.v1/x", bearer("app"))
+		if rec.Code != 503 || errCode(t, rec) != "provider_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
 	t.Run("provider down", func(t *testing.T) {
 		h, env := capSetup(t, nil)
 		env.reg.SetHealth("catalog", false, nil)

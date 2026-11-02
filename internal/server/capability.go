@@ -37,6 +37,12 @@ func splitCapability(p, prefix string) (capability, outPath string, ok bool) {
 func (s *server) providerFor(w http.ResponseWriter, capability string) *registry.Entry {
 	p, ok := s.reg.Provider(capability)
 	if !ok {
+		// A provider the graph names but has not registered yet is booting,
+		// not absent: callers must not read it as "feature off".
+		if s.reg.HasProvider(capability) {
+			writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider of capability "+capability+" is not available")
+			return nil
+		}
 		writeError(w, http.StatusNotFound, "capability_not_found", "no provider for capability "+capability)
 		return nil
 	}
