@@ -33,6 +33,7 @@ type PermissionChecker struct {
 	now    func() time.Time
 	ttl    time.Duration
 	max    int
+	limit  time.Duration // per authorize call
 
 	mu    sync.Mutex
 	cache map[permKey]*list.Element // value: *permEntry
@@ -40,9 +41,9 @@ type PermissionChecker struct {
 }
 
 type permKey struct {
-	sub, email, groups string // groups: sorted, length-prefixed so no two lists collide
-	guest              bool
-	plugin             string
+	sub, name, email, groups string // groups: sorted, length-prefixed so no two lists collide
+	guest                    bool
+	plugin                   string
 }
 
 type permEntry struct {
@@ -55,7 +56,7 @@ type permEntry struct {
 // provider and signs identities for it with signer.
 func NewPermissionChecker(reg *registry.Registry, signer *identity.Signer) *PermissionChecker {
 	return &PermissionChecker{
-		reg: reg, signer: signer, now: time.Now, ttl: permissionCacheTTL, max: permissionCacheMax,
+		reg: reg, signer: signer, now: time.Now, ttl: permissionCacheTTL, max: permissionCacheMax, limit: permissionTimeout,
 		cache: map[permKey]*list.Element{}, order: list.New(),
 	}
 }
@@ -71,7 +72,7 @@ func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, p
 	for _, g := range groups {
 		fmt.Fprintf(&gk, "%d:%s", len(g), g)
 	}
-	base := permKey{sub: id.Subject, email: id.Email, groups: gk.String(), guest: id.Guest}
+	base := permKey{sub: id.Subject, name: id.Name, email: id.Email, groups: gk.String(), guest: id.Guest}
 	now := c.now()
 
 	var missing []string
@@ -155,7 +156,7 @@ func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity,
 			Allow *bool `json:"allow"`
 		} `json:"results"`
 	}
-	ctx, cancel := context.WithTimeout(ctx, permissionTimeout)
+	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	if err := p.Client.PostJSONAs(ctx, coreCaller, token, permissionPath, map[string]any{"checks": checks}, &resp); err != nil {
 		return nil, fmt.Errorf("authorize: %w", err)

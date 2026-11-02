@@ -68,7 +68,9 @@ paths:
         "503":
           description: >
             The provider is not ready to decide, for example its policies are
-            not loaded yet (error code policies_unavailable). Core reports a
+            not loaded yet (error code policies_unavailable), or it cannot
+            verify the identity, for example the signing keys are unavailable
+            (error code identity_unavailable). Core reports a
             provider that cannot answer as permission_unavailable to its own
             callers.
           content:
@@ -146,5 +148,5 @@ components:
           properties:
             code:
               type: string
-              examples: [identity_required, invalid_identity, bad_request, policies_unavailable]
+              examples: [identity_required, invalid_identity, bad_request, policies_unavailable, identity_unavailable]
             message: { type: string }

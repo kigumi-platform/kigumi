@@ -31,6 +31,16 @@ plugins:
     config:
       root: /srv/catalog
 
+  # Permissions: provides permission.v1. With a catalog policy source, require
+  # catalog.v1 so catalog-fs is configured first; without it boot fails at the
+  # startup timeout. Then set permissions.pluginAccess above if wanted.
+  # - name: permission-rbac
+  #   run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
+  #   requires: [catalog.v1]
+  #   config:
+  #     sources:
+  #       - catalog: { namespaces: [kigumi-system] }
+
   # External plugin: something else runs it (compose, Kubernetes, another host).
   # Uncomment to try; core only needs the URL and the bearer token.
   # - name: scaffolder

@@ -21,9 +21,10 @@ import (
 // fakePerm is a permission.v1 provider denying plugin.access for deny.
 type fakePerm struct {
 	deny   map[string]bool
-	status int    // 0 means 200
-	raw    string // non-empty replaces the computed body
-	short  bool   // answer one result too few
+	status int           // 0 means 200
+	raw    string        // non-empty replaces the computed body
+	short  bool          // answer one result too few
+	delay  time.Duration // sleep before answering
 
 	calls atomic.Int32
 	mu    sync.Mutex
@@ -40,6 +41,13 @@ func (f *fakePerm) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.calls.Add(1)
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	var in struct {
 		Checks []struct {
 			Permission string `json:"permission"`
@@ -261,6 +269,22 @@ func TestPermissionBootRegistryPartial(t *testing.T) {
 	}
 }
 
+func TestPermissionTimeout(t *testing.T) {
+	e := permSetup(t, &fakePerm{delay: 5 * time.Second}, false, nil)
+	e.pc.limit = 50 * time.Millisecond
+	start := time.Now()
+	_, err := e.pc.Allowed(t.Context(), identity.Identity{Subject: "user:default/alice"}, []string{"app"})
+	if err == nil {
+		t.Fatal("stalled provider: want error")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v, want about the 50ms limit", d)
+	}
+	if n := len(e.pc.cache); n != 0 {
+		t.Errorf("failure was cached: %d entries", n)
+	}
+}
+
 func TestPermissionCache(t *testing.T) {
 	alice := identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/b", "group:default/a"}}
 	ask := func(t *testing.T, e *permEnv, id identity.Identity, plugins ...string) map[string]bool {
@@ -289,13 +313,14 @@ func TestPermissionCache(t *testing.T) {
 			t.Errorf("calls after expiry = %d, want 2", n)
 		}
 	})
-	t.Run("distinct group lists and emails do not share entries", func(t *testing.T) {
+	t.Run("distinct group lists and emails and names do not share entries", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{}, false, nil)
 		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a\nb"}}, "app")
 		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a", "b"}}, "app")
 		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a", "b"}, Email: "x@example.com"}, "app")
-		if n := e.fake.calls.Load(); n != 3 {
-			t.Errorf("calls = %d, want 3", n)
+		ask(t, e, identity.Identity{Subject: "user:default/x", Groups: []string{"a", "b"}, Name: "X"}, "app")
+		if n := e.fake.calls.Load(); n != 4 {
+			t.Errorf("calls = %d, want 4", n)
 		}
 	})
 	t.Run("only missing plugins are asked", func(t *testing.T) {
