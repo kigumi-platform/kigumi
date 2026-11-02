@@ -176,6 +176,21 @@ var publicRequestHeaders = []string{"Accept", "Accept-Encoding", "If-None-Match"
 // publicResponseHeaders pass from the provider back to the browser.
 var publicResponseHeaders = []string{"Content-Type", "Content-Length", "Content-Encoding", "Etag", "Last-Modified", "Cache-Control"}
 
+// noTrailerBody clears the response trailers the transport populates when the
+// body is fully read, so none reach the browser.
+type noTrailerBody struct {
+	io.ReadCloser
+	resp *http.Response
+}
+
+func (b *noTrailerBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.resp.Trailer = nil
+	}
+	return n, err
+}
+
 // forward signs the identity for the target and reverse-proxies r to it,
 // stripping credentials and client-supplied X-Kigumi-* headers.
 func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) {
@@ -211,6 +226,12 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 					}
 				}
 				pr.Out.Header = h
+				// An asset fetch has no request body: nothing from the
+				// browser's body or trailers may reach the provider.
+				pr.Out.Body = http.NoBody
+				pr.Out.ContentLength = 0
+				pr.Out.TransferEncoding = nil
+				pr.Out.Trailer = nil
 			} else {
 				pr.SetXForwarded()
 			}
@@ -244,6 +265,10 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 					delete(resp.Header, k)
 				}
 			}
+			// The transport fills resp.Trailer again once the body hits EOF,
+			// so clearing it up front is not enough.
+			resp.Trailer = nil
+			resp.Body = &noTrailerBody{ReadCloser: resp.Body, resp: resp}
 			resp.Header.Set("X-Content-Type-Options", "nosniff")
 			return nil
 		},

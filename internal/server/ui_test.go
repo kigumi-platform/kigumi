@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,5 +193,107 @@ func TestRootRedirectsToShell(t *testing.T) {
 				t.Errorf("status = %d location %q", rec.Code, rec.Header().Get("Location"))
 			}
 		})
+	}
+}
+
+func TestUIAssetHead(t *testing.T) {
+	var method string
+	h := uiSetup(t, uiOpts{handler: func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		w.Header().Set("Content-Type", "text/css")
+		w.Header().Set("ETag", `"e1"`)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Set-Cookie", "leak=1")
+		w.Write([]byte("body{}"))
+	}})
+	rec := do(h, "HEAD", "/_kigumi/ui/kit.css", nil)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if method != "HEAD" {
+		t.Errorf("provider method = %q", method)
+	}
+	r := rec.Result()
+	if r.Header.Get("Content-Type") != "text/css" || r.Header.Get("ETag") != `"e1"` || r.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("headers = %v", r.Header)
+	}
+	if r.Header.Get("Set-Cookie") != "" || r.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("headers = %v", r.Header)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body = %q", rec.Body)
+	}
+}
+
+func TestUIAssetDropsRequestBody(t *testing.T) {
+	type seen struct {
+		body    string
+		length  int64
+		te      []string
+		trailer http.Header
+		hdr     http.Header
+	}
+	for _, c := range []struct {
+		name string
+		req  func() *http.Request
+	}{
+		{"content-length", func() *http.Request {
+			r := httptest.NewRequest("GET", "/_kigumi/ui/kit.css", strings.NewReader("x"))
+			r.ContentLength = 1
+			return r
+		}},
+		{"chunked with trailer", func() *http.Request {
+			r := httptest.NewRequest("GET", "/_kigumi/ui/kit.css", strings.NewReader("x"))
+			r.ContentLength = -1
+			r.TransferEncoding = []string{"chunked"}
+			r.Trailer = http.Header{"Cookie": {"s=1"}}
+			return r
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got seen
+			h := uiSetup(t, uiOpts{handler: func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				got = seen{string(b), r.ContentLength, r.TransferEncoding, r.Trailer.Clone(), r.Header.Clone()}
+				w.WriteHeader(http.StatusOK)
+			}})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, c.req())
+			if rec.Code != 200 {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			if got.body != "" || got.length != 0 {
+				t.Errorf("body %q length %d reached provider", got.body, got.length)
+			}
+			if len(got.te) != 0 || got.hdr.Get("Transfer-Encoding") != "" || got.hdr.Get("Trailer") != "" {
+				t.Errorf("transfer encoding %v / headers %v reached provider", got.te, got.hdr)
+			}
+			if len(got.trailer) != 0 {
+				t.Errorf("trailers reached provider: %v", got.trailer)
+			}
+		})
+	}
+}
+
+func TestUIAssetDropsResponseTrailer(t *testing.T) {
+	h := uiSetup(t, uiOpts{handler: func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		w.Header().Set("Trailer", "Set-Cookie")
+		w.Write([]byte("body{}"))
+		w.Header().Set("Set-Cookie", "leak=1")
+	}})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/_kigumi/ui/kit.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if string(b) != "body{}" {
+		t.Errorf("body = %q", b)
+	}
+	if len(resp.Trailer) != 0 || resp.Header.Get("Trailer") != "" {
+		t.Errorf("trailer reached client: %v / %v", resp.Trailer, resp.Header)
 	}
 }
