@@ -100,6 +100,48 @@ func TestDegradedWhenProviderNotAdded(t *testing.T) {
 	}
 }
 
+func TestManyProviders(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{
+		{Name: "catalog", Requires: []string{"catalog-source.v1"}},
+		{Name: "fs", Provides: []string{"catalog-source.v1"}},
+		{Name: "git", Provides: []string{"catalog-source.v1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(g)
+	r.Add(newEntry(t, "catalog", "/catalog", "tc", []string{"catalog-source.v1"}, nil, ""))
+	r.Add(newEntry(t, "fs", "", "tf", nil, []string{"catalog-source.v1"}, ""))
+
+	if got, want := r.Providers("catalog-source.v1"), []string{"fs", "git"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Providers = %v, want %v", got, want)
+	}
+	if got := r.Providers("missing.v1"); len(got) != 0 {
+		t.Fatalf("Providers(missing.v1) = %v, want none", got)
+	}
+	if !r.Provides("git", "catalog-source.v1") || r.Provides("catalog", "catalog-source.v1") {
+		t.Fatal("Provides wrong")
+	}
+	if _, ok := r.Provider("catalog-source.v1"); ok || r.HasProvider("catalog-source.v1") {
+		t.Fatal("a many-provider capability has no single provider")
+	}
+
+	r.SetHealth("catalog", true, nil)
+	r.SetHealth("fs", true, nil)
+	if got := r.Status("catalog"); got != StatusDegraded {
+		t.Fatalf("catalog with git not added = %q, want degraded", got)
+	}
+	r.Add(newEntry(t, "git", "", "tg", nil, []string{"catalog-source.v1"}, ""))
+	r.SetHealth("git", true, nil)
+	if got := r.Status("catalog"); got != StatusReady {
+		t.Fatalf("catalog with every source ready = %q, want ready", got)
+	}
+	r.SetHealth("fs", false, errors.New("boom"))
+	if got := r.Status("catalog"); got != StatusDegraded {
+		t.Fatalf("catalog with fs unhealthy = %q, want degraded", got)
+	}
+}
+
 func TestStoppedIsSticky(t *testing.T) {
 	r := chainRegistry(t)
 	r.SetHealth("a", true, nil)

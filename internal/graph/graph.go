@@ -8,6 +8,18 @@ import (
 	"strings"
 )
 
+// manyProviders lists the capabilities that may have any number of
+// providers. Every other capability has at most one.
+var manyProviders = map[string]bool{
+	"catalog-source.v1": true,
+}
+
+// ManyProviders reports whether capability may have any number of providers.
+// Callers address one of them as <capability>@<plugin>.
+func ManyProviders(capability string) bool {
+	return manyProviders[capability]
+}
+
 // Node is one plugin's effective wiring.
 type Node struct {
 	Name     string
@@ -23,8 +35,13 @@ type Node struct {
 type Graph struct {
 	// Order is the configuration order: providers before requirers, ties by input order.
 	Order []string
-	// Providers maps capability to the plugin providing it.
+	// Providers maps each single-provider capability to the plugin providing
+	// it. Many-provider capabilities are not in it.
 	Providers map[string]string
+	// AllProviders maps every provided capability to its providers in input
+	// order: one plugin for a single-provider capability, any number for a
+	// many-provider one.
+	AllProviders map[string][]string
 	// Mounts maps each plugin's mount to its name.
 	Mounts map[string]string
 
@@ -33,7 +50,8 @@ type Graph struct {
 
 // Resolve validates the wiring of nodes and computes the configuration order.
 // All problems are reported in one error, one line each: unmet requirements,
-// duplicate providers, mount collisions, then a dependency cycle.
+// duplicate providers, mount collisions, then a dependency cycle. A requirer
+// of a many-provider capability depends on every one of its providers.
 func Resolve(nodes []Node) (*Graph, error) {
 	var unmet, dups, mounts, cycles []error
 
@@ -47,16 +65,11 @@ func Resolve(nodes []Node) (*Graph, error) {
 				continue
 			}
 			seen[c] = true
-			if _, ok := providers[c]; !ok {
+			if _, ok := providers[c]; !ok && !ManyProviders(c) {
 				providers[c] = n.Name
 			}
 			allProviders[c] = append(allProviders[c], i)
 		}
-	}
-
-	index := map[string]int{}
-	for i, n := range nodes {
-		index[n.Name] = i
 	}
 
 	// deps[i] = indexes of nodes that i requires something from, input order.
@@ -69,14 +82,19 @@ func Resolve(nodes []Node) (*Graph, error) {
 				continue
 			}
 			seenCap[c] = true
-			p, ok := providers[c]
-			if !ok {
+			ps := allProviders[c]
+			if len(ps) == 0 {
 				unmet = append(unmet, fmt.Errorf("plugin %q requires %q but no plugin provides it", n.Name, c))
 				continue
 			}
-			if j := index[p]; !seenDep[j] {
-				seenDep[j] = true
-				deps[i] = append(deps[i], j)
+			if !ManyProviders(c) {
+				ps = ps[:1]
+			}
+			for _, j := range ps {
+				if !seenDep[j] {
+					seenDep[j] = true
+					deps[i] = append(deps[i], j)
+				}
 			}
 		}
 	}
@@ -89,7 +107,7 @@ func Resolve(nodes []Node) (*Graph, error) {
 				continue
 			}
 			seen[c] = true
-			if idx := allProviders[c]; idx[0] == i {
+			if idx := allProviders[c]; idx[0] == i && !ManyProviders(c) {
 				for _, j := range idx[1:] {
 					dups = append(dups, fmt.Errorf("capability %q provided by both %q and %q", c, n.Name, nodes[j].Name))
 				}
@@ -144,7 +162,12 @@ func Resolve(nodes []Node) (*Graph, error) {
 		return nil, errors.Join(errs...)
 	}
 
-	g := &Graph{Providers: providers, Mounts: map[string]string{}, dependents: map[string]map[string]bool{}}
+	g := &Graph{Providers: providers, AllProviders: map[string][]string{}, Mounts: map[string]string{}, dependents: map[string]map[string]bool{}}
+	for c, idx := range allProviders {
+		for _, i := range idx {
+			g.AllProviders[c] = append(g.AllProviders[c], nodes[i].Name)
+		}
+	}
 	for _, i := range order {
 		g.Order = append(g.Order, nodes[i].Name)
 	}

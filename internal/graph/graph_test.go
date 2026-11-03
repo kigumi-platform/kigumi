@@ -54,6 +54,24 @@ func TestResolveOrder(t *testing.T) {
 			want: []string{"a"},
 		},
 		{
+			name: "many-provider requirer after every provider",
+			nodes: []Node{
+				{Name: "catalog", Requires: []string{"catalog-source.v1"}},
+				{Name: "catalog-fs", Provides: []string{"catalog-source.v1"}},
+				{Name: "other"},
+				{Name: "catalog-git", Provides: []string{"catalog-source.v1"}, Requires: []string{"git.v1"}},
+				{Name: "git", Provides: []string{"git.v1"}},
+			},
+			want: []string{"catalog-fs", "other", "git", "catalog-git", "catalog"},
+		},
+		{
+			name: "many-provider optional without provider resolves",
+			nodes: []Node{
+				{Name: "catalog", Optional: []string{"catalog-source.v1"}},
+			},
+			want: []string{"catalog"},
+		},
+		{
 			name: "duplicate requires entries are allowed",
 			nodes: []Node{
 				{Name: "b", Requires: []string{"a.v1", "a.v1"}},
@@ -86,6 +104,32 @@ func TestResolveProviders(t *testing.T) {
 	want := map[string]string{"a.v1": "a", "x.v1": "a", "b.v1": "b"}
 	if !reflect.DeepEqual(g.Providers, want) {
 		t.Errorf("Providers = %v, want %v", g.Providers, want)
+	}
+}
+
+func TestResolveManyProviders(t *testing.T) {
+	g, err := Resolve([]Node{
+		{Name: "catalog", Provides: []string{"catalog.v1"}, Requires: []string{"catalog-source.v1"}},
+		{Name: "git", Provides: []string{"catalog-source.v1"}},
+		{Name: "fs", Provides: []string{"catalog-source.v1", "catalog-source.v1"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if want := map[string]string{"catalog.v1": "catalog"}; !reflect.DeepEqual(g.Providers, want) {
+		t.Errorf("Providers = %v, want %v", g.Providers, want)
+	}
+	want := map[string][]string{"catalog.v1": {"catalog"}, "catalog-source.v1": {"git", "fs"}}
+	if !reflect.DeepEqual(g.AllProviders, want) {
+		t.Errorf("AllProviders = %v, want %v", g.AllProviders, want)
+	}
+	for _, p := range []string{"git", "fs"} {
+		if got := g.Dependents(p); !reflect.DeepEqual(got, []string{"catalog"}) {
+			t.Errorf("Dependents(%q) = %v, want [catalog]", p, got)
+		}
+	}
+	if !ManyProviders("catalog-source.v1") || ManyProviders("catalog.v1") {
+		t.Error("ManyProviders table wrong")
 	}
 }
 
@@ -122,6 +166,28 @@ func TestResolveErrors(t *testing.T) {
 				{Name: "b", Provides: []string{"catalog.v1"}},
 			},
 			want: []string{`capability "catalog.v1" provided by both "a" and "b"`},
+		},
+		{
+			name:  "many-provider required without provider",
+			nodes: []Node{{Name: "catalog", Requires: []string{"catalog-source.v1"}}},
+			want:  []string{`plugin "catalog" requires "catalog-source.v1" but no plugin provides it`},
+		},
+		{
+			name: "duplicate provider beside many providers",
+			nodes: []Node{
+				{Name: "a", Provides: []string{"catalog.v1", "catalog-source.v1"}},
+				{Name: "b", Provides: []string{"catalog.v1", "catalog-source.v1"}},
+			},
+			want: []string{`capability "catalog.v1" provided by both "a" and "b"`},
+		},
+		{
+			name: "cycle through one of many providers",
+			nodes: []Node{
+				{Name: "catalog", Provides: []string{"catalog.v1"}, Requires: []string{"catalog-source.v1"}},
+				{Name: "fs", Provides: []string{"catalog-source.v1"}},
+				{Name: "mirror", Provides: []string{"catalog-source.v1"}, Requires: []string{"catalog.v1"}},
+			},
+			want: []string{`dependency cycle: catalog -> mirror -> catalog`},
 		},
 		{
 			name: "cycle",

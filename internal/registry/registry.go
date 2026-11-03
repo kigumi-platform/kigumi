@@ -6,6 +6,7 @@ package registry
 import (
 	"context"
 	"crypto/subtle"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -130,6 +131,18 @@ func (r *Registry) HasProvider(capability string) bool {
 	return ok
 }
 
+// Providers returns the plugins the graph names as providers of capability,
+// in configuration file order, whether or not they have been added yet.
+func (r *Registry) Providers(capability string) []string {
+	return append([]string(nil), r.g.AllProviders[capability]...)
+}
+
+// Provides reports whether the graph names plugin name as a provider of
+// capability, whether or not it has been added yet.
+func (r *Registry) Provides(name, capability string) bool {
+	return slices.Contains(r.g.AllProviders[capability], name)
+}
+
 // Pending returns the longest mount that the graph names for a plugin not yet
 // added and that equals path or is a path-segment prefix of it, or "".
 func (r *Registry) Pending(path string) string {
@@ -215,6 +228,19 @@ func (r *Registry) statusLocked(name string) Status {
 		return StatusUnhealthy
 	}
 	for _, c := range e.Requires {
+		if graph.ManyProviders(c) {
+			// Every provider of a many-provider capability is a dependency.
+			ps := r.g.AllProviders[c]
+			if len(ps) == 0 {
+				return StatusDegraded
+			}
+			for _, p := range ps {
+				if r.statusLocked(p) != StatusReady {
+					return StatusDegraded
+				}
+			}
+			continue
+		}
 		p, ok := r.g.Providers[c]
 		if !ok || r.statusLocked(p) != StatusReady {
 			return StatusDegraded
