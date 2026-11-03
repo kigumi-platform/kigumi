@@ -66,6 +66,7 @@ func TestUIAssetForwarding(t *testing.T) {
 		w.Header().Set("Content-Type", "text/css")
 		w.Header().Set("ETag", `"e1"`)
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
 		w.Header().Set("Set-Cookie", "leak=1")
 		w.Header().Set("X-Secret", "1")
 		if r.Header.Get("If-None-Match") == `"e1"` {
@@ -101,7 +102,8 @@ func TestUIAssetForwarding(t *testing.T) {
 	}
 
 	r := rec.Result()
-	if r.Header.Get("Content-Type") != "text/css" || r.Header.Get("ETag") != `"e1"` || r.Header.Get("Cache-Control") != "no-cache" {
+	if r.Header.Get("Content-Type") != "text/css" || r.Header.Get("ETag") != `"e1"` || r.Header.Get("Cache-Control") != "no-cache" ||
+		r.Header.Get("Content-Security-Policy") != "default-src 'none'" {
 		t.Errorf("headers = %v", r.Header)
 	}
 	if r.Header.Get("Set-Cookie") != "" || r.Header.Get("X-Secret") != "" {

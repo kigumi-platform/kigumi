@@ -174,7 +174,9 @@ type forwardSpec struct {
 var publicRequestHeaders = []string{"Accept", "Accept-Encoding", "If-None-Match", "If-Modified-Since"}
 
 // publicResponseHeaders pass from the provider back to the browser.
-var publicResponseHeaders = []string{"Content-Type", "Content-Length", "Content-Encoding", "Etag", "Last-Modified", "Cache-Control"}
+// Content-Security-Policy only restricts what a response may do, so passing
+// it can never widen access; ui-shell sends one with SVG logos.
+var publicResponseHeaders = []string{"Content-Type", "Content-Length", "Content-Encoding", "Etag", "Last-Modified", "Cache-Control", "Content-Security-Policy"}
 
 // noTrailerBody clears the response trailers the transport populates when the
 // body is fully read, so none reach the browser.
