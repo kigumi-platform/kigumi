@@ -549,3 +549,84 @@ func TestUIShell(t *testing.T) {
 		t.Errorf("/_kigumi/me = %s", body)
 	}
 }
+
+func TestManyProviders(t *testing.T) {
+	if testing.Short() {
+		t.Skip("end-to-end test skipped in short mode")
+	}
+	work, err := os.MkdirTemp("", "kgmp") // short path: unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	kigumi, echo := filepath.Join(work, "kigumi"), filepath.Join(work, "echo")
+	goBuild(t, kigumi, "./cmd/kigumi")
+	goBuild(t, echo, "./internal/testplugin/echo")
+
+	// agg comes first in kigumi.yml but must be configured after both sources.
+	names := []string{"agg", "src-a", "gate", "src-b", "perm"} // perm: runCore turns pluginAccess on
+	source := func(n string) string {
+		return writePlugin(t, work, echo, n, map[string]string{"ECHO_MANIFEST": manifest(n, []string{"catalog-source.v1"}, nil, "")})
+	}
+	base := runCore(t, work, kigumi, names, map[string]string{
+		"agg": writePlugin(t, work, echo, "agg", map[string]string{
+			"ECHO_MANIFEST": manifest("agg", nil, []string{"catalog-source.v1"}, "mount: /agg\n"), "ECHO_RELAY": "1"}),
+		"src-a": source("src-a"),
+		"src-b": source("src-b"),
+		"gate": writePlugin(t, work, echo, "gate", map[string]string{
+			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, ""), "ECHO_AUTH_SUB": "alice"}),
+		"perm": writePlugin(t, work, echo, "perm", map[string]string{
+			"ECHO_MANIFEST": manifest("perm", []string{"permission.v1"}, nil, ""), "ECHO_PERMISSION_DENY": ""}),
+	})
+
+	var order []string
+	_, body := status(t, base+"/_kigumi/plugins")
+	var ss []state
+	if err := json.Unmarshal([]byte(body), &ss); err != nil {
+		t.Fatalf("plugins: %v: %s", err, body)
+	}
+	for _, s := range ss {
+		if s.Name == "agg" || strings.HasPrefix(s.Name, "src-") {
+			order = append(order, s.Name)
+		}
+	}
+	if got := strings.Join(order, ","); got != "src-a,src-b,agg" {
+		t.Errorf("configuration order %s, want src-a,src-b,agg", got)
+	}
+
+	// Discovery and calls go through agg, which relays them with its token.
+	code, body := status(t, base+"/agg/relay/_kigumi/providers/catalog-source.v1")
+	want := `{"items":[{"name":"src-a","status":"ready"},{"name":"src-b","status":"ready"}]}`
+	if code != 200 || strings.TrimSpace(body) != want {
+		t.Errorf("discovery = %d %s, want %s", code, body, want)
+	}
+	for _, src := range []string{"src-a", "src-b"} {
+		code, body := status(t, base+"/agg/relay/_kigumi/cap/catalog-source.v1@"+src+"/documents?x=1")
+		var e struct {
+			Plugin, Path, Query string
+			Headers             map[string][]string
+		}
+		if err := json.Unmarshal([]byte(body), &e); err != nil || code != 200 {
+			t.Fatalf("call %s = %d %s", src, code, body)
+		}
+		if e.Plugin != src || e.Path != "/_kigumi/cap/catalog-source.v1/documents" || e.Query != "x=1" {
+			t.Errorf("call %s reached %q at %q?%s", src, e.Plugin, e.Path, e.Query)
+		}
+		if got := e.Headers["X-Kigumi-Caller"]; len(got) != 1 || got[0] != "agg" {
+			t.Errorf("call %s: X-Kigumi-Caller = %v", src, got)
+		}
+	}
+	errs := []struct {
+		path, code string
+		status     int
+	}{
+		{"/agg/relay/_kigumi/cap/catalog-source.v1/documents", "provider_required", 400},
+		{"/agg/relay/_kigumi/cap/catalog-source.v1@gate/documents", "capability_not_found", 404},
+		{"/api/_cap/catalog-source.v1@src-a/documents", "capability_reserved", 403},
+	}
+	for _, tt := range errs {
+		if code, body := status(t, base+tt.path); code != tt.status || !strings.Contains(body, tt.code) {
+			t.Errorf("GET %s = %d %s, want %d %s", tt.path, code, body, tt.status, tt.code)
+		}
+	}
+}

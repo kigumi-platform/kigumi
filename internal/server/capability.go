@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kigumi/kigumi/internal/graph"
 	"github.com/kigumi/kigumi/internal/naming"
 	"github.com/kigumi/kigumi/internal/registry"
 )
@@ -24,30 +25,50 @@ var (
 
 // splitCapability splits the path below prefix into the capability segment
 // and the provider-side path (/_kigumi/cap/<capability>[/<rest>], keeping a
-// trailing slash). ok is false when the capability segment is missing or
-// malformed.
-func splitCapability(p, prefix string) (capability, outPath string, ok bool) {
+// trailing slash). The segment may address one provider as
+// <capability>@<plugin>; at is that plugin, and the provider-side path never
+// carries it. ok is false when the capability segment is missing or malformed.
+func splitCapability(p, prefix string) (capability, at, outPath string, ok bool) {
 	rest := strings.TrimPrefix(strings.TrimPrefix(p, prefix), "/")
-	capability, tail, hasTail := strings.Cut(rest, "/")
-	if !naming.Capability.MatchString(capability) {
-		return "", "", false
+	seg, tail, hasTail := strings.Cut(rest, "/")
+	capability, at, hasAt := strings.Cut(seg, "@")
+	if !naming.Capability.MatchString(capability) || hasAt && !naming.PluginName.MatchString(at) {
+		return "", "", "", false
 	}
 	outPath = pluginCapPrefix + "/" + capability
 	if hasTail {
 		outPath += "/" + tail
 	}
-	return capability, outPath, true
+	return capability, at, outPath, true
 }
 
-// providerFor resolves the ready provider of capability, writing the error
-// response and returning nil when there is none.
-func (s *server) providerFor(w http.ResponseWriter, capability string) *registry.Entry {
-	p, ok := s.reg.Provider(capability)
+// providerFor resolves the ready provider of capability, or of its provider
+// at when at is not empty, writing the error response and returning nil when
+// there is none. A many-provider capability must name its provider.
+func (s *server) providerFor(w http.ResponseWriter, capability, at string) *registry.Entry {
+	var p *registry.Entry
+	var ok, configured bool
+	switch {
+	case at != "":
+		configured = s.reg.Provides(at, capability)
+		p, ok = s.reg.Get(at)
+		ok = ok && configured
+	case graph.ManyProviders(capability):
+		writeError(w, http.StatusBadRequest, "provider_required", capability+" has many providers: call "+capability+"@<plugin>")
+		return nil
+	default:
+		configured = s.reg.HasProvider(capability)
+		p, ok = s.reg.Provider(capability)
+	}
 	if !ok {
 		// A provider the graph names but has not registered yet is booting,
 		// not absent: callers must not read it as "feature off".
-		if s.reg.HasProvider(capability) {
+		if configured {
 			writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider of capability "+capability+" is not available")
+			return nil
+		}
+		if at != "" {
+			writeError(w, http.StatusNotFound, "capability_not_found", "plugin "+at+" does not provide capability "+capability)
 			return nil
 		}
 		writeError(w, http.StatusNotFound, "capability_not_found", "no provider for capability "+capability)
@@ -61,6 +82,12 @@ func (s *server) providerFor(w http.ResponseWriter, capability string) *registry
 	return nil
 }
 
+// declares reports whether plugin e may call capability: it is in its
+// requires or optional.
+func declares(e *registry.Entry, capability string) bool {
+	return slices.Contains(e.Requires, capability) || slices.Contains(e.Optional, capability)
+}
+
 // pluginCapability serves /_kigumi/cap/...: a plugin calling a capability.
 func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 	sw, rid, label, finish := s.observe(w, r)
@@ -71,7 +98,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusUnauthorized, "unauthenticated", "plugin token required")
 		return
 	}
-	capability, outPath, ok := splitCapability(r.URL.Path, pluginCapPrefix)
+	capability, at, outPath, ok := splitCapability(r.URL.Path, pluginCapPrefix)
 	if !ok {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
@@ -80,8 +107,8 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityReserved(sw, capability)
 		return
 	}
-	if !slices.Contains(caller.Requires, capability) && !slices.Contains(caller.Optional, capability) {
-		writeError(sw, http.StatusForbidden, "capability_not_required", "plugin "+caller.Name+" does not require "+capability)
+	if !declares(caller, capability) {
+		writeCapabilityNotRequired(sw, caller, capability)
 		return
 	}
 	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, unreachableCode: "provider_unreachable"}
@@ -95,7 +122,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sw.system = true
 	}
-	if spec.target = s.providerFor(sw, capability); spec.target == nil {
+	if spec.target = s.providerFor(sw, capability, at); spec.target == nil {
 		return
 	}
 	*label = spec.target.Name
@@ -107,12 +134,13 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	sw, rid, label, finish := s.observe(w, r)
 	defer finish()
 
-	capability, outPath, ok := splitCapability(r.URL.Path, browserCapPrefix)
+	capability, at, outPath, ok := splitCapability(r.URL.Path, browserCapPrefix)
 	if !ok {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
-	if slices.Contains(browserReserved, capability) {
+	// Many-provider capabilities are plugin plumbing.
+	if slices.Contains(browserReserved, capability) || graph.ManyProviders(capability) {
 		writeCapabilityReserved(sw, capability)
 		return
 	}
@@ -125,7 +153,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p := s.providerFor(sw, capability)
+	p := s.providerFor(sw, capability, at)
 	if p == nil {
 		return
 	}
@@ -142,10 +170,58 @@ func (s *server) callerFromToken(r *http.Request) (*registry.Entry, bool) {
 	return s.reg.ByToken(tok)
 }
 
+func writeCapabilityNotRequired(w http.ResponseWriter, caller *registry.Entry, capability string) {
+	writeError(w, http.StatusForbidden, "capability_not_required", "plugin "+caller.Name+" does not require "+capability)
+}
+
 func writeCapabilityReserved(w http.ResponseWriter, capability string) {
 	who := "core"
-	if capability == permissionCapability {
+	switch {
+	case capability == permissionCapability:
 		who = "plugins and core"
+	case graph.ManyProviders(capability):
+		who = "plugins"
 	}
 	writeError(w, http.StatusForbidden, "capability_reserved", capability+" is reserved for "+who)
+}
+
+const providersPrefix = "/_kigumi/providers"
+
+type providerItem struct {
+	Name   string          `json:"name"`
+	Status registry.Status `json:"status"`
+}
+
+// handleProviders serves GET /_kigumi/providers/<capability>: a plugin
+// listing the providers of a capability it declares, in configuration file
+// order, so it can address each one as <capability>@<plugin>.
+func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	caller, ok := s.callerFromToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	capability := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, providersPrefix), "/")
+	if !naming.Capability.MatchString(capability) {
+		writeError(w, http.StatusBadRequest, "bad_capability", "malformed capability")
+		return
+	}
+	if slices.Contains(pluginReserved, capability) {
+		writeCapabilityReserved(w, capability)
+		return
+	}
+	if !declares(caller, capability) {
+		writeCapabilityNotRequired(w, caller, capability)
+		return
+	}
+	items := []providerItem{}
+	for _, name := range s.reg.Providers(capability) {
+		st := s.reg.Status(name)
+		if st == "" { // named by the graph, not registered yet
+			st = registry.StatusStarting
+		}
+		items = append(items, providerItem{name, st})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

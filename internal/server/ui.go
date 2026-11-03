@@ -17,7 +17,7 @@ func (s *server) uiAsset(w http.ResponseWriter, r *http.Request) {
 	defer finish()
 	sw.system = true
 
-	p := s.providerFor(sw, uiCapability)
+	p := s.providerFor(sw, uiCapability, "")
 	if p == nil {
 		return
 	}

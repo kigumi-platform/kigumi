@@ -91,6 +91,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
 		s.promH.ServeHTTP(w, r)
+	case (p == providersPrefix || strings.HasPrefix(p, providersPrefix+"/")) && r.Method == http.MethodGet:
+		s.handleProviders(w, r)
 	case p == pluginCapPrefix || strings.HasPrefix(p, pluginCapPrefix+"/"):
 		s.pluginCapability(w, r)
 	case strings.HasPrefix(p, uiPrefix) && len(p) > len(uiPrefix) && isGetOrHead(r):

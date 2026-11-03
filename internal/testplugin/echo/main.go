@@ -37,6 +37,11 @@ type server struct {
 	permFail   bool
 	permLog    string
 	ui         bool // ui.v1 provider mode: serves kit.css
+	// relay mode, on when ECHO_RELAY=1: a request whose path contains
+	// /relay/ is replayed as GET {KIGUMI_CORE}/<rest> with the plugin token,
+	// and core's answer is passed back unchanged.
+	relay bool
+	core  string
 
 	mu         sync.Mutex
 	config     any
@@ -81,6 +86,7 @@ func run() error {
 	}
 	s.permLog = os.Getenv("ECHO_PERMISSION_LOG")
 	s.ui = os.Getenv("ECHO_UI") == "1"
+	s.relay, s.core = os.Getenv("ECHO_RELAY") == "1", os.Getenv("KIGUMI_CORE")
 	if s.manifest == "" {
 		s.manifest = fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.0.0\n", s.name)
 	}
@@ -131,6 +137,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, uiPath) && s.ui {
 		s.uiAsset(w, r)
+		return
+	}
+	if _, rest, ok := strings.Cut(r.URL.Path, "/relay/"); ok && s.relay {
+		s.relayCall(w, r, "/"+rest)
 		return
 	}
 	switch r.URL.Path {
@@ -210,6 +220,29 @@ func (s *server) uiAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode(r.Header)
+}
+
+// relayCall calls core at path as this plugin and copies the answer back.
+func (s *server) relayCall(w http.ResponseWriter, r *http.Request, path string) {
+	u := strings.TrimRight(s.core, "/") + path
+	if r.URL.RawQuery != "" {
+		u += "?" + r.URL.RawQuery
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+s.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, resp.Body)
 }
 
 // authorize answers a permission.v1 authorize call.
