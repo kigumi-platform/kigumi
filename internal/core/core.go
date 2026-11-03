@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -264,7 +265,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		// Registered before the push so the plugin can call its providers with
 		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, Token: b.token})
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}
@@ -361,8 +362,11 @@ func (c *Core) retry(ctx context.Context, fn func() error) error {
 	}
 }
 
-// repush sends the resolved config again to a plugin that went unhealthy,
-// which is how a restarted plugin gets configured.
+// repush sends the config again to a plugin that went unhealthy, which is how
+// a restarted plugin gets configured. The plugin may have been upgraded, so
+// its manifest is read again and the config from kigumi.yml resolved against
+// the new schema: defaults the old manifest had, or keys it allowed, must not
+// be pushed to a binary that no longer accepts them.
 func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) {
 	e, ok := reg.Get(name)
 	if !ok {
@@ -370,9 +374,55 @@ func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) 
 	}
 	pctx, cancel := context.WithTimeout(ctx, c.monitorInterval)
 	defer cancel()
-	if err := e.Client.PushConfig(pctx, e.Config); err != nil && ctx.Err() == nil {
+	cfg := e.Config
+	if m, err := e.Client.Manifest(pctx); err == nil {
+		if cfg, err = c.reresolve(reg, e, m); err != nil {
+			c.logger.Warn("re-push config failed", "plugin", name, "error", err)
+			return
+		}
+	}
+	// A plugin that cannot answer its manifest yet gets the last config; the
+	// next unhealthy poll tries again.
+	if err := e.Client.PushConfig(pctx, cfg); err != nil && ctx.Err() == nil {
 		c.logger.Warn("re-push config failed", "plugin", name, "error", err)
 	}
+}
+
+// reresolve resolves e's config against m, a restarted plugin's manifest, and
+// records the result. Only the config schema, version, description and ui are
+// taken from m: what the plugin provides, requires, mounts or needs from the
+// host was resolved into the graph at start, so a change there is logged and
+// waits for a core restart.
+func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.Manifest) (map[string]any, error) {
+	if m.Name != e.Name {
+		return nil, fmt.Errorf("manifest name is %q, must equal the configured name", m.Name)
+	}
+	cfg, err := m.ResolveConfig(e.RawConfig)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	old := e.Manifest
+	next := *old
+	next.Version, next.Description, next.UI, next.ConfigSchema = m.Version, m.Description, m.UI, m.ConfigSchema
+	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
+		old.Mount != m.Mount || old.Runtime != m.Runtime {
+		c.logger.Warn("plugin manifest changed in ways that need a core restart", "plugin", e.Name)
+	}
+	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, *old) {
+		return cfg, nil
+	}
+	updated := *e
+	updated.Manifest, updated.Config = &next, cfg
+	reg.Add(&updated)
+	c.mu.Lock()
+	p := c.procs[e.Name]
+	c.mu.Unlock()
+	if p != nil {
+		if raw, err := json.Marshal(cfg); err == nil {
+			p.SetEnv("KIGUMI_CONFIG", string(raw))
+		}
+	}
+	return cfg, nil
 }
 
 func (c *Core) teardown(ctx context.Context) error {

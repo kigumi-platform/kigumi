@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -53,16 +54,18 @@ func newCore(t *testing.T, cfg *config.Config) *Core {
 // fakePlugin is an external plugin that records the order in which it is configured.
 type fakePlugin struct {
 	*httptest.Server
-	manifest string
+	manifest atomic.Pointer[string]
 	healthy  atomic.Bool
 	pushes   atomic.Int32
-	capCalls atomic.Int32 // requests received under /_kigumi/cap/
-	check    func() bool  // when set, health is 200 only if it returns true
+	config   atomic.Pointer[string] // body of the last config push
+	capCalls atomic.Int32           // requests received under /_kigumi/cap/
+	check    func() bool            // when set, health is 200 only if it returns true
 }
 
 func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
 	t.Helper()
-	f := &fakePlugin{manifest: manifest}
+	f := &fakePlugin{}
+	f.manifest.Store(&manifest)
 	name := ""
 	for _, l := range strings.Split(manifest, "\n") {
 		if v, ok := strings.CutPrefix(l, "name: "); ok {
@@ -75,12 +78,15 @@ func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
 		}
 		switch r.URL.Path {
 		case "/_kigumi/manifest":
-			fmt.Fprint(w, f.manifest)
+			fmt.Fprint(w, *f.manifest.Load())
 		case "/_kigumi/health":
 			if !f.healthy.Load() || (f.check != nil && !f.check()) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}
 		case "/_kigumi/config":
+			body, _ := io.ReadAll(r.Body)
+			b := string(body)
+			f.config.Store(&b)
 			f.pushes.Add(1)
 			if log != nil {
 				log.add(name)
@@ -246,6 +252,61 @@ func TestMonitorRepushesConfigAfterRecovery(t *testing.T) {
 	}
 	if f.pushes.Load() == before {
 		t.Fatal("config was not pushed again after the plugin went unhealthy")
+	}
+}
+
+// A plugin upgraded while core runs comes back with a new manifest: its
+// config is resolved against the new schema, so a default the old manifest
+// had (and the new one rejects) is not pushed to it.
+func TestMonitorRepushResolvesAgainstNewManifest(t *testing.T) {
+	schema := func(prop, def string) string {
+		return fmt.Sprintf("configSchema:\n  type: object\n  additionalProperties: false\n  properties:\n    title: {type: string}\n    %s: {type: string, default: %q}\n", prop, def)
+	}
+	f := newFake(t, manifestYAML("p", nil, nil, schema("accent", "#111111")), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *f.config.Load(); got != `{"accent":"#111111","title":"demo"}` {
+		t.Fatalf("first push = %s", got)
+	}
+
+	upgraded := strings.Replace(manifestYAML("p", nil, nil, schema("primary", "#222222")), "version: 1.0.0", "version: 2.0.0", 1)
+	f.manifest.Store(&upgraded)
+	before := f.pushes.Load()
+	f.healthy.Store(false)
+	deadline := time.Now().Add(3 * time.Second)
+	for f.pushes.Load() == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := *f.config.Load(); got != `{"primary":"#222222","title":"demo"}` {
+		t.Fatalf("re-push = %s", got)
+	}
+	e, _ := c.reg.Get("p")
+	if e.Manifest.Version != "2.0.0" || e.Config["primary"] != "#222222" || e.Config["accent"] != nil {
+		t.Fatalf("registry not updated: version %s config %v", e.Manifest.Version, e.Config)
+	}
+}
+
+// A restarted plugin whose new schema rejects the configured values is not
+// pushed anything: it stays unhealthy rather than run with a config nobody
+// wrote.
+func TestMonitorRepushSkipsConfigInvalidForNewManifest(t *testing.T) {
+	strict := "configSchema:\n  type: object\n  additionalProperties: false\n  properties:\n    other: {type: string}\n"
+	f := newFake(t, manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  properties:\n    title: {type: string}\n"), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := manifestYAML("p", nil, nil, strict)
+	f.manifest.Store(&upgraded)
+	before := f.pushes.Load()
+	f.healthy.Store(false)
+	time.Sleep(300 * time.Millisecond) // several monitor ticks
+	if n := f.pushes.Load(); n != before {
+		t.Fatalf("pushed %d times a config the new schema rejects", n-before)
 	}
 }
 

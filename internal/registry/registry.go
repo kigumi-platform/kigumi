@@ -36,7 +36,10 @@ type Entry struct {
 	Requires []string       // effective
 	Optional []string       // from the manifest; never affects status or order
 	Config   map[string]any // resolved
-	Token    string
+	// RawConfig is the plugin's config from kigumi.yml before defaults, kept
+	// to resolve it again against a restarted plugin's manifest.
+	RawConfig map[string]any
+	Token     string
 }
 
 // PluginState is the externally visible state of one plugin.

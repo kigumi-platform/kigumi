@@ -76,7 +76,7 @@ sequenceDiagram
     K->>K: serve HTTP
 ```
 
-Boot is fail-fast: a missing provider, a mount collision, a config that does not match a plugin's schema or a plugin that never becomes healthy aborts startup and stops everything already started. After boot, core polls each plugin's health every 2 seconds. A managed plugin that exits is restarted with backoff, and core pushes its config again when its health check fails.
+Boot is fail-fast: a missing provider, a mount collision, a config that does not match a plugin's schema or a plugin that never becomes healthy aborts startup and stops everything already started. After boot, core polls each plugin's health every 2 seconds. A managed plugin that exits is restarted with backoff, and core pushes its config again when its health check fails, resolved against the manifest the plugin answers then, so an upgraded binary never gets defaults or keys from its old schema.
 
 ```mermaid
 sequenceDiagram
