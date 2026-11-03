@@ -205,7 +205,7 @@ Behaviours worth knowing:
 - Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`auth.guest`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
 - `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in. Catalog lookups are cached for 30 seconds per user.
-- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/`, which then also require an identity (anonymous `/_kigumi/nav` gets `401` when guests are off). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugin's mount, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
+- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401` when guests are off). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugin's mount, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
 - With `guest: false` and an auth plugin installed, a request without a logged-in user gets `302` to the auth plugin's login page (`<auth mount><ui.entry>?next=<path>`) for UI paths and `401 unauthenticated` for `/api/*`. The auth plugin's own mount stays reachable so login works.
 - `guest: true` gives requests without a logged-in user the identity `user:default/guest` in `group:default/guest` with the claim `guest: true`. Plugins decide what a guest may do.
 - Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.
@@ -326,7 +326,7 @@ SPEC.md                 design specification, including open questions
 ## Roadmap
 
 - Catalog plugin ([`catalog-fs`](https://github.com/kigumi/kigumi-plugins) is in development) and a first set of first-party plugins.
-- Shell UI: navigation and layout built from plugin manifests. Today `/` is a plain list of nav links.
+- Shell UI: navigation and layout built from plugin manifests. Today `/` is a plain list of nav links when no `ui.v1` shell is installed; with one, `/` redirects to the shell.
 - Further `auth.v1` plugins (SSO/OIDC, Microsoft Entra), and sign-in matching by email or annotation.
 - SDKs for plugin authors in Go, Python and TypeScript.
 - Web-component UI integration in addition to page-per-plugin.
