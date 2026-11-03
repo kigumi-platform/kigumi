@@ -1,0 +1,115 @@
+openapi: 3.1.0
+info:
+  title: kigumi catalog-source.v1
+  version: 1.0.0
+  description: >
+    Capability provided by catalog sources: plugins that fetch catalog YAML
+    (from a directory, a git repository, ...) and hand its documents to the
+    catalog.v1 provider, which validates and merges them. Any number of
+    plugins may provide it, so callers list the providers with GET
+    /_kigumi/providers/catalog-source.v1 and address each one as
+    /_kigumi/cap/catalog-source.v1@{plugin}/...; the provider receives the path
+    without the @{plugin} suffix, as documented here. Browsers cannot call it
+    (403 capability_reserved). Sources do not validate, filter or redact
+    anything: the caller does, and calls as itself (no X-Kigumi-Identity).
+paths:
+  /_kigumi/cap/catalog-source.v1/documents:
+    parameters:
+      - name: If-None-Match
+        in: header
+        required: false
+        description: The ETag of an earlier answer.
+        schema: { type: string }
+    get:
+      operationId: listDocuments
+      summary: List the source's documents
+      description: >
+        Every YAML document the source found and what it could not read. The
+        answer reflects the source's latest read; the source decides when to
+        read again (on each call when files changed, on a fetch interval, ...).
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: >
+            The documents. Carries an ETag that changes whenever the answer
+            would.
+          headers:
+            ETag:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentList"
+        "304":
+          description: If-None-Match matches the current ETag.
+        "503":
+          description: >
+            The source has never read anything yet (error code
+            source_unavailable). Once it has, it answers 200 and reports later
+            failures as problems while keeping its last documents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The caller's plugin token (core sends the provider's own token when it calls the provider).
+  schemas:
+    DocumentList:
+      type: object
+      required: [items, problems]
+      properties:
+        items:
+          type: array
+          description: >
+            Every non-empty YAML document found, in a stable order: by location,
+            then by position within it.
+          items:
+            $ref: "#/components/schemas/Document"
+        problems:
+          type: array
+          description: >
+            What the source could not read: unreadable files, invalid YAML, a
+            failed fetch.
+          items:
+            $ref: "#/components/schemas/Problem"
+    Document:
+      type: object
+      required: [location, line, document]
+      properties:
+        location:
+          type: string
+          description: Where the document came from, meaningful to people, such as a path relative to the source root.
+          examples: [teams/org.yaml]
+        line:
+          type: integer
+          minimum: 0
+          description: 1-based line where the document starts, 0 when unknown.
+        document:
+          description: >
+            The document parsed to JSON, whatever its shape: the caller
+            validates it.
+          examples:
+            - { apiVersion: kigumi/v1, kind: Group, metadata: { name: dev }, spec: {} }
+    Problem:
+      type: object
+      required: [location, line, message]
+      properties:
+        location: { type: string, examples: [broken.yaml] }
+        line: { type: integer, minimum: 0, description: 1-based line, 0 when unknown. }
+        message: { type: string, examples: ["yaml: line 3: did not find expected key"] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [source_unavailable] }
+            message: { type: string }

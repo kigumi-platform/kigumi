@@ -91,7 +91,7 @@ sequenceDiagram
     K-->>A: response
 ```
 
-A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the single provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. This gives one place for auth, request IDs and error handling.
+A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`catalog-source.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
 
 ## Quick start
 
@@ -222,7 +222,7 @@ A plugin is an HTTP server. The protocol, in brief:
 | `<mount>/*` | The plugin's UI. Core forwards the full path (no prefix stripping). |
 | `/api<mount>/*` | The plugin's API. |
 | `/_kigumi/cap/ui.v1/<file>` | Only for a `ui.v1` provider: the shell's static files, which core serves at `/_kigumi/ui/<file>`. |
-| `/_kigumi/cap/<capability>/*` | One subtree per capability the plugin provides. |
+| `/_kigumi/cap/<capability>/*` | One subtree per capability the plugin provides (also for calls addressed as `<capability>@<plugin>`: core strips the suffix). |
 
 Manifest example:
 
@@ -231,7 +231,7 @@ apiVersion: kigumi/v1
 name: hello                 # must equal the name in kigumi.yml
 version: 0.1.0              # required
 description: Says hello
-provides: [greet.v1]        # capabilities this plugin implements (at most one provider per capability)
+provides: [greet.v1]        # capabilities this plugin implements (one provider each, except catalog-source.v1)
 requires: []                # capabilities it needs; providers boot first
 optional: []                # capabilities used only when installed; never affects boot order
 mount: /hello               # optional, default "/<name>"
@@ -276,8 +276,9 @@ Request rules:
   | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. Core's own calls (catalog user lookups) use `kigumi`. |
 
 - To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires` or `optional`; for an optional one, expect `404 capability_not_found` when nothing provides it and `503 provider_unavailable` when the provider is not ready (including while it boots, so `404` always means not installed). `auth.v1` is reserved for core and cannot be called by plugins or browsers, and `permission.v1` is reserved for plugins and core, so browsers cannot call it (`403 capability_reserved`); a plugin UI that wants to hide controls asks its own backend, which calls `permission.v1`. A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
+- A many-provider capability (`catalog-source.v1`) may have any number of providers; requiring it needs at least one, and you are configured after all of them. List them with `GET {KIGUMI_CORE}/_kigumi/providers/<capability>` (your bearer token; the capability must be in your `requires` or `optional`), which answers `{"items":[{"name":"catalog-fs","status":"ready"}]}` in `kigumi.yml` order (`{"items":[]}` when there are none), then call each one at `{KIGUMI_CORE}/_kigumi/cap/<capability>@<plugin>/...`. The provider receives the path without `@<plugin>`. Without `@<plugin>` the call is `400 provider_required`; a plugin that does not provide the capability is `404 capability_not_found`. `@<plugin>` naming the provider of a single-provider capability also works. Browsers cannot call many-provider capabilities (`403 capability_reserved`).
 - To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
-- Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml) and [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml) and [`spec/capabilities/permission.v1/openapi.yml`](spec/capabilities/permission.v1/openapi.yml).
+- Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml), [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml), [`spec/capabilities/catalog-source.v1/openapi.yml`](spec/capabilities/catalog-source.v1/openapi.yml), [`spec/capabilities/permission.v1/openapi.yml`](spec/capabilities/permission.v1/openapi.yml) and [`spec/capabilities/ui.v1/openapi.yml`](spec/capabilities/ui.v1/openapi.yml).
 
 Errors generated by core always have this shape, with a snake_case code:
 
@@ -285,11 +286,11 @@ Errors generated by core always have this shape, with a snake_case code:
 {"error":{"code":"plugin_unavailable","message":"plugin hello is not available"}}
 ```
 
-Codes you may see include `bad_path` (400), `unauthenticated` (401), `forbidden`, `capability_reserved` and `capability_not_required` (403), `not_found` and `capability_not_found` (404), `auth_unavailable`, `permission_unavailable`, `plugin_unavailable` and `provider_unavailable` (503), and `plugin_unreachable` and `provider_unreachable` (502).
+Codes you may see include `bad_path`, `bad_capability` and `provider_required` (400), `unauthenticated` (401), `forbidden`, `capability_reserved` and `capability_not_required` (403), `not_found` and `capability_not_found` (404), `auth_unavailable`, `permission_unavailable`, `plugin_unavailable` and `provider_unavailable` (503), and `plugin_unreachable` and `provider_unreachable` (502).
 
-Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `jwks` and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider is not ready), `unhealthy` and `stopped`.
+Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `providers/<capability>` (for plugins, see above), `jwks` and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
 
-[`internal/testplugin/echo`](internal/testplugin/echo/main.go) is a minimal reference implementation in about 200 lines of Go. Its behaviour is set through the environment: `ECHO_MANIFEST` replaces the manifest, and `ECHO_AUTH_SUB`, `ECHO_AUTH_GROUPS` and `ECHO_CATALOG_USERS` make it answer `auth.v1` and `catalog.v1` user lookups. The end-to-end test in [`e2e/`](e2e/e2e_test.go) shows them in use. The first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) are real examples.
+[`internal/testplugin/echo`](internal/testplugin/echo/main.go) is a minimal reference implementation in about 200 lines of Go. Its behaviour is set through the environment: `ECHO_MANIFEST` replaces the manifest, and `ECHO_AUTH_SUB`, `ECHO_AUTH_GROUPS` and `ECHO_CATALOG_USERS` make it answer `auth.v1` and `catalog.v1` user lookups; `ECHO_RELAY=1` makes it replay requests under `/relay/` to core with its own token, so a test can call capabilities as that plugin. The end-to-end test in [`e2e/`](e2e/e2e_test.go) shows them in use. The first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) are real examples.
 
 ## CLI
 
