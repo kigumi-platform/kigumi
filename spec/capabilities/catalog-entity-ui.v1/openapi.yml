@@ -27,7 +27,8 @@ info:
 
     - `entity`: the entity, as catalog.v1 returns it to the user.
 
-    - `entityRef`, `basePath` (the plugin's mount), `apiBase` (`/api<mount>`).
+    - `entityRef`, `plugin` (the provider's name), `basePath` (its mount),
+      `apiBase` (`/api<mount>`), `catalogPath` (the catalog's mount).
 
     - `fetch(path, init)`: a request to the plugin's own API, `apiBase` +
       `path` (`path` starts with `/`; no `..`, `//`, backslashes or encoded
@@ -37,6 +38,10 @@ info:
 
     - `navigate(path)`: open another page of the site (`path` starts with
       `/`).
+
+    - `entityPath(ref, extension)`: the page of the entity `ref`
+      (`kind:namespace/name`), or of its extension tab `extension`
+      (`<plugin>/<id>`) when given.
 
     - `theme`: `light` or `dark`; a `kigumi:theme` event (`detail.theme`) is
       dispatched on the element when it changes. `<html data-theme>` is set
