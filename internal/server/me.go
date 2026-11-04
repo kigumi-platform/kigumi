@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/kigumi/kigumi/internal/identity"
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 type meUser struct {

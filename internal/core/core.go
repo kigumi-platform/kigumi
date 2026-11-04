@@ -19,13 +19,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/config"
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/identity"
-	"github.com/kigumi/kigumi/internal/manifest"
-	"github.com/kigumi/kigumi/internal/plugin"
-	"github.com/kigumi/kigumi/internal/registry"
-	"github.com/kigumi/kigumi/internal/server"
+	"kigumi.sadman.xyz/kigumi/internal/config"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/server"
 )
 
 const (

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/testplugin"
+	"kigumi.sadman.xyz/kigumi/internal/testplugin"
 )
 
 // startEcho runs the echo binary on a unix socket and returns the socket path.

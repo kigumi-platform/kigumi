@@ -27,7 +27,7 @@ func Build(t testing.TB) string {
 			return
 		}
 		out := filepath.Join(dir, "echo")
-		cmd := exec.Command("go", "build", "-o", out, "github.com/kigumi/kigumi/internal/testplugin/echo")
+		cmd := exec.Command("go", "build", "-o", out, "kigumi.sadman.xyz/kigumi/internal/testplugin/echo")
 		if b, err := cmd.CombinedOutput(); err != nil {
 			buildErr = &buildError{err: err, out: string(b)}
 			return

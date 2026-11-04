@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/identity"
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)

@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/entityref"
-	"github.com/kigumi/kigumi/internal/identity"
-	"github.com/kigumi/kigumi/internal/plugin"
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/entityref"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 const (

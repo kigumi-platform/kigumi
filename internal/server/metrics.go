@@ -3,7 +3,7 @@ package server
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 type metrics struct {

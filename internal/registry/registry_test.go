@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/manifest"
-	"github.com/kigumi/kigumi/internal/plugin"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 )
 
 func newEntry(t *testing.T, name, mount, token string, requires, provides []string, url string) *Entry {

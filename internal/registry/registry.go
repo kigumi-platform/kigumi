@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/manifest"
-	"github.com/kigumi/kigumi/internal/plugin"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 )
 
 // Status is a plugin's runtime status.

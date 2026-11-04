@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
 const (

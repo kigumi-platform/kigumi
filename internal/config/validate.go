@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/kigumi/kigumi/internal/naming"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
 
 // FieldError is one problem found in the config.

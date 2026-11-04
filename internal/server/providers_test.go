@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/identity"
-	"github.com/kigumi/kigumi/internal/plugin"
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 // manySetup builds two catalog-source.v1 providers "fs" and "git" (no

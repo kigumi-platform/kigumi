@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/naming"
-	"github.com/kigumi/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 const (

@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/config"
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/registry"
-	"github.com/kigumi/kigumi/internal/server"
-	"github.com/kigumi/kigumi/internal/testplugin"
+	"kigumi.sadman.xyz/kigumi/internal/config"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/server"
+	"kigumi.sadman.xyz/kigumi/internal/testplugin"
 )
 
 func parseConfig(t *testing.T, dir, body string) *config.Config {

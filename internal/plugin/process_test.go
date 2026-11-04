@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/testplugin"
+	"kigumi.sadman.xyz/kigumi/internal/testplugin"
 )
 
 func newEchoProcess(t *testing.T, mutate func(*ProcessOptions)) (*Process, *Client, *syncBuffer) {

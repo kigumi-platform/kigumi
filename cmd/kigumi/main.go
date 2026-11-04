@@ -19,10 +19,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/kigumi/kigumi/internal/config"
-	"github.com/kigumi/kigumi/internal/core"
-	"github.com/kigumi/kigumi/internal/graph"
-	"github.com/kigumi/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/config"
+	"kigumi.sadman.xyz/kigumi/internal/core"
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
 // version is set at build time via -ldflags "-X main.version=...".

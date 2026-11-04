@@ -1,6 +1,6 @@
 # Example kigumi.yml: login with auth-basic, users and groups from the
 # catalog, fed from YAML files by catalog-source-fs. The plugins come from
-# https://github.com/kigumi/kigumi-plugins; build them first and adjust the
+# https://kigumi.sadman.xyz/kigumi-plugins; build them first and adjust the
 # `run` paths. Check this file with: kigumi validate -c examples/kigumi.yml
 apiVersion: kigumi/v1
 

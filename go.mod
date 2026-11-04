@@ -1,4 +1,4 @@
-module github.com/kigumi/kigumi
+module kigumi.sadman.xyz/kigumi
 
 go 1.27
 
