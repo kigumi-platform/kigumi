@@ -25,7 +25,7 @@ Status: early development, core only. APIs will change.
 - Prometheus metrics at `/_kigumi/metrics`.
 - `GET /_kigumi/me` reports the logged-in user, every way to log in (each auth plugin's `ui.entry`), where to send a user who is not logged in, and the logout URL of the plugin that logged the current user in, for UI shells. It never redirects; an anonymous caller gets `"user": null`.
 - UI shell as a plugin: a plugin providing `ui.v1` serves the shell's stylesheet, script and icons; core exposes them publicly at `/_kigumi/ui/*` (no cookies forwarded, header allowlists both ways) and redirects `/` to the shell's mount.
-- API docs: `GET /_kigumi/apis` lists core's OpenAPI document, those of the plugins the caller may use (manifest `api.openapi`) and the capability contracts, for an API docs plugin to render.
+- API docs: `GET /_kigumi/apis` lists core's OpenAPI document, the browser APIs of installed capabilities (the catalog at `/api/_cap/catalog.v1`), those of the plugins the caller may use (manifest `api.openapi`) and the capability contracts, for an API docs plugin to render.
 - CLI: `run`, `validate`, `plugins list`, `plugins health`, `version`.
 
 ## Why kigumi

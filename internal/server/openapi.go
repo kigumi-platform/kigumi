@@ -3,9 +3,11 @@ package server
 import (
 	"io/fs"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
+	"kigumi.sadman.xyz/kigumi/internal/graph"
 	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
@@ -36,15 +38,26 @@ func openapiFile(name string) (string, bool) {
 // handleOpenAPI serves GET|HEAD /_kigumi/openapi/<name>, public like the
 // documents in the repository.
 func (s *server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	file, ok := openapiFile(strings.TrimPrefix(r.URL.Path, openapiPrefix))
-	if !ok {
-		notFound(w)
-		return
-	}
-	data, err := fs.ReadFile(apispec.FS, file)
-	if err != nil {
-		notFound(w)
-		return
+	name := strings.TrimPrefix(r.URL.Path, openapiPrefix)
+	var data []byte
+	if c, ok := strings.CutSuffix(name, ".browser.yml"); ok {
+		d, ok := browserDocs()[c]
+		if !ok {
+			notFound(w)
+			return
+		}
+		data = d.body
+	} else {
+		file, ok := openapiFile(name)
+		if !ok {
+			notFound(w)
+			return
+		}
+		var err error
+		if data, err = fs.ReadFile(apispec.FS, file); err != nil {
+			notFound(w)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -118,10 +131,28 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 		docs = kept
 	}
 	items := []apiDoc{{Name: "kigumi", Title: "kigumi core", Group: "core", Spec: openapiPrefix + "core.yml"}}
+	items = append(items, s.browserAPIs()...)
 	items = append(items, docs...)
 	for _, c := range capabilityDocs() {
 		items = append(items, apiDoc{Name: c, Title: c, Group: "capability", Spec: openapiPrefix + c + ".yml"})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// browserAPIs lists the browser versions of the capability contracts that
+// mark one, for the capabilities a plugin provides.
+func (s *server) browserAPIs() []apiDoc {
+	var out []apiDoc
+	for _, c := range capabilityDocs() {
+		d, ok := browserDocs()[c]
+		if !ok || slices.Contains(browserReserved, c) || graph.ManyProviders(c) {
+			continue
+		}
+		if _, ok := s.reg.Provider(c); !ok {
+			continue
+		}
+		out = append(out, apiDoc{Name: c, Title: d.title, Group: "browser", Spec: openapiPrefix + c + ".browser.yml", Base: browserCapPrefix + "/" + c})
+	}
+	return out
 }

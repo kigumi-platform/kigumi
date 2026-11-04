@@ -32,6 +32,7 @@ type spec struct {
 	entry       string
 	suffix      string // appended to the plugin server URL (base path)
 	nested      bool   // registered without the graph (which forbids nested mounts)
+	provides    []string
 }
 
 type env struct {
@@ -54,7 +55,7 @@ func setup(t *testing.T, auth Authenticator, specs ...spec) (http.Handler, env) 
 	var nodes []graph.Node
 	for _, s := range specs {
 		if !s.nested {
-			nodes = append(nodes, graph.Node{Name: s.name, Mount: s.mount})
+			nodes = append(nodes, graph.Node{Name: s.name, Mount: s.mount, Provides: s.provides})
 		}
 	}
 	g, err := graph.Resolve(nodes)

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
@@ -86,5 +88,77 @@ func TestOpenAPIFiles(t *testing.T) {
 		if c.code == 200 && rec.Header().Get("Content-Type") != "application/yaml" {
 			t.Errorf("%s: content-type %q", c.path, rec.Header().Get("Content-Type"))
 		}
+	}
+}
+
+// catalog.v1 is marked for browsers: its derived document lists the same
+// operations under /api/_cap/catalog.v1 with session auth and no plugin token.
+func TestBrowserDoc(t *testing.T) {
+	docs := browserDocs()
+	if len(docs) != 1 {
+		t.Fatalf("browser docs for %d capabilities, want catalog.v1 only", len(docs))
+	}
+	d, ok := docs["catalog.v1"]
+	if !ok || d.title != "Catalog API" {
+		t.Fatalf("catalog.v1 browser doc = %+v", d.title)
+	}
+	var doc struct {
+		Info    struct{ Title string }
+		Servers []struct{ URL string }
+		Paths   map[string]map[string]struct {
+			Security []map[string][]string
+		}
+		Security   []map[string][]string
+		Components struct {
+			SecuritySchemes map[string]any `yaml:"securitySchemes"`
+		}
+		Mark any `yaml:"x-kigumi-browser"`
+	}
+	if err := yaml.Unmarshal(d.body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Info.Title != "Catalog API" || len(doc.Servers) != 1 || doc.Servers[0].URL != "/api/_cap/catalog.v1" || doc.Mark != nil {
+		t.Errorf("doc = %+v", doc)
+	}
+	for _, p := range []string{"/entities", "/entities/{kind}/{namespace}/{name}", "/problems"} {
+		op, ok := doc.Paths[p]["get"]
+		if !ok || op.Security != nil {
+			t.Errorf("path %s: %v %+v", p, ok, op)
+		}
+	}
+	if _, ok := doc.Components.SecuritySchemes["pluginToken"]; ok || doc.Components.SecuritySchemes["session"] == nil || len(doc.Security) != 1 {
+		t.Errorf("security = %+v %+v", doc.Security, doc.Components.SecuritySchemes)
+	}
+	if !strings.Contains(string(d.body), "Entity:") {
+		t.Error("schemas lost")
+	}
+}
+
+func TestDeriveBrowserDocRejectsForeignPaths(t *testing.T) {
+	src := "x-kigumi-browser: {title: X}\npaths:\n  /elsewhere: {get: {}}\n"
+	if _, _, err := deriveBrowserDoc("x.v1", []byte(src)); err == nil {
+		t.Error("no error for a path outside the capability")
+	}
+	if _, ok, err := deriveBrowserDoc("x.v1", []byte("paths: {}\n")); ok || err != nil {
+		t.Errorf("unmarked: %v %v", ok, err)
+	}
+}
+
+func TestAPIsListBrowserDocWhenProvided(t *testing.T) {
+	e := permSetup(t, &fakePerm{}, false, nil)
+	if got := strings.Join(apiNames(t, do(e.h, "GET", "/_kigumi/apis", nil)), "|"); strings.Contains(got, "browser:") {
+		t.Errorf("browser doc listed without a catalog.v1 provider: %s", got)
+	}
+	h, _ := setup(t, staticAuth{}, spec{name: "cat", mount: "/cat", provides: []string{"catalog.v1"}})
+	got := apiNames(t, do(h, "GET", "/_kigumi/apis", nil))
+	if len(got) < 2 || got[1] != "browser:catalog.v1 /_kigumi/openapi/catalog.v1.browser.yml /api/_cap/catalog.v1" {
+		t.Errorf("apis = %q", got)
+	}
+	rec := do(h, "GET", "/_kigumi/openapi/catalog.v1.browser.yml", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "title: Catalog API") {
+		t.Errorf("browser doc: %d %.100s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "GET", "/_kigumi/openapi/auth.v1.browser.yml", nil); rec.Code != 404 {
+		t.Errorf("auth.v1 browser doc: %d", rec.Code)
 	}
 }
