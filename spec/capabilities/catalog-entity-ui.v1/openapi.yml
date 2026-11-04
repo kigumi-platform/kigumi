@@ -1,0 +1,127 @@
+openapi: 3.1.0
+info:
+  title: kigumi catalog-entity-ui.v1
+  version: 1.0.0
+  description: >
+    Tabs that plugins add to catalog entity pages. Many providers: every
+    plugin that adds tabs provides it, and the catalog provider (the caller)
+    lists them with `GET /_kigumi/providers/catalog-entity-ui.v1` and asks
+    each one at `/_kigumi/cap/catalog-entity-ui.v1@<plugin>/extensions`; the
+    provider receives the path without the `@<plugin>` suffix, as documented
+    here. Browsers cannot call it.
+
+
+    A tab is a page of the catalog: the catalog draws the entity header and
+    tabs, loads the extension's script module from `<mount><module>` and puts
+    its custom element in the page body, on the entities its `match` selects
+    and for users who may read the entity and use the plugin (plugin.access).
+    The element gets the attributes `entity-ref` (`kind:namespace/name`),
+    `base-path` (the plugin's mount) and `api-base` (`/api<mount>`); it reads
+    the entity from catalog.v1 in the browser
+    (`/api/_cap/catalog.v1/entities/<kind>/<namespace>/<name>`) and calls its
+    own API with the user's session. It is styled by kit.css like any page.
+
+
+    Entity pages send a Content-Security-Policy that allows scripts from the
+    site only (`script-src 'self'`, no inline scripts or event handlers), so
+    markup an element renders from entity data cannot run code even when it
+    slips past sanitising.
+servers:
+  - url: /
+paths:
+  /_kigumi/cap/catalog-entity-ui.v1/extensions:
+    parameters:
+      - name: If-None-Match
+        in: header
+        required: false
+        description: The ETag of an earlier answer.
+        schema: { type: string }
+    get:
+      operationId: listExtensions
+      summary: List the plugin's entity tabs
+      description: >
+        Every tab the plugin adds, in the order to show them. The catalog
+        calls as itself (no X-Kigumi-Identity), caches the answer and asks
+        again with If-None-Match from time to time, so changes show up
+        without a restart.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The extensions.
+          headers:
+            ETag:
+              description: Changes whenever the answer would.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 16
+                    items: { $ref: "#/components/schemas/Extension" }
+        "304":
+          description: Unchanged since the tag sent in If-None-Match.
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The caller's plugin token (core sends the provider's own token when it calls the provider).
+  schemas:
+    Extension:
+      type: object
+      required: [id, title, module, element, match]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          description: Unique within the plugin; part of the tab's URL.
+          examples: [definition]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: The tab label.
+          examples: [Definition]
+        module:
+          type: string
+          description: >
+            The script module that defines the element, under the plugin's
+            mount. Starts with `/`; no `?`, `#`, empty or dot segments.
+          examples: [/assets/definition.js]
+        element:
+          type: string
+          pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$"
+          description: >
+            The custom element's name. It must start with the plugin's name
+            and a hyphen, so plugins cannot clash.
+          examples: [catalog-api-docs-definition]
+        match:
+          $ref: "#/components/schemas/Match"
+    Match:
+      type: object
+      description: >
+        The entities the tab is shown on. Every field given must match; an
+        empty match selects every entity.
+      properties:
+        kinds:
+          type: array
+          items: { type: string }
+          description: Entity kinds, compared without case.
+          examples: [[api]]
+        types:
+          type: array
+          items: { type: string }
+          description: Values of `spec.type`, compared exactly.
+          examples: [[openapi]]
+        annotations:
+          type: object
+          additionalProperties: { type: string }
+          description: >
+            Annotations the entity must have: `"*"` for any value, otherwise
+            this exact value.
+          examples: [{ "argocd/app-name": "*" }]
