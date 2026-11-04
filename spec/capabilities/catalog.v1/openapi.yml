@@ -30,8 +30,8 @@ paths:
           schema: { type: string }
         - name: label
           in: query
-          description: Label selector, k=v.
-          schema: { type: string, examples: [tier=1] }
+          description: "Label selector, `key=value` (for example `tier=1`)."
+          schema: { type: string }
         - name: q
           in: query
           description: Case-insensitive match on name, title and description.
