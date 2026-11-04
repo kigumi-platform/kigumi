@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -25,6 +27,7 @@ type Manifest struct {
 	Mount        string         `yaml:"mount" json:"mount,omitempty"`
 	Runtime      Runtime        `yaml:"runtime" json:"runtime"`
 	UI           *UI            `yaml:"ui" json:"ui,omitempty"`
+	Auth         *Auth          `yaml:"auth" json:"auth,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
 }
 
@@ -37,10 +40,36 @@ type Runtime struct {
 type UI struct {
 	Entry string `yaml:"entry" json:"entry"`
 	Nav   *Nav   `yaml:"nav" json:"nav,omitempty"`
-	// Logout is the path under mount that signs the user out on POST. Only the
-	// auth.v1 provider's value is used, by /_kigumi/me.
+	// Logout is the path under mount that signs the user out on POST. Only
+	// auth.v1 providers' values are used, by /_kigumi/me.
 	Logout string `yaml:"logout" json:"logout,omitempty"`
 }
+
+// AuthCapability is the capability whose providers must, and others must not,
+// have an auth section.
+const AuthCapability = "auth.v1"
+
+// Auth describes how an auth.v1 provider takes part in login and in routing
+// authentication.
+type Auth struct {
+	// Label names the provider on the login chooser.
+	Label string `yaml:"label" json:"label"`
+	// Cookies are the session cookies the provider sets. Core asks the
+	// provider about requests carrying one of them and strips them from
+	// requests to every other plugin.
+	Cookies []string `yaml:"cookies" json:"cookies,omitempty"`
+	// Anonymous providers are also asked about requests no other provider
+	// recognised.
+	Anonymous bool `yaml:"anonymous" json:"anonymous,omitempty"`
+}
+
+const (
+	maxAuthLabel   = 64
+	maxAuthCookies = 8
+)
+
+// cookieName matches an RFC 6265 cookie-name: an RFC 2616 token.
+var cookieName = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
 // Nav describes the plugin's navigation entry.
 type Nav struct {
@@ -159,6 +188,27 @@ func (m *Manifest) Validate() error {
 		}
 		if m.UI.Nav != nil && m.UI.Nav.Label == "" {
 			add("ui.nav.label: is required")
+		}
+	}
+
+	switch {
+	case m.Auth == nil && provided[AuthCapability]:
+		add("auth: is required for %s providers", AuthCapability)
+	case m.Auth != nil && !provided[AuthCapability]:
+		add("auth: is only allowed for %s providers", AuthCapability)
+	case m.Auth != nil:
+		if n := utf8.RuneCountInString(m.Auth.Label); n < 1 || n > maxAuthLabel {
+			add("auth.label: must be 1 to %d characters", maxAuthLabel)
+		}
+		if len(m.Auth.Cookies) > maxAuthCookies {
+			add("auth.cookies: at most %d cookie names", maxAuthCookies)
+		}
+		for i, c := range m.Auth.Cookies {
+			if !cookieName.MatchString(c) {
+				add("auth.cookies[%d]: %q is not a valid cookie name", i, c)
+			} else if slices.Index(m.Auth.Cookies, c) < i {
+				add("auth.cookies[%d]: duplicate cookie name %q", i, c)
+			}
 		}
 	}
 

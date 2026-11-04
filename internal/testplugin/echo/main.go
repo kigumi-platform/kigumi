@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,9 +26,17 @@ const (
 type server struct {
 	name, token, manifest string
 	failHealth            bool
-	authSub               string
-	authGroups            []string
-	catalogUsers          map[string]json.RawMessage // "namespace/name" -> User entity; nil disables the lookup
+	// auth.v1 provider mode, on when authSub is set or authGuest is true:
+	// answers {"identity": {"sub": authSub, ...}}, or {"guest": true} with
+	// authGuest. With authCookie or authBearer set it answers only requests
+	// whose forwarded headers carry that cookie name or that bearer token,
+	// and {"identity": null} to the rest.
+	authSub      string
+	authGroups   []string
+	authGuest    bool
+	authCookie   string
+	authBearer   string
+	catalogUsers map[string]json.RawMessage // "namespace/name" -> User entity; nil disables the lookup
 	// permission.v1 provider mode, on when permission is set: allows every check
 	// except plugin.access for the plugins in permDeny; permFail answers 500;
 	// permLog, when set, gets one line per authorize call (the checked plugin
@@ -64,6 +73,9 @@ func run() error {
 		failHealth: os.Getenv("ECHO_FAIL_HEALTH") == "1",
 		config:     map[string]any{},
 		authSub:    os.Getenv("ECHO_AUTH_SUB"),
+		authGuest:  os.Getenv("ECHO_AUTH_GUEST") == "1",
+		authCookie: os.Getenv("ECHO_AUTH_COOKIE"),
+		authBearer: os.Getenv("ECHO_AUTH_BEARER"),
 	}
 	if g := os.Getenv("ECHO_AUTH_GROUPS"); g != "" {
 		s.authGroups = strings.Split(g, ",")
@@ -147,31 +159,18 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/_kigumi/test/exit":
 		os.Exit(1)
 	case "/_kigumi/manifest", "/_kigumi/health", "/_kigumi/config", authPath:
-		if (r.URL.Path != authPath || s.authSub != "") && !s.authorized(r) {
+		if (r.URL.Path != authPath || s.authMode()) && !s.authorized(r) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 	}
 	switch r.URL.Path {
 	case authPath:
-		if s.authSub == "" {
+		if !s.authMode() {
 			s.catchAll(w, r)
 			return
 		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		s.mu.Lock()
-		s.lastAuth = body
-		s.mu.Unlock()
-		id := map[string]any{"sub": s.authSub}
-		if len(s.authGroups) > 0 {
-			id["groups"] = s.authGroups
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"identity": id})
+		s.authenticate(w, r)
 	case "/_kigumi/manifest":
 		w.Header().Set("Content-Type", "application/yaml")
 		io.WriteString(w, s.manifest)
@@ -197,6 +196,52 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.catchAll(w, r)
 	}
+}
+
+func (s *server) authMode() bool { return s.authSub != "" || s.authGuest }
+
+// authenticate answers an auth.v1 authenticate call.
+func (s *server) authenticate(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	s.lastAuth = body
+	s.mu.Unlock()
+	var in struct {
+		Headers map[string][]string `json:"headers"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	recognised := s.authCookie == "" && s.authBearer == ""
+	if s.authCookie != "" {
+		h := http.Header{"Cookie": in.Headers["Cookie"]}
+		if _, err := (&http.Request{Header: h}).Cookie(s.authCookie); err == nil {
+			recognised = true
+		}
+	}
+	if s.authBearer != "" && slices.Contains(in.Headers["Authorization"], "Bearer "+s.authBearer) {
+		recognised = true
+	}
+	var out map[string]any
+	switch {
+	case !recognised:
+		out = map[string]any{"identity": nil}
+	case s.authGuest:
+		out = map[string]any{"guest": true}
+	default:
+		id := map[string]any{"sub": s.authSub}
+		if len(s.authGroups) > 0 {
+			id["groups"] = s.authGroups
+		}
+		out = map[string]any{"identity": id}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out)
 }
 
 // uiAsset answers a ui.v1 file request. kit.css carries a JSON dump of the

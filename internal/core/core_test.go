@@ -77,6 +77,8 @@ func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
 			f.capCalls.Add(1)
 		}
 		switch r.URL.Path {
+		case "/_kigumi/cap/auth.v1/authenticate":
+			fmt.Fprint(w, `{"guest":true}`)
 		case "/_kigumi/manifest":
 			fmt.Fprint(w, *f.manifest.Load())
 		case "/_kigumi/health":
@@ -116,11 +118,19 @@ func manifestYAML(name string, provides, requires []string, extra string) string
 	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 1.0.0\nprovides: %s\nrequires: %s\n%s", name, j(provides), j(requires), extra)
 }
 
+// guestPlugins starts a fake anonymous auth.v1 provider "guest", standing for
+// auth-guest, and returns the start of a plugins list naming it.
+func guestPlugins(t *testing.T) string {
+	t.Helper()
+	f := newFake(t, manifestYAML("guest", []string{"auth.v1"}, nil, "auth:\n  label: Guest\n  anonymous: true\n"), nil)
+	return "plugins:\n  - name: guest\n    url: " + f.URL + "\n    token: tok\n"
+}
+
 func TestBootConfiguresInDependencyOrder(t *testing.T) {
 	log := &configLog{}
 	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), log)
 	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), log)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok\n  - name: provider\n    url: %s\n    token: tok\n", consumer.URL, provider.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: consumer\n    url: %s\n    token: tok\n  - name: provider\n    url: %s\n    token: tok\n", consumer.URL, provider.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -145,25 +155,31 @@ func TestBootErrors(t *testing.T) {
 		name     string
 		manifest string
 		cfgExtra string // extra plugin fields
-		auth     string
+		top      string // top-level config before plugins; "none" also leaves out the guest provider
 		want     string
 	}{
-		{"unmet requirement", manifestYAML("p", nil, []string{"missing.v1"}, ""), "", "guest: true", "missing.v1"},
-		{"config adds requirement", manifestYAML("p", nil, nil, ""), "    requires: [nope.v1]\n", "guest: true", "nope.v1"},
-		{"localFs external refused", manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), "", "guest: true", "localFs"},
-		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "guest: true", `"other"`},
-		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "guest: false",
-			"no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access"},
-		{"catalog users without catalog", manifestYAML("p", nil, nil, ""), "", "guest: true\n  users: catalog",
+		{"unmet requirement", manifestYAML("p", nil, []string{"missing.v1"}, ""), "", "", "missing.v1"},
+		{"config adds requirement", manifestYAML("p", nil, nil, ""), "    requires: [nope.v1]\n", "", "nope.v1"},
+		{"localFs external refused", manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), "", "", "localFs"},
+		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "", `"other"`},
+		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "none",
+			"no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest"},
+		{"auth provider without auth section", manifestYAML("p", []string{"auth.v1"}, nil, ""), "", "none",
+			"auth: is required for auth.v1 providers"},
+		{"catalog users without catalog", manifestYAML("p", nil, nil, ""), "", "auth:\n  users: catalog\n",
 			"auth.users is catalog but no plugin provides catalog.v1"},
-		{"plugin access without permission provider", manifestYAML("p", nil, nil, ""), "", "guest: true\npermissions:\n  pluginAccess: true",
+		{"plugin access without permission provider", manifestYAML("p", nil, nil, ""), "", "permissions:\n  pluginAccess: true\n",
 			"permissions.pluginAccess is true but no plugin provides permission.v1"},
-		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "guest: true", "config"},
+		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "", "config"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, tc.manifest, nil)
-			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  %s\nplugins:\n  - name: p\n    url: %s\n    token: tok\n%s", tc.auth, f.URL, tc.cfgExtra))
+			plugins := "plugins:\n"
+			if tc.top != "none" {
+				plugins = tc.top + guestPlugins(t)
+			}
+			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("%s  - name: p\n    url: %s\n    token: tok\n%s", plugins, f.URL, tc.cfgExtra))
 			err := newCore(t, cfg).Start(context.Background())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Start error = %v, want to contain %q", err, tc.want)
@@ -177,14 +193,14 @@ func TestBootErrors(t *testing.T) {
 
 func TestExternalLocalFSAllowedWithSharedFS(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    sharedFs: true\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    sharedFs: true\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestAuthProviderSatisfiesGuard(t *testing.T) {
-	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, ""), nil)
+	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Login\n"), nil)
 	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -195,7 +211,7 @@ func TestBootTimeouts(t *testing.T) {
 	t.Run("manifest unavailable", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", srv.URL))
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", srv.URL))
 		c := newCore(t, cfg)
 		c.startupTimeout = 200 * time.Millisecond
 		err := c.Start(context.Background())
@@ -215,7 +231,7 @@ func TestBootTimeouts(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", srv.URL))
+		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", srv.URL))
 		c := newCore(t, cfg)
 		c.startupTimeout = 200 * time.Millisecond
 		err := c.Start(context.Background())
@@ -227,7 +243,7 @@ func TestBootTimeouts(t *testing.T) {
 
 func TestStartTwice(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -239,7 +255,7 @@ func TestStartTwice(t *testing.T) {
 
 func TestMonitorRepushesConfigAfterRecovery(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -263,7 +279,7 @@ func TestMonitorRepushResolvesAgainstNewManifest(t *testing.T) {
 		return fmt.Sprintf("configSchema:\n  type: object\n  additionalProperties: false\n  properties:\n    title: {type: string}\n    %s: {type: string, default: %q}\n", prop, def)
 	}
 	f := newFake(t, manifestYAML("p", nil, nil, schema("accent", "#111111")), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -295,7 +311,7 @@ func TestMonitorRepushResolvesAgainstNewManifest(t *testing.T) {
 func TestMonitorRepushSkipsConfigInvalidForNewManifest(t *testing.T) {
 	strict := "configSchema:\n  type: object\n  additionalProperties: false\n  properties:\n    other: {type: string}\n"
 	f := newFake(t, manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  properties:\n    title: {type: string}\n"), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    config: {title: demo}\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -316,7 +332,7 @@ func echoConfig(t *testing.T, dir string, names ...string) *config.Config {
 	t.Helper()
 	bin := testplugin.Build(t)
 	var sb strings.Builder
-	sb.WriteString("auth:\n  guest: true\nplugins:\n")
+	sb.WriteString(guestPlugins(t))
 	for _, n := range names {
 		fmt.Fprintf(&sb, "  - name: %s\n    run: %s\n", n, bin)
 	}
@@ -433,7 +449,7 @@ func TestHandlerHealthIsGatedUntilReady(t *testing.T) {
 	// A published handler over an empty registry would answer 200 for health;
 	// the ready gate keeps it 503 until boot has finished.
 	f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
-	c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL)))
+	c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", f.URL)))
 	g, err := graph.Resolve(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -488,7 +504,7 @@ func TestShutdownDuringStart(t *testing.T) {
 			once.Do(func() { c.Shutdown(context.Background()) })
 			return true
 		}
-		c = newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: tok\n", f.URL)))
+		c = newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", f.URL)))
 		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
 			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
 		}
@@ -518,7 +534,7 @@ func TestShutdownDuringStartLeavesNoRuntimeDir(t *testing.T) {
 
 func TestShutdownStopsBootPromptly(t *testing.T) {
 	cfgFor := func(urls ...string) string {
-		body := "auth:\n  guest: true\nplugins:\n"
+		body := guestPlugins(t)
 		for i, u := range urls {
 			body += fmt.Sprintf("  - name: p%d\n    url: %s\n    token: tok\n", i, u)
 		}
@@ -617,7 +633,7 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("auth:\n  guest: true\nplugins:\n  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n  - name: tail\n    url: %s\n    token: tok-tail\n", consumer.URL, provider.URL, tail.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n  - name: tail\n    url: %s\n    token: tok-tail\n", consumer.URL, provider.URL, tail.URL))
 	c := newCore(t, cfg)
 	srv := httptest.NewServer(c.Handler())
 	t.Cleanup(srv.Close)

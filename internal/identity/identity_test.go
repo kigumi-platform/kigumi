@@ -283,6 +283,22 @@ func TestProfileClaims(t *testing.T) {
 	}
 }
 
+func TestIdPClaim(t *testing.T) {
+	s := mustSigner(t)
+	tok, err := s.Sign(Identity{Subject: "user:default/alice", IdP: "auth-oidc"}, "app", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Verify(tok, t0); err != nil || out.IdP != "auth-oidc" {
+		t.Fatalf("got %+v %v", out, err)
+	}
+	tok, _ = s.Sign(Identity{Subject: "user:default/bob"}, "app", t0)
+	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[1])
+	if strings.Contains(string(payload), `"idp"`) {
+		t.Errorf("empty idp claim present: %s", payload)
+	}
+}
+
 func TestVerifyForChecksAudience(t *testing.T) {
 	s, err := GenerateSigner()
 	if err != nil {

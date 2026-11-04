@@ -45,7 +45,7 @@ func manySetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true}), env{reg, signer}
+	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, true)}), env{reg, signer}
 }
 
 func TestProvidersDiscovery(t *testing.T) {

@@ -104,12 +104,12 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 		s.authFailed(sw, err)
 		return
 	}
-	authProvider, _ := s.reg.Provider(authCapability)
-	id, ok := s.applyGuestPolicy(sw, r, id, authProvider == e)
+	isAuth := s.isAuthProvider(e.Name)
+	id, ok := s.requireIdentity(sw, r, id, isAuth || s.isChooser(e, r.URL.Path))
 	if !ok {
 		return
 	}
-	if s.perms != nil && authProvider != e && !s.pluginAllowed(sw, r, id, e) {
+	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
 		return
 	}
 	switch s.reg.Status(e.Name) {
@@ -124,7 +124,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 // pluginAllowed checks plugin.access for id on e. It returns false after
 // writing a 403 or, when the provider cannot answer, a 503.
 func (s *server) pluginAllowed(w http.ResponseWriter, r *http.Request, id *identity.Identity, e *registry.Entry) bool {
-	if id == nil { // only the exempt auth mount may be anonymous
+	if id == nil { // callers skip the check for exempt anonymous requests
 		s.permissionFailed(w, errors.New("no identity"))
 		return false
 	}
@@ -236,6 +236,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				pr.Out.Trailer = nil
 			} else {
 				pr.SetXForwarded()
+				if strip := s.foreignAuthCookies(e); len(strip) > 0 {
+					stripCookies(h, strip)
+				}
 			}
 			h.Del("Authorization")
 			if e.Token != "" {
@@ -292,27 +295,19 @@ func (s *server) authFailed(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusServiceUnavailable, "auth_unavailable", "authentication unavailable")
 }
 
-// applyGuestPolicy turns the authenticator's answer into the identity to
-// forward. It returns false after writing a response when the request must not
-// proceed. Only core makes guests, so a Guest flag set by the authenticator is
-// cleared. exempt marks the auth provider's own mount, which stays reachable
-// without an identity so that login works.
-func (s *server) applyGuestPolicy(w http.ResponseWriter, r *http.Request, id *identity.Identity, exempt bool) (*identity.Identity, bool) {
-	if id != nil {
-		u := *id
-		u.Guest = false
-		return &u, true
-	}
-	if s.guest {
-		g := identity.Guest()
-		return &g, true
-	}
-	if exempt {
-		return nil, true
+// requireIdentity decides whether a request may proceed with the identity
+// the authenticator found. It returns false after writing a response when it
+// must not. A request without an identity proceeds anonymously only when
+// exempt (an auth provider's mount or the login chooser, so that login
+// works); otherwise UI routes are redirected to the login page (8) with next
+// set to the page asked for, and /api/* and /_kigumi/* answer 401.
+func (s *server) requireIdentity(w http.ResponseWriter, r *http.Request, id *identity.Identity, exempt bool) (*identity.Identity, bool) {
+	if id != nil || exempt {
+		return id, true
 	}
 	if r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/_kigumi/") {
-		if p, ok := s.reg.Provider(authCapability); ok && p.Manifest != nil && p.Manifest.UI != nil {
-			http.Redirect(w, r, loginURL(p, r.URL.RequestURI()), http.StatusFound)
+		if login := s.loginTarget(s.logins()); login != nil {
+			http.Redirect(w, r, withNext(*login, r.URL.RequestURI()), http.StatusFound)
 			return nil, false
 		}
 	}
@@ -320,18 +315,67 @@ func (s *server) applyGuestPolicy(w http.ResponseWriter, r *http.Request, id *id
 	return nil, false
 }
 
-// loginPath is the auth provider's login page, without next.
-func loginPath(p *registry.Entry) string {
-	return strings.TrimRight(p.Mount, "/") + "/" + strings.TrimLeft(p.Manifest.UI.Entry, "/")
-}
-
-// loginURL is the auth provider's login page with next set to the page the
-// user asked for.
-func loginURL(p *registry.Entry, next string) string {
-	u := loginPath(p)
+// withNext adds next to the login URL u.
+func withNext(u, next string) string {
 	sep := "?"
 	if strings.Contains(u, "?") {
 		sep = "&"
 	}
 	return u + sep + "next=" + url.QueryEscape(next)
+}
+
+// isAuthProvider reports whether the graph names plugin name as a provider of
+// auth.v1.
+func (s *server) isAuthProvider(name string) bool {
+	return s.reg.Provides(name, authCapability)
+}
+
+// isChooser reports whether path, a request to plugin e, is the login chooser:
+// <ui.v1 provider mount>/login.
+func (s *server) isChooser(e *registry.Entry, path string) bool {
+	p, ok := s.reg.Provider(uiCapability)
+	return ok && p == e && path == chooserPath(p)
+}
+
+// chooserPath is where the ui.v1 provider p serves the login chooser.
+func chooserPath(p *registry.Entry) string {
+	return strings.TrimRight(p.Mount, "/") + "/login"
+}
+
+// foreignAuthCookies returns the session cookie names declared by auth
+// providers other than target, minus those target declares itself: the
+// cookies that must not reach target.
+func (s *server) foreignAuthCookies(target *registry.Entry) map[string]bool {
+	own := authCookies(target)
+	strip := map[string]bool{}
+	for _, n := range s.reg.Providers(authCapability) {
+		if n == target.Name {
+			continue
+		}
+		e, ok := s.reg.Get(n)
+		if !ok {
+			continue
+		}
+		for _, c := range authCookies(e) {
+			if !slices.Contains(own, c) {
+				strip[c] = true
+			}
+		}
+	}
+	return strip
+}
+
+// stripCookies removes the cookies named in strip from h's Cookie header,
+// leaving it untouched when none of them is present.
+func stripCookies(h http.Header, strip map[string]bool) {
+	lines := h.Values("Cookie")
+	found := false
+	filterCookies(lines, func(n string) bool { found = found || strip[n]; return false })
+	if !found {
+		return
+	}
+	h.Del("Cookie")
+	for _, l := range filterCookies(lines, func(n string) bool { return !strip[n] }) {
+		h.Add("Cookie", l)
+	}
 }

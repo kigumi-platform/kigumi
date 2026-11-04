@@ -50,7 +50,7 @@ func catalogSetup(t *testing.T, idp, cat http.HandlerFunc) (*registry.Registry, 
 		c, _ := plugin.NewURLClient(name, srv.URL, "tok-"+name)
 		e := &registry.Entry{Name: name, Mount: mount, Client: c, Token: "tok-" + name}
 		if name == "idp" {
-			e.Manifest = &manifest.Manifest{Version: "1.0.0", UI: &manifest.UI{Entry: "/login"}}
+			e.Manifest = &manifest.Manifest{Version: "1.0.0", UI: &manifest.UI{Entry: "/login"}, Auth: &manifest.Auth{Label: "IdP", Anonymous: true}}
 		}
 		reg.Add(e)
 		reg.SetHealth(name, true, nil)
@@ -336,30 +336,22 @@ func TestCatalogCache(t *testing.T) {
 
 func TestCatalogSignInThroughServer(t *testing.T) {
 	idp := reply(`{"identity":{"sub":"alice","groups":["ignored"]}}`, 200)
-	build := func(t *testing.T, cat http.HandlerFunc, guest bool) (http.Handler, *identity.Signer) {
+	build := func(t *testing.T, cat http.HandlerFunc) (http.Handler, *identity.Signer) {
 		reg, signer := catalogSetup(t, idp, cat)
 		a, _ := catalogAuth(reg)
-		return New(Options{Registry: reg, Signer: signer, Auth: a, GuestAccess: guest}), signer
+		return New(Options{Registry: reg, Signer: signer, Auth: a}), signer
 	}
 
 	t.Run("entity identity is forwarded", func(t *testing.T) {
-		h, signer := build(t, userCatalog(aliceEntity, 200, nil), false)
+		h, signer := build(t, userCatalog(aliceEntity, 200, nil))
 		e := decodeEcho(t, do(h, "GET", "/app/x", nil))
 		id, err := signer.Verify(e.Headers["X-Kigumi-Identity"][0], time.Now())
 		if err != nil || id.Subject != "user:default/alice" || strings.Join(id.Groups, ",") != "group:default/dev,group:default/ops" || id.Name != "Alice A" || id.Email != "alice@example.com" {
 			t.Errorf("%+v %v", id, err)
 		}
 	})
-	t.Run("missing entity with guest on is guest", func(t *testing.T) {
-		h, signer := build(t, userCatalog(entityNotFound, 404, nil), true)
-		e := decodeEcho(t, do(h, "GET", "/app/x", nil))
-		id, err := signer.Verify(e.Headers["X-Kigumi-Identity"][0], time.Now())
-		if err != nil || !id.Guest || id.Subject != "user:default/guest" {
-			t.Errorf("%+v %v", id, err)
-		}
-	})
 	t.Run("missing entity with guest off is 401 for api", func(t *testing.T) {
-		h, _ := build(t, userCatalog(entityNotFound, 404, nil), false)
+		h, _ := build(t, userCatalog(entityNotFound, 404, nil))
 		rec := do(h, "GET", "/api/app/x", nil)
 		if rec.Code != 401 || errCode(t, rec) != "unauthenticated" {
 			t.Errorf("%d %s", rec.Code, rec.Body)
@@ -375,7 +367,7 @@ func TestCatalogSignInThroughServer(t *testing.T) {
 		}
 	})
 	t.Run("catalog down is 503", func(t *testing.T) {
-		h, _ := build(t, userCatalog(`x`, 500, nil), true)
+		h, _ := build(t, userCatalog(`x`, 500, nil))
 		for _, target := range []string{"/app/x", "/api/app/x"} {
 			rec := do(h, "GET", target, nil)
 			if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {

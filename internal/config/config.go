@@ -76,7 +76,6 @@ func internalURL(host, port string) string {
 
 // Auth holds authentication settings.
 type Auth struct {
-	Guest bool   `yaml:"guest"` // let requests without a logged-in user in as the guest identity
 	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
 }
 
@@ -101,11 +100,19 @@ type PluginRef struct {
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "plugins"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir"}
-	authKeys   = []string{"guest", "users"}
+	authKeys   = []string{"users"}
 	permKeys   = []string{"pluginAccess"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
+
+// removedGuestMsg answers a config that still sets auth.guest, which core
+// no longer has: guest access is an auth plugin like any other.
+const removedGuestMsg = "auth.guest was removed: guest access is now an auth plugin; install the auth-guest plugin instead"
+
+// NoAuthProvider is the error core and kigumi validate give when no plugin
+// provides auth.v1.
+const NoAuthProvider = "no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest"
 
 // Load reads and parses the config file at path.
 func Load(path string) (*Config, error) {
@@ -139,7 +146,12 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			errs = append(errs, checkKeys(sv, "server", serverKeys)...)
 		}
 		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
-			errs = append(errs, checkKeys(au, "auth", authKeys)...)
+			for _, fe := range checkKeys(au, "auth", authKeys) {
+				if fe.Path == "auth.guest" {
+					fe.Msg = removedGuestMsg
+				}
+				errs = append(errs, fe)
+			}
 		}
 		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(pm, "permissions", permKeys)...)

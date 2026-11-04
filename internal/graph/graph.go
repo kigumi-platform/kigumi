@@ -11,6 +11,7 @@ import (
 // manyProviders lists the capabilities that may have any number of
 // providers. Every other capability has at most one.
 var manyProviders = map[string]bool{
+	"auth.v1":           true,
 	"catalog-source.v1": true,
 }
 

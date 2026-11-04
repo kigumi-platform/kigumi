@@ -56,7 +56,7 @@ func uiSetup(t *testing.T, o uiOpts) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: o.auth, GuestAccess: o.guest})
+	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(o.auth, o.guest)})
 }
 
 func TestUIAssetForwarding(t *testing.T) {

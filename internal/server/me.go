@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/registry"
 )
 
 type meUser struct {
@@ -15,44 +16,94 @@ type meUser struct {
 	Guest  bool     `json:"guest"`
 }
 
-type meResponse struct {
-	User   *meUser `json:"user"`
-	Login  *string `json:"login"`
-	Logout *string `json:"logout"`
+// meLogin is one way to log in: an auth provider with a login page.
+type meLogin struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Href  string `json:"href"`
 }
 
-// handleMe reports who is logged in, for UI shells. It never redirects and
-// never answers 401: an anonymous caller gets user null.
+type meResponse struct {
+	User   *meUser   `json:"user"`
+	Logins []meLogin `json:"logins"` // never null
+	Login  *string   `json:"login"`
+	Logout *string   `json:"logout"`
+}
+
+// handleMe reports who is logged in and how to log in or out, for UI shells.
+// It never redirects and never answers 401: an anonymous caller gets user
+// null.
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	id, err := s.auth.Authenticate(r)
 	if err != nil {
 		s.authFailed(w, err)
 		return
 	}
-	var resp meResponse
-	switch {
-	case id != nil:
-		resp.User = newMeUser(*id, false)
-	case s.guest:
-		g := identity.Guest()
-		resp.User = newMeUser(g, true)
-	}
-	if p, ok := s.reg.Provider(authCapability); ok && p.Manifest != nil && p.Manifest.UI != nil {
-		login := loginPath(p)
-		resp.Login = &login
-		if l := p.Manifest.UI.Logout; l != "" {
-			logout := strings.TrimRight(p.Mount, "/") + "/" + strings.TrimLeft(l, "/")
-			resp.Logout = &logout
-		}
+	resp := meResponse{Logins: s.logins()}
+	resp.Login = s.loginTarget(resp.Logins)
+	if id != nil {
+		resp.User = newMeUser(*id)
+		resp.Logout = s.logoutPath(id.IdP)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func newMeUser(id identity.Identity, guest bool) *meUser {
+// logins lists the registered auth providers that have a login page
+// (ui.entry), in kigumi.yml order.
+func (s *server) logins() []meLogin {
+	out := []meLogin{}
+	for _, n := range s.reg.Providers(authCapability) {
+		e, ok := s.reg.Get(n)
+		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Entry == "" {
+			continue
+		}
+		label := e.Name
+		if e.Manifest.Auth != nil && e.Manifest.Auth.Label != "" {
+			label = e.Manifest.Auth.Label
+		}
+		out = append(out, meLogin{Name: e.Name, Label: label, Href: mountJoin(e, e.Manifest.UI.Entry)})
+	}
+	return out
+}
+
+// loginTarget is where to send a user who is not logged in: the ui.v1
+// provider's login chooser when there is a choice to make, otherwise the
+// first (usually only) login page; nil when there is none.
+func (s *server) loginTarget(logins []meLogin) *string {
+	if len(logins) == 0 {
+		return nil
+	}
+	if p, ok := s.reg.Provider(uiCapability); ok && len(logins) > 1 {
+		c := chooserPath(p)
+		return &c
+	}
+	return &logins[0].Href
+}
+
+// logoutPath is the logout path of the auth provider named idp, or nil when
+// it has none.
+func (s *server) logoutPath(idp string) *string {
+	if idp == "" {
+		return nil
+	}
+	e, ok := s.reg.Get(idp)
+	if !ok || !s.isAuthProvider(idp) || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Logout == "" {
+		return nil
+	}
+	l := mountJoin(e, e.Manifest.UI.Logout)
+	return &l
+}
+
+// mountJoin joins e's mount and a path below it.
+func mountJoin(e *registry.Entry, path string) string {
+	return strings.TrimRight(e.Mount, "/") + "/" + strings.TrimLeft(path, "/")
+}
+
+func newMeUser(id identity.Identity) *meUser {
 	groups := id.Groups
 	if groups == nil {
 		groups = []string{}
 	}
-	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Groups: groups, Guest: guest}
+	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Groups: groups, Guest: id.Guest}
 }

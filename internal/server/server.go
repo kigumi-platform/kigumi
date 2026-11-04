@@ -27,9 +27,6 @@ type Options struct {
 	Auth     Authenticator // nil means AnonymousAuth
 	Logger   *slog.Logger  // nil discards logs
 
-	// GuestAccess lets requests without a logged-in user in as identity.Guest().
-	GuestAccess bool
-
 	// Permissions, when set, checks plugin.access before proxying to a plugin
 	// and when building the nav.
 	Permissions *PermissionChecker
@@ -40,7 +37,6 @@ type server struct {
 	signer  *identity.Signer
 	auth    Authenticator
 	log     *slog.Logger
-	guest   bool
 	perms   *PermissionChecker
 	metrics *metrics
 	promH   http.Handler
@@ -54,7 +50,6 @@ func New(opts Options) http.Handler {
 		signer: opts.Signer,
 		auth:   opts.Auth,
 		log:    opts.Logger,
-		guest:  opts.GuestAccess,
 		perms:  opts.Permissions,
 	}
 	if s.auth == nil {
@@ -206,15 +201,15 @@ func (s *server) navEntries() []navEntry {
 }
 
 // navItems lists the nav items id may see: all of them without a permission
-// checker, else those of plugins plugin.access allows (the auth provider
-// stays listed, as it stays reachable). A nil id is anonymous. It fails closed.
+// checker, else those of plugins plugin.access allows (the auth
+// providers stay listed, as they stay reachable). A nil id is anonymous. It
+// fails closed.
 func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem, error) {
 	entries := s.navEntries()
 	if s.perms != nil {
-		authProvider, _ := s.reg.Provider(authCapability)
 		var names []string
 		for _, e := range entries {
-			if authProvider == nil || e.plugin != authProvider.Name {
+			if !s.isAuthProvider(e.plugin) {
 				names = append(names, e.plugin)
 			}
 		}
@@ -229,7 +224,7 @@ func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem
 			}
 		}
 		entries = slices.DeleteFunc(entries, func(e navEntry) bool {
-			return !allowed[e.plugin] && (authProvider == nil || e.plugin != authProvider.Name)
+			return !allowed[e.plugin] && !s.isAuthProvider(e.plugin)
 		})
 	}
 	items := make([]navItem, 0, len(entries))
@@ -260,7 +255,7 @@ func (s *server) navIdentity(w http.ResponseWriter, r *http.Request) (*identity.
 		s.authFailed(w, err)
 		return nil, false
 	}
-	return s.applyGuestPolicy(w, r, id, false)
+	return s.requireIdentity(w, r, id, false)
 }
 
 func (s *server) handleNav(w http.ResponseWriter, r *http.Request) {

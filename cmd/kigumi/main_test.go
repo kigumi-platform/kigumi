@@ -82,6 +82,8 @@ func mf(name, extra string) string {
 
 func TestValidate(t *testing.T) {
 	plugins := "plugins:\n  - name: a\n    run: ./a/a\n  - name: b\n    run: ./b/b\n"
+	// withG adds "g", an anonymous auth.v1 provider standing for auth-guest.
+	withG := plugins + "  - name: g\n    run: ./g/g\n"
 	tests := []struct {
 		name       string
 		cfg        string
@@ -90,47 +92,55 @@ func TestValidate(t *testing.T) {
 		wantStdout []string
 		wantStderr []string
 	}{
-		{"valid", "auth:\n  guest: true\n" + plugins,
+		{"valid", withG,
 			map[string]string{"a": mf("a", "provides: [x.v1]\n"), "b": mf("b", "requires: [x.v1]\n")},
 			0, []string{"ok"}, nil},
-		{"config error", "auth:\n  guest: true\nplugins: []\n", nil,
+		{"config error", "plugins: []\n", nil,
 			1, nil, []string{"at least one plugin is required"}},
-		{"unmet requirement", "auth:\n  guest: true\n" + plugins,
+		{"unmet requirement", withG,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "requires: [x.v1]\n")},
 			1, nil, []string{"x.v1"}},
-		{"manifest invalid", "auth:\n  guest: true\n" + plugins,
+		{"manifest invalid", withG,
 			map[string]string{"a": "apiVersion: kigumi/v1\nname: a\n", "b": mf("b", "")},
 			1, nil, []string{"a"}},
-		{"manifest name mismatch", "auth:\n  guest: true\n" + plugins,
+		{"manifest name mismatch", withG,
 			map[string]string{"a": mf("zzz", ""), "b": mf("b", "")},
 			1, nil, []string{`"zzz"`}},
-		{"plugin config schema violation", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n    config:\n      n: x\n",
+		{"plugin config schema violation", "plugins:\n  - name: a\n    run: ./a/a\n    config:\n      n: x\n",
 			map[string]string{"a": mf("a", "configSchema:\n  type: object\n  properties:\n    n:\n      type: integer\n")},
 			1, nil, []string{"plugin a"}},
-		{"guest guard", "auth:\n  guest: false\n" + plugins,
+		{"no auth plugin", plugins,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
-			1, nil, []string{"no auth plugin configured"}},
-		{"users catalog without provider", "auth:\n  guest: true\n  users: catalog\n" + plugins,
+			1, nil, []string{"no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest"}},
+		{"auth.guest removed", "auth:\n  guest: true\n" + withG, nil,
+			1, nil, []string{"auth.guest was removed", "install the auth-guest plugin"}},
+		{"auth provider without auth section", plugins + "  - name: g\n    run: ./g/g\n",
+			map[string]string{"a": mf("a", ""), "b": mf("b", ""), "g": mf("g", "provides: [auth.v1]\n")},
+			1, nil, []string{"auth: is required for auth.v1 providers"}},
+		{"users catalog without provider", "auth:\n  users: catalog\n" + withG,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
 			1, nil, []string{"auth.users is catalog but no plugin provides catalog.v1"}},
-		{"users catalog with provider", "auth:\n  guest: true\n  users: catalog\n" + plugins,
+		{"users catalog with provider", "auth:\n  users: catalog\n" + withG,
 			map[string]string{"a": mf("a", "provides: [catalog.v1]\n"), "b": mf("b", "")},
 			0, []string{"ok"}, nil},
-		{"plugin access without provider", "auth:\n  guest: true\npermissions:\n  pluginAccess: true\n" + plugins,
+		{"plugin access without provider", "permissions:\n  pluginAccess: true\n" + withG,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
 			1, nil, []string{"permissions.pluginAccess is true but no plugin provides permission.v1"}},
-		{"plugin access with provider", "auth:\n  guest: true\npermissions:\n  pluginAccess: true\n" + plugins,
+		{"plugin access with provider", "permissions:\n  pluginAccess: true\n" + withG,
 			map[string]string{"a": mf("a", "provides: [permission.v1]\n"), "b": mf("b", "")},
 			0, []string{"ok"}, nil},
-		{"manifest unavailable skips graph", "auth:\n  guest: false\n" + plugins,
+		{"manifest unavailable skips graph", plugins,
 			map[string]string{"a": mf("a", ""), "b": ""},
 			0, []string{"note: graph not checked, manifest unavailable for: b", "ok"}, nil},
-		{"external plugin unavailable", "auth:\n  guest: true\nplugins:\n  - name: a\n    run: ./a/a\n  - name: ext\n    url: http://ext:1\n    token: t\n",
+		{"external plugin unavailable", "plugins:\n  - name: a\n    run: ./a/a\n  - name: ext\n    url: http://ext:1\n    token: t\n",
 			map[string]string{"a": mf("a", "requires: [nothing.v1]\n")},
 			0, []string{"note: graph not checked, manifest unavailable for: ext", "ok"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if strings.Contains(tt.cfg, "./g/g") && tt.manifests != nil && tt.manifests["g"] == "" {
+				tt.manifests["g"] = mf("g", "provides: [auth.v1]\nauth:\n  label: Guest\n  anonymous: true\n")
+			}
 			path := writeProject(t, tt.cfg, tt.manifests)
 			var stdout, stderr bytes.Buffer
 			code := run([]string{"validate", "-c", path}, &stdout, &stderr)
@@ -272,7 +282,7 @@ func TestResolveAddr(t *testing.T) {
 func TestServe(t *testing.T) {
 	ext := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_kigumi/manifest" {
-			fmt.Fprint(w, mf("p", ""))
+			fmt.Fprint(w, mf("p", "provides: [auth.v1]\nauth:\n  label: P\n"))
 		}
 	}))
 	defer ext.Close()
@@ -282,7 +292,7 @@ func TestServe(t *testing.T) {
 	}
 	listen := ln.Addr().String()
 	ln.Close()
-	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: t\n", listen, ext.URL), nil)
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n", listen, ext.URL), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -353,7 +363,7 @@ func TestServeListenErrorBeforeBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nauth:\n  guest: true\nplugins:\n  - name: p\n    url: %s\n    token: t\n", busy.Addr(), ext.URL), nil)
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n", busy.Addr(), ext.URL), nil)
 	var stderr bytes.Buffer
 	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)

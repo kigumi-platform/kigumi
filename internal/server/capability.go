@@ -149,7 +149,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(sw, err)
 		return
 	}
-	id, ok = s.applyGuestPolicy(sw, r, id, false)
+	id, ok = s.requireIdentity(sw, r, id, false)
 	if !ok {
 		return
 	}
@@ -177,6 +177,7 @@ func writeCapabilityNotRequired(w http.ResponseWriter, caller *registry.Entry, c
 func writeCapabilityReserved(w http.ResponseWriter, capability string) {
 	who := "core"
 	switch {
+	case capability == authCapability:
 	case capability == permissionCapability:
 		who = "plugins and core"
 	case graph.ManyProviders(capability):

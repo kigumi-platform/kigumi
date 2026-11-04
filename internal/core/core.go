@@ -219,8 +219,8 @@ func (c *Core) boot(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("resolve plugins: %w", err)
 	}
-	if _, ok := g.Providers["auth.v1"]; !ok && !c.cfg.Auth.Guest {
-		return errors.New("no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
+	if len(g.AllProviders["auth.v1"]) == 0 {
+		return errors.New(config.NoAuthProvider)
 	}
 	if _, ok := g.Providers["catalog.v1"]; !ok && c.cfg.Auth.Users == "catalog" {
 		return errors.New("auth.users is catalog but no plugin provides catalog.v1")
@@ -239,7 +239,7 @@ func (c *Core) boot(ctx context.Context) error {
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
-	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, GuestAccess: c.cfg.Auth.Guest}
+	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger}
 	if c.cfg.Permissions.PluginAccess {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	}
@@ -390,9 +390,9 @@ func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) 
 
 // reresolve resolves e's config against m, a restarted plugin's manifest, and
 // records the result. Only the config schema, version, description and ui are
-// taken from m: what the plugin provides, requires, mounts or needs from the
-// host was resolved into the graph at start, so a change there is logged and
-// waits for a core restart.
+// taken from m: what the plugin provides, requires, mounts, needs from the
+// host or declares for authentication routing was fixed at start, so a change
+// there is logged and waits for a core restart.
 func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.Manifest) (map[string]any, error) {
 	if m.Name != e.Name {
 		return nil, fmt.Errorf("manifest name is %q, must equal the configured name", m.Name)
@@ -405,7 +405,7 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	next := *old
 	next.Version, next.Description, next.UI, next.ConfigSchema = m.Version, m.Description, m.UI, m.ConfigSchema
 	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
-		old.Mount != m.Mount || old.Runtime != m.Runtime {
+		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(old.Auth, m.Auth) {
 		c.logger.Warn("plugin manifest changed in ways that need a core restart", "plugin", e.Name)
 	}
 	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, *old) {

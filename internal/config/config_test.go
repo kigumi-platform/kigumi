@@ -151,25 +151,11 @@ func TestInternalURLForBoundListener(t *testing.T) {
 	}
 }
 
-func TestAuthGuest(t *testing.T) {
-	tests := []struct {
-		name, auth string
-		want       bool
-	}{
-		{"default", "", false},
-		{"true", "auth:\n  guest: true\n", true},
-		{"false", "auth:\n  guest: false\n", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.auth+okPlugin), "/d", env(nil))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cfg.Auth.Guest != tc.want {
-				t.Errorf("guest = %v, want %v", cfg.Auth.Guest, tc.want)
-			}
-		})
+func TestAuthGuestRemoved(t *testing.T) {
+	for _, v := range []string{"true", "false"} {
+		src := "apiVersion: kigumi/v1\nauth:\n  users: auth\n  guest: " + v + "\n" + okPlugin
+		_, err := Parse([]byte(src), "/d", env(nil))
+		assertErrContains(t, err, "line 4: auth.guest: auth.guest was removed", "install the auth-guest plugin")
 	}
 }
 
@@ -243,11 +229,11 @@ func TestDecodeTypeErrorKeepsOtherErrors(t *testing.T) {
 		name, src string
 		want      []string
 	}{
-		{"type error and unknown key", "apiVersion: kigumi/v1\nbogus: 1\nauth:\n  guest: maybe\n" + okPlugin,
+		{"type error and unknown key", "apiVersion: kigumi/v1\nbogus: 1\npermissions:\n  pluginAccess: maybe\n" + okPlugin,
 			[]string{"line 2: bogus: unknown key", "line 4: cannot unmarshal"}},
-		{"type error and unset variable", "apiVersion: kigumi/v1\nauth:\n  guest: maybe\nplugins:\n  - name: a\n    run: ./a\n    config:\n      k: ${MISSING}\n",
+		{"type error and unset variable", "apiVersion: kigumi/v1\npermissions:\n  pluginAccess: maybe\nplugins:\n  - name: a\n    run: ./a\n    config:\n      k: ${MISSING}\n",
 			[]string{"line 3: cannot unmarshal", "line 8", "MISSING"}},
-		{"env expansion in a bool field", "apiVersion: kigumi/v1\nauth:\n  guest: ${G}\n" + okPlugin,
+		{"env expansion in a bool field", "apiVersion: kigumi/v1\npermissions:\n  pluginAccess: ${G}\n" + okPlugin,
 			[]string{"line 3: cannot unmarshal"}},
 	}
 	for _, tc := range tests {

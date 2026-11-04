@@ -25,13 +25,16 @@ const (
 type Identity struct {
 	Subject string   `json:"sub"`
 	Groups  []string `json:"groups,omitempty"`
-	Guest   bool     `json:"guest,omitempty"` // set by core only, for requests without a logged-in user
+	Guest   bool     `json:"guest,omitempty"` // set by core only, when an auth provider answers {"guest": true}
 	Name    string   `json:"name,omitempty"`
 	Email   string   `json:"email,omitempty"`
+	// IdP is the auth.v1 provider (plugin name) that authenticated the
+	// request; set by core only.
+	IdP string `json:"idp,omitempty"`
 }
 
-// Guest returns the identity core assigns to requests without a logged-in
-// user when guest access is enabled.
+// Guest returns the canonical guest identity, which core signs when an auth
+// provider answers {"guest": true}.
 func Guest() Identity {
 	return Identity{Subject: "user:default/guest", Groups: []string{"group:default/guest"}, Guest: true}
 }
@@ -41,6 +44,7 @@ type claims struct {
 	Guest  bool     `json:"guest,omitempty"`
 	Name   string   `json:"name,omitempty"`
 	Email  string   `json:"email,omitempty"`
+	IdP    string   `json:"idp,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -77,6 +81,7 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 		Guest:  id.Guest,
 		Name:   id.Name,
 		Email:  id.Email,
+		IdP:    id.IdP,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   id.Subject,
@@ -123,7 +128,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email}, nil
+	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP}, nil
 }
 
 // JWKSHandler serves the public key as a JWK Set.

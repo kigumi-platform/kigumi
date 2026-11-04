@@ -18,6 +18,32 @@ type staticAuth struct{ id *identity.Identity }
 
 func (f staticAuth) Authenticate(*http.Request) (*identity.Identity, error) { return f.id, nil }
 
+// guestAuth stands for inner followed by an anonymous auth provider answering
+// {"guest": true}: a request inner does not recognise is the guest.
+type guestAuth struct{ inner Authenticator }
+
+func (g guestAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
+	id, err := g.inner.Authenticate(r)
+	if id == nil && err == nil {
+		gi := identity.Guest()
+		gi.IdP = "guest"
+		id = &gi
+	}
+	return id, err
+}
+
+// withGuest returns inner (nil means AnonymousAuth), wrapped in guestAuth
+// when on.
+func withGuest(inner Authenticator, on bool) Authenticator {
+	if inner == nil {
+		inner = AnonymousAuth{}
+	}
+	if !on {
+		return inner
+	}
+	return guestAuth{inner}
+}
+
 // guestSetup builds "app" (mount /app, provides data.v1) and, when loginEntry
 // is not "none", an auth.v1 provider "idp" at /auth whose UI entry is
 // loginEntry (empty means no ui section).
@@ -48,7 +74,7 @@ func guestSetup(t *testing.T, guest bool, auth Authenticator, loginEntry string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: guest}), signer
+	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, guest)}), signer
 }
 
 // forwardedIdentity returns the identity the plugin received, or nil if the
@@ -81,18 +107,19 @@ func TestGuestPolicy(t *testing.T) {
 		wantGuest bool   // forwarded identity is the guest
 		wantNone  bool   // forwarded with no identity
 	}{
-		// SPEC table: guest true, no auth plugin.
+		// "guest" stands for an anonymous provider answering {"guest": true} to
+		// everyone the others leave out. Guest, no other provider.
 		{name: "guest, no provider, ui", guest: true, auth: AnonymousAuth{}, entry: "none", target: "/app/x", wantCode: 200, wantGuest: true},
 		{name: "guest, no provider, api", guest: true, auth: AnonymousAuth{}, entry: "none", target: "/api/app/x", wantCode: 200, wantGuest: true},
-		// guest true, with provider.
+		// Guest after a provider with a login page.
 		{name: "guest, provider, ui", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/app/x", wantCode: 200, wantGuest: true},
 		{name: "guest, provider, api", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/api/app/x", wantCode: 200, wantGuest: true},
 		{name: "guest, provider, capability", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/api/_cap/data.v1/x", wantCode: 200, wantGuest: true},
 		{name: "guest, login page stays available", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/auth/login", wantCode: 200, wantGuest: true},
-		// guest false, no auth plugin: fail closed.
+		// No guest, no provider recognises anyone: fail closed.
 		{name: "no guest, no provider, ui", auth: AnonymousAuth{}, entry: "none", target: "/app/x", wantCode: 401, wantErr: "unauthenticated"},
 		{name: "no guest, no provider, api", auth: AnonymousAuth{}, entry: "none", target: "/api/app/x", wantCode: 401, wantErr: "unauthenticated"},
-		// guest false, with provider.
+		// No guest, one provider with a login page.
 		{name: "no guest, ui redirects to login", auth: staticAuth{}, entry: loginEntry, target: "/app/x", wantCode: 302, wantLoc: "/auth/login?next=%2Fapp%2Fx"},
 		{name: "no guest, redirect keeps query", auth: staticAuth{}, entry: loginEntry, target: "/app/x?a=1&b=two%20words", wantCode: 302, wantLoc: "/auth/login?next=%2Fapp%2Fx%3Fa%3D1%26b%3Dtwo%2520words"},
 		{name: "no guest, redirect from mount root", auth: staticAuth{}, entry: loginEntry, target: "/app", wantCode: 302, wantLoc: "/auth/login?next=%2Fapp"},
@@ -163,17 +190,19 @@ func mustRequestURI(t *testing.T, target string) string {
 }
 
 func TestProviderIdentityIsNeverGuest(t *testing.T) {
-	// A provider claiming guest: true, or merely named "guest", is an ordinary user.
-	for _, id := range []identity.Identity{
-		{Subject: "guest", Groups: []string{"guest"}},
-		{Subject: "mallory", Guest: true},
-		{Subject: "guest", Groups: []string{"guest"}, Guest: true},
+	// Only {"guest": true} makes a guest: an identity claiming guest: true,
+	// or merely named "guest", is an ordinary user.
+	for _, body := range []string{
+		`{"identity":{"sub":"guest","groups":["guest"]}}`,
+		`{"identity":{"sub":"mallory","guest":true}}`,
+		`{"identity":{"sub":"guest","groups":["guest"],"guest":true,"idp":"other"}}`,
+		`{"guest":false,"identity":{"sub":"guest"}}`,
 	} {
-		h, signer := guestSetup(t, true, staticAuth{&id}, "/login")
-		rec := do(h, "GET", "/app/x", nil)
-		got := forwardedIdentity(t, signer, decodeEcho(t, rec).Headers)
-		if got == nil || got.Subject != id.Subject || got.Guest {
-			t.Errorf("provider identity %+v forwarded as %+v", id, got)
+		reg, signer := authSetup(t, reply(body, 200))
+		h := New(Options{Registry: reg, Signer: signer, Auth: PluginAuth{Registry: reg}})
+		got := forwardedIdentity(t, signer, decodeEcho(t, do(h, "GET", "/app/x", map[string]string{"Authorization": "Bearer x"})).Headers)
+		if got == nil || got.Guest || got.IdP != "idp" || got.Subject == "user:default/guest" && len(got.Groups) == 1 && got.Groups[0] != "group:default/guest" {
+			t.Errorf("%s forwarded as %+v", body, got)
 		}
 	}
 }

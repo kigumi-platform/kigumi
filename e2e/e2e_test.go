@@ -71,6 +71,10 @@ func manifest(name string, provides, requires []string, extra string) string {
 	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.1.0\nprovides: %s\nrequires: %s\n%s", name, j(provides), j(requires), extra)
 }
 
+// gateAuth makes an echo auth provider anonymous: asked about every request,
+// so it answers alice for all of them.
+const gateAuth = "auth:\n  label: Gate\n  anonymous: true\n"
+
 func readPID(t *testing.T, dir, name string) int {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, name+".pid"))
@@ -136,7 +140,7 @@ func TestEndToEnd(t *testing.T) {
 	plug := func(name string, env map[string]string) string { return writePlugin(t, work, echo, name, env) }
 	alpha := plug("alpha", map[string]string{"ECHO_MANIFEST": manifest("alpha", []string{"greet.v1"}, nil, "ui:\n  entry: /\n  nav:\n    label: Alpha\n")})
 	beta := plug("beta", map[string]string{"ECHO_MANIFEST": manifest("beta", nil, []string{"greet.v1"}, "")})
-	gate := plug("gate", map[string]string{"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, ""), "ECHO_AUTH_SUB": "alice"})
+	gate := plug("gate", map[string]string{"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, gateAuth), "ECHO_AUTH_SUB": "alice"})
 	people := plug("people", map[string]string{
 		"ECHO_MANIFEST":      manifest("people", []string{"catalog.v1"}, nil, ""),
 		"ECHO_CATALOG_USERS": `{"default/alice":` + alice + `}`,
@@ -409,7 +413,7 @@ func TestPluginAccess(t *testing.T) {
 			"alpha": writePlugin(t, work, echo, "alpha", map[string]string{"ECHO_MANIFEST": nav("alpha", "Alpha")}),
 			"beta":  writePlugin(t, work, echo, "beta", map[string]string{"ECHO_MANIFEST": nav("beta", "Beta")}),
 			"gate": writePlugin(t, work, echo, "gate", map[string]string{
-				"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, ""), "ECHO_AUTH_SUB": "alice"}),
+				"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, gateAuth), "ECHO_AUTH_SUB": "alice"}),
 			"perm": writePlugin(t, work, echo, "perm", permEnv),
 		}
 	}
@@ -487,11 +491,17 @@ func TestUIShell(t *testing.T) {
 	goBuild(t, kigumi, "./cmd/kigumi")
 	goBuild(t, echo, "./internal/testplugin/echo")
 
-	names := []string{"gate", "shell", "perm"} // perm: runCore turns pluginAccess on
+	// gate logs alice in by its session cookie; guest answers {"guest": true}
+	// to the bearer token "guest" (asked through the Authorization fallback).
+	names := []string{"gate", "guest", "shell", "perm"} // perm: runCore turns pluginAccess on
 	base := runCore(t, work, kigumi, names, map[string]string{
 		"gate": writePlugin(t, work, echo, "gate", map[string]string{
-			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, "mount: /auth\nui:\n  entry: /login\n  logout: /logout\n"),
-			"ECHO_AUTH_SUB": "alice"}),
+			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil,
+				"mount: /auth\nui:\n  entry: /login\n  logout: /logout\nauth:\n  label: Sign in with Gate\n  cookies: [gate_s]\n"),
+			"ECHO_AUTH_SUB": "alice", "ECHO_AUTH_COOKIE": "gate_s"}),
+		"guest": writePlugin(t, work, echo, "guest", map[string]string{
+			"ECHO_MANIFEST":   manifest("guest", []string{"auth.v1"}, nil, "ui:\n  entry: /\nauth:\n  label: Continue as guest\n"),
+			"ECHO_AUTH_GUEST": "1", "ECHO_AUTH_BEARER": "guest"}),
 		"shell": writePlugin(t, work, echo, "shell", map[string]string{
 			"ECHO_MANIFEST": manifest("shell", []string{"ui.v1"}, nil, "mount: /home\nui:\n  entry: /\n"),
 			"ECHO_UI":       "1"}),
@@ -536,17 +546,80 @@ func TestUIShell(t *testing.T) {
 		t.Errorf("conditional kit.css = %d, want 304", resp.StatusCode)
 	}
 
-	resp, body = get("/_kigumi/me", nil)
-	var me struct {
-		User   struct{ Sub string }
-		Login  string
-		Logout string
+	type meResp struct {
+		User *struct {
+			Sub   string
+			Guest bool
+		}
+		Logins []struct{ Name, Label, Href string }
+		Login  *string
+		Logout *string
 	}
-	if err := json.Unmarshal([]byte(body), &me); err != nil || resp.StatusCode != 200 {
-		t.Fatalf("/_kigumi/me = %d %s", resp.StatusCode, body)
+	me := func(hdr map[string]string) (meResp, string) {
+		t.Helper()
+		resp, body := get("/_kigumi/me", hdr)
+		var m meResp
+		if err := json.Unmarshal([]byte(body), &m); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("/_kigumi/me = %d %s", resp.StatusCode, body)
+		}
+		return m, body
 	}
-	if me.User.Sub != "user:default/alice" || me.Login != "/auth/login" || me.Logout != "/auth/logout" {
-		t.Errorf("/_kigumi/me = %s", body)
+	str := func(p *string) string {
+		if p == nil {
+			return "<nil>"
+		}
+		return *p
+	}
+	alice := map[string]string{"Cookie": "gate_s=1; theme=dark"}
+	guest := map[string]string{"Authorization": "Bearer guest"}
+
+	// Nobody logged in: two logins and a shell, so login is the chooser.
+	m, body := me(nil)
+	if m.User != nil || str(m.Login) != "/home/login" || m.Logout != nil || len(m.Logins) != 2 ||
+		m.Logins[0].Name != "gate" || m.Logins[0].Label != "Sign in with Gate" || m.Logins[0].Href != "/auth/login" ||
+		m.Logins[1].Name != "guest" || m.Logins[1].Href != "/guest/" {
+		t.Errorf("anonymous /_kigumi/me = %s", body)
+	}
+	if m, body = me(alice); m.User == nil || m.User.Sub != "user:default/alice" || m.User.Guest || str(m.Logout) != "/auth/logout" {
+		t.Errorf("alice /_kigumi/me = %s", body)
+	}
+	if m, body = me(guest); m.User == nil || m.User.Sub != "user:default/guest" || !m.User.Guest || m.Logout != nil {
+		t.Errorf("guest /_kigumi/me = %s", body)
+	}
+
+	// Unauthenticated UI requests go to the chooser, which stays reachable,
+	// like every auth provider's mount.
+	if resp, _ := get("/home/x?a=1", nil); resp.StatusCode != 302 || resp.Header.Get("Location") != "/home/login?next=%2Fhome%2Fx%3Fa%3D1" {
+		t.Errorf("anonymous /home/x = %d Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, body := get("/api/home/x", nil); resp.StatusCode != 401 {
+		t.Errorf("anonymous /api/home/x = %d %s", resp.StatusCode, body)
+	}
+	for _, path := range []string{"/home/login", "/auth/login", "/guest/", "/api/guest/x"} {
+		if resp, body := get(path, nil); resp.StatusCode != 200 || strings.Contains(body, "X-Kigumi-Identity") {
+			t.Errorf("anonymous %s = %d %s", path, resp.StatusCode, body)
+		}
+	}
+
+	// Signed-in requests reach plugins, without the gate's session cookie
+	// except on the gate itself; a guest is let in, not redirected.
+	echoed := func(path string, hdr map[string]string) map[string][]string {
+		t.Helper()
+		resp, body := get(path, hdr)
+		var e struct{ Headers map[string][]string }
+		if err := json.Unmarshal([]byte(body), &e); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%s = %d %s", path, resp.StatusCode, body)
+		}
+		return e.Headers
+	}
+	if h := echoed("/home/x", alice); strings.Join(h["Cookie"], "|") != "theme=dark" || len(h["X-Kigumi-Identity"]) != 1 {
+		t.Errorf("shell got Cookie %q, identity %v", h["Cookie"], h["X-Kigumi-Identity"])
+	}
+	if h := echoed("/auth/x", alice); strings.Join(h["Cookie"], "|") != "gate_s=1; theme=dark" {
+		t.Errorf("gate got Cookie %q", h["Cookie"])
+	}
+	if h := echoed("/home/x", guest); len(h["X-Kigumi-Identity"]) != 1 {
+		t.Errorf("guest not let in: %v", h)
 	}
 }
 
@@ -574,7 +647,7 @@ func TestManyProviders(t *testing.T) {
 		"src-a": source("src-a"),
 		"src-b": source("src-b"),
 		"gate": writePlugin(t, work, echo, "gate", map[string]string{
-			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, ""), "ECHO_AUTH_SUB": "alice"}),
+			"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, gateAuth), "ECHO_AUTH_SUB": "alice"}),
 		"perm": writePlugin(t, work, echo, "perm", map[string]string{
 			"ECHO_MANIFEST": manifest("perm", []string{"permission.v1"}, nil, ""), "ECHO_PERMISSION_DENY": ""}),
 	})

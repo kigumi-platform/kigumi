@@ -43,7 +43,7 @@ func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *ma
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: guest})
+	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, guest)})
 }
 
 func decodeMe(t *testing.T, rec *httptest.ResponseRecorder) meResponse {
@@ -59,7 +59,7 @@ func TestMe(t *testing.T) {
 	t.Run("logged in", func(t *testing.T) {
 		auth := staticAuth{&identity.Identity{
 			Subject: "user:default/alice", Name: "Alice", Email: "alice@example.com",
-			Groups: []string{"group:default/admins"},
+			Groups: []string{"group:default/admins"}, IdP: "idp",
 		}}
 		h := meSetup(t, false, auth, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
 		rec := do(h, "GET", "/_kigumi/me", nil)
@@ -88,7 +88,14 @@ func TestMe(t *testing.T) {
 		}
 	})
 
-	t.Run("anonymous without guest", func(t *testing.T) {
+	t.Run("logout only when logged in", func(t *testing.T) {
+		h := meSetup(t, false, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
+		if got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil)); got.Logout != nil {
+			t.Errorf("logout = %v", *got.Logout)
+		}
+	})
+
+	t.Run("anonymous", func(t *testing.T) {
 		h := meSetup(t, false, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
 		rec := do(h, "GET", "/_kigumi/me", nil)
 		if rec.Code != http.StatusOK {
@@ -102,11 +109,14 @@ func TestMe(t *testing.T) {
 		}
 	})
 
-	t.Run("anonymous with guest", func(t *testing.T) {
+	t.Run("guest", func(t *testing.T) {
 		h := meSetup(t, true, staticAuth{}, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
 		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
 		if got.User == nil || !got.User.Guest || got.User.Sub != identity.Guest().Subject {
 			t.Errorf("user = %+v", got.User)
+		}
+		if got.Logout != nil { // the guest provider has no logout
+			t.Errorf("logout = %v", *got.Logout)
 		}
 	})
 
@@ -127,7 +137,7 @@ func TestMe(t *testing.T) {
 	})
 
 	t.Run("ui without logout", func(t *testing.T) {
-		h := meSetup(t, false, staticAuth{}, true, &manifest.UI{Entry: "/login"})
+		h := meSetup(t, false, staticAuth{&identity.Identity{Subject: "user:default/bob", IdP: "idp"}}, true, &manifest.UI{Entry: "/login"})
 		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
 		if got.Login == nil || got.Logout != nil {
 			t.Errorf("login = %v, logout = %v", got.Login, got.Logout)

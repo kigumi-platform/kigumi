@@ -128,7 +128,7 @@ func TestResolveManyProviders(t *testing.T) {
 			t.Errorf("Dependents(%q) = %v, want [catalog]", p, got)
 		}
 	}
-	if !ManyProviders("catalog-source.v1") || ManyProviders("catalog.v1") {
+	if !ManyProviders("catalog-source.v1") || !ManyProviders("auth.v1") || ManyProviders("catalog.v1") {
 		t.Error("ManyProviders table wrong")
 	}
 }

@@ -206,8 +206,8 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		g, err := graph.Resolve(nodes)
 		if err != nil {
 			problems = append(problems, err.Error())
-		} else if _, ok := g.Providers["auth.v1"]; !ok && !cfg.Auth.Guest {
-			problems = append(problems, "no auth plugin configured: add a plugin that provides auth.v1, or set auth.guest: true to allow guest access")
+		} else if len(g.AllProviders["auth.v1"]) == 0 {
+			problems = append(problems, config.NoAuthProvider)
 		} else if _, ok := g.Providers["catalog.v1"]; !ok && cfg.Auth.Users == "catalog" {
 			problems = append(problems, "auth.users is catalog but no plugin provides catalog.v1")
 		} else if _, ok := g.Providers["permission.v1"]; !ok && cfg.Permissions.PluginAccess {

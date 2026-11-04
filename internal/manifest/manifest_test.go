@@ -91,6 +91,16 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestParseAuth(t *testing.T) {
+	m := mustParse(t, "apiVersion: kigumi/v1\nname: p\nversion: \"1\"\nprovides: [auth.v1]\nauth:\n  label: Acme\n  cookies: [kigumi_oidc]\n  anonymous: true\n")
+	if m.Auth == nil || m.Auth.Label != "Acme" || len(m.Auth.Cookies) != 1 || m.Auth.Cookies[0] != "kigumi_oidc" || !m.Auth.Anonymous {
+		t.Fatalf("auth = %+v", m.Auth)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseNoUIKeepsNil(t *testing.T) {
 	if m := mustParse(t, "name: a\n"); m.UI != nil {
 		t.Errorf("UI = %+v, want nil", m.UI)
@@ -155,6 +165,44 @@ func TestValidate(t *testing.T) {
 		{"mount trailing slash", func(m *Manifest) { m.Mount = "/x/" }, "mount: must not end with /"},
 		{"mount reserved", func(m *Manifest) { m.Mount = "/api/x" }, "mount: must not be on or under reserved prefix /api"},
 		{"mount ok", func(m *Manifest) { m.Mount = "/x" }, ""},
+		{"auth provider without auth", func(m *Manifest) { m.Provides = []string{"auth.v1"} }, "auth: is required for auth.v1 providers"},
+		{"auth without auth.v1", func(m *Manifest) { m.Auth = &Auth{Label: "x"} }, "auth: is only allowed for auth.v1 providers"},
+		{"auth ok", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "Sign in with Acme SSO", Cookies: []string{"kigumi_oidc", "__Host-s.1"}, Anonymous: true}
+		}, ""},
+		{"auth no cookies ok", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: strings.Repeat("é", 64)}
+		}, ""},
+		{"auth empty label", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{}
+		}, "auth.label: must be 1 to 64 characters"},
+		{"auth long label", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: strings.Repeat("x", 65)}
+		}, "auth.label: must be 1 to 64 characters"},
+		{"auth too many cookies", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Cookies: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}
+		}, "auth.cookies: at most 8 cookie names"},
+		{"auth bad cookie name", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Cookies: []string{"ok", "a=b"}}
+		}, `auth.cookies[1]: "a=b" is not a valid cookie name`},
+		{"auth empty cookie name", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Cookies: []string{""}}
+		}, `auth.cookies[0]: "" is not a valid cookie name`},
+		{"auth cookie with space", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Cookies: []string{"a b"}}
+		}, "is not a valid cookie name"},
+		{"auth duplicate cookie", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Cookies: []string{"s", "t", "s"}}
+		}, `auth.cookies[2]: duplicate cookie name "s"`},
 		{"ui entry relative", func(m *Manifest) { m.UI = &UI{Entry: "app"} }, "ui.entry: must start with /"},
 		{"ui entry ok", func(m *Manifest) { m.UI = &UI{Entry: "/app"} }, ""},
 		{"ui logout ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/logout"} }, ""},

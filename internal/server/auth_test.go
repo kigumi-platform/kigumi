@@ -12,12 +12,14 @@ import (
 
 	"github.com/kigumi/kigumi/internal/graph"
 	"github.com/kigumi/kigumi/internal/identity"
+	"github.com/kigumi/kigumi/internal/manifest"
 	"github.com/kigumi/kigumi/internal/plugin"
 	"github.com/kigumi/kigumi/internal/registry"
 )
 
-// authSetup builds an "idp" plugin providing auth.v1 (served by handler) and
-// an "app" plugin (an echo server) at /app. Pass a nil handler for no provider.
+// authSetup builds an "idp" plugin providing auth.v1 (served by handler;
+// anonymous, session cookie "session") and an "app" plugin (an echo server)
+// at /app. Pass a nil handler for no provider.
 func authSetup(t *testing.T, handler http.HandlerFunc) (*registry.Registry, *identity.Signer) {
 	t.Helper()
 	nodes := []graph.Node{{Name: "app", Mount: "/app"}}
@@ -36,7 +38,8 @@ func authSetup(t *testing.T, handler http.HandlerFunc) (*registry.Registry, *ide
 		srv := httptest.NewServer(handler)
 		t.Cleanup(srv.Close)
 		c, _ := plugin.NewURLClient("idp", srv.URL, "tok-idp")
-		reg.Add(&registry.Entry{Name: "idp", Mount: "/auth", Client: c, Token: "tok-idp"})
+		m := &manifest.Manifest{Auth: &manifest.Auth{Label: "IdP", Cookies: []string{"session"}, Anonymous: true}}
+		reg.Add(&registry.Entry{Name: "idp", Mount: "/auth", Manifest: m, Client: c, Token: "tok-idp"})
 		reg.SetHealth("idp", true, nil)
 	}
 	signer, err := identity.GenerateSigner()
@@ -80,7 +83,7 @@ func TestPluginAuth(t *testing.T) {
 		if id != nil || !errors.Is(err, ErrAuthUnavailable) {
 			t.Fatalf("%v %v", id, err)
 		}
-		h := New(Options{Registry: reg, Signer: signer, Auth: PluginAuth{Registry: reg}, GuestAccess: true})
+		h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(PluginAuth{Registry: reg}, true)})
 		rec := do(h, "GET", "/api/app/x", nil)
 		if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
@@ -182,7 +185,7 @@ func TestPluginAuth(t *testing.T) {
 		if gotMethod != "POST" || gotPath != "/_kigumi/cap/auth.v1/authenticate" || gotAuth != "Bearer tok-idp" {
 			t.Errorf("%q %q %q", gotMethod, gotPath, gotAuth)
 		}
-		want := `{"headers":{"Authorization":["Bearer user-secret"],"Cookie":["session=abc","b=2"]},"host":"idp.example.com","method":"PUT","path":"/app/x"}`
+		want := `{"headers":{"Authorization":["Bearer user-secret"],"Cookie":["session=abc"]},"host":"idp.example.com","method":"PUT","path":"/app/x"}`
 		got, _ := json.Marshal(body)
 		if string(got) != want {
 			t.Errorf("body\n got %s\nwant %s", got, want)
@@ -196,7 +199,7 @@ func TestPluginAuth(t *testing.T) {
 			io.WriteString(w, `{"identity":null}`)
 		})
 		req := httptest.NewRequest("GET", "/app/x", nil)
-		req.Header.Set("Cookie", "s=1")
+		req.Header.Set("Cookie", "session=1")
 		req.Header.Set("X-Other", "nope")
 		if _, err := (PluginAuth{Registry: reg}).Authenticate(req); err != nil {
 			t.Fatal(err)

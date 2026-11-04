@@ -137,7 +137,7 @@ func permSetup(t *testing.T, fake *fakePerm, guest bool, auth Authenticator) *pe
 	if auth == nil {
 		auth = staticAuth{&identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev"}}}
 	}
-	h := New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: guest, Permissions: pc})
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, guest), Permissions: pc})
 	return &permEnv{h, reg, signer, pc, fake, &now}
 }
 
@@ -334,7 +334,7 @@ func TestPermissionCache(t *testing.T) {
 			t.Errorf("second call checks = %v", refs)
 		}
 	})
-	t.Run("key is sub, sorted groups, guest and plugin", func(t *testing.T) {
+	t.Run("key is sub, sorted groups, guest, idp and plugin", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{}, false, nil)
 		ask(t, e, alice, "app")
 		reordered := alice
@@ -347,11 +347,12 @@ func TestPermissionCache(t *testing.T) {
 			{Subject: "user:default/bob", Groups: alice.Groups},
 			{Subject: alice.Subject, Groups: []string{"group:default/a"}},
 			{Subject: alice.Subject, Groups: alice.Groups, Guest: true},
+			{Subject: alice.Subject, Groups: alice.Groups, IdP: "other"},
 		} {
 			ask(t, e, id, "app")
 		}
-		if n := e.fake.calls.Load(); n != 4 {
-			t.Errorf("calls = %d, want 4 (each distinct identity asks once)", n)
+		if n := e.fake.calls.Load(); n != 5 {
+			t.Errorf("calls = %d, want 5 (each distinct identity asks once)", n)
 		}
 	})
 	t.Run("errors are not cached", func(t *testing.T) {

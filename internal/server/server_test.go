@@ -79,7 +79,7 @@ func setup(t *testing.T, auth Authenticator, specs ...spec) (http.Handler, env) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{Registry: reg, Signer: signer, Auth: auth, GuestAccess: true})
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, true)})
 	return h, env{reg, signer}
 }
 
@@ -333,7 +333,7 @@ func TestTrailersStripped(t *testing.T) {
 	reg.Add(&registry.Entry{Name: "app", Mount: "/app", Manifest: &manifest.Manifest{Version: "1"}, Client: c})
 	reg.SetHealth("app", true, nil)
 	signer, _ := identity.GenerateSigner()
-	h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
 
 	req := httptest.NewRequest("POST", "/app/x", strings.NewReader("body"))
 	req.Header.Set("Trailer", "X-Kigumi-Identity, X-Other")
@@ -370,7 +370,7 @@ func TestStartingMounts(t *testing.T) {
 	reg.Add(&registry.Entry{Name: "up", Mount: "/up", Manifest: &manifest.Manifest{Version: "1"}, Client: c})
 	reg.SetHealth("up", true, nil)
 	signer, _ := identity.GenerateSigner()
-	h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
 
 	tests := []struct {
 		name, path string
@@ -499,7 +499,7 @@ func TestErrors(t *testing.T) {
 			t.Fatal("setup")
 		}
 		sg, _ := identity.GenerateSigner()
-		if rec := do(New(Options{Registry: reg, Signer: sg, GuestAccess: true}), "GET", "/top/a", nil); rec.Code != 200 {
+		if rec := do(New(Options{Registry: reg, Signer: sg, Auth: withGuest(nil, true)}), "GET", "/top/a", nil); rec.Code != 200 {
 			t.Fatalf("%d", rec.Code)
 		}
 	})
@@ -513,7 +513,7 @@ func TestErrors(t *testing.T) {
 		reg := registry.New(g)
 		reg.Add(&registry.Entry{Name: "dead", Mount: "/dead", Client: c})
 		reg.SetHealth("dead", true, nil)
-		h := New(Options{Registry: reg, Signer: signer, GuestAccess: true})
+		h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
 		rec := do(h, "GET", "/dead/x", nil)
 		if rec.Code != 502 || errCode(t, rec) != "plugin_unreachable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
