@@ -229,6 +229,7 @@ Behaviours worth knowing:
 - A request nobody recognises gets `302` to the login page for UI paths, `401 unauthenticated` for `/api/*`. The login page is the `ui.v1` shell's chooser (`<shell mount>/login`) when there are two or more auth plugins with a `ui.entry` and a shell is installed, otherwise the first auth plugin's `<mount><ui.entry>`; `next=<path>` is appended. With no login page at all it is `401`. Every auth plugin's mount and the chooser stay reachable without a login.
 - An auth plugin answering `{"guest": true}` (like `auth-guest`) logs the request in as `user:default/guest` in `group:default/guest` with the claim `guest: true`. A guest is logged in: no redirect, and plugins decide what a guest may do.
 - An auth plugin's session cookies reach only that plugin: core strips every cookie an auth plugin declares from requests to all other plugins.
+- One sign-in per browser: when an auth plugin sets its session cookie, core expires the other auth plugins' cookies (signing in with a password ends a guest session); a `POST` to any auth plugin's `ui.logout` expires all of them.
 - Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.
 
 ## Writing a plugin

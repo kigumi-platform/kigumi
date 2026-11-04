@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -23,8 +24,9 @@ type authProv struct {
 	name    string
 	auth    *manifest.Auth
 	ui      *manifest.UI
-	answer  string // authenticate response body; "" answers 500
-	missing bool   // in the graph but not registered
+	answer  string           // authenticate response body; "" answers 500
+	page    http.HandlerFunc // when set, serves the provider's other paths
+	missing bool             // in the graph but not registered
 }
 
 // multiEnv is a registry with an "app" echo plugin at /app, the given auth
@@ -81,6 +83,10 @@ func multiSetup(t *testing.T, withShell bool, provs ...authProv) *multiEnv {
 			continue
 		}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != authPath && p.page != nil {
+				p.page(w, r)
+				return
+			}
 			if r.URL.Path != authPath {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
@@ -303,6 +309,69 @@ func TestAuthCookieIsolation(t *testing.T) {
 		e := decodeEcho(t, do(h, "GET", "/app/x", map[string]string{"Cookie": "sa=1"}))
 		if got, ok := e.Headers["Cookie"]; ok {
 			t.Errorf("Cookie %q", got)
+		}
+	})
+}
+
+// Signing in with one provider expires the others' cookies, and signing out
+// expires every provider's, so a browser holds one sign-in at a time.
+func TestOneSessionPerBrowser(t *testing.T) {
+	page := func(cookie string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			switch path.Base(r.URL.Path) {
+			case "login":
+				http.SetCookie(w, &http.Cookie{Name: cookie, Value: "new", Path: "/"})
+			case "logout":
+				http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+			}
+		}
+	}
+	logout := &manifest.UI{Entry: "/login", Logout: "/logout"}
+	env := multiSetup(t, true,
+		authProv{name: "basic", auth: &manifest.Auth{Label: "B", Cookies: []string{"s"}}, ui: logout, answer: nullID, page: page("s")},
+		authProv{name: "guest", auth: &manifest.Auth{Label: "G", Cookies: []string{"g"}, Anonymous: true}, ui: logout, answer: nullID, page: page("g")})
+	h := env.handler()
+	expired := func(rec *httptest.ResponseRecorder) []string {
+		var out []string
+		for _, c := range rec.Result().Cookies() {
+			if c.MaxAge < 0 {
+				out = append(out, c.Name+" "+c.Path)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, c := range []struct {
+		name, method, path string
+		want               []string
+	}{
+		{"sign-in expires the other provider", "POST", "/basic/login", []string{"g /", "g /guest"}},
+		{"guest sign-in expires the password session", "GET", "/guest/login", []string{"s /", "s /basic"}},
+		{"page without a new session", "GET", "/basic/other", nil},
+		{"logout expires every provider", "POST", "/basic/logout", []string{"g /", "g /guest", "s /"}},
+		{"logout only on POST", "GET", "/basic/logout", []string{"s /"}},
+		{"non-auth plugin", "POST", "/app/logout", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := do(h, c.method, c.path, map[string]string{"Cookie": "s=1; g=2"})
+			if got := expired(rec); !slices.Equal(got, c.want) {
+				t.Errorf("expired %q, want %q", got, c.want)
+			}
+		})
+	}
+	t.Run("secure behind https", func(t *testing.T) {
+		rec := do(h, "POST", "/basic/login", map[string]string{"X-Forwarded-Proto": "https"})
+		n := 0
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "g" {
+				n++
+				if !c.Secure {
+					t.Errorf("expiry for %s %s not Secure", c.Name, c.Path)
+				}
+			}
+		}
+		if n != 2 {
+			t.Errorf("%d expiries for g, want 2", n)
 		}
 	})
 }

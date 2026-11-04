@@ -263,6 +263,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			if !f.public {
+				s.endOtherSessions(r, e, resp)
 				return nil
 			}
 			for k := range resp.Header {
@@ -363,6 +364,53 @@ func (s *server) foreignAuthCookies(target *registry.Entry) map[string]bool {
 		}
 	}
 	return strip
+}
+
+// endOtherSessions keeps one sign-in per browser. When an auth provider's
+// response starts a session (sets one of its own cookies), the cookies of
+// every other auth provider are expired, so an earlier guest or password
+// session is not left behind. A POST to a provider's logout path expires the
+// cookies of every auth provider, so signing out leads to the sign-in page
+// instead of falling back to an older session. Server-side sessions that
+// lose their cookie are no longer reachable and end at their own expiry.
+func (s *server) endOtherSessions(r *http.Request, e *registry.Entry, resp *http.Response) {
+	if !s.isAuthProvider(e.Name) {
+		return
+	}
+	set := map[string]bool{}
+	started := false
+	own := authCookies(e)
+	for _, c := range resp.Cookies() {
+		set[c.Name] = true
+		if slices.Contains(own, c.Name) && c.Value != "" && c.MaxAge >= 0 && (c.Expires.IsZero() || c.Expires.After(time.Now())) {
+			started = true
+		}
+	}
+	logout := r.Method == http.MethodPost && e.Manifest.UI != nil && e.Manifest.UI.Logout != "" &&
+		r.URL.Path == mountJoin(e, e.Manifest.UI.Logout)
+	if !logout && !started {
+		return
+	}
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	for _, n := range s.reg.Providers(authCapability) {
+		p, ok := s.reg.Get(n)
+		if !ok || (!logout && n == e.Name) {
+			continue
+		}
+		paths := []string{"/"}
+		if m := strings.TrimRight(p.Mount, "/"); m != "" {
+			paths = append(paths, m)
+		}
+		for _, name := range authCookies(p) {
+			if set[name] || (!logout && slices.Contains(own, name)) {
+				continue // the provider's own answer decides about its cookies
+			}
+			for _, path := range paths {
+				c := &http.Cookie{Name: name, Path: path, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode}
+				resp.Header.Add("Set-Cookie", c.String())
+			}
+		}
+	}
 }
 
 // stripCookies removes the cookies named in strip from h's Cookie header,
