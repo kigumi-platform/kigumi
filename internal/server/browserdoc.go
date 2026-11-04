@@ -13,6 +13,7 @@ import (
 
 // browserDoc is the browser version of a capability contract: the same
 // operations at /api/_cap/<capability>, authenticated by the user's session
+// (which the browser sends by itself, so the document names no scheme)
 // instead of a plugin token.
 type browserDoc struct {
 	title string
@@ -37,8 +38,8 @@ var browserDocs = sync.OnceValue(func() map[string]browserDoc {
 
 // deriveBrowserDoc rewrites a contract marked with x-kigumi-browser: paths
 // lose their /_kigumi/cap/<capability> prefix and get it back as the server
-// /api/_cap/<capability>, operations lose their plugin-token security and the
-// document uses the session instead.
+// /api/_cap/<capability>, and operations and components lose the plugin-token
+// security.
 func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
@@ -83,24 +84,22 @@ func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
 		}
 	}
 
-	var servers, schemes, security yaml.Node
+	var servers yaml.Node
 	if err := yaml.Unmarshal([]byte(fmt.Sprintf("- url: /api/_cap/%s\n", capability)), &servers); err != nil {
 		return browserDoc{}, false, err
 	}
-	if err := yaml.Unmarshal([]byte("session:\n  type: apiKey\n  in: cookie\n  name: session\n  description: The session cookie of whichever auth plugin logged the user in. Its name depends on the plugin.\n"), &schemes); err != nil {
-		return browserDoc{}, false, err
-	}
-	if err := yaml.Unmarshal([]byte("- session: []\n"), &security); err != nil {
-		return browserDoc{}, false, err
-	}
 	mapSet(root, "servers", servers.Content[0])
-	mapSet(root, "security", security.Content[0])
-	comps := mapGet(root, "components")
-	if comps == nil {
-		comps = &yaml.Node{Kind: yaml.MappingNode}
-		mapSet(root, "components", comps)
+	mapDel(root, "security")
+	if comps := mapGet(root, "components"); comps != nil {
+		mapDel(comps, "securitySchemes")
 	}
-	mapSet(comps, "securitySchemes", schemes.Content[0])
+	if info := mapGet(root, "info"); info != nil {
+		desc := "Called from the browser with the signed-in user's session; the answers are what that user may see."
+		if d := mapGet(info, "description"); d != nil && d.Value != "" {
+			desc += "\n\n" + d.Value
+		}
+		mapSet(info, "description", &yaml.Node{Kind: yaml.ScalarNode, Value: desc})
+	}
 
 	body, err := yaml.Marshal(&doc)
 	if err != nil {

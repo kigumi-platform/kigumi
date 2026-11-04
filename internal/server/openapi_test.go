@@ -126,7 +126,7 @@ func TestBrowserDoc(t *testing.T) {
 			t.Errorf("path %s: %v %+v", p, ok, op)
 		}
 	}
-	if _, ok := doc.Components.SecuritySchemes["pluginToken"]; ok || doc.Components.SecuritySchemes["session"] == nil || len(doc.Security) != 1 {
+	if doc.Components.SecuritySchemes != nil || doc.Security != nil {
 		t.Errorf("security = %+v %+v", doc.Security, doc.Components.SecuritySchemes)
 	}
 	if !strings.Contains(string(d.body), "Entity:") {
