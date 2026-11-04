@@ -5,7 +5,7 @@ info:
   description: >
     Core's own endpoints under /_kigumi. Browsers and UI shells use them to
     find out who is logged in, what to show in the navigation and which API
-    documents exist. Plugin APIs are served by each plugin under /api<mount>
+    documents exist. Plugin APIs are served by each plugin under `/api<mount>`
     and documented by the plugin (manifest api.openapi). Errors core generates
     have the Error shape.
 servers:
@@ -112,7 +112,7 @@ paths:
     get:
       operationId: getOpenAPI
       summary: Core and capability OpenAPI documents
-      description: core.yml is this document; <capability>.yml (catalog.v1.yml) is a capability contract. Also answers HEAD.
+      description: "`core.yml` is this document; `<capability>.yml` (`catalog.v1.yml`) is a capability contract. Also answers HEAD."
       security: []
       parameters:
         - name: name
@@ -246,7 +246,7 @@ components:
         spec: { type: string, description: URL of the OpenAPI document, on this host. }
         base:
           type: string
-          description: For plugins, the API prefix (/api<mount>) the document's paths are relative to.
+          description: "For plugins, the API prefix (`/api<mount>`) the document's paths are relative to."
 security:
   - session: []
   - {}
