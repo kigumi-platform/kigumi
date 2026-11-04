@@ -10,7 +10,6 @@ server:
   dataDir: data                         # default "data"; relative to this file. Each managed plugin gets <dataDir>/<name>/
 
 auth:
-  guest: false                          # default false. true: requests without a login become the guest identity
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
 
 permissions:
@@ -18,12 +17,25 @@ permissions:
                                         # (needs a plugin that provides permission.v1; boot fails without one)
 
 plugins:
+  # Auth plugins (provide auth.v1): at least one is required. Several may be
+  # installed; the login page then offers each one (with a ui.v1 shell), and
+  # core asks the plugin whose session cookie a request carries.
   # Managed plugin: core starts and supervises the process.
   - name: auth-basic
     run: ./kigumi-plugins/auth-basic/bin/auth-basic
     config:                             # validated against the plugin's configSchema
       sessionTTL: 12h
       secureCookie: true
+
+  # Single sign-on next to the password login:
+  # - name: auth-oidc
+  #   run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
+  #   config: {}                        # issuer, client and secret: see the plugin's configSchema
+
+  # Guest access: everyone no other auth plugin recognises is the guest
+  # identity (user:default/guest, guest: true). Replaces auth.guest: true.
+  # - name: auth-guest
+  #   run: ./kigumi-plugins/auth-guest/bin/auth-guest
 
   - name: catalog-fs
     run: ./kigumi-plugins/catalog-fs/bin/catalog-fs

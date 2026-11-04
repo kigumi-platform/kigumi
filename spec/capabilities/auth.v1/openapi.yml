@@ -3,11 +3,19 @@ info:
   title: kigumi auth.v1
   version: 1.0.0
   description: >
-    Capability provided by an authentication plugin. Reserved for core: browsers
-    and other plugins cannot call it (403 capability_reserved). Core calls it for
-    every proxied request. If the provider answers anything other than a valid
-    200 body, or does not answer within 2 s, core answers the user
-    503 auth_unavailable (fail closed). The provider never denies a request.
+    Capability provided by authentication plugins. It has many providers: any
+    number may be installed, each with an `auth` section in its manifest
+    (label, session cookie names, anonymous). Reserved for core: browsers and
+    other plugins cannot call it (403 capability_reserved). For every proxied
+    request core asks the providers that can recognise it, in kigumi.yml
+    order: those whose declared cookies the request carries; then, if none
+    answered and the request has an Authorization header, every other
+    provider; then those marked anonymous. The first answer that is not
+    {"identity": null} wins. Core addresses a provider as
+    /_kigumi/cap/auth.v1@<plugin>/authenticate; the provider sees the path
+    below. If an asked provider answers anything other than a valid 200
+    body, or does not answer within 2 s, core answers the user
+    503 auth_unavailable (fail closed). A provider never denies a request.
 paths:
   /_kigumi/cap/auth.v1/authenticate:
     post:
@@ -24,8 +32,13 @@ paths:
       responses:
         "200":
           description: >
-            The identity, or null for an anonymous caller. Any other status is
-            treated by core as 503 auth_unavailable.
+            The identity; null when the provider does not recognise the
+            caller; or {"guest": true} to let the caller in as the guest
+            identity, which core signs as user:default/guest in
+            group:default/guest with the claim guest: true (an identity whose
+            sub is guest is an ordinary user). Any other status, or guest
+            true together with a non-null identity, is treated by core as
+            503 auth_unavailable.
           content:
             application/json:
               schema:
@@ -46,15 +59,26 @@ components:
         host: { type: string, examples: [idp.example.com] }
         headers:
           type: object
-          description: Only the Cookie and Authorization headers of the original request, when present.
+          description: >
+            Only the Cookie and Authorization headers of the original request,
+            when present. Cookie keeps only the cookies this provider declares
+            in its manifest (auth.cookies); a header left empty is omitted.
           properties:
             Cookie: { type: array, items: { type: string } }
             Authorization: { type: array, items: { type: string } }
           additionalProperties: false
     AuthenticateResponse:
       type: object
-      required: [identity]
+      description: Either identity (an object or null) or guest true.
+      anyOf:
+        - required: [identity]
+        - required: [guest]
+          properties:
+            guest: { const: true }
       properties:
+        guest:
+          type: boolean
+          description: true lets the caller in as the guest identity; identity must then be absent or null.
         identity:
           oneOf:
             - type: "null"
@@ -63,3 +87,5 @@ components:
               properties:
                 sub: { type: string, minLength: 1 }
                 groups: { type: array, items: { type: string } }
+                name: { type: string }
+                email: { type: string }

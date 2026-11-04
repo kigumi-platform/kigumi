@@ -15,7 +15,7 @@ Status: early development, core only. APIs will change.
 - Capability wiring: plugins declare `provides` and `requires` (for example `catalog.v1`). Core resolves the graph, rejects unmet requirements and configures plugins providers-first.
 - Mount-based routing: a plugin owns `<mount>/*` for its UI and `/api<mount>/*` for its API. Core forwards paths unchanged.
 - Capability proxy: plugins call each other through core (`/_kigumi/cap/*`), and browsers call a capability rather than a specific plugin (`/api/_cap/*`).
-- Authentication by delegation: a plugin that provides `auth.v1` answers "who is this request?". Core adds an optional guest identity and signs the result.
+- Authentication by delegation: plugins that provide `auth.v1` answer "who is this request?". Several can be installed at once (password, SSO, guest access, API tokens); core routes each request to the ones that can recognise it and signs the result.
 - Signed identity forwarding: an EdDSA JWT in `X-Kigumi-Identity` with entity refs (`user:default/alice`), verifiable with the public key at `/_kigumi/jwks`.
 - Authorization by delegation: a plugin that provides `permission.v1` answers "may this user do this?" for core and for other plugins; if it cannot answer, the answer is no.
 - Optional catalog sign-in (`auth.users: catalog`): groups and profile come from the catalog's `User` entity.
@@ -23,7 +23,7 @@ Status: early development, core only. APIs will change.
 - Health polling, restart with exponential backoff, and `degraded` status for plugins whose provider is down.
 - Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
 - Prometheus metrics at `/_kigumi/metrics`.
-- `GET /_kigumi/me` reports the logged-in user and the auth plugin's login and logout URLs (from its `ui.entry` and `ui.logout`), for UI shells. It never redirects; an anonymous caller gets `"user": null`.
+- `GET /_kigumi/me` reports the logged-in user, every way to log in (each auth plugin's `ui.entry`), where to send a user who is not logged in, and the logout URL of the plugin that logged the current user in, for UI shells. It never redirects; an anonymous caller gets `"user": null`.
 - UI shell as a plugin: a plugin providing `ui.v1` serves the shell's stylesheet, script and icons; core exposes them publicly at `/_kigumi/ui/*` (no cookies forwarded, header allowlists both ways) and redirects `/` to the shell's mount.
 - CLI: `run`, `validate`, `plugins list`, `plugins health`, `version`.
 
@@ -104,18 +104,37 @@ make build
 go build -o bin/echo ./internal/testplugin/echo
 ```
 
-Write a minimal config. `auth.guest: true` lets requests without a login in as the guest identity, so no auth plugin is needed:
+Core refuses to start without an auth plugin. Real setups install one from kigumi-plugins (`auth-guest` lets everyone in as the guest identity); here a small wrapper turns the echo plugin into the same thing, an anonymous provider that answers `{"guest": true}`:
+
+```sh
+cat > bin/guest <<'EOF'
+#!/bin/sh
+export ECHO_MANIFEST='apiVersion: kigumi/v1
+name: guest
+version: 0.0.0
+provides: [auth.v1]
+auth:
+  label: Continue as guest
+  anonymous: true
+'
+export ECHO_AUTH_GUEST=1
+exec "$(dirname "$0")/echo"
+EOF
+chmod +x bin/guest
+```
+
+Write a minimal config:
 
 ```sh
 cat > kigumi.yml <<'EOF'
 apiVersion: kigumi/v1
 server:
   listen: 127.0.0.1:8080
-auth:
-  guest: true
 plugins:
   - name: hello
     run: ./bin/echo
+  - name: guest
+    run: ./bin/guest
 EOF
 ```
 
@@ -123,7 +142,7 @@ Validate it. `validate` never starts a process; it checks the dependency graph o
 
 ```console
 $ ./bin/kigumi validate
-note: graph not checked, manifest unavailable for: hello
+note: graph not checked, manifest unavailable for: hello, guest
 ok
 ```
 
@@ -139,6 +158,7 @@ In another terminal:
 $ ./bin/kigumi plugins list
 NAME   MOUNT   VERSION  STATUS  OPTIONAL
 hello  /hello  0.0.0    ready   -
+guest  /guest  0.0.0    ready   -
 
 $ curl -s http://127.0.0.1:8080/_kigumi/health
 {"status":"ok"}
@@ -147,9 +167,9 @@ $ curl -s http://127.0.0.1:8080/hello/world | grep -o '"X-Forwarded-Prefix":\[[^
 "X-Forwarded-Prefix":["/hello"]
 ```
 
-The full response from `/hello/world` also shows the headers core added: `Authorization` (the plugin's token), `X-Kigumi-Identity` (a signed JWT for `user:default/guest`) and `X-Request-Id`. With no `mount:` in the config, a plugin mounts at `/<name>`. Core also created `data/hello/` next to `kigumi.yml` and passed it to the plugin as `KIGUMI_DATA_DIR`.
+The full response from `/hello/world` also shows the headers core added: `Authorization` (the plugin's token), `X-Kigumi-Identity` (a signed JWT for `user:default/guest`, from the guest provider) and `X-Request-Id`. With no `mount:` in the config, a plugin mounts at `/<name>`. Core also created `data/hello/` next to `kigumi.yml` and passed it to the plugin as `KIGUMI_DATA_DIR`.
 
-For a real setup, use the first-party plugins from [kigumi-plugins](https://github.com/kigumi/kigumi-plugins): `auth-basic` (username and password login, provides `auth.v1`) and `catalog-fs` (a software catalog read from YAML files, provides `catalog.v1`). [`examples/kigumi.yml`](examples/kigumi.yml) wires them together with `auth.users: catalog`. Build the plugins, adjust the `run:` paths and run `kigumi validate -c examples/kigumi.yml`.
+For a real setup, use the first-party plugins from [kigumi-plugins](https://github.com/kigumi/kigumi-plugins): `auth-basic` (username and password login, provides `auth.v1`; `auth-oidc` and `auth-guest` can sit next to it) and `catalog-fs` (a software catalog read from YAML files, provides `catalog.v1`). [`examples/kigumi.yml`](examples/kigumi.yml) wires them together with `auth.users: catalog`. Build the plugins, adjust the `run:` paths and run `kigumi validate -c examples/kigumi.yml`.
 
 ## Configuration
 
@@ -165,7 +185,6 @@ server:
   dataDir: data                  # parent of per-plugin data dirs. Default "data"
 
 auth:
-  guest: false                   # default false. true: requests without a logged-in user are the guest identity
   users: auth                    # "auth" (default) or "catalog"
 
 permissions:
@@ -189,7 +208,7 @@ plugins:                         # at least one
 | `server.listen` | `:8080` | Must be `host:port`. |
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
-| `auth.guest` | `false` | If `false` and no plugin provides `auth.v1`, core refuses to start. |
+| `auth.guest` | removed | A config that sets it is refused: guest access is the `auth-guest` plugin now. Core refuses to start when no plugin provides `auth.v1`. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `permissions.pluginAccess` | `false` | `true` makes core check `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav; boot (and `kigumi validate`) fails if nothing provides `permission.v1`. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
@@ -202,12 +221,14 @@ plugins:                         # at least one
 
 Behaviours worth knowing:
 
-- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`auth.guest`, a numeric `config` value) it is a type error.
+- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
-- `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in. Catalog lookups are cached for 30 seconds per user.
-- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401` when guests are off). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugin's mount, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
-- With `guest: false` and an auth plugin installed, a request without a logged-in user gets `302` to the auth plugin's login page (`<auth mount><ui.entry>?next=<path>`) for UI paths and `401 unauthenticated` for `/api/*`. The auth plugin's own mount stays reachable so login works.
-- `guest: true` gives requests without a logged-in user the identity `user:default/guest` in `group:default/guest` with the claim `guest: true`. Plugins decide what a guest may do.
+- `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in (and no further auth plugin is asked). Catalog lookups are cached for 30 seconds per user.
+- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401`). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugins' mounts, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
+- Authentication routing: for each request core asks the auth plugins whose session cookies (manifest `auth.cookies`) the request carries; if none of them recognises the caller and the request has an `Authorization` header, every other auth plugin; then the plugins marked `auth.anonymous`. Each group goes in `kigumi.yml` order and the first answer that is not `null` wins. A failing plugin that is asked fails the request with `503 auth_unavailable`.
+- A request nobody recognises gets `302` to the login page for UI paths, `401 unauthenticated` for `/api/*`. The login page is the `ui.v1` shell's chooser (`<shell mount>/login`) when there are two or more auth plugins with a `ui.entry` and a shell is installed, otherwise the first auth plugin's `<mount><ui.entry>`; `next=<path>` is appended. With no login page at all it is `401`. Every auth plugin's mount and the chooser stay reachable without a login.
+- An auth plugin answering `{"guest": true}` (like `auth-guest`) logs the request in as `user:default/guest` in `group:default/guest` with the claim `guest: true`. A guest is logged in: no redirect, and plugins decide what a guest may do.
+- An auth plugin's session cookies reach only that plugin: core strips every cookie an auth plugin declares from requests to all other plugins.
 - Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.
 
 ## Writing a plugin
@@ -231,7 +252,7 @@ apiVersion: kigumi/v1
 name: hello                 # must equal the name in kigumi.yml
 version: 0.1.0              # required
 description: Says hello
-provides: [greet.v1]        # capabilities this plugin implements (one provider each, except catalog-source.v1)
+provides: [greet.v1]        # capabilities this plugin implements (one provider each, except auth.v1 and catalog-source.v1)
 requires: []                # capabilities it needs; providers boot first
 optional: []                # capabilities used only when installed; never affects boot order
 mount: /hello               # optional, default "/<name>"
@@ -247,6 +268,18 @@ configSchema:               # JSON Schema for the plugin's `config:` section
   type: object
   properties:
     greeting: { type: string, default: hello }
+```
+
+An `auth.v1` provider must also have an `auth` section (and no other plugin may):
+
+```yaml
+ui:
+  entry: /login             # its login page; without ui.entry it is no login option but still authenticates (e.g. API tokens)
+  logout: /logout           # POST here signs out; /_kigumi/me offers it to users this plugin logged in
+auth:
+  label: Sign in with Acme SSO   # 1 to 64 characters, shown on the login chooser
+  cookies: [kigumi_oidc]         # 0 to 8 session cookie names it sets; it is asked about requests carrying them
+  anonymous: false               # true: also asked about requests no other auth plugin recognised
 ```
 
 A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides`, `requires` and `optional` must not overlap, and capability names look like `catalog.v1`.
@@ -271,13 +304,13 @@ Request rules:
   | Header | Meaning |
   |---|---|
   | `X-Forwarded-Prefix` | The plugin's mount. Build all links from it. |
-  | `X-Kigumi-Identity` | Signed JWT (EdDSA, valid 5 minutes, audience = plugin name). Claims: `sub` (`user:default/alice`), `groups` (`group:default/dev`), `guest`, `name`, `email`. Omitted on the auth provider's own mount when nobody is logged in, and on a capability call whose caller forwarded none (see below). Verify it with the key at `GET /_kigumi/jwks`. |
+  | `X-Kigumi-Identity` | Signed JWT (EdDSA, valid 5 minutes, audience = plugin name). Claims: `sub` (`user:default/alice`), `groups` (`group:default/dev`), `guest`, `name`, `email`, `idp` (the auth plugin that logged the user in). Omitted on auth providers' mounts and the login chooser when nobody is logged in, and on a capability call whose caller forwarded none (see below). Verify it with the key at `GET /_kigumi/jwks`. |
   | `X-Request-Id` | Trace ID. Pass it on when you call other plugins. |
   | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. Core's own calls (catalog user lookups) use `kigumi`. |
 
 - To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires` or `optional`; for an optional one, expect `404 capability_not_found` when nothing provides it and `503 provider_unavailable` when the provider is not ready (including while it boots, so `404` always means not installed). `auth.v1` is reserved for core and cannot be called by plugins or browsers, and `permission.v1` is reserved for plugins and core, so browsers cannot call it (`403 capability_reserved`); a plugin UI that wants to hide controls asks its own backend, which calls `permission.v1`. A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
-- A many-provider capability (`catalog-source.v1`) may have any number of providers; requiring it needs at least one, and you are configured after all of them. List them with `GET {KIGUMI_CORE}/_kigumi/providers/<capability>` (your bearer token; the capability must be in your `requires` or `optional`), which answers `{"items":[{"name":"catalog-fs","status":"ready"}]}` in `kigumi.yml` order (`{"items":[]}` when there are none), then call each one at `{KIGUMI_CORE}/_kigumi/cap/<capability>@<plugin>/...`. The provider receives the path without `@<plugin>`. Without `@<plugin>` the call is `400 provider_required`; a plugin that does not provide the capability is `404 capability_not_found`. `@<plugin>` naming the provider of a single-provider capability also works. Browsers cannot call many-provider capabilities (`403 capability_reserved`).
-- To provide `auth.v1`, implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}` and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, or `200 {"identity":null}` when nobody is logged in. Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
+- A many-provider capability (`auth.v1`, `catalog-source.v1`) may have any number of providers; requiring it needs at least one, and you are configured after all of them. List them with `GET {KIGUMI_CORE}/_kigumi/providers/<capability>` (your bearer token; the capability must be in your `requires` or `optional`), which answers `{"items":[{"name":"catalog-fs","status":"ready"}]}` in `kigumi.yml` order (`{"items":[]}` when there are none), then call each one at `{KIGUMI_CORE}/_kigumi/cap/<capability>@<plugin>/...`. The provider receives the path without `@<plugin>`. Without `@<plugin>` the call is `400 provider_required`; a plugin that does not provide the capability is `404 capability_not_found`. `@<plugin>` naming the provider of a single-provider capability also works. Browsers cannot call many-provider capabilities (`403 capability_reserved`).
+- To provide `auth.v1`, add the `auth` manifest section and implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}`, with only the cookies your manifest declares, and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, `200 {"identity":null}` when you do not recognise the caller, or `200 {"guest":true}` to let the caller in as the guest identity. Anything else (including `guest` together with an identity), or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
 - Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml), [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml), [`spec/capabilities/catalog-source.v1/openapi.yml`](spec/capabilities/catalog-source.v1/openapi.yml), [`spec/capabilities/permission.v1/openapi.yml`](spec/capabilities/permission.v1/openapi.yml) and [`spec/capabilities/ui.v1/openapi.yml`](spec/capabilities/ui.v1/openapi.yml).
 
 Errors generated by core always have this shape, with a snake_case code:
@@ -290,7 +323,7 @@ Codes you may see include `bad_path`, `bad_capability` and `provider_required` (
 
 Core serves a few endpoints of its own under `/_kigumi/`: `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `providers/<capability>` (for plugins, see above), `jwks` and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
 
-[`internal/testplugin/echo`](internal/testplugin/echo/main.go) is a minimal reference implementation in about 200 lines of Go. Its behaviour is set through the environment: `ECHO_MANIFEST` replaces the manifest, and `ECHO_AUTH_SUB`, `ECHO_AUTH_GROUPS` and `ECHO_CATALOG_USERS` make it answer `auth.v1` and `catalog.v1` user lookups; `ECHO_RELAY=1` makes it replay requests under `/relay/` to core with its own token, so a test can call capabilities as that plugin. The end-to-end test in [`e2e/`](e2e/e2e_test.go) shows them in use. The first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) are real examples.
+[`internal/testplugin/echo`](internal/testplugin/echo/main.go) is a minimal reference implementation in about 200 lines of Go. Its behaviour is set through the environment: `ECHO_MANIFEST` replaces the manifest, `ECHO_AUTH_SUB` and `ECHO_AUTH_GROUPS` (or `ECHO_AUTH_GUEST=1` for `{"guest": true}`) make it answer `auth.v1`, only for requests carrying the cookie `ECHO_AUTH_COOKIE` or the bearer token `ECHO_AUTH_BEARER` when those are set, and `ECHO_CATALOG_USERS` makes it answer `catalog.v1` user lookups; `ECHO_RELAY=1` makes it replay requests under `/relay/` to core with its own token, so a test can call capabilities as that plugin. The end-to-end test in [`e2e/`](e2e/e2e_test.go) shows them in use. The first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) are real examples.
 
 ## CLI
 
@@ -328,7 +361,7 @@ SPEC.md                 design specification, including open questions
 
 - Catalog plugin ([`catalog-fs`](https://github.com/kigumi/kigumi-plugins) is in development) and a first set of first-party plugins.
 - Shell UI: navigation and layout built from plugin manifests. Today `/` is a plain list of nav links when no `ui.v1` shell is installed; with one, `/` redirects to the shell.
-- Further `auth.v1` plugins (SSO/OIDC, Microsoft Entra), and sign-in matching by email or annotation.
+- Further `auth.v1` plugins (Microsoft Entra, GitHub), and sign-in matching by email or annotation.
 - SDKs for plugin authors in Go, Python and TypeScript.
 - Web-component UI integration in addition to page-per-plugin.
 
