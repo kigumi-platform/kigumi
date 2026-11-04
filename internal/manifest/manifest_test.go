@@ -206,6 +206,12 @@ func TestValidate(t *testing.T) {
 		{"ui entry relative", func(m *Manifest) { m.UI = &UI{Entry: "app"} }, "ui.entry: must start with /"},
 		{"ui entry ok", func(m *Manifest) { m.UI = &UI{Entry: "/app"} }, ""},
 		{"ui logout ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/logout"} }, ""},
+		{"public ok", func(m *Manifest) { m.Public = []string{"/assets/", "/logo.svg"} }, ""},
+		{"public mount", func(m *Manifest) { m.Public = []string{"/"} }, "public[0]: must name a path below the mount"},
+		{"public double slash", func(m *Manifest) { m.Public = []string{"//"} }, "public[0]: must name a path below the mount"},
+		{"public relative", func(m *Manifest) { m.Public = []string{"assets/"} }, "public[0]: must start with /"},
+		{"public dotdot", func(m *Manifest) { m.Public = []string{"/a/../"} }, "public[0]: must not contain empty or dot segments"},
+		{"public too many", func(m *Manifest) { m.Public = []string{"/a", "/b", "/c", "/d", "/e", "/f", "/g", "/h", "/i"} }, "public: at most 8 paths"},
 		{"ui logout root ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/"} }, ""},
 		{"ui logout relative", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "logout"} }, "ui.logout: must start with /"},
 		{"ui logout query", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a?b"} }, "ui.logout: must not contain ? or #"},
@@ -435,5 +441,17 @@ func TestResolveConfigQuotedPropertyName(t *testing.T) {
 	_, err := m.ResolveConfig(nil)
 	if want := "/it's~1a~0b: missing"; err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
+	}
+}
+
+func TestIsPublic(t *testing.T) {
+	m := &Manifest{Public: []string{"/assets/", "/logo.svg"}}
+	for rel, want := range map[string]bool{
+		"/assets/": true, "/assets/x/y.js": true, "/assets": false, "/assetsx/": false,
+		"/logo.svg": true, "/logo.svg/x": false, "/": false, "": false,
+	} {
+		if got := m.IsPublic(rel); got != want {
+			t.Errorf("IsPublic(%q) = %v, want %v", rel, got, want)
+		}
 	}
 }

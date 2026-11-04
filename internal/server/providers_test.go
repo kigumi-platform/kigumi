@@ -267,14 +267,18 @@ func TestProvidersMountAndAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name, Optional: n.Optional})
+		iso := "frame"
+		if n.Name == "tabs1" {
+			iso = "native"
+		}
+		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name, Optional: n.Optional, Isolation: iso})
 		reg.SetHealth(n.Name, true, nil)
 	}
 	signer, err := identity.GenerateSigner()
 	if err != nil {
 		t.Fatal(err)
 	}
-	type item struct{ Name, Status, Mount string }
+	type item struct{ Name, Status, Mount, Isolation string }
 	list := func(t *testing.T, h http.Handler, hdr map[string]string) []item {
 		t.Helper()
 		rec := do(h, "GET", "/_kigumi/providers/"+capability, hdr)
@@ -287,7 +291,7 @@ func TestProvidersMountAndAccess(t *testing.T) {
 		}
 		return b.Items
 	}
-	all := []item{{"tabs1", "ready", "/tabs1"}, {"tabs2", "ready", "/tabs2"}}
+	all := []item{{"tabs1", "ready", "/tabs1", "native"}, {"tabs2", "ready", "/tabs2", "frame"}}
 	withPerms := New(Options{Registry: reg, Signer: signer, Permissions: NewPermissionChecker(reg, signer)})
 	userTok, err := signer.Sign(identity.Identity{Subject: "user:default/alice"}, "catalog", time.Now())
 	if err != nil {

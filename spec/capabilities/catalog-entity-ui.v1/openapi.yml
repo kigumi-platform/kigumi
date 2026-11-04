@@ -13,29 +13,64 @@ info:
 
     On the entities its `match` selects, and for users who may read the
     entity and use the plugin (plugin.access), the catalog shows each
-    extension natively in its own pages: a `tab` gets its own tab, a page with
-    the entity header and the element as its body; a `card` is a titled box on
-    the Overview tab, beside the cards of other plugins. The catalog imports
-    the extension's script module from `<mount><module>` and puts its custom
-    element in the page.
-    The element gets the attributes `entity-ref` (`kind:namespace/name`),
-    `base-path` (the plugin's mount) and `api-base` (`/api<mount>`); it reads
-    the entity from catalog.v1 in the browser
-    (`/api/_cap/catalog.v1/entities/<kind>/<namespace>/<name>`) and calls its
-    own API with the user's session.
+    extension in its own pages: a `tab` gets its own tab, a page with the
+    entity header and the extension as its body; a `card` is a titled box on
+    the Overview tab, beside the cards of other plugins.
 
 
-    Several plugins share a page, so a module must be self-contained (its
-    dependencies bundled, no page globals it does not own), keep its styles
-    in the element's shadow root (kit.css custom properties such as `--k-fg`
-    reach it) and fail inside its element. The catalog imports each module on
-    its own and shows a failure to load in that extension's place only.
+    **The element.** The catalog imports the module at `<mount><module>`,
+    which defines the custom element `element`, creates the element, sets its
+    `kigumi` property and then adds it to the page. The element uses only
+    that context to reach kigumi, never `fetch` or cookies of its own, so the
+    same code runs in either isolation mode:
 
 
-    Entity pages send a Content-Security-Policy that allows scripts from the
-    site only (`script-src 'self'`, no inline scripts or event handlers), so
-    markup an element renders from entity data cannot run code even when it
-    slips past sanitising.
+    - `entity`: the entity, as catalog.v1 returns it to the user.
+
+    - `entityRef`, `basePath` (the plugin's mount), `apiBase` (`/api<mount>`).
+
+    - `fetch(path, init)`: a request to the plugin's own API, `apiBase` +
+      `path` (`path` starts with `/`; no `..`, `//`, backslashes or encoded
+      `.`, `/` or `\`), as the signed-in user. Returns a `Response`. Methods
+      GET, HEAD, POST, PUT, PATCH and DELETE; headers Accept and
+      Content-Type; a text body. Response bodies are text, at most 10 MiB.
+
+    - `navigate(path)`: open another page of the site (`path` starts with
+      `/`).
+
+    - `theme`: `light` or `dark`; a `kigumi:theme` event (`detail.theme`) is
+      dispatched on the element when it changes. `<html data-theme>` is set
+      too, so kit.css custom properties follow it.
+
+    - `isolation`: `native` or `frame`.
+
+
+    **Isolation** is chosen by the operator per plugin (`isolation` in
+    kigumi.yml), never by the plugin:
+
+
+    - `frame` (the default): the element runs in an iframe with
+      `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox
+      allow-downloads"`, an opaque origin with no cookies, no storage that
+      persists and no access to the page. The context is a bridge to the
+      page over a `MessageChannel`, and `fetch` can reach only the plugin's
+      own API. The frame grows to the element's height, so the page scrolls
+      as one. The module and everything it loads must be under the plugin's
+      manifest `public` paths, which core serves without a user and with
+      `Access-Control-Allow-Origin: *`. kit.css is loaded in the frame.
+
+    - `native`: the element is put in the page itself, with the user's full
+      session, for plugins the operator trusts. Several plugins share the
+      page, so a module must be self-contained (its dependencies bundled, no
+      page globals it does not own), keep its styles in the element's shadow
+      root and fail inside its element.
+
+
+    Either way the catalog imports each extension on its own and shows a
+    failure to load only in that extension's place. Entity pages send a
+    Content-Security-Policy that allows scripts from the site only, so
+    markup rendered from entity data cannot run code even when it slips past
+    sanitising.
 servers:
   - url: /
 paths:

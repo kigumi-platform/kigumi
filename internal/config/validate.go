@@ -90,6 +90,9 @@ func (c *Config) validate() Errors {
 			}
 			mounts[p.Mount] = true
 		}
+		if p.Isolation != IsolationFrame && p.Isolation != IsolationNative {
+			add(field("isolation"), p.Line, "must be %s or %s, got %q", IsolationFrame, IsolationNative, p.Isolation)
+		}
 		for j, r := range p.Requires {
 			if !naming.Capability.MatchString(r) {
 				add(fmt.Sprintf("%s[%d]", field("requires"), j), p.Line, "must match %s", naming.Capability)

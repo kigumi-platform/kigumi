@@ -99,6 +99,14 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	defer finish()
 	*label = e.Name
 
+	if publicPath(e, r) {
+		if !s.servable(sw, e) {
+			return
+		}
+		s.forward(sw, r, forwardSpec{target: e, rid: rid, public: true, unreachableCode: "plugin_unreachable"})
+		return
+	}
+
 	id, err := s.auth.Authenticate(r)
 	if err != nil {
 		s.authFailed(sw, err)
@@ -112,13 +120,33 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
 		return
 	}
-	switch s.reg.Status(e.Name) {
-	case registry.StatusReady, registry.StatusDegraded:
-	default:
-		writeError(sw, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
+	if !s.servable(sw, e) {
 		return
 	}
 	s.forward(sw, r, forwardSpec{target: e, id: id, rid: rid, unreachableCode: "plugin_unreachable"})
+}
+
+// servable reports whether e takes traffic, writing a 503 when it does not.
+func (s *server) servable(w http.ResponseWriter, e *registry.Entry) bool {
+	switch s.reg.Status(e.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+		return true
+	}
+	writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
+	return false
+}
+
+// publicPath reports whether r is a GET or HEAD of one of e's public paths.
+// Those are served without a user, like the ui.v1 assets: no auth, no
+// plugin.access, and only allowlisted headers either way. API paths
+// (/api<mount>) are never public.
+func publicPath(e *registry.Entry, r *http.Request) bool {
+	p := r.URL.Path
+	if !isGetOrHead(r) || e.Manifest == nil || p == "/api" || strings.HasPrefix(p, "/api/") {
+		return false
+	}
+	rel, ok := strings.CutPrefix(p, strings.TrimRight(e.Mount, "/"))
+	return ok && strings.HasPrefix(rel, "/") && e.Manifest.IsPublic(rel)
 }
 
 // pluginAllowed checks plugin.access for id on e. It returns false after
@@ -276,6 +304,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			resp.Trailer = nil
 			resp.Body = &noTrailerBody{ReadCloser: resp.Body, resp: resp}
 			resp.Header.Set("X-Content-Type-Options", "nosniff")
+			// Public files hold nothing per user. Sandboxed frames have an
+			// opaque origin, so their module scripts are cross-origin loads.
+			resp.Header.Set("Access-Control-Allow-Origin", "*")
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {

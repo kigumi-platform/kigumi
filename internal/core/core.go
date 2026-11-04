@@ -265,7 +265,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		// Registered before the push so the plugin can call its providers with
 		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token})
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}
@@ -424,7 +424,7 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	}
 	old := e.Manifest
 	next := *old
-	next.Version, next.Description, next.UI, next.API, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.ConfigSchema
+	next.Version, next.Description, next.UI, next.API, next.Public, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.Public, m.ConfigSchema
 	next.Auth = withLabel(old.Auth, m.Auth)
 	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
 		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(next.Auth, m.Auth) {

@@ -40,6 +40,9 @@ type Entry struct {
 	// to resolve it again against a restarted plugin's manifest.
 	RawConfig map[string]any
 	Token     string
+	// Isolation is how other plugins' pages embed this plugin's UI
+	// extensions: "frame" or "native" (kigumi.yml).
+	Isolation string
 }
 
 // PluginState is the externally visible state of one plugin.

@@ -292,6 +292,7 @@ func TestValidation(t *testing.T) {
 		{"mount under cap route", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /_cap\n", []string{"plugins[0].mount:", "reserved"}},
 		{"mount unique", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x\n  - name: b\n    run: ./b\n    mount: /x\n", []string{"line 8: plugins[1].mount:"}},
 		{"requires regex", hdr + "plugins:\n  - name: a\n    run: ./a\n    requires: [catalog]\n", []string{"plugins[0].requires[0]:"}},
+		{"isolation value", hdr + "plugins:\n  - name: a\n    run: ./a\n    isolation: none\n", []string{`plugins[0].isolation: must be frame or native, got "none"`}},
 		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},
 	}
 	for _, tc := range tests {
@@ -299,6 +300,17 @@ func TestValidation(t *testing.T) {
 			_, err := Parse([]byte(tc.src), "/d", env(nil))
 			assertErrContains(t, err, tc.want...)
 		})
+	}
+}
+
+func TestIsolation(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n  - name: b\n    run: ./b\n    isolation: native\n"
+	c, err := Parse([]byte(src), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Plugins[0].Isolation != "frame" || c.Plugins[1].Isolation != "native" {
+		t.Errorf("isolation %q %q", c.Plugins[0].Isolation, c.Plugins[1].Isolation)
 	}
 }
 

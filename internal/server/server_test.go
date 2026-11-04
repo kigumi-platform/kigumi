@@ -591,3 +591,47 @@ func TestNavTieBreak(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestPublicPaths(t *testing.T) {
+	h, e := setup(t, failAuth{}, spec{name: "docs", mount: "/docs"})
+	d, _ := e.reg.Get("docs")
+	d.Manifest.Public = []string{"/assets/"}
+
+	t.Run("served without a user and with allowlisted headers only", func(t *testing.T) {
+		rec := do(h, "GET", "/docs/assets/app.js?v=1", map[string]string{"Cookie": "kigumi_session=x", "Accept": "*/*"})
+		if rec.Code != 200 || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("%d %v", rec.Code, rec.Header())
+		}
+		got := decodeEcho(t, rec)
+		if got.Path != "/docs/assets/app.js" || got.Query != "v=1" {
+			t.Errorf("forwarded %s?%s", got.Path, got.Query)
+		}
+		for k := range got.Headers {
+			switch k {
+			case "Accept", "Accept-Encoding", "User-Agent", "X-Forwarded-Prefix", "X-Request-Id":
+			default:
+				t.Errorf("header %s crossed", k)
+			}
+		}
+	})
+	for _, tt := range []struct{ name, method, path string }{
+		{"other paths need a user", "GET", "/docs/"},
+		{"the prefix itself is not below it", "GET", "/docs/assets"},
+		{"only GET and HEAD", "POST", "/docs/assets/x"},
+		{"never the API", "GET", "/api/docs/assets/x"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if rec := do(h, tt.method, tt.path, nil); rec.Code == 200 {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	t.Run("plugin down", func(t *testing.T) {
+		e.reg.SetHealth("docs", false, nil)
+		defer e.reg.SetHealth("docs", true, nil)
+		rec := do(h, "GET", "/docs/assets/x", nil)
+		if rec.Code != 503 || errCode(t, rec) != "plugin_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}

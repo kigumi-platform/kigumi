@@ -199,6 +199,7 @@ plugins:                         # at least one
     mount: /catalog              # optional, default from the manifest, else "/<name>"
     requires: [permission.v1]    # optional, added to the manifest's requires
     sharedFs: false              # external only: allow a plugin whose manifest says runtime.localFs
+    isolation: frame             # frame (default) or native: how other pages embed its UI extensions
     config:                      # optional, validated against the plugin's configSchema
       refresh: 30s
 ```
@@ -217,6 +218,7 @@ plugins:                         # at least one
 | `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api`, `/_kigumi` or `/_cap` (a mount under `/_cap` would put the plugin's API on `/api/_cap/*`, which is the browser capability route). Mounts must be unique. |
 | `plugins[].requires` | none | Extra capabilities, added to the manifest's. Each must look like `name.v1`. |
 | `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
+| `plugins[].isolation` | `frame` | How other plugins' pages embed this plugin's UI extensions (catalog entity tabs and cards). `frame` runs them in a sandboxed iframe that can call only the plugin's own API; `native` puts them in the page with the user's whole session. Use `native` only for plugins you trust as much as core. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
 
 Behaviours worth knowing:
@@ -265,11 +267,14 @@ ui:
     label: Hello            # shown on the root page and at /_kigumi/nav
     icon: smile
     order: 10
+public: [/assets/]          # optional: paths under the mount served without a user (files sandboxed frames load)
 configSchema:               # JSON Schema for the plugin's `config:` section
   type: object
   properties:
     greeting: { type: string, default: hello }
 ```
+
+`public` paths (at most 8; one ending in `/` covers everything below it) are served to anyone on `GET`/`HEAD`: no login or plugin access check, no cookies or identity forwarded, only a few headers either way, and `Access-Control-Allow-Origin: *`. They are for static files, such as the modules of UI extensions that run in sandboxed frames.
 
 An `auth.v1` provider must also have an `auth` section (and no other plugin may):
 

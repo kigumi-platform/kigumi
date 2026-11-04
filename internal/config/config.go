@@ -86,15 +86,20 @@ type Permissions struct {
 
 // PluginRef is one entry of the plugins list.
 type PluginRef struct {
-	Name     string         `yaml:"name"`
-	Run      string         `yaml:"run"`
-	URL      string         `yaml:"url"`
-	Token    string         `yaml:"token"`
-	Mount    string         `yaml:"mount"`
-	Requires []string       `yaml:"requires"`
-	SharedFS bool           `yaml:"sharedFs"`
-	Config   map[string]any `yaml:"config"`
-	Line     int            `yaml:"-"` // line of the list item, for errors
+	Name     string   `yaml:"name"`
+	Run      string   `yaml:"run"`
+	URL      string   `yaml:"url"`
+	Token    string   `yaml:"token"`
+	Mount    string   `yaml:"mount"`
+	Requires []string `yaml:"requires"`
+	SharedFS bool     `yaml:"sharedFs"`
+	// Isolation is how other plugins' pages embed this plugin's UI
+	// extensions: "frame" (default) runs them in a sandboxed frame that can
+	// reach only the plugin's own API, "native" puts them in the page with
+	// the user's full session, for plugins the operator trusts.
+	Isolation string         `yaml:"isolation"`
+	Config    map[string]any `yaml:"config"`
+	Line      int            `yaml:"-"` // line of the list item, for errors
 }
 
 var (
@@ -102,8 +107,14 @@ var (
 	serverKeys = []string{"listen", "baseUrl", "dataDir"}
 	authKeys   = []string{"users"}
 	permKeys   = []string{"pluginAccess"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "config"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
+)
+
+// Plugin isolation values (PluginRef.Isolation).
+const (
+	IsolationFrame  = "frame"
+	IsolationNative = "native"
 )
 
 // removedGuestMsg answers a config that still sets auth.guest, which core
@@ -228,6 +239,9 @@ func (c *Config) applyDefaults() {
 		p := &c.Plugins[i]
 		if p.Run != "" && !filepath.IsAbs(p.Run) {
 			p.Run = filepath.Join(c.Dir, p.Run)
+		}
+		if p.Isolation == "" {
+			p.Isolation = IsolationFrame
 		}
 	}
 }

@@ -192,6 +192,8 @@ type providerItem struct {
 	Name   string          `json:"name"`
 	Status registry.Status `json:"status"`
 	Mount  string          `json:"mount,omitempty"`
+	// Isolation is set for registered providers: "frame" or "native".
+	Isolation string `json:"isolation,omitempty"`
 }
 
 // handleProviders serves GET /_kigumi/providers/<capability>: a plugin
@@ -242,7 +244,7 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			it.Status = registry.StatusStarting
 		}
 		if e, ok := s.reg.Get(name); ok {
-			it.Mount = e.Mount
+			it.Mount, it.Isolation = e.Mount, e.Isolation
 		}
 		items = append(items, it)
 	}

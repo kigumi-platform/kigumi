@@ -17,18 +17,23 @@ import (
 
 // Manifest describes a plugin: identity, capabilities, mount, UI and config schema.
 type Manifest struct {
-	APIVersion   string         `yaml:"apiVersion" json:"apiVersion"`
-	Name         string         `yaml:"name" json:"name"`
-	Version      string         `yaml:"version" json:"version"`
-	Description  string         `yaml:"description" json:"description,omitempty"`
-	Provides     []string       `yaml:"provides" json:"provides,omitempty"`
-	Requires     []string       `yaml:"requires" json:"requires,omitempty"`
-	Optional     []string       `yaml:"optional" json:"optional,omitempty"`
-	Mount        string         `yaml:"mount" json:"mount,omitempty"`
-	Runtime      Runtime        `yaml:"runtime" json:"runtime"`
-	UI           *UI            `yaml:"ui" json:"ui,omitempty"`
-	Auth         *Auth          `yaml:"auth" json:"auth,omitempty"`
-	API          *API           `yaml:"api" json:"api,omitempty"`
+	APIVersion  string   `yaml:"apiVersion" json:"apiVersion"`
+	Name        string   `yaml:"name" json:"name"`
+	Version     string   `yaml:"version" json:"version"`
+	Description string   `yaml:"description" json:"description,omitempty"`
+	Provides    []string `yaml:"provides" json:"provides,omitempty"`
+	Requires    []string `yaml:"requires" json:"requires,omitempty"`
+	Optional    []string `yaml:"optional" json:"optional,omitempty"`
+	Mount       string   `yaml:"mount" json:"mount,omitempty"`
+	Runtime     Runtime  `yaml:"runtime" json:"runtime"`
+	UI          *UI      `yaml:"ui" json:"ui,omitempty"`
+	Auth        *Auth    `yaml:"auth" json:"auth,omitempty"`
+	API         *API     `yaml:"api" json:"api,omitempty"`
+	// Public paths under the mount are served to anyone, without a user and
+	// with only a few headers passed either way, like the ui.v1 assets. One
+	// ending in / covers everything below it. They are for static files that
+	// sandboxed frames, which have no cookies, load (UI extensions).
+	Public       []string       `yaml:"public" json:"public,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
 }
 
@@ -51,6 +56,20 @@ type API struct {
 	// OpenAPI is the path of the plugin's OpenAPI document under its API
 	// prefix (/api<mount>). Its paths are relative to that prefix.
 	OpenAPI string `yaml:"openapi" json:"openapi,omitempty"`
+}
+
+// maxPublic bounds public.
+const maxPublic = 8
+
+// IsPublic reports whether rel, a path below the mount, is one of the
+// public paths.
+func (m *Manifest) IsPublic(rel string) bool {
+	for _, p := range m.Public {
+		if rel == p || strings.HasSuffix(p, "/") && strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // AuthCapability is the capability whose providers must, and others must not,
@@ -192,6 +211,15 @@ func (m *Manifest) Validate() error {
 		}
 	}
 
+	if len(m.Public) > maxPublic {
+		add("public: at most %d paths", maxPublic)
+	}
+	for i, p := range m.Public {
+		if msg := checkPublic(p); msg != "" {
+			add("public[%d]: %s", i, msg)
+		}
+	}
+
 	if m.API != nil {
 		if msg := checkSubpath(m.API.OpenAPI); msg != "" {
 			add("api.openapi: %s", msg)
@@ -229,6 +257,16 @@ func (m *Manifest) Validate() error {
 		return errors.New(strings.Join(problems, "\n"))
 	}
 	return nil
+}
+
+// checkPublic checks a public path: a subpath other than the mount itself,
+// so a plugin cannot make its whole UI public by accident.
+func checkPublic(p string) string {
+	q := strings.TrimSuffix(p, "/")
+	if q == "" || q == "/" {
+		return "must name a path below the mount"
+	}
+	return checkSubpath(q)
 }
 
 // checkSubpath checks a path under a plugin's mount or API prefix and returns
