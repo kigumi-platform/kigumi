@@ -82,6 +82,10 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.handleNav(w, r)
 	case p == "/_kigumi/me" && r.Method == http.MethodGet:
 		s.handleMe(w, r)
+	case p == "/_kigumi/apis" && r.Method == http.MethodGet:
+		s.handleAPIs(w, r)
+	case strings.HasPrefix(p, openapiPrefix) && isGetOrHead(r):
+		s.handleOpenAPI(w, r)
 	case p == "/_kigumi/jwks" && isGetOrHead(r):
 		s.jwksH.ServeHTTP(w, r)
 	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
@@ -108,6 +112,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.serveMount(w, r, p)
 	}
 }
+
+var errNoIdentity = errors.New("no identity")
 
 func isGetOrHead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
@@ -216,7 +222,7 @@ func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem
 		allowed := map[string]bool{}
 		if len(names) > 0 {
 			if id == nil {
-				return nil, errors.New("no identity")
+				return nil, errNoIdentity
 			}
 			var err error
 			if allowed, err = s.perms.Allowed(ctx, *id, names); err != nil {

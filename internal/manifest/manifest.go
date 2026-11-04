@@ -28,6 +28,7 @@ type Manifest struct {
 	Runtime      Runtime        `yaml:"runtime" json:"runtime"`
 	UI           *UI            `yaml:"ui" json:"ui,omitempty"`
 	Auth         *Auth          `yaml:"auth" json:"auth,omitempty"`
+	API          *API           `yaml:"api" json:"api,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
 }
 
@@ -43,6 +44,13 @@ type UI struct {
 	// Logout is the path under mount that signs the user out on POST. Only
 	// auth.v1 providers' values are used, by /_kigumi/me.
 	Logout string `yaml:"logout" json:"logout,omitempty"`
+}
+
+// API describes the plugin's HTTP API for API docs.
+type API struct {
+	// OpenAPI is the path of the plugin's OpenAPI document under its API
+	// prefix (/api<mount>). Its paths are relative to that prefix.
+	OpenAPI string `yaml:"openapi" json:"openapi,omitempty"`
 }
 
 // AuthCapability is the capability whose providers must, and others must not,
@@ -175,19 +183,18 @@ func (m *Manifest) Validate() error {
 			add("ui.entry: must start with /")
 		}
 		if l := m.UI.Logout; l != "" {
-			switch {
-			case !strings.HasPrefix(l, "/"):
-				add("ui.logout: must start with /")
-			case strings.ContainsAny(l, "?#"):
-				add("ui.logout: must not contain ? or #")
-			case l != "/" && slices.ContainsFunc(strings.Split(l[1:], "/"), func(seg string) bool {
-				return seg == "" || seg == "." || seg == ".."
-			}):
-				add("ui.logout: must not contain empty or dot segments")
+			if msg := checkSubpath(l); msg != "" {
+				add("ui.logout: %s", msg)
 			}
 		}
 		if m.UI.Nav != nil && m.UI.Nav.Label == "" {
 			add("ui.nav.label: is required")
+		}
+	}
+
+	if m.API != nil {
+		if msg := checkSubpath(m.API.OpenAPI); msg != "" {
+			add("api.openapi: %s", msg)
 		}
 	}
 
@@ -222,4 +229,20 @@ func (m *Manifest) Validate() error {
 		return errors.New(strings.Join(problems, "\n"))
 	}
 	return nil
+}
+
+// checkSubpath checks a path under a plugin's mount or API prefix and returns
+// what is wrong with it, or "".
+func checkSubpath(p string) string {
+	switch {
+	case !strings.HasPrefix(p, "/"):
+		return "must start with /"
+	case strings.ContainsAny(p, "?#"):
+		return "must not contain ? or #"
+	case p != "/" && slices.ContainsFunc(strings.Split(p[1:], "/"), func(seg string) bool {
+		return seg == "" || seg == "." || seg == ".."
+	}):
+		return "must not contain empty or dot segments"
+	}
+	return ""
 }

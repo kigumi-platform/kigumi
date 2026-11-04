@@ -212,6 +212,10 @@ func TestValidate(t *testing.T) {
 		{"ui logout fragment", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a#b"} }, "ui.logout: must not contain ? or #"},
 		{"ui logout empty segment", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "//x"} }, "ui.logout: must not contain empty or dot segments"},
 		{"ui logout dotdot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/../b"} }, "ui.logout: must not contain empty or dot segments"},
+		{"api openapi ok", func(m *Manifest) { m.API = &API{OpenAPI: "/openapi.json"} }, ""},
+		{"api openapi missing", func(m *Manifest) { m.API = &API{} }, "api.openapi: must start with /"},
+		{"api openapi query", func(m *Manifest) { m.API = &API{OpenAPI: "/o?x"} }, "api.openapi: must not contain ? or #"},
+		{"api openapi dotdot", func(m *Manifest) { m.API = &API{OpenAPI: "/a/../b"} }, "api.openapi: must not contain empty or dot segments"},
 		{"ui logout dot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/./b"} }, "ui.logout: must not contain empty or dot segments"},
 		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
 		{"schema does not compile", func(m *Manifest) {

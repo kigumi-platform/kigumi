@@ -1,0 +1,252 @@
+openapi: 3.1.0
+info:
+  title: kigumi core
+  version: 1.0.0
+  description: >
+    Core's own endpoints under /_kigumi. Browsers and UI shells use them to
+    find out who is logged in, what to show in the navigation and which API
+    documents exist. Plugin APIs are served by each plugin under /api<mount>
+    and documented by the plugin (manifest api.openapi). Errors core generates
+    have the Error shape.
+servers:
+  - url: /
+paths:
+  /_kigumi/health:
+    get:
+      operationId: getHealth
+      summary: Overall health
+      description: 200 when every plugin is ready, else 503 with each plugin's status. Also answers HEAD.
+      security: []
+      responses:
+        "200":
+          description: Every plugin is ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { const: ok }
+        "503":
+          description: At least one plugin is not ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, plugins]
+                properties:
+                  status: { const: degraded }
+                  plugins:
+                    type: object
+                    additionalProperties: { $ref: "#/components/schemas/PluginStatus" }
+  /_kigumi/plugins:
+    get:
+      operationId: listPlugins
+      summary: List plugins
+      description: Every configured plugin in boot order. Error details are never included.
+      security: []
+      responses:
+        "200":
+          description: The plugins.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Plugin" }
+  /_kigumi/me:
+    get:
+      operationId: getMe
+      summary: Who is logged in
+      description: >
+        The logged-in user, every way to log in, where to send a user who is
+        not logged in and how to log out. Never redirects; an anonymous caller
+        gets user null.
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/nav:
+    get:
+      operationId: getNav
+      summary: Navigation items
+      description: >
+        The nav items of the plugins the caller may use, sorted by order, then
+        label. With permissions.pluginAccess the caller must be logged in.
+      responses:
+        "200":
+          description: The nav items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NavItem" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/apis:
+    get:
+      operationId: listAPIs
+      summary: API documents
+      description: >
+        The OpenAPI documents the caller may read: core's own, those of the
+        plugins the caller may use that declare api.openapi, and the contracts
+        of the shared capabilities. With permissions.pluginAccess the caller
+        must be logged in.
+      responses:
+        "200":
+          description: The documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/APIDoc" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/openapi/{name}:
+    get:
+      operationId: getOpenAPI
+      summary: Core and capability OpenAPI documents
+      description: core.yml is this document; <capability>.yml (catalog.v1.yml) is a capability contract. Also answers HEAD.
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, examples: [core.yml, catalog.v1.yml] }
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/yaml:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+  /_kigumi/jwks:
+    get:
+      operationId: getJWKS
+      summary: Identity signing keys
+      description: The public keys that verify X-Kigumi-Identity. Also answers HEAD.
+      security: []
+      responses:
+        "200":
+          description: A JSON Web Key Set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items: { type: object }
+  /_kigumi/metrics:
+    get:
+      operationId: getMetrics
+      summary: Prometheus metrics
+      security: []
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema: { type: string }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: The session cookie of whichever auth plugin logged the user in. Its name depends on the plugin.
+  responses:
+    Error:
+      description: An error generated by core.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [unauthenticated] }
+            message: { type: string }
+    PluginStatus:
+      type: string
+      enum: [starting, ready, degraded, unhealthy, stopped]
+    Plugin:
+      type: object
+      required: [name, mount, version, status]
+      properties:
+        name: { type: string }
+        mount: { type: string }
+        version: { type: string }
+        status: { $ref: "#/components/schemas/PluginStatus" }
+        provides: { type: [array, "null"], items: { type: string } }
+        requires: { type: [array, "null"], items: { type: string } }
+        optional: { type: [array, "null"], items: { type: string } }
+    Me:
+      type: object
+      required: [user, logins, login, logout]
+      properties:
+        user:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [sub, groups, guest]
+              properties:
+                sub: { type: string, examples: [user:default/alice] }
+                name: { type: string }
+                email: { type: string }
+                groups:
+                  type: array
+                  items: { type: string, examples: [group:default/dev] }
+                guest: { type: boolean }
+        logins:
+          type: array
+          items:
+            type: object
+            required: [name, label, href]
+            properties:
+              name: { type: string, description: The auth plugin. }
+              label: { type: string }
+              href: { type: string, description: Its login page. }
+        login:
+          type: [string, "null"]
+          description: Where to send a user who is not logged in.
+        logout:
+          type: [string, "null"]
+          description: POST here to log out; null when nobody is logged in or the plugin has no logout.
+    NavItem:
+      type: object
+      required: [label, icon, order, path]
+      properties:
+        label: { type: string }
+        icon: { type: string }
+        order: { type: integer }
+        path: { type: string }
+    APIDoc:
+      type: object
+      required: [name, title, group, spec]
+      properties:
+        name: { type: string, description: Plugin or capability name; kigumi for core. }
+        title: { type: string }
+        group:
+          type: string
+          enum: [core, plugin, capability]
+        version: { type: string, description: The plugin's version. }
+        spec: { type: string, description: URL of the OpenAPI document, on this host. }
+        base:
+          type: string
+          description: For plugins, the API prefix (/api<mount>) the document's paths are relative to.
+security:
+  - session: []
+  - {}
