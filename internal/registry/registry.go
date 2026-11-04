@@ -59,6 +59,7 @@ type health struct {
 	healthy     bool
 	everHealthy bool
 	stopped     bool
+	restarted   bool // the process was restarted and has not passed a poll since
 	lastError   string
 }
 
@@ -283,9 +284,10 @@ func (r *Registry) States() []PluginState {
 // Monitor polls every non-stopped plugin's health each interval until ctx is
 // done. Polls run concurrently, each bounded by interval, and a tick waits for
 // all of them, so work for one plugin never overlaps. After a failed poll of a
-// plugin that was healthy at least once, onUnhealthy (if non-nil) is called
-// from that plugin's poll goroutine.
-func (r *Registry) Monitor(ctx context.Context, interval time.Duration, onUnhealthy func(name string)) {
+// plugin that was healthy at least once, and after the first passing poll of a
+// plugin marked with MarkRestarted, resync (if non-nil) is called from that
+// plugin's poll goroutine.
+func (r *Registry) Monitor(ctx context.Context, interval time.Duration, resync func(name string)) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -294,11 +296,11 @@ func (r *Registry) Monitor(ctx context.Context, interval time.Duration, onUnheal
 			return
 		case <-t.C:
 		}
-		r.pollAll(ctx, interval, onUnhealthy)
+		r.pollAll(ctx, interval, resync)
 	}
 }
 
-func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, onUnhealthy func(string)) {
+func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, resync func(string)) {
 	r.mu.RLock()
 	var targets []*Entry
 	for _, name := range r.g.Order {
@@ -320,12 +322,37 @@ func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, onUnhealt
 				return
 			}
 			r.SetHealth(e.Name, err == nil, err)
-			if err != nil && onUnhealthy != nil && r.wasHealthy(e.Name) {
-				onUnhealthy(e.Name)
+			if resync == nil {
+				return
+			}
+			if err != nil && r.wasHealthy(e.Name) || err == nil && r.takeRestarted(e.Name) {
+				resync(e.Name)
 			}
 		}()
 	}
 	wg.Wait()
+}
+
+// MarkRestarted records that name's process was restarted, so that the
+// monitor resyncs it once it answers: a restarted binary may have changed, and
+// one that comes up healthy at once would otherwise never be resynced.
+func (r *Registry) MarkRestarted(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.health[name]; h != nil {
+		h.restarted = true
+	}
+}
+
+func (r *Registry) takeRestarted(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[name]
+	if h == nil || !h.restarted {
+		return false
+	}
+	h.restarted = false
+	return true
 }
 
 func (r *Registry) wasHealthy(name string) bool {

@@ -321,9 +321,22 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 		env[k] = v
 	}
 	sock := filepath.Join(runtimeDir, ref.Name+".sock")
+	starts := 0
 	p := plugin.NewProcess(plugin.ProcessOptions{
 		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.internalURL,
 		Token: token, Env: env, Logger: c.logger,
+		// After a restart the monitor reads the manifest and pushes the config
+		// again, even when the new process comes up healthy at once.
+		OnStart: func() {
+			if starts++; starts > 1 {
+				c.mu.Lock()
+				reg := c.reg
+				c.mu.Unlock()
+				if reg != nil {
+					reg.MarkRestarted(ref.Name)
+				}
+			}
+		},
 	})
 	if err := p.Start(ctx); err != nil {
 		return nil, fmt.Errorf("plugin %s: start: %w", ref.Name, err)
@@ -369,8 +382,9 @@ func (c *Core) retry(ctx context.Context, fn func() error) error {
 	}
 }
 
-// repush sends the config again to a plugin that went unhealthy, which is how
-// a restarted plugin gets configured. The plugin may have been upgraded, so
+// repush sends the config again to a plugin that went unhealthy, or that was
+// restarted, which is how a restarted plugin gets configured. The plugin may
+// have been upgraded, so
 // its manifest is read again and the config from kigumi.yml resolved against
 // the new schema: defaults the old manifest had, or keys it allowed, must not
 // be pushed to a binary that no longer accepts them.

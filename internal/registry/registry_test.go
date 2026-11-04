@@ -435,3 +435,30 @@ func TestMonitorHealthyBeforeStartCountsAndNilCallback(t *testing.T) {
 	cancel2()
 	<-done2
 }
+
+// A restarted plugin that comes up healthy at once is resynced once, on its
+// first passing poll.
+func TestMonitorResyncsRestarted(t *testing.T) {
+	srv, _ := healthPlugin(t, true)
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srv.URL))
+	r.SetHealth("a", true, nil)
+	r.MarkRestarted("nope") // unknown names are ignored
+
+	var calls callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, calls.add) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	time.Sleep(80 * time.Millisecond) // negative check: healthy and not restarted
+	if n := calls.count("a"); n != 0 {
+		t.Fatalf("resync(a) = %d before a restart", n)
+	}
+	r.MarkRestarted("a")
+	waitFor(t, "resync(a)", func() bool { return calls.count("a") > 0 })
+	time.Sleep(80 * time.Millisecond)
+	if n := calls.count("a"); n != 1 {
+		t.Fatalf("resync(a) = %d, want once", n)
+	}
+}
