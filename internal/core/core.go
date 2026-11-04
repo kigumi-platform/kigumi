@@ -396,7 +396,7 @@ func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) 
 }
 
 // reresolve resolves e's config against m, a restarted plugin's manifest, and
-// records the result. Only the config schema, version, description and ui are
+// records the result. Only the config schema, version, description, ui and api are
 // taken from m: what the plugin provides, requires, mounts, needs from the
 // host or declares for authentication routing was fixed at start, so a change
 // there is logged and waits for a core restart.
@@ -410,7 +410,7 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	}
 	old := e.Manifest
 	next := *old
-	next.Version, next.Description, next.UI, next.ConfigSchema = m.Version, m.Description, m.UI, m.ConfigSchema
+	next.Version, next.Description, next.UI, next.API, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.ConfigSchema
 	next.Auth = withLabel(old.Auth, m.Auth)
 	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
 		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(next.Auth, m.Auth) {
