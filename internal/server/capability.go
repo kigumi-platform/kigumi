@@ -191,11 +191,15 @@ const providersPrefix = "/_kigumi/providers"
 type providerItem struct {
 	Name   string          `json:"name"`
 	Status registry.Status `json:"status"`
+	Mount  string          `json:"mount,omitempty"`
 }
 
 // handleProviders serves GET /_kigumi/providers/<capability>: a plugin
 // listing the providers of a capability it declares, in configuration file
-// order, so it can address each one as <capability>@<plugin>.
+// order, so it can address each one as <capability>@<plugin>. With a
+// forwarded user identity it lists only the providers that user may access
+// (plugin.access), so a plugin can show what comes from the others only to
+// users allowed to use them.
 func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
@@ -215,13 +219,32 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityNotRequired(w, caller, capability)
 		return
 	}
-	items := []providerItem{}
-	for _, name := range s.reg.Providers(capability) {
-		st := s.reg.Status(name)
-		if st == "" { // named by the graph, not registered yet
-			st = registry.StatusStarting
+	names := s.reg.Providers(capability)
+	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
+		id, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid_identity", "invalid identity")
+			return
 		}
-		items = append(items, providerItem{name, st})
+		if s.perms != nil && len(names) > 0 {
+			allowed, err := s.perms.Allowed(r.Context(), id, names)
+			if err != nil {
+				s.permissionFailed(w, err)
+				return
+			}
+			names = slices.DeleteFunc(names, func(n string) bool { return !allowed[n] })
+		}
+	}
+	items := []providerItem{}
+	for _, name := range names {
+		it := providerItem{Name: name, Status: s.reg.Status(name)}
+		if it.Status == "" { // named by the graph, not registered yet
+			it.Status = registry.StatusStarting
+		}
+		if e, ok := s.reg.Get(name); ok {
+			it.Mount = e.Mount
+		}
+		items = append(items, it)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})

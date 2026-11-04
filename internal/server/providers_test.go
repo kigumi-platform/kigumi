@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -237,6 +238,96 @@ func TestCapabilityAddressedBrowser(t *testing.T) {
 		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1@catalog/items", nil))
 		if e.Path != "/_kigumi/cap/catalog.v1/items" {
 			t.Errorf("path %q", e.Path)
+		}
+	})
+}
+
+func TestProvidersMountAndAccess(t *testing.T) {
+	const capability = "catalog-entity-ui.v1"
+	nodes := []graph.Node{
+		{Name: "perm", Provides: []string{"permission.v1"}},
+		{Name: "tabs1", Provides: []string{capability}, Mount: "/tabs1"},
+		{Name: "tabs2", Provides: []string{capability}, Mount: "/tabs2"},
+		{Name: "catalog", Optional: []string{capability}, Mount: "/catalog"},
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	fake := &fakePerm{deny: map[string]bool{"plugin:tabs2": true}}
+	for _, n := range nodes {
+		var h http.Handler = fake
+		if n.Name != "perm" {
+			h = http.NotFoundHandler()
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		c, err := plugin.NewURLClient(n.Name, srv.URL, "tok-"+n.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name, Optional: n.Optional})
+		reg.SetHealth(n.Name, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type item struct{ Name, Status, Mount string }
+	list := func(t *testing.T, h http.Handler, hdr map[string]string) []item {
+		t.Helper()
+		rec := do(h, "GET", "/_kigumi/providers/"+capability, hdr)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		var b struct{ Items []item }
+		if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b.Items
+	}
+	all := []item{{"tabs1", "ready", "/tabs1"}, {"tabs2", "ready", "/tabs2"}}
+	withPerms := New(Options{Registry: reg, Signer: signer, Permissions: NewPermissionChecker(reg, signer)})
+	userTok, err := signer.Sign(identity.Identity{Subject: "user:default/alice"}, "catalog", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := bearer("catalog")
+	user["X-Kigumi-Identity"] = userTok
+
+	t.Run("system call lists every provider with its mount", func(t *testing.T) {
+		if got := list(t, withPerms, bearer("catalog")); !reflect.DeepEqual(got, all) {
+			t.Fatalf("items %v", got)
+		}
+	})
+	t.Run("a user sees only the plugins they may access", func(t *testing.T) {
+		if got := list(t, withPerms, user); !reflect.DeepEqual(got, all[:1]) {
+			t.Fatalf("items %v", got)
+		}
+	})
+	t.Run("without plugin access checks a user sees every provider", func(t *testing.T) {
+		h := New(Options{Registry: reg, Signer: signer})
+		if got := list(t, h, user); !reflect.DeepEqual(got, all) {
+			t.Fatalf("items %v", got)
+		}
+	})
+	t.Run("identity issued for another plugin", func(t *testing.T) {
+		tok, _ := signer.Sign(identity.Identity{Subject: "user:default/alice"}, "tabs1", time.Now())
+		hdr := bearer("catalog")
+		hdr["X-Kigumi-Identity"] = tok
+		rec := do(withPerms, "GET", "/_kigumi/providers/"+capability, hdr)
+		if rec.Code != 401 || errCode(t, rec) != "invalid_identity" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("permission provider failing", func(t *testing.T) {
+		fake.status = 500
+		defer func() { fake.status = 0 }()
+		h := New(Options{Registry: reg, Signer: signer, Permissions: NewPermissionChecker(reg, signer)})
+		rec := do(h, "GET", "/_kigumi/providers/"+capability, user)
+		if rec.Code != 503 || errCode(t, rec) != "permission_unavailable" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	})
 }
