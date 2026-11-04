@@ -3,7 +3,7 @@ info:
   title: kigumi catalog-entity-ui.v1
   version: 1.0.0
   description: >
-    Tabs that plugins add to catalog entity pages. Many providers: every
+    Tabs and cards that plugins add to catalog entity pages. Many providers: every
     plugin that adds tabs provides it, and the catalog provider (the caller)
     lists them with `GET /_kigumi/providers/catalog-entity-ui.v1` and asks
     each one at `/_kigumi/cap/catalog-entity-ui.v1@<plugin>/extensions`; the
@@ -11,15 +11,25 @@ info:
     here. Browsers cannot call it.
 
 
-    A tab is a page of the catalog: the catalog draws the entity header and
-    tabs, loads the extension's script module from `<mount><module>` and puts
-    its custom element in the page body, on the entities its `match` selects
-    and for users who may read the entity and use the plugin (plugin.access).
+    On the entities its `match` selects, and for users who may read the
+    entity and use the plugin (plugin.access), the catalog shows each
+    extension natively in its own pages: a `tab` gets its own tab, a page with
+    the entity header and the element as its body; a `card` is a titled box on
+    the Overview tab, beside the cards of other plugins. The catalog imports
+    the extension's script module from `<mount><module>` and puts its custom
+    element in the page.
     The element gets the attributes `entity-ref` (`kind:namespace/name`),
     `base-path` (the plugin's mount) and `api-base` (`/api<mount>`); it reads
     the entity from catalog.v1 in the browser
     (`/api/_cap/catalog.v1/entities/<kind>/<namespace>/<name>`) and calls its
-    own API with the user's session. It is styled by kit.css like any page.
+    own API with the user's session.
+
+
+    Several plugins share a page, so a module must be self-contained (its
+    dependencies bundled, no page globals it does not own), keep its styles
+    in the element's shadow root (kit.css custom properties such as `--k-fg`
+    reach it) and fail inside its element. The catalog imports each module on
+    its own and shows a failure to load in that extension's place only.
 
 
     Entity pages send a Content-Security-Policy that allows scripts from the
@@ -74,19 +84,23 @@ components:
   schemas:
     Extension:
       type: object
-      required: [id, title, module, element, match]
+      required: [id, title, placement, module, element, match]
       properties:
         id:
           type: string
           pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-          description: Unique within the plugin; part of the tab's URL.
+          description: Unique within the plugin; part of a tab's URL.
           examples: [definition]
         title:
           type: string
           minLength: 1
           maxLength: 40
-          description: The tab label.
+          description: The tab label or card title.
           examples: [Definition]
+        placement:
+          type: string
+          enum: [tab, card]
+          description: Its own tab, or a card on the Overview tab.
         module:
           type: string
           description: >
