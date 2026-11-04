@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
@@ -15,6 +16,7 @@ const openapiPrefix = "/_kigumi/openapi/"
 
 type apiDoc struct {
 	Name    string `json:"name"`
+	Plugin  string `json:"plugin,omitempty"` // the plugin that serves it
 	Title   string `json:"title"`
 	Group   string `json:"group"`
 	Version string `json:"version,omitempty"`
@@ -41,12 +43,18 @@ func (s *server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, openapiPrefix)
 	var data []byte
 	if c, ok := strings.CutSuffix(name, ".browser.yml"); ok {
-		d, ok := browserDocs()[c]
-		if !ok {
+		src, ok := browserCapabilities()[c]
+		p, provided := s.reg.Provider(c)
+		if !ok || !provided {
 			notFound(w)
 			return
 		}
-		data = d.body
+		var err error
+		if data, err = deriveBrowserDoc(c, pluginTitle(p), src); err != nil {
+			s.log.Error("derive browser API document", "capability", c, "error", err)
+			writeError(w, http.StatusInternalServerError, "internal", "cannot build the document")
+			return
+		}
 	} else {
 		file, ok := openapiFile(name)
 		if !ok {
@@ -92,23 +100,24 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 	var names []string
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
-		if !ok || e.Manifest == nil || e.Manifest.API == nil || e.Manifest.API.OpenAPI == "" {
+		if !ok || e.Manifest == nil {
 			continue
 		}
-		title := e.Name
-		if e.Manifest.UI != nil && e.Manifest.UI.Nav != nil {
-			title = e.Manifest.UI.Nav.Label
+		n := len(docs)
+		docs = append(docs, s.browserAPIs(e)...)
+		if a := e.Manifest.API; a != nil && a.OpenAPI != "" {
+			base := "/api" + strings.TrimRight(e.Mount, "/")
+			docs = append(docs, apiDoc{
+				Name:    e.Name,
+				Plugin:  e.Name,
+				Title:   pluginTitle(e),
+				Group:   "plugin",
+				Version: e.Manifest.Version,
+				Spec:    base + a.OpenAPI,
+				Base:    base,
+			})
 		}
-		base := "/api" + strings.TrimRight(e.Mount, "/")
-		docs = append(docs, apiDoc{
-			Name:    e.Name,
-			Title:   title,
-			Group:   "plugin",
-			Version: e.Manifest.Version,
-			Spec:    base + e.Manifest.API.OpenAPI,
-			Base:    base,
-		})
-		if !s.isAuthProvider(e.Name) {
+		if len(docs) > n && !s.isAuthProvider(e.Name) {
 			names = append(names, e.Name)
 		}
 	}
@@ -122,16 +131,11 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 			s.permissionFailed(w, err)
 			return
 		}
-		kept := docs[:0]
-		for _, d := range docs {
-			if allowed[d.Name] || s.isAuthProvider(d.Name) {
-				kept = append(kept, d)
-			}
-		}
-		docs = kept
+		docs = slices.DeleteFunc(docs, func(d apiDoc) bool {
+			return !allowed[d.Plugin] && !s.isAuthProvider(d.Plugin)
+		})
 	}
 	items := []apiDoc{{Name: "kigumi", Title: "kigumi core", Group: "core", Spec: openapiPrefix + "core.yml"}}
-	items = append(items, s.browserAPIs()...)
 	items = append(items, docs...)
 	for _, c := range capabilityDocs() {
 		items = append(items, apiDoc{Name: c, Title: c, Group: "capability", Spec: openapiPrefix + c + ".yml"})
@@ -140,19 +144,35 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-// browserAPIs lists the browser versions of the capability contracts that
-// mark one, for the capabilities a plugin provides.
-func (s *server) browserAPIs() []apiDoc {
+// browserAPIs lists the APIs browsers reach through the capabilities e
+// provides at /api/_cap/<capability>, for the capabilities whose contract is
+// marked for browsers. They are e's API to its users, so they carry its title.
+func (s *server) browserAPIs(e *registry.Entry) []apiDoc {
 	var out []apiDoc
-	for _, c := range capabilityDocs() {
-		d, ok := browserDocs()[c]
-		if !ok || slices.Contains(browserReserved, c) || graph.ManyProviders(c) {
+	for _, c := range e.Manifest.Provides {
+		if _, ok := browserCapabilities()[c]; !ok || slices.Contains(browserReserved, c) || graph.ManyProviders(c) {
 			continue
 		}
-		if _, ok := s.reg.Provider(c); !ok {
+		if p, ok := s.reg.Provider(c); !ok || p.Name != e.Name {
 			continue
 		}
-		out = append(out, apiDoc{Name: c, Title: d.title, Group: "browser", Spec: openapiPrefix + c + ".browser.yml", Base: browserCapPrefix + "/" + c})
+		out = append(out, apiDoc{
+			Name:    c,
+			Plugin:  e.Name,
+			Title:   pluginTitle(e),
+			Group:   "plugin",
+			Version: e.Manifest.Version,
+			Spec:    openapiPrefix + c + ".browser.yml",
+			Base:    browserCapPrefix + "/" + c,
+		})
 	}
 	return out
+}
+
+// pluginTitle names a plugin for people: its nav label, else its name.
+func pluginTitle(e *registry.Entry) string {
+	if e.Manifest != nil && e.Manifest.UI != nil && e.Manifest.UI.Nav != nil && e.Manifest.UI.Nav.Label != "" {
+		return e.Manifest.UI.Nav.Label
+	}
+	return e.Name
 }

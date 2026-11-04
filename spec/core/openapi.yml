@@ -91,10 +91,11 @@ paths:
       operationId: listAPIs
       summary: API documents
       description: >
-        The OpenAPI documents the caller may read: core's own, the browser
-        versions of installed capabilities that browsers may call (paths under
-        `/api/_cap/<capability>`), those of the plugins the caller may use that
-        declare api.openapi, and the contracts of the shared capabilities. With permissions.pluginAccess the caller
+        The OpenAPI documents the caller may read: core's own; for each plugin
+        the caller may use, the browser API of each capability it provides that
+        browsers may call (paths under `/api/_cap/<capability>`) and its own
+        API (manifest api.openapi); and the contracts of the shared
+        capabilities. With permissions.pluginAccess the caller
         must be logged in.
       responses:
         "200":
@@ -233,13 +234,14 @@ components:
       type: object
       required: [name, title, group, spec]
       properties:
-        name: { type: string, description: Plugin or capability name; kigumi for core. }
+        name: { type: string, description: "Plugin or capability name; kigumi for core. A plugin's browser API through a capability is named after the capability." }
+        plugin: { type: string, description: The plugin that serves it. }
         title: { type: string }
         group:
           type: string
-          enum: [core, browser, plugin, capability]
+          enum: [core, plugin, capability]
         version: { type: string, description: The plugin's version. }
         spec: { type: string, description: URL of the OpenAPI document, on this host. }
         base:
           type: string
-          description: "For plugins and browser capabilities, the prefix the document's paths are relative to (`/api<mount>`, `/api/_cap/<capability>`)."
+          description: "For plugins, the prefix the document's paths are relative to (`/api<mount>`, or `/api/_cap/<capability>` for an API through a capability)."

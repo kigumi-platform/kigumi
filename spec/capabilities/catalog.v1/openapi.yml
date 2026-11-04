@@ -11,8 +11,7 @@ info:
     to resolve sign-ins when auth.users is catalog.
 # Browsers may call this capability at /api/_cap/catalog.v1 with their
 # session; core derives that document from this one (see /_kigumi/apis).
-x-kigumi-browser:
-  title: Catalog API
+x-kigumi-browser: true
 paths:
   /_kigumi/cap/catalog.v1/entities:
     get:

@@ -69,7 +69,7 @@ func setup(t *testing.T, auth Authenticator, specs ...spec) (http.Handler, env) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := &manifest.Manifest{Version: "1.0.0"}
+		m := &manifest.Manifest{Version: "1.0.0", Provides: s.provides}
 		if s.nav != nil {
 			m.UI = &manifest.UI{Entry: s.entry, Nav: s.nav}
 		}

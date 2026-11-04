@@ -11,52 +11,44 @@ import (
 	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
-// browserDoc is the browser version of a capability contract: the same
-// operations at /api/_cap/<capability>, authenticated by the user's session
-// (which the browser sends by itself, so the document names no scheme)
-// instead of a plugin token.
-type browserDoc struct {
-	title string
-	body  []byte
-}
-
-var browserDocs = sync.OnceValue(func() map[string]browserDoc {
-	out := map[string]browserDoc{}
+// browserCapabilities maps each capability whose contract is marked
+// x-kigumi-browser: true to that contract. Browsers call such a capability at
+// /api/_cap/<capability>, and core serves a browser version of its contract
+// (deriveBrowserDoc).
+var browserCapabilities = sync.OnceValue(func() map[string][]byte {
+	out := map[string][]byte{}
 	for _, c := range capabilityDocs() {
 		src, err := fs.ReadFile(apispec.FS, "capabilities/"+c+"/openapi.yml")
 		if err != nil {
 			continue
 		}
-		if d, ok, err := deriveBrowserDoc(c, src); err != nil {
+		var doc struct {
+			Browser bool `yaml:"x-kigumi-browser"`
+		}
+		if err := yaml.Unmarshal(src, &doc); err != nil {
 			panic(fmt.Sprintf("spec %s: %v", c, err)) // embedded at build time; tests catch it
-		} else if ok {
-			out[c] = d
+		}
+		if doc.Browser {
+			out[c] = src
 		}
 	}
 	return out
 })
 
-// deriveBrowserDoc rewrites a contract marked with x-kigumi-browser: paths
-// lose their /_kigumi/cap/<capability> prefix and get it back as the server
-// /api/_cap/<capability>, and operations and components lose the plugin-token
-// security.
-func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
+// deriveBrowserDoc rewrites a capability contract for browsers, titled title:
+// the same operations at /api/_cap/<capability>, authenticated by the user's
+// session (which the browser sends by itself, so the document names no
+// scheme) instead of a plugin token. Paths lose their /_kigumi/cap/<capability>
+// prefix and get it back as the server.
+func deriveBrowserDoc(capability, title string, src []byte) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
-		return browserDoc{}, false, err
+		return nil, err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return browserDoc{}, false, fmt.Errorf("not a mapping")
+		return nil, fmt.Errorf("not a mapping")
 	}
 	root := doc.Content[0]
-	mark := mapGet(root, "x-kigumi-browser")
-	if mark == nil {
-		return browserDoc{}, false, nil
-	}
-	title := capability
-	if t := mapGet(mark, "title"); t != nil && t.Value != "" {
-		title = t.Value
-	}
 	mapDel(root, "x-kigumi-browser")
 	if info := mapGet(root, "info"); info != nil {
 		mapSet(info, "title", scalar(title))
@@ -65,13 +57,13 @@ func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
 	prefix := "/_kigumi/cap/" + capability
 	paths := mapGet(root, "paths")
 	if paths == nil || paths.Kind != yaml.MappingNode {
-		return browserDoc{}, false, fmt.Errorf("no paths")
+		return nil, fmt.Errorf("no paths")
 	}
 	for i := 0; i+1 < len(paths.Content); i += 2 {
 		k, item := paths.Content[i], paths.Content[i+1]
 		rest, ok := strings.CutPrefix(k.Value, prefix)
 		if !ok || rest != "" && !strings.HasPrefix(rest, "/") {
-			return browserDoc{}, false, fmt.Errorf("path %s is not under %s", k.Value, prefix)
+			return nil, fmt.Errorf("path %s is not under %s", k.Value, prefix)
 		}
 		if rest == "" {
 			rest = "/"
@@ -86,7 +78,7 @@ func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
 
 	var servers yaml.Node
 	if err := yaml.Unmarshal([]byte(fmt.Sprintf("- url: /api/_cap/%s\n", capability)), &servers); err != nil {
-		return browserDoc{}, false, err
+		return nil, err
 	}
 	mapSet(root, "servers", servers.Content[0])
 	mapDel(root, "security")
@@ -101,11 +93,7 @@ func deriveBrowserDoc(capability string, src []byte) (browserDoc, bool, error) {
 		mapSet(info, "description", &yaml.Node{Kind: yaml.ScalarNode, Value: desc})
 	}
 
-	body, err := yaml.Marshal(&doc)
-	if err != nil {
-		return browserDoc{}, false, err
-	}
-	return browserDoc{title, body}, true, nil
+	return yaml.Marshal(&doc)
 }
 
 func scalar(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Value: v} }
