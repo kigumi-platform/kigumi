@@ -34,7 +34,7 @@ Status: early development, core only. APIs will change.
 | Backstage | Plugin-based portal (Node/React) | Heavy monolith. The catalog is core, frontend and backend are built and versioned together, and upgrades are painful. |
 | OpenChoreo | Kubernetes-native, opinionated platform (Go) | Fixed opinions and runtime-first, with a thin portal side. |
 
-Other tools in the area (Port, Cortex, OpsLevel, Kratix, Crossplane, CNOE, Score) are hosted SaaS, Kubernetes-only, infrastructure frameworks, recipes or specs. None is a tiny kernel where even the catalog is a swappable plugin. That is the niche: small, fast and composable. The trade-off is that a kernel is only useful once plugins exist, so the first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) matter as much as core. See [SPEC.md](SPEC.md) section 0 for the full comparison and the risks.
+Hosted portals (Port, Cortex, OpsLevel) are closed and not meant to be extended at the core. None of these is a tiny kernel where even the catalog is a swappable plugin. That is the niche: small, fast and composable. The trade-off is that a kernel is only useful once plugins exist, so the first-party plugins in [kigumi-plugins](https://github.com/kigumi/kigumi-plugins) matter as much as core. See [SPEC.md](SPEC.md) section 0 for the full comparison and the risks.
 
 ## Architecture
 
@@ -91,7 +91,7 @@ sequenceDiagram
     K-->>A: response
 ```
 
-A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`catalog-source.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
+A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
 
 ## Quick start
 
@@ -169,7 +169,7 @@ $ curl -s http://127.0.0.1:8080/hello/world | grep -o '"X-Forwarded-Prefix":\[[^
 
 The full response from `/hello/world` also shows the headers core added: `Authorization` (the plugin's token), `X-Kigumi-Identity` (a signed JWT for `user:default/guest`, from the guest provider) and `X-Request-Id`. With no `mount:` in the config, a plugin mounts at `/<name>`. Core also created `data/hello/` next to `kigumi.yml` and passed it to the plugin as `KIGUMI_DATA_DIR`.
 
-For a real setup, use the first-party plugins from [kigumi-plugins](https://github.com/kigumi/kigumi-plugins): `auth-basic` (username and password login, provides `auth.v1`; `auth-oidc` and `auth-guest` can sit next to it) and `catalog-fs` (a software catalog read from YAML files, provides `catalog.v1`). [`examples/kigumi.yml`](examples/kigumi.yml) wires them together with `auth.users: catalog`. Build the plugins, adjust the `run:` paths and run `kigumi validate -c examples/kigumi.yml`.
+For a real setup, use the first-party plugins from [kigumi-plugins](https://github.com/kigumi/kigumi-plugins): `auth-basic` (username and password login; `auth-oidc` and `auth-guest` can sit next to it), `catalog` (the software catalog, provides `catalog.v1`) and `catalog-source-fs` (feeds it from YAML files). [`examples/kigumi.yml`](examples/kigumi.yml) wires them together with `auth.users: catalog`. Build the plugins, adjust the `run:` paths and run `kigumi validate -c examples/kigumi.yml`.
 
 ## Configuration
 
@@ -191,15 +191,15 @@ permissions:
   pluginAccess: false            # default false. true: ask the permission.v1 provider whether the user may access each plugin
 
 plugins:                         # at least one
-  - name: catalog-fs             # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
-    run: ./plugins/catalog-fs    # managed: path to the executable. Exactly one of run / url
+  - name: catalog                # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
+    run: ./plugins/catalog       # managed: path to the executable. Exactly one of run / url
     # url: http://catalog:8080   # external: http(s) URL
     # token: ${CATALOG_TOKEN}    # external only, required with url: bearer token core sends to the plugin
     mount: /catalog              # optional, default from the manifest, else "/<name>"
-    requires: [catalog.v1]       # optional, added to the manifest's requires
+    requires: [permission.v1]    # optional, added to the manifest's requires
     sharedFs: false              # external only: allow a plugin whose manifest says runtime.localFs
     config:                      # optional, validated against the plugin's configSchema
-      root: ./services
+      refresh: 30s
 ```
 
 | Key | Default | Notes |
@@ -208,7 +208,6 @@ plugins:                         # at least one
 | `server.listen` | `:8080` | Must be `host:port`. |
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
-| `auth.guest` | removed | A config that sets it is refused: guest access is the `auth-guest` plugin now. Core refuses to start when no plugin provides `auth.v1`. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `permissions.pluginAccess` | `false` | `true` makes core check `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav; boot (and `kigumi validate`) fails if nothing provides `permission.v1`. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
@@ -310,7 +309,7 @@ Request rules:
   | `X-Kigumi-Caller` | On capability calls only: the calling plugin's name. Core's own calls (catalog user lookups) use `kigumi`. |
 
 - To call a capability, send the request to `{KIGUMI_CORE}/_kigumi/cap/<capability>/...` with your own bearer token, optionally forwarding the `X-Kigumi-Identity` you received (core rejects one issued for another plugin with `401 invalid_identity`). The capability must be in your `requires` or `optional`; for an optional one, expect `404 capability_not_found` when nothing provides it and `503 provider_unavailable` when the provider is not ready (including while it boots, so `404` always means not installed). `auth.v1` is reserved for core and cannot be called by plugins or browsers, and `permission.v1` is reserved for plugins and core, so browsers cannot call it (`403 capability_reserved`); a plugin UI that wants to hide controls asks its own backend, which calls `permission.v1`. A capability call without a forwarded identity is a system call made by the calling plugin on its own behalf: providers see only `X-Kigumi-Caller` and must treat it as that plugin, never as a user.
-- A many-provider capability (`auth.v1`, `catalog-source.v1`) may have any number of providers; requiring it needs at least one, and you are configured after all of them. List them with `GET {KIGUMI_CORE}/_kigumi/providers/<capability>` (your bearer token; the capability must be in your `requires` or `optional`), which answers `{"items":[{"name":"catalog-fs","status":"ready"}]}` in `kigumi.yml` order (`{"items":[]}` when there are none), then call each one at `{KIGUMI_CORE}/_kigumi/cap/<capability>@<plugin>/...`. The provider receives the path without `@<plugin>`. Without `@<plugin>` the call is `400 provider_required`; a plugin that does not provide the capability is `404 capability_not_found`. `@<plugin>` naming the provider of a single-provider capability also works. Browsers cannot call many-provider capabilities (`403 capability_reserved`).
+- A many-provider capability (`auth.v1`, `catalog-source.v1`) may have any number of providers; requiring it needs at least one, and you are configured after all of them. List them with `GET {KIGUMI_CORE}/_kigumi/providers/<capability>` (your bearer token; the capability must be in your `requires` or `optional`), which answers `{"items":[{"name":"catalog-source-fs","status":"ready"}]}` in `kigumi.yml` order (`{"items":[]}` when there are none), then call each one at `{KIGUMI_CORE}/_kigumi/cap/<capability>@<plugin>/...`. The provider receives the path without `@<plugin>`. Without `@<plugin>` the call is `400 provider_required`; a plugin that does not provide the capability is `404 capability_not_found`. `@<plugin>` naming the provider of a single-provider capability also works. Browsers cannot call many-provider capabilities (`403 capability_reserved`).
 - To provide `auth.v1`, add the `auth` manifest section and implement `POST /_kigumi/cap/auth.v1/authenticate`. Core sends `{"method","path","host","headers":{"Cookie":[...],"Authorization":[...]}}`, with only the cookies your manifest declares, and expects `200 {"identity":{"sub":"alice","groups":["dev"]}}`, `200 {"identity":null}` when you do not recognise the caller, or `200 {"guest":true}` to let the caller in as the guest identity. Anything else (including `guest` together with an identity), or no answer within 2 seconds, becomes `503 auth_unavailable` (fail closed). A plain `alice` is normalized to `user:default/alice`.
 - Contracts for the shared capabilities are OpenAPI files: [`spec/capabilities/auth.v1/openapi.yml`](spec/capabilities/auth.v1/openapi.yml), [`spec/capabilities/catalog.v1/openapi.yml`](spec/capabilities/catalog.v1/openapi.yml), [`spec/capabilities/catalog-source.v1/openapi.yml`](spec/capabilities/catalog-source.v1/openapi.yml), [`spec/capabilities/permission.v1/openapi.yml`](spec/capabilities/permission.v1/openapi.yml) and [`spec/capabilities/ui.v1/openapi.yml`](spec/capabilities/ui.v1/openapi.yml).
 
@@ -352,7 +351,7 @@ internal/entityref/     entity ref parsing (user:default/alice)
 internal/server/        HTTP routing, reverse proxy, capability proxy, auth, metrics
 internal/core/          boot sequence tying the above together
 internal/testplugin/    echo plugin used as a test fixture
-spec/capabilities/      OpenAPI contracts: auth.v1, catalog.v1, permission.v1
+spec/capabilities/      OpenAPI contracts for the shared capabilities
 e2e/                    end-to-end test with the real binary
 examples/               example kigumi.yml
 SPEC.md                 design specification, including open questions
@@ -360,9 +359,9 @@ SPEC.md                 design specification, including open questions
 
 ## Roadmap
 
-- Catalog plugin ([`catalog-fs`](https://github.com/kigumi/kigumi-plugins) is in development) and a first set of first-party plugins.
-- Shell UI: navigation and layout built from plugin manifests. Today `/` is a plain list of nav links when no `ui.v1` shell is installed; with one, `/` redirects to the shell.
-- Further `auth.v1` plugins (Microsoft Entra, GitHub), and sign-in matching by email or annotation.
+- Entity UI extensions: plugins add tabs and cards to the catalog pages of matching entities.
+- Workflows and actions (scaffolding is one use of them).
+- TechDocs and API docs plugins.
 - SDKs for plugin authors in Go, Python and TypeScript.
 - Web-component UI integration in addition to page-per-plugin.
 

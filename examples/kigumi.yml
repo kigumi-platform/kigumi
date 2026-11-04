@@ -1,20 +1,14 @@
-# Example kigumi.yml: login with auth-basic, users and groups from a
-# catalog served by catalog-fs. The plugins come from
+# Example kigumi.yml: login with auth-basic, users and groups from the
+# catalog, fed from YAML files by catalog-source-fs. The plugins come from
 # https://github.com/kigumi/kigumi-plugins; build them first and adjust the
 # `run` paths. Check this file with: kigumi validate -c examples/kigumi.yml
 apiVersion: kigumi/v1
 
 server:
-  listen: :8080                         # default ":8080"
   baseUrl: https://idp.example.com      # public URL, KIGUMI_BASE_URL for managed plugins. Default "http://localhost:<listen port>"
-  dataDir: data                         # default "data"; relative to this file. Each managed plugin gets <dataDir>/<name>/
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
-
-permissions:
-  pluginAccess: false                   # default false. true: ask the permission.v1 provider whether the user may access each plugin
-                                        # (needs a plugin that provides permission.v1; boot fails without one)
 
 plugins:
   # Auth plugins (provide auth.v1): at least one is required. Several may be
@@ -24,7 +18,6 @@ plugins:
   - name: auth-basic
     run: ./kigumi-plugins/auth-basic/bin/auth-basic
     config:                             # validated against the plugin's configSchema
-      sessionTTL: 12h
       secureCookie: true
 
   # Single sign-on next to the password login:
@@ -33,19 +26,21 @@ plugins:
   #   config: {}                        # issuer, client and secret: see the plugin's configSchema
 
   # Guest access: everyone no other auth plugin recognises is the guest
-  # identity (user:default/guest, guest: true). Replaces auth.guest: true.
+  # identity (user:default/guest, guest: true).
   # - name: auth-guest
   #   run: ./kigumi-plugins/auth-guest/bin/auth-guest
 
-  - name: catalog-fs
-    run: ./kigumi-plugins/catalog-fs/bin/catalog-fs
-    mount: /catalog                     # optional; default comes from the plugin's manifest (or "/<name>")
+  - name: catalog
+    run: ./kigumi-plugins/catalog/bin/catalog
+  - name: catalog-source-fs
+    run: ./kigumi-plugins/catalog-source-fs/bin/catalog-source-fs
     config:
       root: /srv/catalog
 
   # Permissions: provides permission.v1. With a catalog policy source, require
-  # catalog.v1 so catalog-fs is configured first; without it boot fails at the
-  # startup timeout. Then set permissions.pluginAccess above if wanted.
+  # catalog.v1 so the catalog is configured first; without it boot fails at the
+  # startup timeout. To check access to each plugin, add
+  # `permissions: {pluginAccess: true}` at the top level.
   # - name: permission-rbac
   #   run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
   #   requires: [catalog.v1]
@@ -59,4 +54,3 @@ plugins:
   #   url: http://scaffolder:8080
   #   token: ${SCAFFOLDER_TOKEN}        # ${VAR} expands from core's environment
   #   requires: [catalog.v1]            # added to the manifest's requires
-  #   sharedFs: false                   # true: the plugin shares core's filesystem (needed for plugins that declare runtime.localFs)
