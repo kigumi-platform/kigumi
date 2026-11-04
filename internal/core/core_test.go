@@ -58,6 +58,7 @@ type fakePlugin struct {
 	healthy  atomic.Bool
 	pushes   atomic.Int32
 	config   atomic.Pointer[string] // body of the last config push
+	onConfig func(f *fakePlugin)    // when set, called on each config push
 	capCalls atomic.Int32           // requests received under /_kigumi/cap/
 	check    func() bool            // when set, health is 200 only if it returns true
 }
@@ -89,6 +90,9 @@ func newFake(t *testing.T, manifest string, log *configLog) *fakePlugin {
 			body, _ := io.ReadAll(r.Body)
 			b := string(body)
 			f.config.Store(&b)
+			if f.onConfig != nil {
+				f.onConfig(f)
+			}
 			f.pushes.Add(1)
 			if log != nil {
 				log.add(name)
@@ -204,6 +208,26 @@ func TestAuthProviderSatisfiesGuard(t *testing.T) {
 	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An auth provider may take its sign-in label from config, which it only has
+// after core read its manifest; core takes the label over once the plugin is
+// configured, and nothing else from the auth section.
+func TestAuthLabelFollowsConfig(t *testing.T) {
+	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Default\n  cookies: [a]\n"), nil)
+	f.onConfig = func(f *fakePlugin) {
+		m := manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Sign in with Acme\n  cookies: [b]\n")
+		f.manifest.Store(&m)
+	}
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := c.reg.Get("login")
+	if a := e.Manifest.Auth; a.Label != "Sign in with Acme" || !slices.Equal(a.Cookies, []string{"a"}) {
+		t.Fatalf("auth = %+v, want the new label and the cookies from start", a)
 	}
 }
 

@@ -276,6 +276,13 @@ func (c *Core) boot(ctx context.Context) error {
 			return fmt.Errorf("plugin %s: not healthy: %w", name, err)
 		}
 		reg.SetHealth(name, true, nil)
+		if b.m.Auth != nil {
+			// The manifest was read before the plugin had its config, so a
+			// configured sign-in label is only visible now.
+			if m, err := b.client.Manifest(ctx); err == nil {
+				adoptAuthLabel(reg, name, m)
+			}
+		}
 	}
 
 	// Step 8: monitor.
@@ -404,8 +411,9 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	old := e.Manifest
 	next := *old
 	next.Version, next.Description, next.UI, next.ConfigSchema = m.Version, m.Description, m.UI, m.ConfigSchema
+	next.Auth = withLabel(old.Auth, m.Auth)
 	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
-		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(old.Auth, m.Auth) {
+		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(next.Auth, m.Auth) {
 		c.logger.Warn("plugin manifest changed in ways that need a core restart", "plugin", e.Name)
 	}
 	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, *old) {
@@ -466,4 +474,35 @@ func (c *Core) teardown(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// withLabel returns cur with the sign-in label from m, when both declare an
+// auth section. The label is display text that plugins may take from their
+// config; cookies and anonymous drive request routing and stay as they were
+// at start.
+func withLabel(cur, m *manifest.Auth) *manifest.Auth {
+	if cur == nil || m == nil || cur.Label == m.Label {
+		return cur
+	}
+	a := *cur
+	a.Label = m.Label
+	return &a
+}
+
+// adoptAuthLabel records the sign-in label of m, the manifest a configured
+// auth provider answers, in its registry entry.
+func adoptAuthLabel(reg *registry.Registry, name string, m *manifest.Manifest) {
+	e, ok := reg.Get(name)
+	if !ok || m.Name != name {
+		return
+	}
+	a := withLabel(e.Manifest.Auth, m.Auth)
+	if a == e.Manifest.Auth {
+		return
+	}
+	next := *e.Manifest
+	next.Auth = a
+	updated := *e
+	updated.Manifest = &next
+	reg.Add(&updated)
 }
