@@ -70,17 +70,18 @@ info:
       was opened with, and a way to close it with a result (JSON, at most
       1 MiB) for the opener.
 
-    - `keymap.set(keys, f)`: a keyboard shortcut the page listens for
-      wherever the focus is on it, keeping the browser from acting on it
-      (Ctrl+K), and calls `f` with the key's fields (`key`, `code`,
-      `ctrlKey`, `metaKey`, `altKey`, `shiftKey`, `repeat`). `keys` are
-      modifiers (`ctrl`, `alt`, `shift`, `meta`, or `mod`, which is Cmd on
-      Apple systems and Ctrl elsewhere) and a key joined by `+`: `mod+k`,
-      `ctrl+shift+p`, `/`. One without Ctrl, Cmd or Alt is left alone while
-      the user types in a field, and behind a modal dialog only the
-      dialog's own shortcuts work. One extension holds a shortcut at a
-      time; asking for one another holds fails. Returns the function that
-      lets it go. A sandboxed library that listens for its own shortcut
+    - `keymap.set(keys, f)`: a keyboard shortcut the page listens for,
+      keeping the browser from acting on it (Ctrl+K), and calls `f` with
+      the key's fields (`key`, `code`, `ctrlKey`, `metaKey`, `altKey`,
+      `shiftKey`, `repeat`). `keys` are modifiers (`ctrl`, `alt`, `shift`,
+      `meta`, or `mod`, which is Cmd on Apple systems and Ctrl elsewhere)
+      and a key joined by `+`: `mod+k`, `ctrl+shift+p`, `/`. Where the user
+      is decides which extension a key goes to, never which asked first:
+      the one the focus is in; else, while a modal dialog is open, the
+      dialog's; else the page's tab, whose shortcuts are the page's. A
+      card's shortcuts work only while the focus is in it. One without
+      Ctrl, Cmd or Alt is left alone while the user types in a field.
+      Returns the function that lets it go. A sandboxed library that listens for its own shortcut
       in its document can be given it this way, by dispatching the key to
       that document from `f`.
 
