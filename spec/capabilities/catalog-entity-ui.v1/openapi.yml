@@ -67,11 +67,23 @@ info:
       allow-downloads"`, an opaque origin with no cookies, no storage that
       persists and no access to the page. The context is a bridge to the
       page over a `MessageChannel`, and `fetch` can reach only the plugin's
-      own API. The frame grows to the element's height, so the page scrolls
-      as one: inside the frame, `scrollIntoView`, `scrollTo`, `scrollBy` and
-      going to a `#fragment` scroll the page instead, and a tab's fragment
-      is kept the same as the page's, so links to a place in it work. The
-      module and everything it loads must be under the plugin's
+      own API. Either way the page scrolls as one:
+
+      - A `tab` frame fills the window below the shell's bar and ends the
+        page. The page scrolls until the frame reaches the bar, then the
+        frame scrolls its own document; scrolling up past its top returns to
+        the page. Inside, the frame is an ordinary window the size of the
+        area in view, so sticky and fixed parts, `vh`, scroll events and
+        `#fragment`s work as in a page. Its fragment is kept the same as the
+        page's both ways, so links to a place in it work.
+
+      - A `card` frame grows to the element's height in the page's flow, so
+        a page holds any number of them. Inside, `scrollIntoView`,
+        `scrollTo`, `scrollBy` and going to a `#fragment` scroll the page,
+        and `IntersectionObserver`s on the window follow `viewport`; sticky
+        and fixed parts and `vh` see the whole frame, so use `viewport`.
+
+      The module and everything it loads must be under the plugin's
       manifest `public` paths, which core serves without a user and with
       `Access-Control-Allow-Origin: *`. kit.css is loaded in the frame.
 
