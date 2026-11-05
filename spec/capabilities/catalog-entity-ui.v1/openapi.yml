@@ -88,15 +88,26 @@ info:
     - `remote` (the default): the frame is out of sight and the page draws a
       copy of the element's tree, its light DOM and shadow roots, in the
       extension's place as part of the page: the page's scrolling, focus,
-      theme and dialogs, any number per page. The page keeps the copy to
-      plain HTML and SVG elements and the plugin's own custom elements
-      (`<plugin>-*`): no scripts, frames, `on*` attributes, unsafe URLs, ids
-      or styles outside shadow roots, and it paints inside the extension's
-      box. What the user does to the copy (clicks, keys, input, focus,
-      toggling) is played back on the element's own nodes; a link the
-      element lets through is followed by the page; the element's `focus()`,
-      `scrollIntoView()`, dialog and popover calls act on the copy. Layout
-      read in the frame is the frame's, laid out at the extension's width.
+      theme and dialogs, any number per page. The copy is in a shadow root
+      of its own with the frame document's styles scoped to it: its
+      `<style>` and same-site stylesheet links (no `@import`); `:root`,
+      `html` and `body` rules apply to the copy's top, which takes `<html>`'s
+      and `<body>`'s classes, `data-*`, `dir`, `lang` and custom
+      properties; viewport units and width media queries measure the
+      extension's box. What libraries put on `<body>` beside the element
+      (dialogs, menus, tooltips) is drawn over the part of the extension in
+      view, its window as a frame's is. The page keeps the copy to plain
+      HTML and SVG elements and the plugin's own custom elements
+      (`<plugin>-*`): no scripts, frames, `on*` attributes or unsafe URLs,
+      and it paints inside the extension's box. What the user does to the
+      copy (clicks, keys, input, focus, toggling) is played back on the
+      element's own nodes; a link the element lets through is followed by
+      the page; the element's `focus()`, dialog and popover calls act on
+      the copy. It scrolls the page (`scrollIntoView`, `scrollTo`) only
+      shortly after the user acts on it or goes to a fragment. The frame is
+      laid out at the extension's width and the window's height and is
+      scrolled with the page, so layout, scroll positions and what is in
+      view read in it follow what the user sees.
       Only extensions with `remote: true` run so; the others run in `frame`,
       as isolated.
 
