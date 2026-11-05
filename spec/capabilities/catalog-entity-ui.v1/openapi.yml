@@ -81,7 +81,9 @@ info:
       dialog's; else the page's tab, whose shortcuts are the page's. A
       card's shortcuts work only while the focus is in it. One without
       Ctrl, Cmd or Alt is left alone while the user types in a field.
-      Returns the function that lets it go. A sandboxed library that listens for its own shortcut
+      Escape and Tab are the page's (Escape closes what is on top, Tab
+      moves the focus) and cannot be set. Returns the function that lets
+      it go. A sandboxed library that listens for its own shortcut
       in its document can be given it this way, by dispatching the key to
       that document from `f`.
 
