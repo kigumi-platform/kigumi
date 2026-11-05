@@ -86,9 +86,9 @@ info:
         and fixed parts and `vh` see the whole frame, so use `viewport`.
 
       While a modal dialog is open in a frame (a modal `<dialog>`, or an
-      element with `aria-modal="true"`), the page is dimmed around the frame
-      in the colour of the dialog's backdrop, and a click there is Escape in
-      the frame.
+      element with `aria-modal="true"`), the frame lies over the whole
+      window with its document kept where it was, so the dialog and its
+      backdrop are placed as on a page of the plugin's own.
 
       The module and everything it loads must be under the plugin's
       manifest `public` paths, which core serves without a user and with
