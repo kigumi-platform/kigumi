@@ -87,6 +87,26 @@ info:
       in its document can be given it this way, by dispatching the key to
       that document from `f`.
 
+    - `notify(message, {tone})`: a short notice the page shows in its corner
+      and takes away by itself. `message` is plain text, at most 300
+      characters; `tone` is `info` (the default), `ok`, `warning` or
+      `danger`. At most 5 per 10 seconds per extension; more are dropped.
+
+    - `confirm({title, message, confirm, tone})`: ask the user a yes or no
+      question in a dialog the page draws, the same in every mode. `message`
+      is plain text, 1 to 1000 characters; `title` defaults to the
+      extension's; `confirm` is the confirming button's label, `OK` by
+      default, at most 40 characters; `tone` may be `danger`, which
+      colours that button and starts the focus on Cancel. Returns a promise
+      of `true` when the user confirms, `false` otherwise. It may be asked
+      over an open dialog; one question is asked at a time.
+
+    - `actions.register({id, title, tone}, run)`: add an item to the
+      entity's menu that calls `run` when the user picks it, for as long as
+      the extension is on the page. `id` is unique per extension, `title`
+      at most 40 characters, and `tone` may be `danger`. At most 5 per
+      extension. Returns the function that removes it. Not in a dialog.
+
     - `isolation`: `kit`, `frame` or `native`.
 
 
