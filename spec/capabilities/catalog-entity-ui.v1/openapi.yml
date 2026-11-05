@@ -88,10 +88,12 @@ info:
       own, for extensions that bring a document of their own (an API
       explorer, a dashboard).
 
-      - A `tab` frame fills the window below the shell's bar and scrolls its
-        own document; the page scrolls until the frame reaches the bar. Its
-        fragment is kept the same as the page's both ways, so links to a
-        place in it work.
+      - A `tab` frame fills the rest of the window below the entity's
+        header and tabs and scrolls its own document: it is the page's one
+        scrolling box, as an app embedded in a portal is, so sticky parts,
+        `vh` and fragments work in it as on a page of its own. Its fragment
+        is kept the same as the page's both ways, so links to a place in it
+        work.
 
       - A `card` frame grows to the element's height in the page's flow, so
         a page holds any number of them. Inside, `scrollIntoView`,
