@@ -74,14 +74,21 @@ info:
         frame scrolls its own document; scrolling up past its top returns to
         the page. Inside, the frame is an ordinary window the size of the
         area in view, so sticky and fixed parts, `vh`, scroll events and
-        `#fragment`s work as in a page. Its fragment is kept the same as the
-        page's both ways, so links to a place in it work.
+        `#fragment`s work as in a page. Scrolling over the rest of the page
+        (wheel, scroll keys) scrolls the frame too while it is at the bar,
+        as one document would. Its fragment is kept the same as the page's
+        both ways, so links to a place in it work.
 
       - A `card` frame grows to the element's height in the page's flow, so
         a page holds any number of them. Inside, `scrollIntoView`,
         `scrollTo`, `scrollBy` and going to a `#fragment` scroll the page,
         and `IntersectionObserver`s on the window follow `viewport`; sticky
         and fixed parts and `vh` see the whole frame, so use `viewport`.
+
+      While a modal dialog is open in a frame (a modal `<dialog>`, or an
+      element with `aria-modal="true"`), the page is dimmed around the frame
+      in the colour of the dialog's backdrop, and a click there is Escape in
+      the frame.
 
       The module and everything it loads must be under the plugin's
       manifest `public` paths, which core serves without a user and with
