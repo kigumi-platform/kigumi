@@ -54,6 +54,22 @@ info:
       `--kigumi-viewport-height`. Use them, not `position: sticky` or
       `fixed`, to keep a sidebar in view: they work in every isolation mode.
 
+    - `dialog.open({element, title, size, data})`: show a modal dialog the
+      page draws over the whole window, as its own dialogs are, never cut to
+      the extension's box. It holds `element`, a custom element of the
+      plugin's (`<plugin>-*`) that the extension's module defines, created
+      with a context of its own. `title` defaults to the extension's;
+      `size` is `small`, `medium` (the default), `large` or `full`; `data`
+      is JSON, at most 1 MiB. Returns a promise of the result the dialog
+      closes with, `undefined` when the user dismisses it (its close button
+      or Escape). One dialog is open at a time. In a sandboxed mode the
+      dialog's element runs in a frame of its own that fills the dialog, as
+      isolated as `frame`.
+
+    - In a dialog, `dialog` is `{data, close(result)}` instead: the data it
+      was opened with, and a way to close it with a result (JSON, at most
+      1 MiB) for the opener.
+
     - `isolation`: `remote`, `frame` or `native`.
 
 
@@ -101,7 +117,8 @@ info:
         and `IntersectionObserver`s on the window follow `viewport`; sticky
         and fixed parts and `vh` see the whole frame, so use `viewport`.
 
-      Dialogs open inside the frame.
+      Dialogs the element draws itself stay inside the frame;
+      `dialog.open` shows one over the page.
 
     - `native`: the element is put in the page itself, with the user's full
       session, for plugins the operator trusts. Several plugins share the
