@@ -47,6 +47,14 @@ info:
       dispatched on the element when it changes. `<html data-theme>` is set
       too, so kit.css custom properties follow it.
 
+    - `viewport`: `{top, height}`, the part of the element in view, in
+      pixels from the element's top (below the page's sticky top bar). A
+      `kigumi:viewport` event (`detail.viewport`) is dispatched when it
+      changes, and the element gets `--kigumi-viewport-top` and
+      `--kigumi-viewport-height`. Use them, not `position: sticky` or
+      `fixed`, to keep a sidebar or a dialog in view: they work in both
+      isolation modes.
+
     - `isolation`: `native` or `frame`.
 
 
@@ -60,7 +68,10 @@ info:
       persists and no access to the page. The context is a bridge to the
       page over a `MessageChannel`, and `fetch` can reach only the plugin's
       own API. The frame grows to the element's height, so the page scrolls
-      as one. The module and everything it loads must be under the plugin's
+      as one: inside the frame, `scrollIntoView`, `scrollTo`, `scrollBy` and
+      going to a `#fragment` scroll the page instead, and a tab's fragment
+      is kept the same as the page's, so links to a place in it work. The
+      module and everything it loads must be under the plugin's
       manifest `public` paths, which core serves without a user and with
       `Access-Control-Allow-Origin: *`. kit.css is loaded in the frame.
 
