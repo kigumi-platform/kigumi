@@ -41,7 +41,7 @@ type Entry struct {
 	RawConfig map[string]any
 	Token     string
 	// Isolation is how other plugins' pages embed this plugin's UI
-	// extensions: "frame" or "native" (kigumi.yml).
+	// extensions: "remote", "frame" or "native" (kigumi.yml).
 	Isolation string
 }
 

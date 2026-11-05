@@ -22,7 +22,7 @@ info:
     which defines the custom element `element`, creates the element, sets its
     `kigumi` property and then adds it to the page. The element uses only
     that context to reach kigumi, never `fetch` or cookies of its own, so the
-    same code runs in either isolation mode:
+    same code runs in every isolation mode:
 
 
     - `entity`: the entity, as catalog.v1 returns it to the user.
@@ -52,32 +52,46 @@ info:
       `kigumi:viewport` event (`detail.viewport`) is dispatched when it
       changes, and the element gets `--kigumi-viewport-top` and
       `--kigumi-viewport-height`. Use them, not `position: sticky` or
-      `fixed`, to keep a sidebar or a dialog in view: they work in both
-      isolation modes.
+      `fixed`, to keep a sidebar in view: they work in every isolation mode.
 
-    - `isolation`: `native` or `frame`.
+    - `isolation`: `remote`, `frame` or `native`.
 
 
     **Isolation** is chosen by the operator per plugin (`isolation` in
-    kigumi.yml), never by the plugin:
+    kigumi.yml), never by the plugin. `remote` and `frame` are sandboxed:
+    the element runs in an iframe with `sandbox="allow-scripts allow-popups
+    allow-popups-to-escape-sandbox allow-downloads"`, an opaque origin with
+    no cookies, no storage that persists and no access to the page. The
+    context is a bridge to the page over a `MessageChannel`, and `fetch` can
+    reach only the plugin's own API. The module and everything it loads must
+    be under the plugin's manifest `public` paths, which core serves without
+    a user and with `Access-Control-Allow-Origin: *`. kit.css is loaded in
+    the frame.
 
 
-    - `frame` (the default): the element runs in an iframe with
-      `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox
-      allow-downloads"`, an opaque origin with no cookies, no storage that
-      persists and no access to the page. The context is a bridge to the
-      page over a `MessageChannel`, and `fetch` can reach only the plugin's
-      own API. Either way the page scrolls as one:
+    - `remote` (the default): the frame is out of sight and the page draws a
+      copy of the element's tree, its light DOM and shadow roots, in the
+      extension's place as part of the page: the page's scrolling, focus,
+      theme and dialogs, any number per page. The page keeps the copy to
+      plain HTML and SVG elements and the plugin's own custom elements
+      (`<plugin>-*`): no scripts, frames, `on*` attributes, unsafe URLs, ids
+      or styles outside shadow roots, and it paints inside the extension's
+      box. What the user does to the copy (clicks, keys, input, focus,
+      toggling) is played back on the element's own nodes; a link the
+      element lets through is followed by the page; the element's `focus()`,
+      `scrollIntoView()`, dialog and popover calls act on the copy. Layout
+      read in the frame is the frame's, laid out at the extension's width.
+      Only extensions with `remote: true` run so; the others run in `frame`,
+      as isolated.
 
-      - A `tab` frame fills the window below the shell's bar and ends the
-        page. The page scrolls until the frame reaches the bar, then the
-        frame scrolls its own document; scrolling up past its top returns to
-        the page. Inside, the frame is an ordinary window the size of the
-        area in view, so sticky and fixed parts, `vh`, scroll events and
-        `#fragment`s work as in a page. Scrolling over the rest of the page
-        (wheel, scroll keys) scrolls the frame too while it is at the bar,
-        as one document would. Its fragment is kept the same as the page's
-        both ways, so links to a place in it work.
+    - `frame`: the frame is shown in the extension's place, a box of its
+      own, for extensions that bring a document of their own (an API
+      explorer, a dashboard).
+
+      - A `tab` frame fills the window below the shell's bar and scrolls its
+        own document; the page scrolls until the frame reaches the bar. Its
+        fragment is kept the same as the page's both ways, so links to a
+        place in it work.
 
       - A `card` frame grows to the element's height in the page's flow, so
         a page holds any number of them. Inside, `scrollIntoView`,
@@ -85,14 +99,7 @@ info:
         and `IntersectionObserver`s on the window follow `viewport`; sticky
         and fixed parts and `vh` see the whole frame, so use `viewport`.
 
-      While a modal dialog is open in a frame (a modal `<dialog>`, or an
-      element with `aria-modal="true"`), the frame lies over the whole
-      window with its document kept where it was, so the dialog and its
-      backdrop are placed as on a page of the plugin's own.
-
-      The module and everything it loads must be under the plugin's
-      manifest `public` paths, which core serves without a user and with
-      `Access-Control-Allow-Origin: *`. kit.css is loaded in the frame.
+      Dialogs open inside the frame.
 
     - `native`: the element is put in the page itself, with the user's full
       session, for plugins the operator trusts. Several plugins share the
@@ -101,7 +108,7 @@ info:
       root and fail inside its element.
 
 
-    Either way the catalog imports each extension on its own and shows a
+    In every mode the catalog imports each extension on its own and shows a
     failure to load only in that extension's place. Entity pages send a
     Content-Security-Policy that allows scripts from the site only, so
     markup rendered from entity data cannot run code even when it slips past
@@ -186,6 +193,14 @@ components:
           examples: [catalog-api-docs-definition]
         match:
           $ref: "#/components/schemas/Match"
+        remote:
+          type: boolean
+          default: false
+          description: >
+            The element can be drawn by the page (the `remote` isolation): it
+            renders plain HTML and SVG and its own custom elements, and does
+            not depend on its layout or on a document of its own. Without it,
+            the extension runs in `frame` where the operator chose `remote`.
     Match:
       type: object
       description: >
