@@ -94,10 +94,10 @@ type PluginRef struct {
 	Requires []string `yaml:"requires"`
 	SharedFS bool     `yaml:"sharedFs"`
 	// Isolation is how other plugins' pages embed this plugin's UI
-	// extensions. "remote" (default) and "frame" run them sandboxed, able to
-	// reach only the plugin's own API: remote has the page draw them as its
-	// own, frame shows them in a frame (and is what remote falls back to for
-	// an extension that cannot be drawn by the page). "native" puts them in
+	// extensions. "kit" (default) and "frame" run them sandboxed, able to
+	// reach only the plugin's own API: kit has the page draw them with its UI
+	// kit, frame shows them in a frame (and is what kit falls back to for an
+	// extension that is not made of the kit). "native" puts them in
 	// the page with the user's full session, for plugins the operator trusts.
 	Isolation string         `yaml:"isolation"`
 	Config    map[string]any `yaml:"config"`
@@ -115,7 +115,7 @@ var (
 
 // Plugin isolation values (PluginRef.Isolation).
 const (
-	IsolationRemote = "remote"
+	IsolationKit    = "kit"
 	IsolationFrame  = "frame"
 	IsolationNative = "native"
 )
@@ -244,7 +244,7 @@ func (c *Config) applyDefaults() {
 			p.Run = filepath.Join(c.Dir, p.Run)
 		}
 		if p.Isolation == "" {
-			p.Isolation = IsolationRemote
+			p.Isolation = IsolationKit
 		}
 	}
 }

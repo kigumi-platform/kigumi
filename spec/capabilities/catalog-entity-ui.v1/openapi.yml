@@ -87,11 +87,11 @@ info:
       in its document can be given it this way, by dispatching the key to
       that document from `f`.
 
-    - `isolation`: `remote`, `frame` or `native`.
+    - `isolation`: `kit`, `frame` or `native`.
 
 
     **Isolation** is chosen by the operator per plugin (`isolation` in
-    kigumi.yml), never by the plugin. `remote` and `frame` are sandboxed:
+    kigumi.yml), never by the plugin. `kit` and `frame` are sandboxed:
     the element runs in an iframe with `sandbox="allow-scripts allow-popups
     allow-popups-to-escape-sandbox allow-downloads"`, an opaque origin with
     no cookies, no storage that persists and no access to the page. The
@@ -102,7 +102,7 @@ info:
     the frame.
 
 
-    - `remote` (the default): the frame is out of sight and the page draws
+    - `kit` (the default): the frame is out of sight and the page draws
       a copy of the element's light DOM in the extension's place with its
       own UI kit, as Atlassian's UI Kit and Slack's Block Kit do: part of the
       page, with its scrolling, focus, theme and dialogs, any number per
@@ -110,7 +110,7 @@ info:
       own custom elements (`<plugin>-*`, drawn as plain containers), with
       kit.css classes (`k-*`) only: no styles, ids, shadow DOM, scripts,
       frames, `on*` attributes or unsafe URLs, and it paints inside the
-      extension's box. So a remote extension looks as kigumi does and
+      extension's box. So a kit extension looks as kigumi does and
       cannot restyle the page; one that needs a look or document of its own
       runs in `frame`. What the user does to the copy (clicks, keys, input,
       focus, toggling) is played back on the element's own nodes; a link
@@ -118,7 +118,7 @@ info:
       `focus()`, dialog and popover calls act on the copy, and it scrolls
       the page (`scrollIntoView`, `scrollTo`) only shortly after the user
       acts on it. Layout read in the frame is the frame's, laid out at the
-      extension's width. Only extensions with `remote: true` run so; the
+      extension's width. Only extensions with `kit: true` run so; the
       others run in `frame`, as isolated.
 
     - `frame`: the frame is shown in the extension's place, a box of its
@@ -233,14 +233,14 @@ components:
           examples: [catalog-api-docs-definition]
         match:
           $ref: "#/components/schemas/Match"
-        remote:
+        kit:
           type: boolean
           default: false
           description: >
-            The element can be drawn by the page with its UI kit (the
-            `remote` isolation): it renders plain HTML and SVG into its light
-            DOM, styled with kit.css classes (`k-*`) only. Without it,
-            the extension runs in `frame` where the operator chose `remote`.
+            The element is made of the page's UI kit, so the page can draw it
+            (the `kit` isolation): it renders plain HTML and SVG into its
+            light DOM, styled with kit.css classes (`k-*`) only. Without it,
+            the extension runs in `frame` where the operator chose `kit`.
     Match:
       type: object
       description: >

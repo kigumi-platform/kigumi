@@ -192,7 +192,7 @@ type providerItem struct {
 	Name   string          `json:"name"`
 	Status registry.Status `json:"status"`
 	Mount  string          `json:"mount,omitempty"`
-	// Isolation is set for registered providers: "remote", "frame" or "native".
+	// Isolation is set for registered providers: "kit", "frame" or "native".
 	Isolation string `json:"isolation,omitempty"`
 }
 
