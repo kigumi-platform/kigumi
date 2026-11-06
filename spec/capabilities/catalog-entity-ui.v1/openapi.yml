@@ -253,14 +253,15 @@ components:
           examples: [catalog-api-docs-definition]
         match:
           $ref: "#/components/schemas/Match"
-        size:
+        width:
           type: string
-          enum: [small, medium, large, full]
+          enum: [small, medium, large, full, fill]
           default: medium
           description: >
             For a card, how wide it asks to be: a third, half, two thirds or
-            all of a row on a wide screen. The catalog may show it at another
-            size (its operator's layout) and in another order.
+            all of a row on a wide screen, or what the cards before it in its
+            row leave. The catalog may show it at another width (its
+            operator's layout) and in another order.
         kit:
           type: boolean
           default: false
