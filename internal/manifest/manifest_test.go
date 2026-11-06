@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -160,6 +161,20 @@ func TestValidate(t *testing.T) {
 			m.Optional = []string{"a.v1"}
 		}, `"a.v1" is in both provides and optional`},
 		{"optional ok", func(m *Manifest) { m.Optional = []string{"permission.v1"} }, ""},
+		{"permissions ok", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "x.create", Description: "Create"}}
+		}, ""},
+		{"permission bad name", func(m *Manifest) { m.Permissions = []Permission{{Name: "Workflow", Description: "x"}} }, "permissions[0].name: must match"},
+		{"permission duplicate", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "a.b", Description: "x"}, {Name: "a.b", Description: "y"}}
+		}, `permissions[1].name: duplicate permission "a.b"`},
+		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b"}} }, "permissions[0].description: must be 1 to 200"},
+		{"permission bad resource", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b", Description: "x", Resource: "Entity"}} }, "permissions[0].resource: must match"},
+		{"too many permissions", func(m *Manifest) {
+			for i := range 65 {
+				m.Permissions = append(m.Permissions, Permission{Name: fmt.Sprintf("a.p%d", i), Description: "x"})
+			}
+		}, "permissions: at most 64"},
 		{"mount relative", func(m *Manifest) { m.Mount = "x" }, "mount: must start with /"},
 		{"mount root", func(m *Manifest) { m.Mount = "/" }, "mount: must not be /"},
 		{"mount trailing slash", func(m *Manifest) { m.Mount = "/x/" }, "mount: must not end with /"},

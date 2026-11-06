@@ -19,7 +19,7 @@ Status: early development, core only. APIs will change.
 - Signed identity forwarding: an EdDSA JWT in `X-Kigumi-Identity` with entity refs (`user:default/alice`), verifiable with the public key at `/_kigumi/jwks`.
 - Authorization by delegation: a plugin that provides `permission.v1` answers "may this user do this?" for core and for other plugins; if it cannot answer, the answer is no.
 - Optional catalog sign-in (`auth.users: catalog`): groups and profile come from the catalog's `User` entity.
-- Optional plugin access check (`permissions.pluginAccess: true`): core asks the `permission.v1` provider whether the user may use each plugin, before proxying and when building the nav. Fails closed.
+- Plugin access check, on once a plugin provides `permission.v1` (everything is then denied unless its policies allow it): core asks the `permission.v1` provider whether the user may use each plugin, before proxying and when building the nav. Fails closed.
 - Health polling, restart with exponential backoff, and `degraded` status for plugins whose provider is down.
 - Per-plugin private data directory, passed as `KIGUMI_DATA_DIR`.
 - Prometheus metrics at `/_kigumi/metrics`.
@@ -189,7 +189,8 @@ auth:
   users: auth                    # "auth" (default) or "catalog"
 
 permissions:
-  pluginAccess: false            # default false. true: ask the permission.v1 provider whether the user may access each plugin
+  pluginAccess: true             # default: on when a plugin provides permission.v1
+  required: false                # true: refuse to start without a permission.v1 provider
 
 plugins:                         # at least one
   - name: catalog                # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
@@ -211,7 +212,8 @@ plugins:                         # at least one
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
-| `permissions.pluginAccess` | `false` | `true` makes core check `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav; boot (and `kigumi validate`) fails if nothing provides `permission.v1`. |
+| `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
+| `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
 | `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
@@ -226,7 +228,7 @@ Behaviours worth knowing:
 - Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
 - `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in (and no further auth plugin is asked). Catalog lookups are cached for 30 seconds per user.
-- `permissions.pluginAccess: true`: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401`). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugins' mounts, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
+- With the plugin access check on: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401`). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugins' mounts, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
 - Authentication routing: for each request core asks the auth plugins whose session cookies (manifest `auth.cookies`) the request carries; if none of them recognises the caller and the request has an `Authorization` header, every other auth plugin; then the plugins marked `auth.anonymous`. Each group goes in `kigumi.yml` order and the first answer that is not `null` wins. A failing plugin that is asked fails the request with `503 auth_unavailable`.
 - A request nobody recognises gets `302` to the login page for UI paths, `401 unauthenticated` for `/api/*`. The login page is the `ui.v1` shell's chooser (`<shell mount>/login`) when there are two or more auth plugins with a `ui.entry` and a shell is installed, otherwise the first auth plugin's `<mount><ui.entry>`; `next=<path>` is appended. With no login page at all it is `401`. Every auth plugin's mount and the chooser stay reachable without a login.
 - An auth plugin answering `{"guest": true}` (like `auth-guest`) logs the request in as `user:default/guest` in `group:default/guest` with the claim `guest: true`. A guest is logged in: no redirect, and plugins decide what a guest may do.

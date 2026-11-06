@@ -225,8 +225,9 @@ func (c *Core) boot(ctx context.Context) error {
 	if _, ok := g.Providers["catalog.v1"]; !ok && c.cfg.Auth.Users == "catalog" {
 		return errors.New("auth.users is catalog but no plugin provides catalog.v1")
 	}
-	if _, ok := g.Providers["permission.v1"]; !ok && c.cfg.Permissions.PluginAccess {
-		return errors.New("permissions.pluginAccess is true but no plugin provides permission.v1")
+	_, permProvided := g.Providers["permission.v1"]
+	if msg := c.cfg.Permissions.ProviderProblem(permProvided); msg != "" {
+		return errors.New(msg)
 	}
 	reg := registry.New(g)
 	c.mu.Lock()
@@ -240,7 +241,7 @@ func (c *Core) boot(ctx context.Context) error {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger}
-	if c.cfg.Permissions.PluginAccess {
+	if c.cfg.Permissions.PluginAccessOn(permProvided) {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	}
 	h := server.New(opts)

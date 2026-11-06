@@ -39,8 +39,8 @@ plugins:
 
   # Permissions: provides permission.v1. With a catalog policy source, require
   # catalog.v1 so the catalog is configured first; without it boot fails at the
-  # startup timeout. To check access to each plugin, add
-  # `permissions: {pluginAccess: true}` at the top level.
+  # startup timeout. Once installed, everything is denied unless its policies
+  # allow it, including access to each plugin.
   # - name: permission-rbac
   #   run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
   #   requires: [catalog.v1]

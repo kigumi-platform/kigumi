@@ -33,8 +33,21 @@ type Manifest struct {
 	// with only a few headers passed either way, like the ui.v1 assets. One
 	// ending in / covers everything below it. They are for static files that
 	// sandboxed frames, which have no cookies, load (UI extensions).
-	Public       []string       `yaml:"public" json:"public,omitempty"`
+	Public []string `yaml:"public" json:"public,omitempty"`
+	// Permissions are the permission.v1 permissions the plugin checks, so
+	// a permission provider can list what there is to grant. They grant
+	// nothing.
+	Permissions  []Permission   `yaml:"permissions" json:"permissions,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
+}
+
+// Permission is one permission a plugin checks.
+type Permission struct {
+	Name        string `yaml:"name" json:"name"`
+	Description string `yaml:"description" json:"description"`
+	// Resource is the type of resource the plugin checks it on, "" for a
+	// global permission.
+	Resource string `yaml:"resource" json:"resource,omitempty"`
 }
 
 // Runtime lists what the plugin needs from its host.
@@ -60,6 +73,11 @@ type API struct {
 
 // maxPublic bounds public.
 const maxPublic = 8
+
+const (
+	maxPermissions     = 64
+	maxPermDescription = 200
+)
 
 // IsPublic reports whether rel, a path below the mount, is one of the
 // public paths.
@@ -217,6 +235,23 @@ func (m *Manifest) Validate() error {
 	for i, p := range m.Public {
 		if msg := checkPublic(p); msg != "" {
 			add("public[%d]: %s", i, msg)
+		}
+	}
+
+	if len(m.Permissions) > maxPermissions {
+		add("permissions: at most %d", maxPermissions)
+	}
+	for i, p := range m.Permissions {
+		if !naming.Permission.MatchString(p.Name) {
+			add("permissions[%d].name: must match %s", i, naming.Permission)
+		} else if slices.IndexFunc(m.Permissions, func(q Permission) bool { return q.Name == p.Name }) < i {
+			add("permissions[%d].name: duplicate permission %q", i, p.Name)
+		}
+		if n := utf8.RuneCountInString(p.Description); n < 1 || n > maxPermDescription {
+			add("permissions[%d].description: must be 1 to %d characters", i, maxPermDescription)
+		}
+		if p.Resource != "" && !naming.ResourceType.MatchString(p.Resource) {
+			add("permissions[%d].resource: must match %s", i, naming.ResourceType)
 		}
 	}
 

@@ -81,7 +81,36 @@ type Auth struct {
 
 // Permissions holds authorization settings.
 type Permissions struct {
-	PluginAccess bool `yaml:"pluginAccess"` // ask the permission.v1 provider whether the user may access each plugin
+	// PluginAccess asks the permission.v1 provider whether the user may
+	// access each plugin. Unset, it is on whenever a plugin provides
+	// permission.v1.
+	PluginAccess *bool `yaml:"pluginAccess"`
+	// Required refuses to run without a permission.v1 provider, so that
+	// nothing is ever left unrestricted by mistake.
+	Required bool `yaml:"required"`
+}
+
+// PluginAccessOn reports whether the plugin access check runs, given
+// whether a plugin provides permission.v1.
+func (p Permissions) PluginAccessOn(provided bool) bool {
+	if p.PluginAccess != nil {
+		return *p.PluginAccess
+	}
+	return provided
+}
+
+// ProviderProblem says what is wrong with p when provided says whether a
+// plugin provides permission.v1, or "".
+func (p Permissions) ProviderProblem(provided bool) string {
+	switch {
+	case provided:
+		return ""
+	case p.Required:
+		return "permissions.required is true but no plugin provides permission.v1"
+	case p.PluginAccess != nil && *p.PluginAccess:
+		return "permissions.pluginAccess is true but no plugin provides permission.v1"
+	}
+	return ""
 }
 
 // PluginRef is one entry of the plugins list.
@@ -108,7 +137,7 @@ var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "plugins"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir"}
 	authKeys   = []string{"users"}
-	permKeys   = []string{"pluginAccess"}
+	permKeys   = []string{"pluginAccess", "required"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "config"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )

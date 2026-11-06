@@ -404,11 +404,14 @@ func TestAuthUsers(t *testing.T) {
 func TestPermissionsPluginAccess(t *testing.T) {
 	tests := []struct {
 		name, perm, wantErr string
-		want                bool
+		// want is whether the check runs without and with a provider.
+		want     [2]bool
+		required bool
 	}{
-		{name: "default"},
+		{name: "default", want: [2]bool{false, true}},
 		{name: "false", perm: "permissions:\n  pluginAccess: false\n"},
-		{name: "true", perm: "permissions:\n  pluginAccess: true\n", want: true},
+		{name: "true", perm: "permissions:\n  pluginAccess: true\n", want: [2]bool{true, true}},
+		{name: "required", perm: "permissions:\n  required: true\n", want: [2]bool{false, true}, required: true},
 		{name: "unknown key", perm: "permissions:\n  plugin: true\n", wantErr: "line 3: permissions.plugin: unknown key"},
 		{name: "not a bool", perm: "permissions:\n  pluginAccess: maybe\n", wantErr: "line 3"},
 	}
@@ -422,8 +425,16 @@ func TestPermissionsPluginAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Permissions.PluginAccess != tc.want {
-				t.Errorf("pluginAccess = %v, want %v", cfg.Permissions.PluginAccess, tc.want)
+			p := cfg.Permissions
+			if got := [2]bool{p.PluginAccessOn(false), p.PluginAccessOn(true)}; got != tc.want || p.Required != tc.required {
+				t.Errorf("pluginAccess = %v, required = %v; want %v, %v", got, p.Required, tc.want, tc.required)
+			}
+			if p.ProviderProblem(true) != "" {
+				t.Errorf("problem with a provider: %s", p.ProviderProblem(true))
+			}
+			wantProblem := tc.required || tc.want[0]
+			if got := p.ProviderProblem(false); (got != "") != wantProblem {
+				t.Errorf("problem without a provider: %q", got)
 			}
 		})
 	}
