@@ -9,7 +9,9 @@
 //   - a documented operation no test called;
 //   - an answer under /api other than 404 and 405 when no API document
 //     covers it: a plugin's own API must be documented;
-//   - an API document that falls short of openapitest's Lint.
+//   - an API document that falls short of openapitest's Lint;
+//   - with Config, an option of the manifest's configSchema that the README
+//     does not document, or a documented one the schema does not have.
 //
 // Use it from TestMain, and send every test request through Handler:
 //
@@ -41,9 +43,11 @@ type Suite struct {
 	checker  *contract.Checker
 	provides []string
 	api      *contract.API // nil until API is called
+	readme   string        // set by Config
 
-	mu   sync.Mutex
-	errs map[string]bool
+	mu       sync.Mutex
+	errs     map[string]bool
+	manifest []byte // the last manifest a test fetched
 }
 
 // New returns a suite with the plugin protocol. token is the plugin token the
@@ -75,6 +79,16 @@ func (s *Suite) API(mount string, doc []byte, skip ...string) *Suite {
 		panic(fmt.Sprintf("API document: %v", err))
 	}
 	s.api = &contract.API{Mount: mount, Doc: d, Skip: skip}
+	return s
+}
+
+// Config has Main check the plugin's README against the configSchema of the
+// manifest its tests fetch: the README's "## Configuration" section must
+// name, in backticks, every option to two levels (`refresh`,
+// `entityPage.layouts`), and each row of its tables must name an option the
+// schema has. Deeper options can be documented elsewhere.
+func (s *Suite) Config(readme string) *Suite {
+	s.readme = readme
 	return s
 }
 
@@ -127,6 +141,11 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 	path := r.URL.Path
 	if c := pathpkg.Clean(path); c != path && c+"/" != path {
 		return // a traversal probe: net/http redirects it before a plugin sees it
+	}
+	if r.Method == http.MethodGet && path == "/_kigumi/manifest" && code == http.StatusOK {
+		s.mu.Lock()
+		s.manifest = bytes.Clone(body)
+		s.mu.Unlock()
 	}
 	doc, err := s.checker.Check(contract.Exchange{
 		Method: r.Method, Path: path, API: s.apiFor(r), Provides: s.provides,
@@ -187,6 +206,9 @@ func (s *Suite) Main(m *testing.M) int {
 			bad = append(bad, name+": "+err.Error())
 		}
 	}
+	if s.readme != "" {
+		bad = append(bad, s.configDocumented()...)
+	}
 	if openapitest.RunAll() {
 		for name, d := range docs {
 			for _, op := range d.Untested() {
@@ -198,7 +220,7 @@ func (s *Suite) Main(m *testing.M) int {
 		return 0
 	}
 	sort.Strings(bad)
-	fmt.Fprintln(os.Stderr, "responses that do not match their OpenAPI documents:")
+	fmt.Fprintln(os.Stderr, "the plugin does not match its documents:")
 	for _, e := range bad {
 		fmt.Fprintln(os.Stderr, "  "+e)
 	}
