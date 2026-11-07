@@ -57,6 +57,9 @@ paths:
                   type: string
                   pattern: "^[A-Za-z0-9_.-]{1,64}$"
                   description: The run's id, made by the caller.
+                entity:
+                  type: string
+                  description: The ref of the entity it is started for, if any. The answer may link to the run there.
                 values:
                   type: object
                   description: Field name to value. A field left out takes its default.
