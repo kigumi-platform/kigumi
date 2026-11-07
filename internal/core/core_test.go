@@ -211,13 +211,13 @@ func TestAuthProviderSatisfiesGuard(t *testing.T) {
 	}
 }
 
-// An auth provider may take its sign-in label from config, which it only has
-// after core read its manifest; core takes the label over once the plugin is
-// configured, and nothing else from the auth section.
-func TestAuthLabelFollowsConfig(t *testing.T) {
+// An auth provider may take its sign-in label and icon from config, which it
+// only has after core read its manifest; core takes them over once the plugin
+// is configured, and nothing else from the auth section.
+func TestAuthDisplayFollowsConfig(t *testing.T) {
 	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Default\n  cookies: [a]\n"), nil)
 	f.onConfig = func(f *fakePlugin) {
-		m := manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Sign in with Acme\n  cookies: [b]\n")
+		m := manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Sign in with Acme\n  icon: shield\n  cookies: [b]\n")
 		f.manifest.Store(&m)
 	}
 	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
@@ -226,8 +226,8 @@ func TestAuthLabelFollowsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, _ := c.reg.Get("login")
-	if a := e.Manifest.Auth; a.Label != "Sign in with Acme" || !slices.Equal(a.Cookies, []string{"a"}) {
-		t.Fatalf("auth = %+v, want the new label and the cookies from start", a)
+	if a := e.Manifest.Auth; a.Label != "Sign in with Acme" || a.Icon != "shield" || !slices.Equal(a.Cookies, []string{"a"}) {
+		t.Fatalf("auth = %+v, want the new label and icon and the cookies from start", a)
 	}
 }
 

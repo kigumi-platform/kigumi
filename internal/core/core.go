@@ -279,9 +279,9 @@ func (c *Core) boot(ctx context.Context) error {
 		reg.SetHealth(name, true, nil)
 		if b.m.Auth != nil {
 			// The manifest was read before the plugin had its config, so a
-			// configured sign-in label is only visible now.
+			// configured sign-in label and icon are only visible now.
 			if m, err := b.client.Manifest(ctx); err == nil {
-				adoptAuthLabel(reg, name, m)
+				adoptAuthDisplay(reg, name, m)
 			}
 		}
 	}
@@ -426,7 +426,7 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	old := e.Manifest
 	next := *old
 	next.Version, next.Description, next.UI, next.API, next.Public, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.Public, m.ConfigSchema
-	next.Auth = withLabel(old.Auth, m.Auth)
+	next.Auth = withDisplay(old.Auth, m.Auth)
 	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
 		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(next.Auth, m.Auth) {
 		c.logger.Warn("plugin manifest changed in ways that need a core restart", "plugin", e.Name)
@@ -491,27 +491,27 @@ func (c *Core) teardown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// withLabel returns cur with the sign-in label from m, when both declare an
-// auth section. The label is display text that plugins may take from their
-// config; cookies and anonymous drive request routing and stay as they were
-// at start.
-func withLabel(cur, m *manifest.Auth) *manifest.Auth {
-	if cur == nil || m == nil || cur.Label == m.Label {
+// withDisplay returns cur with the sign-in label and icon from m, when both
+// declare an auth section. These are display values that plugins may take from
+// their config; cookies and anonymous drive request routing and stay as they
+// were at start.
+func withDisplay(cur, m *manifest.Auth) *manifest.Auth {
+	if cur == nil || m == nil || (cur.Label == m.Label && cur.Icon == m.Icon) {
 		return cur
 	}
 	a := *cur
-	a.Label = m.Label
+	a.Label, a.Icon = m.Label, m.Icon
 	return &a
 }
 
-// adoptAuthLabel records the sign-in label of m, the manifest a configured
-// auth provider answers, in its registry entry.
-func adoptAuthLabel(reg *registry.Registry, name string, m *manifest.Manifest) {
+// adoptAuthDisplay records the sign-in label and icon of m, the manifest a
+// configured auth provider answers, in its registry entry.
+func adoptAuthDisplay(reg *registry.Registry, name string, m *manifest.Manifest) {
 	e, ok := reg.Get(name)
 	if !ok || m.Name != name {
 		return
 	}
-	a := withLabel(e.Manifest.Auth, m.Auth)
+	a := withDisplay(e.Manifest.Auth, m.Auth)
 	if a == e.Manifest.Auth {
 		return
 	}
