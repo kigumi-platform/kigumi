@@ -19,9 +19,11 @@ type meUser struct {
 
 // meLogin is one way to log in: an auth provider with a login page.
 type meLogin struct {
-	Name  string `json:"name"`
-	Label string `json:"label"`
-	Href  string `json:"href"`
+	Name      string `json:"name"`
+	Label     string `json:"label"`
+	Icon      string `json:"icon,omitempty"`
+	Anonymous bool   `json:"anonymous,omitempty"`
+	Href      string `json:"href"`
 }
 
 type meResponse struct {
@@ -59,11 +61,14 @@ func (s *server) logins() []meLogin {
 		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Entry == "" {
 			continue
 		}
-		label := e.Name
-		if e.Manifest.Auth != nil && e.Manifest.Auth.Label != "" {
-			label = e.Manifest.Auth.Label
+		l := meLogin{Name: e.Name, Label: e.Name, Href: mountJoin(e, e.Manifest.UI.Entry)}
+		if a := e.Manifest.Auth; a != nil {
+			l.Icon, l.Anonymous = a.Icon, a.Anonymous
+			if a.Label != "" {
+				l.Label = a.Label
+			}
 		}
-		out = append(out, meLogin{Name: e.Name, Label: label, Href: mountJoin(e, e.Manifest.UI.Entry)})
+		out = append(out, l)
 	}
 	return out
 }

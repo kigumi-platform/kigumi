@@ -99,6 +99,8 @@ const AuthCapability = "auth.v1"
 type Auth struct {
 	// Label names the provider on the login chooser.
 	Label string `yaml:"label" json:"label"`
+	// Icon is the chooser's icon for the provider, named as a nav icon.
+	Icon string `yaml:"icon" json:"icon,omitempty"`
 	// Cookies are the session cookies the provider sets. Core asks the
 	// provider about requests carrying one of them and strips them from
 	// requests to every other plugin.

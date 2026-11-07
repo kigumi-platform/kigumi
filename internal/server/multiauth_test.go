@@ -473,7 +473,15 @@ func TestMeLogins(t *testing.T) {
 	t.Run("labels and order", func(t *testing.T) {
 		env := multiSetup(t, true, oidc, basic)
 		got := decodeMe(t, do(env.handler(), "GET", "/_kigumi/me", nil))
-		if len(got.Logins) != 2 || got.Logins[0] != (meLogin{"oidc", "Sign in with Acme SSO", "/oidc/login"}) || got.Logins[1] != (meLogin{"basic", "Password", "/basic/signin"}) {
+		if len(got.Logins) != 2 || got.Logins[0] != (meLogin{Name: "oidc", Label: "Sign in with Acme SSO", Href: "/oidc/login"}) || got.Logins[1] != (meLogin{Name: "basic", Label: "Password", Href: "/basic/signin"}) {
+			t.Errorf("logins %+v", got.Logins)
+		}
+	})
+	t.Run("icon and anonymous", func(t *testing.T) {
+		keyed := authProv{name: "guest", auth: &manifest.Auth{Label: "Guest", Icon: "user", Anonymous: true}, ui: ui("/", ""), answer: guestID}
+		env := multiSetup(t, true, oidc, keyed)
+		got := decodeMe(t, do(env.handler(), "GET", "/_kigumi/me", nil))
+		if len(got.Logins) != 2 || got.Logins[0].Icon != "" || got.Logins[0].Anonymous || got.Logins[1].Icon != "user" || !got.Logins[1].Anonymous {
 			t.Errorf("logins %+v", got.Logins)
 		}
 	})

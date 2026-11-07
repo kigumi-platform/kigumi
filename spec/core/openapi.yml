@@ -220,6 +220,8 @@ components:
             properties:
               name: { type: string, description: The auth plugin. }
               label: { type: string }
+              icon: { type: string, description: Its icon on the login chooser. }
+              anonymous: { type: boolean, description: It signs people in as guests. }
               href: { type: string, description: Its login page. }
         login:
           type: [string, "null"]
