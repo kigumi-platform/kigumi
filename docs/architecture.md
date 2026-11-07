@@ -296,5 +296,4 @@ internal/testplugin/    echo plugin used as a test fixture
 spec/                   OpenAPI documents: core's endpoints and the shared capability contracts
 e2e/                    end-to-end test with the real binary
 examples/               example kigumi.yml
-SPEC.md                 design specification, including open questions
 ```

@@ -199,7 +199,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 - [Configuration](docs/configuration.md): every `kigumi.yml` option
 - [Architecture](docs/architecture.md): requests, boot and capabilities
 - [Writing a plugin](docs/plugin-development.md): the plugin protocol, manifest and environment
-- [Specification](SPEC.md): the full design, capability contracts and open questions
+- [Contracts](spec): the OpenAPI documents for core, the plugin protocol and each capability
 
 ## Roadmap
 

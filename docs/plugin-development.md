@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin is an HTTP server that speaks the kigumi plugin protocol. This page covers the endpoints, the manifest, the environment, request rules and errors. The full protocol is in [SPEC.md](../SPEC.md).
+A plugin is an HTTP server that speaks the kigumi plugin protocol. This page covers the endpoints, the manifest, the environment, request rules and errors. The protocol itself is [spec/plugin/openapi.yml](../spec/plugin/openapi.yml).
 
 ## Try it with the echo plugin
 
