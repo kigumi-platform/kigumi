@@ -40,7 +40,7 @@ func openapiFile(name string) (string, bool) {
 // handleOpenAPI serves GET|HEAD /_kigumi/openapi/<name>, public like the
 // documents in the repository.
 func (s *server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(r.URL.Path, openapiPrefix)
+	name := r.PathValue("name")
 	var data []byte
 	if c, ok := strings.CutSuffix(name, ".browser.yml"); ok {
 		src, ok := browserCapabilities()[c]

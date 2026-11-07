@@ -105,8 +105,8 @@ func TestProvidersDiscovery(t *testing.T) {
 		{"reserved", "/_kigumi/providers/auth.v1", bearer("app"), 403, "capability_reserved"},
 		{"malformed", "/_kigumi/providers/Bad_Cap", bearer("app"), 400, "bad_capability"},
 		{"addressed", "/_kigumi/providers/catalog-source.v1@fs", bearer("app"), 400, "bad_capability"},
-		{"extra segment", "/_kigumi/providers/catalog-source.v1/x", bearer("app"), 400, "bad_capability"},
-		{"missing", "/_kigumi/providers", bearer("app"), 400, "bad_capability"},
+		{"extra segment", "/_kigumi/providers/catalog-source.v1/x", bearer("app"), 404, "not_found"},
+		{"missing", "/_kigumi/providers", bearer("app"), 404, "not_found"},
 	}
 	for _, tt := range errs {
 		t.Run(tt.name, func(t *testing.T) {

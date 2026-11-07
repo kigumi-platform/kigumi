@@ -2,14 +2,9 @@ package server
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -93,135 +88,32 @@ func runAll() bool {
 	return true
 }
 
-// undocumentedRoutes are the /_kigumi routes core serves that core's own
-// document leaves to others, with why.
-var undocumentedRoutes = map[string]string{
-	pluginCapPrefix: "capability calls: documented by each capability's contract in spec/capabilities",
-	"/_kigumi":      "catch-all answering 404 for unknown /_kigumi paths",
-}
-
-// TestRoutesDocumented reads the paths route matches from its source and
-// checks each /_kigumi one is in core's document (or listed above), so a new
-// endpoint cannot ship undocumented.
+// TestRoutesDocumented checks the route table against core's document both
+// ways: each route is documented or says why not, and each documented
+// operation has its route, so neither can change without the other.
 func TestRoutesDocumented(t *testing.T) {
-	routes := routePaths(t)
-	if len(routes) < 10 {
-		t.Fatalf("found only %d route paths in route(): %q", len(routes), routes)
-	}
-	for _, r := range routes {
-		if !strings.HasPrefix(r, "/_kigumi") {
+	routed := map[string]bool{}
+	for _, rt := range (&server{}).routes() {
+		method, path, ok := strings.Cut(rt.pattern, " ")
+		if !ok {
+			method, path = "", rt.pattern
+		}
+		if rt.undocumented != "" {
+			if coreDoc.Covers(path) {
+				t.Errorf("route %s is marked undocumented but spec/core/openapi.yml has it", rt.pattern)
+			}
 			continue
 		}
-		if _, ok := undocumentedRoutes[r]; ok {
+		op, found := coreDoc.Find(method, path)
+		if method == "" || !found || op.Path != path {
+			t.Errorf("route %s is not in spec/core/openapi.yml", rt.pattern)
 			continue
 		}
-		documented := false
-		for _, op := range coreDoc.Ops() {
-			if op.Path == r || strings.HasPrefix(op.Path, strings.TrimSuffix(r, "/")+"/") {
-				documented = true
-			}
-		}
-		if !documented {
-			t.Errorf("route %s is not in spec/core/openapi.yml", r)
+		routed[op.Method+" "+op.Path] = true
+	}
+	for _, op := range coreDoc.Ops() {
+		if !routed[op.Method+" "+op.Path] {
+			t.Errorf("%s %s is documented but core has no route for it", op.Method, op.Path)
 		}
 	}
-}
-
-// routePaths returns the string paths route compares the request path with
-// (p == "...", strings.HasPrefix(p, ...)), resolving the package's constants.
-func routePaths(t *testing.T) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	consts := map[string]string{}
-	var route *ast.FuncDecl
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range f.Decls {
-			switch d := d.(type) {
-			case *ast.GenDecl:
-				if d.Tok != token.CONST {
-					continue
-				}
-				for _, sp := range d.Specs {
-					vs := sp.(*ast.ValueSpec)
-					for i, n := range vs.Names {
-						if i < len(vs.Values) {
-							if s, ok := stringValue(vs.Values[i], consts); ok {
-								consts[n.Name] = s
-							}
-						}
-					}
-				}
-			case *ast.FuncDecl:
-				if d.Name.Name == "route" && d.Recv != nil {
-					route = d
-				}
-			}
-		}
-	}
-	if route == nil {
-		t.Fatal("no route method found")
-	}
-	seen := map[string]bool{}
-	ast.Inspect(route.Body, func(n ast.Node) bool {
-		var arg ast.Expr
-		switch n := n.(type) {
-		case *ast.BinaryExpr:
-			if id, ok := n.X.(*ast.Ident); ok && id.Name == "p" && n.Op == token.EQL {
-				arg = n.Y
-			}
-		case *ast.CallExpr:
-			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "HasPrefix" && len(n.Args) == 2 {
-				if id, ok := n.Args[0].(*ast.Ident); ok && id.Name == "p" {
-					arg = n.Args[1]
-				}
-			}
-		}
-		if arg != nil {
-			if s, ok := stringValue(arg, consts); ok {
-				seen[strings.TrimSuffix(s, "/")] = true
-			}
-		}
-		return true
-	})
-	var out []string
-	for s := range seen {
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// stringValue evaluates a string literal, a constant or a concatenation of
-// them.
-func stringValue(e ast.Expr, consts map[string]string) (string, bool) {
-	switch e := e.(type) {
-	case *ast.BasicLit:
-		if e.Kind == token.STRING {
-			s, err := strconv.Unquote(e.Value)
-			return s, err == nil
-		}
-	case *ast.Ident:
-		s, ok := consts[e.Name]
-		return s, ok
-	case *ast.BinaryExpr:
-		if e.Op == token.ADD {
-			a, ok1 := stringValue(e.X, consts)
-			b, ok2 := stringValue(e.Y, consts)
-			return a + b, ok1 && ok2
-		}
-	}
-	return "", false
 }

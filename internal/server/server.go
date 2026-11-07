@@ -41,6 +41,7 @@ type server struct {
 	metrics *metrics
 	promH   http.Handler
 	jwksH   http.Handler
+	mux     *http.ServeMux
 }
 
 // New returns the core HTTP handler.
@@ -62,57 +63,85 @@ func New(opts Options) http.Handler {
 	s.metrics = newMetrics(promReg, s.reg)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
 	s.jwksH = s.signer.JWKSHandler()
+	s.mux = http.NewServeMux()
+	for _, rt := range s.routes() {
+		s.mux.HandleFunc(rt.pattern, rt.handler)
+	}
 	return http.HandlerFunc(s.route)
 }
 
-// route dispatches in match order. Add new route families before the
-// /api<mount> and <mount> proxy cases.
+// route is a single entry of core's HTTP surface. Patterns use net/http's
+// syntax, whose wildcards are OpenAPI's path templates, so a test checks the
+// table against spec/core/openapi.yml in both directions.
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+	// undocumented, when set, says why core's own document leaves the route
+	// out: it forwards to plugins, whose documents cover it.
+	undocumented string
+}
+
+const (
+	capCalls     = "capability calls: each capability's contract in spec/capabilities"
+	browserCalls = "browser capability calls: each capability's browser document"
+	mountCalls   = "plugin APIs and pages: each plugin's own document"
+	unknownCore  = "unknown /_kigumi paths: 404"
+)
+
+// routes lists core's endpoints. net/http picks the most specific pattern, so
+// order does not matter; the catch-alls send everything else to plugins.
+func (s *server) routes() []route {
+	notFoundH := func(w http.ResponseWriter, _ *http.Request) { notFound(w) }
+	api := func(w http.ResponseWriter, r *http.Request) {
+		s.serveMount(w, r, strings.TrimPrefix(r.URL.Path, "/api"))
+	}
+	mount := func(w http.ResponseWriter, r *http.Request) { s.serveMount(w, r, r.URL.Path) }
+	return []route{
+		{pattern: "GET /_kigumi/health", handler: s.handleHealth},
+		{pattern: "GET /_kigumi/plugins", handler: func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, s.reg.States())
+		}},
+		{pattern: "GET /_kigumi/nav", handler: s.handleNav},
+		{pattern: "GET /_kigumi/me", handler: s.handleMe},
+		{pattern: "GET /_kigumi/apis", handler: s.handleAPIs},
+		{pattern: "GET /_kigumi/openapi/{name}", handler: s.handleOpenAPI},
+		{pattern: "GET /_kigumi/jwks", handler: func(w http.ResponseWriter, r *http.Request) { s.jwksH.ServeHTTP(w, r) }},
+		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
+		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
+		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
+		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},
+		{pattern: pluginCapPrefix, handler: s.pluginCapability, undocumented: capCalls},
+		{pattern: pluginCapPrefix + "/", handler: s.pluginCapability, undocumented: capCalls},
+		{pattern: "/_kigumi", handler: notFoundH, undocumented: unknownCore},
+		{pattern: "/_kigumi/", handler: notFoundH, undocumented: unknownCore},
+		{pattern: browserCapPrefix, handler: s.browserCapability, undocumented: browserCalls},
+		{pattern: browserCapPrefix + "/", handler: s.browserCapability, undocumented: browserCalls},
+		{pattern: "/api", handler: api, undocumented: mountCalls},
+		{pattern: "/api/", handler: api, undocumented: mountCalls},
+		{pattern: "GET /{$}", handler: func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := s.reg.ByMount("/"); ok {
+				mount(w, r)
+				return
+			}
+			s.handleRoot(w, r)
+		}, undocumented: "the home page, unless a plugin is mounted at /"},
+		{pattern: "/", handler: mount, undocumented: mountCalls},
+	}
+}
+
+// route rejects unclean paths and dispatches through the route table.
 func (s *server) route(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Path
-	if !cleanPath(p) {
+	if !cleanPath(r.URL.Path) {
 		writeError(w, http.StatusBadRequest, "bad_path", "path must not contain empty or dot segments")
 		return
 	}
-	switch {
-	case p == "/_kigumi/health" && isGetOrHead(r):
-		s.handleHealth(w, r)
-	case p == "/_kigumi/plugins" && r.Method == http.MethodGet:
-		writeJSON(w, http.StatusOK, s.reg.States())
-	case p == "/_kigumi/nav" && r.Method == http.MethodGet:
-		s.handleNav(w, r)
-	case p == "/_kigumi/me" && r.Method == http.MethodGet:
-		s.handleMe(w, r)
-	case p == "/_kigumi/apis" && r.Method == http.MethodGet:
-		s.handleAPIs(w, r)
-	case strings.HasPrefix(p, openapiPrefix) && isGetOrHead(r):
-		s.handleOpenAPI(w, r)
-	case p == "/_kigumi/jwks" && isGetOrHead(r):
-		s.jwksH.ServeHTTP(w, r)
-	case p == "/_kigumi/metrics" && r.Method == http.MethodGet:
-		s.promH.ServeHTTP(w, r)
-	case p == permissionsPath && r.Method == http.MethodGet:
-		s.handlePermissions(w, r)
-	case (p == providersPrefix || strings.HasPrefix(p, providersPrefix+"/")) && r.Method == http.MethodGet:
-		s.handleProviders(w, r)
-	case p == pluginCapPrefix || strings.HasPrefix(p, pluginCapPrefix+"/"):
-		s.pluginCapability(w, r)
-	case strings.HasPrefix(p, uiPrefix) && len(p) > len(uiPrefix) && isGetOrHead(r):
-		s.uiAsset(w, r)
-	case p == "/_kigumi" || strings.HasPrefix(p, "/_kigumi/"):
+	if _, pattern := s.mux.Handler(r); pattern == "" {
+		// net/http's own answer, a trailing-slash redirect: core has no such
+		// route.
 		notFound(w)
-	case p == browserCapPrefix || strings.HasPrefix(p, browserCapPrefix+"/"):
-		s.browserCapability(w, r)
-	case p == "/api" || strings.HasPrefix(p, "/api/"):
-		s.serveMount(w, r, strings.TrimPrefix(p, "/api"))
-	default:
-		if p == "/" && r.Method == http.MethodGet {
-			if _, ok := s.reg.ByMount(p); !ok {
-				s.handleRoot(w, r)
-				return
-			}
-		}
-		s.serveMount(w, r, p)
+		return
 	}
+	s.mux.ServeHTTP(w, r)
 }
 
 var errNoIdentity = errors.New("no identity")

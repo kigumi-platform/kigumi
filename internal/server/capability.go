@@ -186,8 +186,6 @@ func writeCapabilityReserved(w http.ResponseWriter, capability string) {
 	writeError(w, http.StatusForbidden, "capability_reserved", capability+" is reserved for "+who)
 }
 
-const providersPrefix = "/_kigumi/providers"
-
 type providerItem struct {
 	Name   string          `json:"name"`
 	Status registry.Status `json:"status"`
@@ -208,7 +206,7 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
 		return
 	}
-	capability := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, providersPrefix), "/")
+	capability := r.PathValue("capability")
 	if !naming.Capability.MatchString(capability) {
 		writeError(w, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return

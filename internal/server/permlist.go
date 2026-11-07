@@ -8,8 +8,6 @@ import (
 	"sort"
 )
 
-const permissionsPath = "/_kigumi/permissions"
-
 // declaredPermission is a permission a plugin checks, as its manifest
 // declares it, with the plugin's name.
 type declaredPermission struct {
