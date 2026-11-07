@@ -2,6 +2,8 @@
 
 Everything `kigumi.yml` accepts, and how core behaves with it.
 
+[`examples/kigumi.yml`](../examples/kigumi.yml) sets every option, with a comment on each. Each plugin's own options, under its `config`, are in that plugin's README.
+
 ## Reference
 
 Core reads `kigumi.yml` from the current directory, or the file given with `-c`. Unknown keys are errors. Relative paths (`run`, `server.dataDir`) resolve against the config file's directory.

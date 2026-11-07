@@ -1,56 +1,51 @@
-# Example kigumi.yml: login with auth-basic, users and groups from the
-# catalog, fed from YAML files by catalog-source-fs. The plugins come from
-# https://kigumi.sadman.xyz/kigumi-plugins; build them first and adjust the
-# `run` paths. Check this file with: kigumi validate -c examples/kigumi.yml
-apiVersion: kigumi/v1
+# Every option core reads from kigumi.yml, with an example value. Defaults and
+# rules are in docs/configuration.md. Each plugin's own options go under its
+# `config` and are in that plugin's README (Configuration); this file leaves
+# them out. To run kigumi with every first-party plugin, use the demo instead
+# (`make demo`).
+#
+# The plugins come from https://kigumi.sadman.xyz/kigumi-plugins; build them
+# and adjust the `run` paths. Check this file with:
+#   SCAFFOLDER_TOKEN=x kigumi validate -c examples/kigumi.yml
+apiVersion: kigumi/v1                   # required, must be kigumi/v1
 
 server:
+  listen: :8080                         # host:port to serve on. Default ":8080"
   baseUrl: https://idp.example.com      # public URL, KIGUMI_BASE_URL for managed plugins. Default "http://localhost:<listen port>"
+  dataDir: data                         # parent of each managed plugin's data dir, relative to this file. Default "data"
+  contractCheck: off                    # off (default), warn or enforce: hold plugins' answers to their contracts
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
 
-plugins:
-  # Auth plugins (provide auth.v1): at least one is required. Several may be
-  # installed; the login page then offers each one (with a ui.v1 shell), and
-  # core asks the plugin whose session cookie a request carries.
-  # Managed plugin: core starts and supervises the process.
-  - name: auth-basic
+permissions:
+  pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1
+  required: true                        # refuse to start without a permission.v1 provider. Default false
+
+plugins:                                # at least one auth plugin (auth.v1)
+  # Managed plugins: core starts and supervises the process.
+  - name: auth-basic                    # must equal the manifest's name
     run: ./kigumi-plugins/auth-basic/bin/auth-basic
-    config:                             # validated against the plugin's configSchema
-      secureCookie: true
-
-  # Single sign-on next to the password login:
-  # - name: auth-oidc
-  #   run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
-  #   config: {}                        # issuer, client and secret: see the plugin's configSchema
-
-  # Guest access: everyone no other auth plugin recognises is the guest
-  # identity (user:default/guest, guest: true).
-  # - name: auth-guest
-  #   run: ./kigumi-plugins/auth-guest/bin/auth-guest
+    config: {}                          # the plugin's options, checked against its configSchema; see its README
 
   - name: catalog
     run: ./kigumi-plugins/catalog/bin/catalog
+    mount: /catalog                     # default: the manifest's mount, else /<name>
+    isolation: kit                      # kit (default), frame or native: how other pages embed its UI extensions
+    config: {}
+
   - name: catalog-source-fs
     run: ./kigumi-plugins/catalog-source-fs/bin/catalog-source-fs
-    config:
-      root: /srv/catalog
+    config: {}                          # root is required; see its README
 
-  # Permissions: provides permission.v1. With a catalog policy source, require
-  # catalog.v1 so the catalog is configured first; without it boot fails at the
-  # startup timeout. Once installed, everything is denied unless its policies
-  # allow it, including access to each plugin.
-  # - name: permission-rbac
-  #   run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
-  #   requires: [catalog.v1]
-  #   config:
-  #     sources:
-  #       - catalog: { namespaces: [kigumi-system] }
+  - name: permission-rbac
+    run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
+    requires: [catalog.v1]              # added to the manifest's requires: start after the catalog it reads policies from
+    config: {}                          # sources is required; see its README
 
-  # External plugin: something else runs it (compose, Kubernetes, another host).
-  # Uncomment to try; core only needs the URL and the bearer token.
-  # - name: scaffolder
-  #   url: http://scaffolder:8080
-  #   token: ${SCAFFOLDER_TOKEN}        # ${VAR} expands from core's environment
-  #   requires: [catalog.v1]            # added to the manifest's requires
+  # External plugin: something else runs it (compose, Kubernetes, another
+  # host). Core needs its URL and the bearer token it sends.
+  - name: scaffolder
+    url: http://scaffolder:8080
+    token: ${SCAFFOLDER_TOKEN}          # required with url. ${VAR} expands from core's environment; unset is an error
+    sharedFs: false                     # true lets in a plugin whose manifest says runtime.localFs
