@@ -91,6 +91,7 @@ func do(h http.Handler, method, target string, hdr map[string]string) *httptest.
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	checkSpec(method, req.URL.Path, rec)
 	return rec
 }
 
