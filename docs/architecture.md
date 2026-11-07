@@ -5,19 +5,21 @@ How kigumi fits together: the plugins and their contracts, how a request is rout
 ## Platform map
 
 ```mermaid
-flowchart LR
-    user(["Browser / CLI"]) --> core
-
-    subgraph core["kigumi core"]
-        direction TB
-        router["Routing · identity · plugin access"]
-        proxy["Capability proxy"]
-    end
+flowchart TB
+    user(["Browser / CLI"]) --> core["kigumi core<br/><small>routing · identity · capability proxy</small>"]
 
     subgraph signin["Sign-in"]
+        direction LR
         oidc["auth-oidc"]
         basic["auth-basic"]
         guest["auth-guest"]
+    end
+
+    subgraph platform["Platform"]
+        direction LR
+        rbac["permission-rbac"]
+        shell["ui-shell"]
+        apiref["api-docs"]
     end
 
     subgraph catalogArea["Software catalog"]
@@ -33,21 +35,16 @@ flowchart LR
         catdagu["catalog-dagu"]
     end
 
-    subgraph platform["Platform"]
-        rbac["permission-rbac"]
-        shell["ui-shell"]
-        apiref["api-docs"]
-    end
-
     subgraph external["External systems"]
+        direction LR
         idp[("Identity provider")]
         git[("Git")]
         dagu[("Dagu")]
     end
 
     core -- "auth.v1" --> signin
-    core -- "permission.v1" --> rbac
-    core -- "ui.v1" --> shell
+    core -- "permission.v1 · ui.v1" --> platform
+    core --> catalog
     catalog -- "catalog-source.v1" --> srcgit & srcfs
     catalog -- "catalog-entity-ui.v1" --> apidocs & catdagu & workflows
     workflows -- "workflow.v1" --> wfdagu

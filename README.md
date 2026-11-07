@@ -98,27 +98,70 @@ See [Configuration](docs/configuration.md) for every option, and [`examples/kigu
 ## How it works
 
 ```mermaid
-flowchart LR
-    B["Browser / CLI"] --> C
+flowchart TB
+    user(["Browser / CLI"]) --> core["kigumi core<br/><small>routing · identity · capability proxy</small>"]
 
-    subgraph C["kigumi core"]
-        direction TB
-        AU["Auth + identity"]
-        RT["Router"]
-        CP["Capability proxy"]
+    subgraph signin["Sign-in"]
+        direction LR
+        oidc["auth-oidc"]
+        basic["auth-basic"]
+        guest["auth-guest"]
     end
 
-    C -- "unix socket" --> M1["Managed plugin"]
-    C -- "unix socket" --> M2["Managed plugin"]
-    C -- "HTTP + token" --> E1["Sidecar / remote plugin"]
+    subgraph platform["Platform"]
+        direction LR
+        rbac["permission-rbac"]
+        shell["ui-shell"]
+        apiref["api-docs"]
+    end
+
+    subgraph catalogArea["Software catalog"]
+        catalog["catalog"]
+        srcgit["catalog-source-git"]
+        srcfs["catalog-source-fs"]
+        apidocs["catalog-api-docs"]
+    end
+
+    subgraph wf["Workflows"]
+        workflows["workflows"]
+        wfdagu["workflow-dagu"]
+        catdagu["catalog-dagu"]
+    end
+
+    subgraph external["External systems"]
+        direction LR
+        idp[("Identity provider")]
+        git[("Git")]
+        dagu[("Dagu")]
+    end
+
+    core -- "auth.v1" --> signin
+    core -- "permission.v1 · ui.v1" --> platform
+    core --> catalog
+    catalog -- "catalog-source.v1" --> srcgit & srcfs
+    catalog -- "catalog-entity-ui.v1" --> apidocs & catdagu & workflows
+    workflows -- "workflow.v1" --> wfdagu
+    oidc --> idp
+    srcgit --> git
+    wfdagu & catdagu --> dagu
 ```
+
+Each arrow is a contract, labelled with its capability, from the plugin that uses it to the ones that provide it. All calls go through core. Most plugins also use `catalog.v1` and `permission.v1`, left out to keep the picture readable.
 
 1. A sign-in plugin tells core who the caller is.
 2. Core finds the plugin that owns the path and forwards the request with a signed identity.
 3. Plugins call each other through core by capability, such as `catalog.v1`, never directly.
 4. A permission plugin, when installed, decides who may use what. If it can't answer, the answer is no.
 
-Core restarts plugins that crash, reports health and exposes Prometheus metrics. See [Architecture](docs/architecture.md) for the boot sequence and capability calls.
+Core restarts plugins that crash, reports health and exposes Prometheus metrics.
+### Plugin model
+
+Plugins connect in two ways, both plain HTTP:
+
+- **Contracts.** Plugins provide and require versioned capabilities such as `catalog.v1`, each defined as an OpenAPI file. Core checks that every requirement is met at startup and routes each call to the provider, so any plugin can be swapped for another that honours the same contract.
+- **Host APIs.** Core serves a small, stable set of endpoints plugins call directly: list providers, verify identities, read declared permissions, the signed-in user and navigation. They only ever grow, and plugins detect features instead of checking versions.
+
+See [Architecture](docs/architecture.md) for diagrams of sign-in, permission checks, boot and capability calls.
 
 ## CLI
 
