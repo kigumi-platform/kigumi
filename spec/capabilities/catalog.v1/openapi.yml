@@ -44,6 +44,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EntityList"
+        "400":
+          description: A malformed filter (error code bad_filter).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog.v1/entities/{kind}/{namespace}/{name}:
     get:
       operationId: getEntity
@@ -67,6 +79,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "503":
+          description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog.v1/problems:
     get:
       operationId: listProblems
@@ -83,6 +101,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemList"
+        "403":
+          description: The user may not read problems (forbidden).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     pluginToken:
@@ -99,7 +129,11 @@ components:
           enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
         kind:
           type: string
-          enum: [Component, API, Resource, System, Domain, Group, User, Workflow]
+          description: >
+            Component, API, Resource, System, Domain, Group, User or Workflow,
+            or a kind the provider is configured to load as well (the catalog
+            plugin's extraKinds, such as Role).
+          examples: [Component, API, Resource, System, Domain, Group, User, Workflow]
         metadata:
           type: object
           required: [name]

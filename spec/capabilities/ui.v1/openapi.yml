@@ -41,10 +41,14 @@ paths:
             text/css: { schema: { type: string } }
             text/javascript: { schema: { type: string } }
             image/svg+xml: { schema: { type: string } }
+            "*/*":
+              description: Any other file the provider serves (fonts, images).
         "304":
           description: If-None-Match matches the current ETag.
         "404":
           description: The provider has no such file.
+        "503":
+          description: The provider is not ready (not configured yet).
     head:
       operationId: headFile
       summary: Get the headers of a static file of the shell

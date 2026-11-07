@@ -31,6 +31,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/runs:
     parameters:
       - { name: namespace, in: path, required: true, schema: { type: string } }
@@ -74,7 +75,10 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "422":
-          description: Values that do not fit the fields (invalid_values).
+          description: >
+            Values that do not fit the fields (invalid_values, with what is
+            wrong with each field), or values the engine cannot take for
+            another reason, such as a label it refuses.
           content:
             application/json:
               schema:
@@ -83,7 +87,9 @@ paths:
                 properties:
                   error:
                     type: object
-                    required: [code, message, fields]
+                    required: [code, message]
+                    if: { properties: { code: { const: invalid_values } } }
+                    then: { required: [fields] }
                     properties:
                       code: { type: string }
                       message: { type: string }
@@ -92,6 +98,7 @@ paths:
                         description: Field name to what is wrong with it.
                         additionalProperties: { type: string }
         "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }

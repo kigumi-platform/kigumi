@@ -43,6 +43,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthenticateResponse"
+        "400":
+          description: A malformed request body. Core treats it as 503 auth_unavailable.
+          content:
+            application/json:
+              schema: {}
+        "503":
+          description: The provider is not ready (not configured yet). Core treats it as 503 auth_unavailable.
+          content:
+            application/json:
+              schema: {}
 components:
   securitySchemes:
     pluginToken:
