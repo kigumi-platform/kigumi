@@ -6,7 +6,10 @@
 //   - a response to a documented operation that the document does not allow;
 //   - a response under a document's paths that no operation documents (other
 //     than 404 and 405): an endpoint served but undocumented;
-//   - a documented operation no test called.
+//   - a documented operation no test called;
+//   - an answer under /api other than 404 and 405 when no API document
+//     covers it: a plugin's own API must be documented;
+//   - an API document that falls short of openapitest's Lint.
 //
 // Use it from TestMain, and send every test request through Handler:
 //
@@ -172,6 +175,9 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 		}
 		return
 	}
+	if strings.HasPrefix(path, "/api/") && code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		s.fail(fmt.Sprintf("%s %s answered %d but no API document covers it (add one with API)", method, path, code))
+	}
 }
 
 func (s *Suite) fail(msg string) {
@@ -194,6 +200,13 @@ func (s *Suite) Main(m *testing.M) int {
 		bad = append(bad, e)
 	}
 	s.mu.Unlock()
+	for _, d := range s.docs {
+		if d.mount != "" {
+			for _, err := range d.doc.Lint() {
+				bad = append(bad, d.name+": "+err.Error())
+			}
+		}
+	}
 	if openapitest.RunAll() {
 		for _, d := range s.docs {
 			for _, op := range d.doc.Untested() {

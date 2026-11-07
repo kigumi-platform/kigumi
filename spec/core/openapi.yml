@@ -31,6 +31,7 @@ paths:
                   status: { const: ok }
         "503":
           description: At least one plugin is not ready.
+          x-not-error: true
           content:
             application/json:
               schema:

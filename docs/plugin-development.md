@@ -180,6 +180,8 @@ func TestMain(m *testing.M) { os.Exit(contracts.Main(m)) }
 contracts.Handler(srv).ServeHTTP(rec, req)
 ```
 
+A plugin with its own API must document it: an answer under `/api` that no document covers fails the tests. Your document is held to the same rules as the contracts: every 4xx and 5xx response uses the shared `Error` schema (mark a response that reports a state, like a readiness 503, with `x-not-error: true`), and `<placeholders>` in descriptions go in backticks so they render.
+
 ## Errors
 
 Every error, from core or a plugin, has this shape, with a snake_case code. Plugins must use it too; the contracts check it:
