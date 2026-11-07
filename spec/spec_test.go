@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -79,6 +80,34 @@ func TestErrorsHaveOneShape(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Descriptions are Markdown, so a placeholder such as <mount> outside a code
+// span is taken for an HTML tag and disappears from the rendered docs.
+func TestDescriptionsHaveNoBareTags(t *testing.T) {
+	code := regexp.MustCompile("`[^`]*`")
+	tag := regexp.MustCompile(`<[a-zA-Z]`)
+	for _, name := range documents(t) {
+		var walk func(v any, at string)
+		walk = func(v any, at string) {
+			switch v := v.(type) {
+			case map[string]any:
+				for _, k := range sortedKeys(v) {
+					walk(v[k], at+"/"+k)
+				}
+			case []any:
+				for i, x := range v {
+					walk(x, fmt.Sprintf("%s/%d", at, i))
+				}
+			case string:
+				if (strings.HasSuffix(at, "/description") || strings.HasSuffix(at, "/summary")) &&
+					tag.MatchString(code.ReplaceAllString(v, "")) {
+					t.Errorf("%s: %s: put <placeholders> in backticks", name, at)
+				}
+			}
+		}
+		walk(read(t, name), "")
 	}
 }
 

@@ -116,7 +116,7 @@ paths:
   /_kigumi/openapi/{name}:
     get:
       operationId: getOpenAPI
-      summary: Core and capability OpenAPI documents
+      summary: kigumi's OpenAPI documents
       description: "`core.yml` is this document, `plugin.yml` the protocol every plugin serves to core; `<capability>.yml` (`catalog.v1.yml`) is a capability contract and `<capability>.browser.yml` its browser version, where there is one. Also answers HEAD."
       security: []
       parameters:

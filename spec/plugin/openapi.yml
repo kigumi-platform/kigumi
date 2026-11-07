@@ -6,11 +6,17 @@ info:
     The control endpoints every plugin serves to core (manifest apiVersion
     kigumi/v1). Core calls them with the plugin's token; a plugin answers 401
     to any request without it. Besides these, a plugin serves its UI under its
-    mount, its API under /api<mount> and each capability it provides under
-    /_kigumi/cap/<capability>, each documented on its own. Errors have the
+    mount, its API under `/api<mount>` and each capability it provides under
+    `/_kigumi/cap/<capability>`, each documented on its own. Errors have the
     Error shape.
 servers:
-  - url: /
+  - url: "{plugin}"
+    description: >
+      The plugin itself, at the address it listens on (`KIGUMI_LISTEN`, a
+      Unix socket for managed plugins), not core.
+    variables:
+      plugin:
+        default: http://127.0.0.1:9000
 security:
   - pluginToken: []
 paths:
@@ -128,7 +134,7 @@ components:
         api:
           type: object
           properties:
-            openapi: { type: string, description: The plugin's OpenAPI document under /api<mount>. }
+            openapi: { type: string, description: "The plugin's OpenAPI document under `/api<mount>`." }
         public:
           type: array
           items: { type: string }
