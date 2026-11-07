@@ -99,7 +99,7 @@ components:
           enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
         kind:
           type: string
-          enum: [Component, API, Resource, System, Domain, Group, User]
+          enum: [Component, API, Resource, System, Domain, Group, User, Workflow]
         metadata:
           type: object
           required: [name]

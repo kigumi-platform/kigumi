@@ -14,6 +14,7 @@ var manyProviders = map[string]bool{
 	"auth.v1":              true,
 	"catalog-source.v1":    true,
 	"catalog-entity-ui.v1": true,
+	"workflow.v1":          true,
 }
 
 // ManyProviders reports whether capability may have any number of providers.

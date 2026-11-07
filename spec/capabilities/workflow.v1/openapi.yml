@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+  title: kigumi workflow.v1
+  version: 1.0.0
+  description: >
+    Capability provided by workflow engines: describe the form of a catalog
+    Workflow entity and start a run of it. Any number of plugins may provide
+    it, each an engine: a Workflow names its provider in spec.engine and
+    callers address it as /_kigumi/cap/workflow.v1@{plugin}/...; the provider
+    receives the path without the @{plugin} suffix, as documented here.
+    Calls are made for a user (X-Kigumi-Identity). The provider reads the
+    entity as that user, so one the user may not read is 404, and checks
+    workflow.run.start itself.
+paths:
+  /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: describeWorkflow
+      summary: Describe a workflow's fields
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The fields, and whether the user may start a run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/runs:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: startRun
+      summary: Start a run
+      description: >
+        Checks workflow.run.start on the Workflow and values against its
+        fields, then starts the run. Starting the same id again starts
+        nothing and answers as the first time, so a repeated submit is safe.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, values]
+              additionalProperties: false
+              properties:
+                id:
+                  type: string
+                  pattern: "^[A-Za-z0-9_.-]{1,64}$"
+                  description: The run's id, made by the caller.
+                values:
+                  type: object
+                  description: Field name to value. A field left out takes its default.
+      responses:
+        "201":
+          description: The run started, or had already.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422":
+          description: Values that do not fit the fields (invalid_values).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    required: [code, message, fields]
+                    properties:
+                      code: { type: string }
+                      message: { type: string }
+                      fields:
+                        type: object
+                        description: Field name to what is wrong with it.
+                        additionalProperties: { type: string }
+        "502": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+  schemas:
+    Workflow:
+      type: object
+      required: [fields, canStart]
+      properties:
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/Field" }
+        canStart:
+          type: boolean
+          description: The user holds workflow.run.start on the Workflow.
+    Field:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        title: { type: string }
+        description: { type: string }
+        type: { type: string, enum: [string, integer, number, boolean] }
+        enum: { type: array, items: {} }
+        default: {}
+        required: { type: boolean }
+        minimum: { type: number }
+        maximum: { type: number }
+        minLength: { type: integer }
+        maxLength: { type: integer }
+        pattern: { type: string }
+    Run:
+      type: object
+      required: [id, href, external]
+      properties:
+        id: { type: string }
+        href: { type: string, description: Where to see the run. }
+        external:
+          type: boolean
+          description: href is outside kigumi, so it opens in a new tab.
