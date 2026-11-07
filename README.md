@@ -31,13 +31,11 @@ First-party plugins live in [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-pl
 
 ## Quick start
 
-The fastest way to see kigumi is the demo in kigumi-plugins, with every plugin, sample data and test users. It needs Go, git and curl.
+The fastest way to see kigumi is the demo, with every first-party plugin, sample data and test users. It needs Go, git and curl, and [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) checked out next to this repository.
 
 ```sh
-make build                     # here: builds bin/kigumi
-
-cd ../kigumi-plugins
-KIGUMI=$PWD/../kigumi/bin/kigumi examples/demo/run.sh
+git clone https://kigumi.sadman.xyz/kigumi-plugins ../kigumi-plugins
+make demo
 ```
 
 Open http://127.0.0.1:8080 and sign in:
