@@ -40,7 +40,15 @@ cd ../kigumi-plugins
 KIGUMI=$PWD/../kigumi/bin/kigumi examples/demo/run.sh
 ```
 
-Open http://127.0.0.1:8080 and sign in as `alice` / `alicepass`.
+Open http://127.0.0.1:8080 and sign in:
+
+| User | Password | Group |
+|---|---|---|
+| `alice` | `alicepass` | admins: everything |
+| `bob` | `bobpass1` | dev |
+| `carol@example.com` | `carolpass` | dev, through single sign-on |
+
+The [demo guide](https://kigumi.sadman.xyz/kigumi-plugins) (`examples/demo/README.md` in kigumi-plugins) has every login, what to try, and how to reset.
 
 ## Configuration
 
