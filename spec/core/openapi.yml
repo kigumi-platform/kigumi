@@ -192,7 +192,7 @@ components:
         optional: { type: [array, "null"], items: { type: string } }
     Me:
       type: object
-      required: [user, logins, login, logout]
+      required: [user, logins, login, logout, profile]
       properties:
         user:
           oneOf:
@@ -229,6 +229,9 @@ components:
         logout:
           type: [string, "null"]
           description: POST here to log out; null when nobody is logged in or the plugin has no logout.
+        profile:
+          type: [string, "null"]
+          description: With `auth.users: catalog`, the page of the user's User entity; null otherwise and for guests.
     NavItem:
       type: object
       required: [label, icon, order, path]

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -31,6 +32,8 @@ type meResponse struct {
 	Logins []meLogin `json:"logins"` // never null
 	Login  *string   `json:"login"`
 	Logout *string   `json:"logout"`
+	// Profile is the page of the user's User entity, with auth.users: catalog.
+	Profile *string `json:"profile"`
 }
 
 // handleMe reports who is logged in and how to log in or out, for UI shells.
@@ -47,6 +50,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if id != nil {
 		resp.User = newMeUser(*id)
 		resp.Logout = s.logoutPath(id.IdP)
+		resp.Profile = s.profilePath(*id)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
@@ -98,6 +102,22 @@ func (s *server) logoutPath(idp string) *string {
 		return nil
 	}
 	l := mountJoin(e, e.Manifest.UI.Logout)
+	return &l
+}
+
+// profilePath is the catalog page of id's User entity, or nil when users do
+// not come from the catalog, id is a guest or the catalog has no mount.
+func (s *server) profilePath(id identity.Identity) *string {
+	a, ok := s.auth.(PluginAuth)
+	if !ok || a.Catalog == nil || id.Guest {
+		return nil
+	}
+	ref, err := entityref.Parse(id.Subject, "user")
+	p, found := s.reg.Provider(catalogCapability)
+	if err != nil || !found || p.Mount == "" {
+		return nil
+	}
+	l := mountJoin(p, ref.Kind+"/"+ref.Namespace+"/"+ref.Name)
 	return &l
 }
 

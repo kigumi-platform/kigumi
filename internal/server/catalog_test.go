@@ -368,6 +368,16 @@ func TestCatalogSignInThroughServer(t *testing.T) {
 			t.Errorf("%+v %v", id, err)
 		}
 	})
+	t.Run("me links the user's page", func(t *testing.T) {
+		h, _ := build(t, userCatalog(aliceEntity, 200, nil))
+		var me meResponse
+		if err := json.Unmarshal(do(h, "GET", "/_kigumi/me", nil).Body.Bytes(), &me); err != nil {
+			t.Fatal(err)
+		}
+		if me.Profile == nil || *me.Profile != "/catalog/user/default/alice" {
+			t.Errorf("profile = %v", me.Profile)
+		}
+	})
 	t.Run("missing entity with guest off is 401 for api", func(t *testing.T) {
 		h, _ := build(t, userCatalog(entityNotFound, 404, nil))
 		rec := do(h, "GET", "/api/app/x", nil)
