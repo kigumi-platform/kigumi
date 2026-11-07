@@ -203,6 +203,11 @@ components:
                 sub: { type: string, examples: [user:default/alice] }
                 name: { type: string }
                 email: { type: string }
+                picture:
+                  type: string
+                  description: >
+                    With `auth.users: catalog`, the User's `profile.picture`
+                    when it is an inline image (`data:image/`, at most 32 KiB).
                 groups:
                   type: array
                   items: { type: string, examples: [group:default/dev] }

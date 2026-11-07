@@ -58,7 +58,7 @@ func decodeMe(t *testing.T, rec *httptest.ResponseRecorder) meResponse {
 func TestMe(t *testing.T) {
 	t.Run("logged in", func(t *testing.T) {
 		auth := staticAuth{&identity.Identity{
-			Subject: "user:default/alice", Name: "Alice", Email: "alice@example.com",
+			Subject: "user:default/alice", Name: "Alice", Email: "alice@example.com", Picture: "data:image/png;base64,AAAA",
 			Groups: []string{"group:default/admins"}, IdP: "idp",
 		}}
 		h := meSetup(t, false, auth, true, &manifest.UI{Entry: "/login", Logout: "/logout"})
@@ -68,7 +68,7 @@ func TestMe(t *testing.T) {
 		}
 		got := decodeMe(t, rec)
 		u := got.User
-		if u == nil || u.Sub != "user:default/alice" || u.Name != "Alice" || u.Email != "alice@example.com" || u.Guest ||
+		if u == nil || u.Sub != "user:default/alice" || u.Name != "Alice" || u.Email != "alice@example.com" || u.Picture != "data:image/png;base64,AAAA" || u.Guest ||
 			len(u.Groups) != 1 || u.Groups[0] != "group:default/admins" {
 			t.Errorf("user = %+v", u)
 		}

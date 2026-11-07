@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -79,6 +80,11 @@ func (c *CatalogResolver) Resolve(ctx context.Context, user entityref.Ref) (*ide
 	return cloneIdentity(id), nil
 }
 
+// maxPicture is the longest picture kept: /_kigumi/me sends it on every page.
+const maxPicture = 32 << 10
+
+var pictureRE = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp|svg\+xml)[;,]`)
+
 func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*identity.Identity, error) {
 	p, ok := c.reg.Provider(catalogCapability)
 	if !ok {
@@ -94,6 +100,7 @@ func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*ident
 			Profile struct {
 				DisplayName string `json:"displayName"`
 				Email       string `json:"email"`
+				Picture     string `json:"picture"`
 			} `json:"profile"`
 		} `json:"spec"`
 		Relations []struct {
@@ -125,7 +132,17 @@ func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*ident
 		Groups:  sortedUnique(groups),
 		Name:    entity.Spec.Profile.DisplayName,
 		Email:   entity.Spec.Profile.Email,
+		Picture: inlinePicture(entity.Spec.Profile.Picture),
 	}, nil
+}
+
+// inlinePicture returns picture when it is an inline image of at most
+// maxPicture, else "". Pages load no images from other sites.
+func inlinePicture(picture string) string {
+	if len(picture) > maxPicture || !pictureRE.MatchString(picture) {
+		return ""
+	}
+	return picture
 }
 
 func cloneIdentity(id *identity.Identity) *identity.Identity {

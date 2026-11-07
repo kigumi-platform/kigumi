@@ -28,6 +28,9 @@ type Identity struct {
 	Guest   bool     `json:"guest,omitempty"` // set by core only, when an auth provider answers {"guest": true}
 	Name    string   `json:"name,omitempty"`
 	Email   string   `json:"email,omitempty"`
+	// Picture is the user's inline image, for /_kigumi/me. It is too big for
+	// the token plugins get, so Sign leaves it out.
+	Picture string `json:"-"`
 	// IdP is the auth.v1 provider (plugin name) that authenticated the
 	// request; set by core only.
 	IdP string `json:"idp,omitempty"`

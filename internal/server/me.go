@@ -9,11 +9,12 @@ import (
 )
 
 type meUser struct {
-	Sub    string   `json:"sub"`
-	Name   string   `json:"name,omitempty"`
-	Email  string   `json:"email,omitempty"`
-	Groups []string `json:"groups"` // never null
-	Guest  bool     `json:"guest"`
+	Sub     string   `json:"sub"`
+	Name    string   `json:"name,omitempty"`
+	Email   string   `json:"email,omitempty"`
+	Picture string   `json:"picture,omitempty"`
+	Groups  []string `json:"groups"` // never null
+	Guest   bool     `json:"guest"`
 }
 
 // meLogin is one way to log in: an auth provider with a login page.
@@ -105,5 +106,5 @@ func newMeUser(id identity.Identity) *meUser {
 	if groups == nil {
 		groups = []string{}
 	}
-	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Groups: groups, Guest: id.Guest}
+	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest}
 }

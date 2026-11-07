@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -131,6 +132,23 @@ func TestCatalogSignIn(t *testing.T) {
 		want := identity.Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev", "group:default/ops"}, Name: "Alice A", Email: "alice@example.com"}
 		if id.Subject != want.Subject || strings.Join(id.Groups, ",") != strings.Join(want.Groups, ",") || id.Name != want.Name || id.Email != want.Email || id.Guest {
 			t.Errorf("got %+v, want %+v", id, want)
+		}
+	})
+
+	t.Run("picture", func(t *testing.T) {
+		for picture, want := range map[string]string{
+			"data:image/png;base64,AAAA":                               "data:image/png;base64,AAAA",
+			"https://tracker.example/a.png":                            "",
+			"data:text/html,<script>":                                  "",
+			"data:image/png;base64," + strings.Repeat("A", maxPicture): "",
+		} {
+			body, _ := json.Marshal(map[string]any{"kind": "User", "metadata": map[string]any{"name": "alice"},
+				"spec": map[string]any{"profile": map[string]any{"picture": picture}}})
+			reg, _ := catalogSetup(t, idp, userCatalog(string(body), 200, nil))
+			a, _ := catalogAuth(reg)
+			if id, err := authenticate(a); err != nil || id == nil || id.Picture != want {
+				t.Errorf("picture %.40q: %+v %v", picture, id, err)
+			}
 		}
 	})
 
