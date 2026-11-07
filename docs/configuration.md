@@ -14,6 +14,7 @@ server:
   baseUrl: http://localhost:8080 # public URL, passed to managed plugins as KIGUMI_BASE_URL.
                                  # Default "http://localhost:<listen port>"
   dataDir: data                  # parent of per-plugin data dirs. Default "data"
+  contractCheck: off             # off (default), warn or enforce: hold plugins' answers to their contracts
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -41,6 +42,7 @@ plugins:                         # at least one
 | `server.listen` | `:8080` | Must be `host:port`. |
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
+| `server.contractCheck` | `off` | `warn` checks every answer a plugin gives core against its contracts, logs each violation and counts it in `kigumi_contract_violations_total`; `enforce` also replaces the answer with `502 contract_violation`. Use `enforce` in CI and end-to-end tests, `warn` in staging. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
@@ -65,3 +67,4 @@ plugins:                         # at least one
 - An auth plugin's session cookies reach only that plugin: core strips every cookie an auth plugin declares from requests to all other plugins.
 - One sign-in per browser: when an auth plugin sets its session cookie, core expires the other auth plugins' cookies (signing in with a password ends a guest session); a `POST` to any auth plugin's `ui.logout` expires all of them.
 - Request paths containing `.`, `..` or empty segments get `400 bad_path` before routing.
+- With `server.contractCheck` on, every answer a plugin gives core, to core's own calls and to proxied requests alike, is checked: the plugin protocol (`spec/plugin`), the contracts of the capabilities it provides (`spec/capabilities`) and its own API under `/api<mount>`, against the document its manifest names in `api.openapi` (fetched from the plugin once per version). A plugin without one may answer only `404` or `405` there. Pages and static files are not checked, nor JSON answers over 4 MiB or compressed ones. A violation is logged with the plugin, the document and what is wrong, never sent to the browser.

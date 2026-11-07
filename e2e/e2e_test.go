@@ -68,7 +68,9 @@ func manifest(name string, provides, requires []string, extra string) string {
 		b, _ := json.Marshal(s)
 		return string(b)
 	}
-	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.1.0\nprovides: %s\nrequires: %s\n%s", name, j(provides), j(requires), extra)
+	// Every echo plugin documents its catch-all API (/api<mount>/<anything>),
+	// as core's contract check, on in these tests, requires.
+	return fmt.Sprintf("apiVersion: kigumi/v1\nname: %s\nversion: 0.1.0\nprovides: %s\nrequires: %s\napi:\n  openapi: /openapi.json\n%s", name, j(provides), j(requires), extra)
 }
 
 // gateAuth makes an echo auth provider anonymous: asked about every request,
@@ -136,7 +138,7 @@ func TestEndToEnd(t *testing.T) {
 	goBuild(t, kigumi, "./cmd/kigumi")
 	goBuild(t, echo, "./internal/testplugin/echo")
 
-	alice := `{"kind":"User","metadata":{"name":"alice"},"spec":{"profile":{"displayName":"Alice"}},"relations":[{"type":"memberOf","targetRef":"group:default/dev"}]}`
+	alice := `{"apiVersion":"kigumi/v1","kind":"User","metadata":{"name":"alice","namespace":"default"},"spec":{"profile":{"displayName":"Alice"}},"relations":[{"type":"memberOf","targetRef":"group:default/dev"}]}`
 	plug := func(name string, env map[string]string) string { return writePlugin(t, work, echo, name, env) }
 	alpha := plug("alpha", map[string]string{"ECHO_MANIFEST": manifest("alpha", []string{"greet.v1"}, nil, "ui:\n  entry: /\n  nav:\n    label: Alpha\n")})
 	beta := plug("beta", map[string]string{"ECHO_MANIFEST": manifest("beta", nil, []string{"greet.v1"}, "")})
@@ -152,6 +154,7 @@ func TestEndToEnd(t *testing.T) {
 	cfg := fmt.Sprintf(`apiVersion: kigumi/v1
 server:
   listen: %s
+  contractCheck: enforce
 auth:
   users: catalog
 plugins:
@@ -259,6 +262,27 @@ plugins:
 		t.Errorf("identity sub=%q groups=%v", claims.Subject, claims.Groups)
 	}
 
+	// The contract check (enforce) replaces an answer outside the plugin's
+	// API document, and counts it.
+	resp, err = http.Get(base + "/api/alpha/not/documented")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 502 || !strings.Contains(string(body), `"contract_violation"`) {
+		t.Errorf("undocumented API answer = %d %s, want 502 contract_violation", resp.StatusCode, body)
+	}
+	resp, err = http.Get(base + "/_kigumi/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if want := `kigumi_contract_violations_total{document="API /alpha",plugin="alpha"} 1`; !strings.Contains(string(body), want) {
+		t.Errorf("metrics lack %s", want)
+	}
+
 	// browser capability call reaches the provider's capability path
 	e = get("/api/_cap/greet.v1/hello?x=1")
 	if e.Plugin != "alpha" || e.Path != "/_kigumi/cap/greet.v1/hello" || e.Query != "x=1" {
@@ -339,7 +363,7 @@ func runCore(t *testing.T, work, kigumi string, names []string, scripts map[stri
 	t.Helper()
 	addr := freeAddr(t)
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "apiVersion: kigumi/v1\nserver:\n  listen: %s\npermissions:\n  pluginAccess: true\nplugins:\n", addr)
+	fmt.Fprintf(&sb, "apiVersion: kigumi/v1\nserver:\n  listen: %s\n  contractCheck: enforce\npermissions:\n  pluginAccess: true\nplugins:\n", addr)
 	for _, n := range names {
 		fmt.Fprintf(&sb, "  - name: %s\n    run: %s\n", n, scripts[n])
 	}

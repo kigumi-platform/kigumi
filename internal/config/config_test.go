@@ -401,6 +401,32 @@ func TestAuthUsers(t *testing.T) {
 	}
 }
 
+func TestContractCheck(t *testing.T) {
+	tests := []struct {
+		name, server, want, wantErr string
+	}{
+		{name: "default", want: "off"},
+		{name: "warn", server: "server:\n  contractCheck: warn\n", want: "warn"},
+		{name: "enforce", server: "server:\n  contractCheck: enforce\n", want: "enforce"},
+		{name: "other", server: "server:\n  contractCheck: strict\n", wantErr: "server.contractCheck: must be off, warn or enforce"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.server+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Server.ContractCheck != tc.want {
+				t.Errorf("contractCheck = %q, want %q", cfg.Server.ContractCheck, tc.want)
+			}
+		})
+	}
+}
+
 func TestPermissionsPluginAccess(t *testing.T) {
 	tests := []struct {
 		name, perm, wantErr string

@@ -128,6 +128,8 @@ flowchart LR
 
 Host plugins add browser-side APIs of their own. [ui-shell](https://kigumi.sadman.xyz/kigumi-plugins) gives pages the `<kigumi-shell>` element (user, navigation, notifications, theme), and the catalog gives entity tabs and cards a `kigumi` object (fetch as the user, navigate, dialogs, confirmations, menu actions).
 
+**Contracts are enforced.** Every contract and plugin API is an OpenAPI document, and both ends test against them: Go plugins in their own tests (`spec/plugintest`), and core at its boundary, where `server.contractCheck` checks every answer a plugin gives, from any language. In CI it runs in `enforce`, so a plugin that drifts from its contract fails the build.
+
 **Rules that keep it stable.** Host APIs stay small and only grow: new fields and endpoints are added, existing ones don't change. Plugins detect features instead of checking versions; an optional capability that isn't installed answers `404 capability_not_found`. SDKs, such as the Go [`authz`](https://kigumi.sadman.xyz/kigumi-plugins) package, only wrap these HTTP calls.
 
 ## Requests

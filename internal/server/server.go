@@ -30,6 +30,10 @@ type Options struct {
 	// Permissions, when set, checks plugin.access before proxying to a plugin
 	// and when building the nav.
 	Permissions *PermissionChecker
+
+	// Collectors are more metrics for /_kigumi/metrics, such as the
+	// contract check's.
+	Collectors []prometheus.Collector
 }
 
 type server struct {
@@ -61,6 +65,7 @@ func New(opts Options) http.Handler {
 	}
 	promReg := prometheus.NewRegistry()
 	s.metrics = newMetrics(promReg, s.reg)
+	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()

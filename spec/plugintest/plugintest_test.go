@@ -54,7 +54,7 @@ func TestChecksProtocolAndContracts(t *testing.T) {
 		{"traversal probe", json(301, ``), "GET", "/_kigumi/cap/catalog.v1/../x", nil, ""},
 		{"own API under the forwarded mount", json(200, `{"ok":true}`), "GET", "/api/elsewhere/things", http.Header{"X-Forwarded-Prefix": {"/elsewhere"}}, ""},
 		{"own API bad body", json(200, `{}`), "GET", "/api/mine/things", nil, "API /mine: GET /things: status 200: body does not match"},
-		{"undocumented API", json(200, `{}`), "GET", "/api/other/things", nil, "GET /api/other/things answered 200 but no API document covers it"},
+		{"undocumented API", json(200, `{}`), "GET", "/api/other/things", nil, "API /other: GET /api/other/things answered 200 but API /other has no document"},
 		{"undocumented API 404 is fine", json(404, `{}`), "GET", "/api/other/things", nil, ""},
 	}
 	api := []byte(`openapi: 3.1.0
@@ -93,7 +93,7 @@ func TestHandlerPassesTheResponseThrough(t *testing.T) {
 	if e := errs(s); e != "" {
 		t.Fatal(e)
 	}
-	if u := s.docs[0].doc.Untested(); strings.Contains(strings.Join(u, " "), "GET /_kigumi/health") {
+	if u := s.checker.Protocol().Untested(); strings.Contains(strings.Join(u, " "), "GET /_kigumi/health") {
 		t.Errorf("health still untested: %q", u)
 	}
 }

@@ -180,6 +180,8 @@ func TestMain(m *testing.M) { os.Exit(contracts.Main(m)) }
 contracts.Handler(srv).ServeHTTP(rec, req)
 ```
 
+Core can hold plugins in any language to the same documents at run time: run it with `server.contractCheck: enforce` in your end-to-end tests (see [Configuration](configuration.md)).
+
 A plugin with its own API must document it: an answer under `/api` that no document covers fails the tests. Your document is held to the same rules as the contracts: every 4xx and 5xx response uses the shared `Error` schema (mark a response that reports a state, like a readiness 503, with `x-not-error: true`), and `<placeholders>` in descriptions go in backticks so they render.
 
 ## Errors

@@ -31,7 +31,17 @@ type Server struct {
 	Listen  string `yaml:"listen"`  // default ":8080"
 	BaseURL string `yaml:"baseUrl"` // public URL, default "http://localhost" + port of Listen
 	DataDir string `yaml:"dataDir"` // default "data"; relative paths resolve against the config directory
+	// ContractCheck is how core holds plugins' answers to the contracts in
+	// spec: ContractOff (default), ContractWarn or ContractEnforce.
+	ContractCheck string `yaml:"contractCheck"`
 }
+
+// Server.ContractCheck values.
+const (
+	ContractOff     = "off"
+	ContractWarn    = "warn"
+	ContractEnforce = "enforce"
+)
 
 // InternalURL returns the URL managed plugins use to reach core, derived from
 // the configured listen address; see InternalURLFor. It never goes through the
@@ -135,7 +145,7 @@ type PluginRef struct {
 
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "plugins"}
-	serverKeys = []string{"listen", "baseUrl", "dataDir"}
+	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
 	authKeys   = []string{"users"}
 	permKeys   = []string{"pluginAccess", "required"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "config"}
@@ -250,6 +260,9 @@ func decodeErrors(err error) Errors {
 }
 
 func (c *Config) applyDefaults() {
+	if c.Server.ContractCheck == "" {
+		c.Server.ContractCheck = ContractOff
+	}
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
 	}

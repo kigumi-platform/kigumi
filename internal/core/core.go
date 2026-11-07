@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
+	"kigumi.sadman.xyz/kigumi/internal/contractcheck"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
@@ -52,6 +53,10 @@ type Core struct {
 	handler atomic.Pointer[http.Handler]
 	ready   atomic.Bool // boot finished; /_kigumi/health answers 503 until then
 
+	// contracts checks plugins' answers (server.contractCheck); nil when off.
+	contracts   *contractcheck.Checker
+	contractReg atomic.Pointer[registry.Registry] // what contracts looks plugins up in
+
 	mu          sync.Mutex
 	started     bool
 	stopped     bool
@@ -74,7 +79,7 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generate signing key: %w", err)
 	}
-	return &Core{
+	c := &Core{
 		cfg:             cfg,
 		logger:          logger,
 		signer:          signer,
@@ -82,7 +87,28 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 		pollInterval:    defaultPollInterval,
 		monitorInterval: defaultMonitorInterval,
 		procs:           map[string]*plugin.Process{},
-	}, nil
+	}
+	if mode := cfg.Server.ContractCheck; mode != "" && mode != config.ContractOff {
+		c.contracts = contractcheck.New(mode == config.ContractEnforce, c.contractPlugin, logger)
+	}
+	return c, nil
+}
+
+// contractPlugin tells the contract check about a registered plugin.
+func (c *Core) contractPlugin(name string) (contractcheck.Plugin, bool) {
+	reg := c.contractReg.Load()
+	if reg == nil {
+		return contractcheck.Plugin{}, false
+	}
+	e, ok := reg.Get(name)
+	if !ok || e.Manifest == nil {
+		return contractcheck.Plugin{}, false
+	}
+	p := contractcheck.Plugin{Mount: e.Mount, Provides: e.Manifest.Provides, Version: e.Manifest.Version}
+	if e.Manifest.API != nil {
+		p.OpenAPI = e.Manifest.API.OpenAPI
+	}
+	return p, true
 }
 
 // Handler returns the core HTTP handler. It answers 503 until Start has built
@@ -188,6 +214,9 @@ func (c *Core) boot(ctx context.Context) error {
 		} else if b.client, err = plugin.NewURLClient(ref.Name, ref.URL, ref.Token); err != nil {
 			return fmt.Errorf("plugin %s: %w", ref.Name, err)
 		}
+		if c.contracts != nil {
+			b.client.WrapTransport(c.contracts.Wrap(ref.Name))
+		}
 		byName[ref.Name] = b
 	}
 
@@ -232,6 +261,7 @@ func (c *Core) boot(ctx context.Context) error {
 	reg := registry.New(g)
 	c.mu.Lock()
 	c.order, c.reg = g.Order, reg
+	c.contractReg.Store(reg)
 	c.mu.Unlock()
 
 	// Serve from here on: a requirer may call its provider (registered
@@ -241,6 +271,9 @@ func (c *Core) boot(ctx context.Context) error {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger}
+	if c.contracts != nil {
+		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
+	}
 	if c.cfg.Permissions.PluginAccessOn(permProvided) {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	}

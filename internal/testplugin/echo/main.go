@@ -155,12 +155,17 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.relayCall(w, r, "/"+rest)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasSuffix(r.URL.Path, "/openapi.json") {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, apiDocument)
+		return
+	}
 	switch r.URL.Path {
 	case "/_kigumi/test/exit":
 		os.Exit(1)
 	case "/_kigumi/manifest", "/_kigumi/health", "/_kigumi/config", authPath:
 		if (r.URL.Path != authPath || s.authMode()) && !s.authorized(r) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid plugin token")
 			return
 		}
 	}
@@ -179,14 +184,14 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ok := s.configured && !s.failHealth
 		s.mu.Unlock()
 		if !ok {
-			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	case "/_kigumi/config":
 		var cfg any
 		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
 			return
 		}
 		s.mu.Lock()
@@ -204,7 +209,7 @@ func (s *server) authMode() bool { return s.authSub != "" || s.authGuest }
 func (s *server) authenticate(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	s.mu.Lock()
@@ -214,7 +219,7 @@ func (s *server) authenticate(w http.ResponseWriter, r *http.Request) {
 		Headers map[string][]string `json:"headers"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	recognised := s.authCookie == "" && s.authBearer == ""
@@ -248,7 +253,7 @@ func (s *server) authenticate(w http.ResponseWriter, r *http.Request) {
 // request headers plus headers core must not pass on to the browser.
 func (s *server) uiAsset(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid plugin token")
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead || r.URL.Path != uiPath+"kit.css" {
@@ -293,11 +298,11 @@ func (s *server) relayCall(w http.ResponseWriter, r *http.Request, path string) 
 // authorize answers a permission.v1 authorize call.
 func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid plugin token")
 		return
 	}
 	if r.Header.Get("X-Kigumi-Identity") == "" {
-		http.Error(w, `{"error":{"code":"identity_required","message":"identity required"}}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "identity_required", "identity required")
 		return
 	}
 	var in struct {
@@ -307,7 +312,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		} `json:"checks"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	if s.permLog != "" {
@@ -321,7 +326,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.permFail {
-		http.Error(w, "permission provider failing", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "failing", "permission provider failing")
 		return
 	}
 	type result struct {
@@ -342,7 +347,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 // catalogUser answers a catalog.v1 user lookup from the configured entities.
 func (s *server) catalogUser(w http.ResponseWriter, r *http.Request, ref string) {
 	if !s.authorized(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid plugin token")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -355,12 +360,19 @@ func (s *server) catalogUser(w http.ResponseWriter, r *http.Request, ref string)
 	w.Write(entity)
 }
 
+// apiDocument documents the catch-all under /api<mount>: any single-segment
+// path and method answers the echo.
+const apiDocument = `{"openapi":"3.1.0","info":{"title":"echo","version":"1"},
+"paths":{"/{path}":{"parameters":[{"name":"path","in":"path","required":true,"schema":{"type":"string"}}],
+"get":{"responses":{"200":{"description":"The echo.","content":{"application/json":{"schema":{"type":"object"}}}}}},
+"post":{"responses":{"200":{"description":"The echo.","content":{"application/json":{"schema":{"type":"object"}}}}}}}},
+"components":{"schemas":{"Error":{"type":"object","required":["error"],"properties":{"error":{"type":"object","required":["code","message"],"properties":{"code":{"type":"string"},"message":{"type":"string"}}}}}}}}`
+
 func (s *server) catchAll(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cfg, last := s.config, s.lastAuth
 	s.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	echo := map[string]any{
 		"plugin":          s.name,
 		"method":          r.Method,
 		"path":            r.URL.Path,
@@ -370,5 +382,21 @@ func (s *server) catchAll(w http.ResponseWriter, r *http.Request) {
 		"lastAuthRequest": last,
 		"dataDir":         os.Getenv("KIGUMI_DATA_DIR"),
 		"env":             os.Environ(),
-	})
+	}
+	if r.URL.Path == "/_kigumi/cap/catalog-source.v1/documents" {
+		// A catalog source with nothing in it, as catalog-source.v1 says.
+		echo["items"], echo["problems"] = []any{}, []any{}
+	}
+	writeJSON(w, http.StatusOK, echo)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+// writeError answers in kigumi's error shape.
+func writeError(w http.ResponseWriter, code int, errCode, msg string) {
+	writeJSON(w, code, map[string]any{"error": map[string]string{"code": errCode, "message": msg}})
 }

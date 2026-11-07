@@ -43,6 +43,11 @@ func (c *Config) validate() Errors {
 	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
 		add("server.listen", c.line("server", 1), "invalid listen address: %v", err)
 	}
+	switch c.Server.ContractCheck {
+	case ContractOff, ContractWarn, ContractEnforce:
+	default:
+		add("server.contractCheck", c.line("server", 1), "must be off, warn or enforce, got %q", c.Server.ContractCheck)
+	}
 	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
 		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
 	}

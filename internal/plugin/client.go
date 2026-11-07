@@ -72,6 +72,13 @@ func (c *Client) Target() *url.URL { u := *c.target; return &u }
 // Transport returns the transport that reaches the plugin.
 func (c *Client) Transport() http.RoundTripper { return c.http.Transport }
 
+// WrapTransport routes every request to the plugin, core's own calls and
+// proxied traffic alike, through wrap's round tripper. Call it before the
+// client is used.
+func (c *Client) WrapTransport(wrap func(http.RoundTripper) http.RoundTripper) {
+	c.http.Transport = wrap(c.http.Transport)
+}
+
 // Manifest fetches, parses and validates the plugin manifest.
 func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 	body, err := c.do(ctx, http.MethodGet, "/_kigumi/manifest", nil)

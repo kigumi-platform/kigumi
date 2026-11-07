@@ -31,46 +31,37 @@ import (
 	"sync"
 	"testing"
 
-	"kigumi.sadman.xyz/kigumi/spec"
+	"kigumi.sadman.xyz/kigumi/spec/contract"
 	"kigumi.sadman.xyz/kigumi/spec/openapitest"
 )
 
 // Suite is the set of documents a plugin is tested against.
 type Suite struct {
-	token string
-	docs  []document
+	token    string
+	checker  *contract.Checker
+	provides []string
+	api      *contract.API // nil until API is called
 
 	mu   sync.Mutex
 	errs map[string]bool
-}
-
-type document struct {
-	name   string
-	mount  string // for the plugin's own API: its default mount
-	prefix string // for the protocol and contracts: the paths it covers
-	doc    *openapitest.Doc
-	skip   map[string]bool
 }
 
 // New returns a suite with the plugin protocol. token is the plugin token the
 // tests send; requests without it are left out, since a plugin answers them
 // 401 before any document applies.
 func New(token string) *Suite {
-	s := &Suite{token: token, errs: map[string]bool{}}
-	s.docs = append(s.docs, document{name: "plugin protocol", prefix: "/_kigumi/", doc: load("plugin/openapi.yml")})
-	return s
+	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}}
 }
 
-// Provides adds the contract of each capability the plugin provides.
+// Provides names the capabilities the plugin provides, whose operations its
+// tests must all call.
 func (s *Suite) Provides(capabilities ...string) *Suite {
 	for _, c := range capabilities {
-		// Before the protocol, whose prefix covers the contracts' too.
-		s.docs = append([]document{{
-			name:   c,
-			prefix: "/_kigumi/cap/" + c + "/",
-			doc:    load("capabilities/" + c + "/openapi.yml"),
-		}}, s.docs...)
+		if s.checker.Contract(c) == nil {
+			panic("no contract for " + c)
+		}
 	}
+	s.provides = append(s.provides, capabilities...)
 	return s
 }
 
@@ -83,20 +74,8 @@ func (s *Suite) API(mount string, doc []byte, skip ...string) *Suite {
 	if err != nil {
 		panic(fmt.Sprintf("API document: %v", err))
 	}
-	sk := map[string]bool{}
-	for _, p := range skip {
-		sk[p] = true
-	}
-	s.docs = append(s.docs, document{name: "API " + mount, mount: mount, doc: d, skip: sk})
+	s.api = &contract.API{Mount: mount, Doc: d, Skip: skip}
 	return s
-}
-
-func load(name string) *openapitest.Doc {
-	b, err := spec.FS.ReadFile(name)
-	if err != nil {
-		panic(err)
-	}
-	return openapitest.MustParse(b)
 }
 
 // Handler wraps the plugin's handler so every response it writes is checked.
@@ -145,39 +124,36 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 	if r.Header.Get("Authorization") != "Bearer "+s.token {
 		return
 	}
-	method, path := r.Method, r.URL.Path
+	path := r.URL.Path
 	if c := pathpkg.Clean(path); c != path && c+"/" != path {
 		return // a traversal probe: net/http redirects it before a plugin sees it
 	}
-	for _, d := range s.docs {
-		prefix, under := "", d.prefix
-		if d.mount != "" {
-			mount := d.mount
-			if p := r.Header.Get("X-Forwarded-Prefix"); p != "" {
-				mount = p
-			}
-			prefix = "/api" + mount
-			under = prefix + "/"
-		}
-		if !strings.HasPrefix(path, under) {
-			continue
-		}
-		rel := strings.TrimPrefix(path, prefix)
-		if d.skip[rel] {
-			return
-		}
-		if _, ok := d.doc.Find(method, rel); ok {
-			if err := d.doc.CheckResponse(method, rel, code, contentType, body); err != nil {
-				s.fail(d.name + ": " + err.Error())
-			}
-		} else if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-			s.fail(fmt.Sprintf("%s: %s %s answered %d but is not documented", d.name, method, rel, code))
-		}
-		return
+	doc, err := s.checker.Check(contract.Exchange{
+		Method: r.Method, Path: path, API: s.apiFor(r), Provides: s.provides,
+		Status: code, ContentType: contentType, Body: body,
+	})
+	if err != nil {
+		s.fail(doc + ": " + err.Error())
 	}
-	if strings.HasPrefix(path, "/api/") && code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-		s.fail(fmt.Sprintf("%s %s answered %d but no API document covers it (add one with API)", method, path, code))
+}
+
+// apiFor is the plugin's API as the request reaches it: under
+// X-Forwarded-Prefix when core sent one, else under the default mount. A
+// request to another /api/<mount> meets no document, since the plugin has
+// none there.
+func (s *Suite) apiFor(r *http.Request) *contract.API {
+	api := contract.API{}
+	if s.api != nil {
+		api = *s.api
 	}
+	if p := r.Header.Get("X-Forwarded-Prefix"); p != "" {
+		api.Mount = p
+	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/"); ok && !strings.HasPrefix(r.URL.Path, "/api"+api.Mount+"/") {
+		seg, _, _ := strings.Cut(rest, "/")
+		api = contract.API{Mount: "/" + seg}
+	}
+	return &api
 }
 
 func (s *Suite) fail(msg string) {
@@ -200,17 +176,21 @@ func (s *Suite) Main(m *testing.M) int {
 		bad = append(bad, e)
 	}
 	s.mu.Unlock()
-	for _, d := range s.docs {
-		if d.mount != "" {
-			for _, err := range d.doc.Lint() {
-				bad = append(bad, d.name+": "+err.Error())
-			}
+	docs := map[string]*openapitest.Doc{"plugin protocol": s.checker.Protocol()}
+	for _, c := range s.provides {
+		docs[c] = s.checker.Contract(c)
+	}
+	if s.api != nil {
+		name := "API " + s.api.Mount
+		docs[name] = s.api.Doc
+		for _, err := range s.api.Doc.Lint() {
+			bad = append(bad, name+": "+err.Error())
 		}
 	}
 	if openapitest.RunAll() {
-		for _, d := range s.docs {
-			for _, op := range d.doc.Untested() {
-				bad = append(bad, d.name+": "+op+": documented but no test calls it")
+		for name, d := range docs {
+			for _, op := range d.Untested() {
+				bad = append(bad, name+": "+op+": documented but no test calls it")
 			}
 		}
 	}
