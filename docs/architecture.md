@@ -6,33 +6,33 @@ How kigumi fits together: the plugins and their contracts, how a request is rout
 
 ```mermaid
 flowchart TB
-    user(["Browser / CLI"]) --> core["kigumi core<br/><small>routing · identity · capability proxy</small>"]
+    user(["Browser / CLI"]) --> core(["kigumi core<br/><small>routing · identity · capability proxy</small>"])
 
     subgraph signin["Sign-in"]
         direction LR
-        oidc["auth-oidc"]
-        basic["auth-basic"]
-        guest["auth-guest"]
+        oidc("auth-oidc")
+        basic("auth-basic")
+        guest("auth-guest")
     end
 
     subgraph platform["Platform"]
         direction LR
-        rbac["permission-rbac"]
-        shell["ui-shell"]
-        apiref["api-docs"]
+        rbac("permission-rbac")
+        shell("ui-shell")
+        apiref("api-docs")
     end
 
     subgraph catalogArea["Software catalog"]
-        catalog["catalog"]
-        srcgit["catalog-source-git"]
-        srcfs["catalog-source-fs"]
-        apidocs["catalog-api-docs"]
+        catalog("catalog")
+        srcgit("catalog-source-git")
+        srcfs("catalog-source-fs")
+        apidocs("catalog-api-docs")
     end
 
     subgraph wf["Workflows"]
-        workflows["workflows"]
-        wfdagu["workflow-dagu"]
-        catdagu["catalog-dagu"]
+        workflows("workflows")
+        wfdagu("workflow-dagu")
+        catdagu("catalog-dagu")
     end
 
     subgraph external["External systems"]
@@ -51,6 +51,27 @@ flowchart TB
     oidc --> idp
     srcgit --> git
     wfdagu & catdagu --> dagu
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
+    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
+    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
+    linkStyle default stroke:#94a3b8,stroke-width:1.5px
+    class user user
+    class core core
+    class oidc,basic,guest signin
+    class catalog,srcgit,srcfs,apidocs catalog
+    class workflows,wfdagu,catdagu workflow
+    class rbac,shell,apiref platform
+    class idp,git,dagu ext
+    style signin fill:#db27770a,stroke:#db277780,stroke-width:1px
+    style platform fill:#d977060a,stroke:#d9770680,stroke-width:1px
+    style catalogArea fill:#7c3aed0a,stroke:#7c3aed80,stroke-width:1px
+    style wf fill:#16a34a0a,stroke:#16a34a80,stroke-width:1px
+    style external fill:#64748b0a,stroke:#64748b80,stroke-width:1px
 ```
 
 Each arrow is a contract, labelled with its capability, pointing from the plugin that uses it to the ones that provide it. Every call between plugins goes through core, never directly. Not drawn, to keep the picture readable: most plugins also use `catalog.v1` (the catalog) and `permission.v1` (permission checks).
@@ -61,18 +82,30 @@ Plugins integrate with kigumi in two ways, both over HTTP.
 
 ```mermaid
 flowchart LR
-    a["Plugin A<br/><small>requires catalog.v1</small>"]
+    a("Plugin A<br/><small>requires catalog.v1</small>")
 
     subgraph core["kigumi core"]
-        host["Host APIs<br/><small>providers · jwks · permissions · me · nav</small>"]
-        proxy["Capability proxy<br/><small>checks requires, re-signs identity</small>"]
+        host(["Host APIs<br/><small>providers · jwks · permissions · me · nav</small>"])
+        proxy(["Capability proxy<br/><small>checks requires, re-signs identity</small>"])
     end
 
-    b["Plugin B<br/><small>provides catalog.v1</small>"]
+    b("Plugin B<br/><small>provides catalog.v1</small>")
 
-    a -- "1 host API call" --> host
-    a -- "2 contract call<br/>/_kigumi/cap/catalog.v1/..." --> proxy
+    a -- "1 · host API call" --> host
+    a -- "2 · contract call<br/>/_kigumi/cap/catalog.v1/..." --> proxy
     proxy -- "forwarded" --> b
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
+    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
+    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
+    linkStyle default stroke:#94a3b8,stroke-width:1.5px
+    class a,b catalog
+    class host,proxy core
+    style core fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
 ```
 
 **Contracts (capabilities).** A capability is a named, versioned interface such as `catalog.v1`, defined as an OpenAPI file in [`spec/capabilities/`](../spec/capabilities). A plugin declares in its manifest what it `provides`, `requires` and can use when present (`optional`). Core checks the graph at startup, starts providers first, and routes each call to the provider. Callers don't know or care which plugin answers, so any provider can be swapped for another that honours the contract.
@@ -101,21 +134,35 @@ Host plugins add browser-side APIs of their own. [ui-shell](https://kigumi.sadma
 
 ```mermaid
 flowchart LR
-    B["Browser / CLI"] --> C
+    B(["Browser / CLI"]) --> C
 
     subgraph C["kigumi core"]
         direction TB
-        CFG["Config"]
-        LC["Lifecycle"]
-        AU["Auth + identity"]
-        RT["Router"]
-        CP["Capability proxy"]
-        RG["Registry"]
+        CFG("Config")
+        LC("Lifecycle")
+        AU("Auth + identity")
+        RT("Router")
+        CP("Capability proxy")
+        RG("Registry")
     end
 
-    C -- "unix socket" --> M1["Managed plugin"]
-    C -- "unix socket" --> M2["Managed plugin"]
-    C -- "HTTP + token" --> E1["Sidecar / remote plugin"]
+    C -- "unix socket" --> M1("Managed plugin")
+    C -- "unix socket" --> M2("Managed plugin")
+    C -- "HTTP + token" --> E1("Sidecar / remote plugin")
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
+    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
+    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
+    linkStyle default stroke:#94a3b8,stroke-width:1.5px
+    class B user
+    class CFG,LC,AU,RT,CP,RG core
+    class M1,M2 catalog
+    class E1 ext
+    style C fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
 ```
 
 Core has no feature logic of its own. A request comes in, core authenticates it (by asking the `auth.v1` plugin), finds the plugin that owns the path in its registry and reverse-proxies the request with a signed identity header. Managed plugins are child processes that listen on a unix socket in a private runtime directory. External plugins (sidecars or remote services) listen wherever they like and are reached over HTTP. The protocol is identical in both modes.
@@ -124,11 +171,20 @@ Core has no feature logic of its own. A request comes in, core authenticates it 
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser
-    participant K as kigumi core
-    participant A as Auth plugins
-    participant C as catalog
-    participant P as Plugin
+    autonumber
+    box rgba(14,165,233,0.08) Client
+        participant B as Browser
+    end
+    box rgba(37,99,235,0.08) kigumi core
+        participant K as core
+    end
+    box rgba(219,39,119,0.08) Sign-in
+        participant A as Auth plugins
+    end
+    box rgba(124,58,237,0.08) Plugins
+        participant C as catalog
+        participant P as Target plugin
+    end
 
     B->>K: GET /catalog (session cookie)
     K->>A: who is this? (plugins whose cookie it carries first)
@@ -151,9 +207,16 @@ Core asks the sign-in plugins in `kigumi.yml` order and takes the first answer. 
 
 ```mermaid
 sequenceDiagram
-    participant P as Plugin
-    participant K as kigumi core
-    participant R as permission-rbac
+    autonumber
+    box rgba(124,58,237,0.08) Plugin
+        participant P as Any plugin
+    end
+    box rgba(37,99,235,0.08) kigumi core
+        participant K as core
+    end
+    box rgba(217,119,6,0.08) Permissions
+        participant R as permission-rbac
+    end
 
     P->>K: POST /_kigumi/cap/permission.v1/authorize<br/>user identity + checks
     K->>R: forwarded, identity re-signed
@@ -168,8 +231,13 @@ Core makes the same check itself (`plugin.access`) before forwarding a request t
 
 ```mermaid
 sequenceDiagram
-    participant K as kigumi core
-    participant P as Plugins
+    autonumber
+    box rgba(37,99,235,0.08) kigumi core
+        participant K as core
+    end
+    box rgba(124,58,237,0.08) Plugins
+        participant P as Plugins
+    end
 
     K->>P: start managed processes
     K->>P: GET /_kigumi/manifest (retry up to 10 s)
@@ -189,9 +257,16 @@ Boot is fail-fast: a missing provider, a mount collision, a config that does not
 
 ```mermaid
 sequenceDiagram
-    participant A as Plugin A
-    participant K as kigumi core
-    participant B as Provider B
+    autonumber
+    box rgba(124,58,237,0.08) Caller
+        participant A as Plugin A
+    end
+    box rgba(37,99,235,0.08) kigumi core
+        participant K as core
+    end
+    box rgba(124,58,237,0.08) Provider
+        participant B as Provider B
+    end
 
     A->>K: GET /_kigumi/cap/catalog.v1/entities<br/>Bearer token of A, X-Kigumi-Identity
     Note over K: identify A by token, check A requires catalog.v1, verify identity
