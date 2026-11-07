@@ -92,7 +92,8 @@ paths:
       operationId: listAPIs
       summary: API documents
       description: >
-        The OpenAPI documents the caller may read: core's own; for each plugin
+        The OpenAPI documents the caller may read: core's own and the plugin
+        protocol; for each plugin
         the caller may use, the browser API of each capability it provides that
         browsers may call (paths under `/api/_cap/<capability>`) and its own
         API (manifest api.openapi); and the contracts of the shared
@@ -116,7 +117,7 @@ paths:
     get:
       operationId: getOpenAPI
       summary: Core and capability OpenAPI documents
-      description: "`core.yml` is this document; `<capability>.yml` (`catalog.v1.yml`) is a capability contract and `<capability>.browser.yml` its browser version, where there is one. Also answers HEAD."
+      description: "`core.yml` is this document, `plugin.yml` the protocol every plugin serves to core; `<capability>.yml` (`catalog.v1.yml`) is a capability contract and `<capability>.browser.yml` its browser version, where there is one. Also answers HEAD."
       security: []
       parameters:
         - name: name
@@ -348,7 +349,7 @@ components:
       type: object
       required: [name, title, group, spec]
       properties:
-        name: { type: string, description: "Plugin or capability name; kigumi for core. A plugin's browser API through a capability is named after the capability." }
+        name: { type: string, description: "Plugin or capability name; kigumi for core, plugin for the plugin protocol. A plugin's browser API through a capability is named after the capability." }
         plugin: { type: string, description: The plugin that serves it. }
         title: { type: string }
         group:

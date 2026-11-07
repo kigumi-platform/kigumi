@@ -30,6 +30,7 @@ type Doc struct {
 	mu      sync.Mutex
 	c       *jsonschema.Compiler
 	schemas map[string]*jsonschema.Schema
+	hit     map[string]bool // operations CheckResponse has seen
 }
 
 // Op is one documented operation.
@@ -65,7 +66,7 @@ func Parse(data []byte) (*Doc, error) {
 	if err := c.AddResource(docURL, doc); err != nil {
 		return nil, err
 	}
-	d := &Doc{doc: doc, c: c, schemas: map[string]*jsonschema.Schema{}}
+	d := &Doc{doc: doc, c: c, schemas: map[string]*jsonschema.Schema{}, hit: map[string]bool{}}
 	paths, _ := doc["paths"].(map[string]any)
 	for p, item := range paths {
 		item, _ := item.(map[string]any)
@@ -125,12 +126,15 @@ func (d *Doc) Covers(path string) bool {
 
 // CheckResponse returns an error unless the response is documented: the
 // operation, its status (exact, NXX or default), its content type and, for
-// JSON, its body against the schema.
+// JSON, its body against the schema. It marks the operation tested.
 func (d *Doc) CheckResponse(method, path string, status int, contentType string, body []byte) error {
 	op, ok := d.Find(method, path)
 	if !ok {
 		return fmt.Errorf("%s %s: no documented operation", method, path)
 	}
+	d.mu.Lock()
+	d.hit[op.Method+" "+op.Path] = true
+	d.mu.Unlock()
 	ptr := "/paths/" + escape(op.Path) + "/" + strings.ToLower(op.Method) + "/responses"
 	responses, _ := d.at(ptr).(map[string]any)
 	code := strconv.Itoa(status)

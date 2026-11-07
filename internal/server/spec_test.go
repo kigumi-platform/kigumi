@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"kigumi.sadman.xyz/kigumi/internal/openapitest"
 	apispec "kigumi.sadman.xyz/kigumi/spec"
+	"kigumi.sadman.xyz/kigumi/spec/openapitest"
 )
 
 // coreDoc is core's own OpenAPI document. Every response the tests get from
@@ -24,10 +24,9 @@ var coreDoc = func() *openapitest.Doc {
 	return openapitest.MustParse(b)
 }()
 
-var specChecks struct {
+var specErrs struct {
 	sync.Mutex
-	errs map[string]bool
-	hit  map[string]bool
+	m map[string]bool
 }
 
 // checkSpec records whether a response core answered itself matches core's
@@ -37,32 +36,29 @@ func checkSpec(method, path string, rec *httptest.ResponseRecorder) {
 	if !strings.HasPrefix(path, "/_kigumi/") || strings.HasPrefix(path, pluginCapPrefix+"/") {
 		return
 	}
-	op, ok := coreDoc.Find(method, path)
-	if !ok {
+	if _, ok := coreDoc.Find(method, path); !ok {
 		return // undocumented: TestRoutesDocumented decides whether that is allowed
 	}
-	err := coreDoc.CheckResponse(method, path, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes())
-	specChecks.Lock()
-	defer specChecks.Unlock()
-	if specChecks.errs == nil {
-		specChecks.errs, specChecks.hit = map[string]bool{}, map[string]bool{}
-	}
-	specChecks.hit[op.Method+" "+op.Path] = true
-	if err != nil {
-		specChecks.errs[err.Error()] = true
+	if err := coreDoc.CheckResponse(method, path, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()); err != nil {
+		specErrs.Lock()
+		defer specErrs.Unlock()
+		if specErrs.m == nil {
+			specErrs.m = map[string]bool{}
+		}
+		specErrs.m[err.Error()] = true
 	}
 }
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if code == 0 && !testing.Short() && runAll() {
+	if code == 0 && !testing.Short() {
 		var bad []string
-		for e := range specChecks.errs {
+		for e := range specErrs.m {
 			bad = append(bad, e)
 		}
-		for _, op := range coreDoc.Ops() {
-			if !specChecks.hit[op.Method+" "+op.Path] {
-				bad = append(bad, op.Method+" "+op.Path+": documented but no test calls it")
+		if openapitest.RunAll() {
+			for _, op := range coreDoc.Untested() {
+				bad = append(bad, op+": documented but no test calls it")
 			}
 		}
 		if len(bad) > 0 {
@@ -75,17 +71,6 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(code)
-}
-
-// runAll reports whether the whole package ran, not a -run selection, so the
-// "no test calls it" check is meaningful.
-func runAll() bool {
-	for _, a := range os.Args[1:] {
-		if strings.HasPrefix(a, "-test.run") || strings.HasPrefix(a, "-test.skip") {
-			return false
-		}
-	}
-	return true
 }
 
 // TestRoutesDocumented checks the route table against core's document both

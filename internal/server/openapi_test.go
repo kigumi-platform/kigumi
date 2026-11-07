@@ -41,6 +41,7 @@ func TestAPIs(t *testing.T) {
 		got := apiNames(t, rec)
 		want := []string{
 			"core:kigumi /_kigumi/openapi/core.yml ",
+			"core:plugin /_kigumi/openapi/plugin.yml ",
 			"plugin:other /api/other/openapi.json /api/other",
 			"plugin:idp /api/auth/openapi.json /api/auth",
 		}
@@ -74,6 +75,7 @@ func TestOpenAPIFiles(t *testing.T) {
 		has          string
 	}{
 		{"GET", "/_kigumi/openapi/core.yml", 200, "title: kigumi core"},
+		{"GET", "/_kigumi/openapi/plugin.yml", 200, "title: kigumi plugin protocol"},
 		{"GET", "/_kigumi/openapi/catalog.v1.yml", 200, "kigumi catalog.v1"},
 		{"HEAD", "/_kigumi/openapi/core.yml", 200, ""},
 		{"GET", "/_kigumi/openapi/nope.v1.yml", 404, ""},
@@ -156,7 +158,7 @@ func TestAPIsListBrowserDocWhenProvided(t *testing.T) {
 	}
 	want := apiDoc{Name: "catalog.v1", Plugin: "cat", Title: "Catalog", Group: "plugin", Version: "1.0.0",
 		Spec: "/_kigumi/openapi/catalog.v1.browser.yml", Base: "/api/_cap/catalog.v1"}
-	if len(b.Items) < 2 || b.Items[1] != want {
+	if len(b.Items) < 3 || b.Items[2] != want {
 		t.Errorf("apis = %+v", b.Items)
 	}
 	rec = do(h, "GET", "/_kigumi/openapi/catalog.v1.browser.yml", nil)

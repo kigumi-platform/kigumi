@@ -8,6 +8,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/text v0.42.0
 	gopkg.in/yaml.v3 v3.0.1
+	kigumi.sadman.xyz/kigumi/spec v0.0.0
 )
 
 require (
@@ -20,3 +21,5 @@ require (
 	golang.org/x/sys v0.48.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace kigumi.sadman.xyz/kigumi/spec => ./spec

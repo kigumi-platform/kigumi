@@ -24,15 +24,15 @@ type apiDoc struct {
 	Base    string `json:"base,omitempty"`
 }
 
-// openapiFile maps a published name (core.yml, catalog.v1.yml) to its file in
+// openapiFile maps a published name (core.yml, plugin.yml, catalog.v1.yml) to its file in
 // apispec.FS.
 func openapiFile(name string) (string, bool) {
 	c, ok := strings.CutSuffix(name, ".yml")
 	if !ok || c == "" || strings.ContainsAny(c, "/\\") {
 		return "", false
 	}
-	if c == "core" {
-		return "core/openapi.yml", true
+	if c == "core" || c == "plugin" {
+		return c + "/openapi.yml", true
 	}
 	return "capabilities/" + c + "/openapi.yml", true
 }
@@ -135,7 +135,10 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 			return !allowed[d.Plugin] && !s.isAuthProvider(d.Plugin)
 		})
 	}
-	items := []apiDoc{{Name: "kigumi", Title: "kigumi core", Group: "core", Spec: openapiPrefix + "core.yml"}}
+	items := []apiDoc{
+		{Name: "kigumi", Title: "kigumi core", Group: "core", Spec: openapiPrefix + "core.yml"},
+		{Name: "plugin", Title: "kigumi plugin protocol", Group: "core", Spec: openapiPrefix + "plugin.yml"},
+	}
 	items = append(items, docs...)
 	for _, c := range capabilityDocs() {
 		items = append(items, apiDoc{Name: c, Title: c, Group: "capability", Spec: openapiPrefix + c + ".yml"})

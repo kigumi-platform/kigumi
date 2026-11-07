@@ -219,6 +219,16 @@ components:
       scheme: bearer
       description: The caller's plugin token (core sends the provider's own token when it calls the provider).
   schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [not_configured] }
+            message: { type: string }
     Extension:
       type: object
       required: [id, title, placement, module, element, match]

@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: kigumi plugin protocol
+  version: 1.0.0
+  description: >
+    The control endpoints every plugin serves to core (manifest apiVersion
+    kigumi/v1). Core calls them with the plugin's token; a plugin answers 401
+    to any request without it. Besides these, a plugin serves its UI under its
+    mount, its API under /api<mount> and each capability it provides under
+    /_kigumi/cap/<capability>, each documented on its own. Errors have the
+    Error shape.
+servers:
+  - url: /
+security:
+  - pluginToken: []
+paths:
+  /_kigumi/manifest:
+    get:
+      operationId: getManifest
+      summary: The plugin's manifest
+      description: >
+        Read at startup and before each config re-push. Core checks the rules
+        this schema cannot express (name syntax, mount, limits) itself.
+      responses:
+        "200":
+          description: The manifest, as JSON or YAML.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Manifest" }
+            application/yaml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+  /_kigumi/health:
+    get:
+      operationId: getPluginHealth
+      summary: Readiness
+      description: Polled every 2 seconds; 200 once the plugin can take traffic.
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503":
+          description: Not ready, for example before its config is applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /_kigumi/config:
+    put:
+      operationId: putConfig
+      summary: Apply configuration
+      description: >
+        Core sends the plugin's kigumi.yml config, already validated against
+        the manifest's configSchema with defaults filled in. The plugin
+        applies it and becomes ready.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204":
+          description: Applied.
+        "400":
+          description: The plugin cannot apply it (invalid_config).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The plugin's KIGUMI_TOKEN, sent by core.
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [unauthorized, invalid_config] }
+            message: { type: string }
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, examples: [ok, not configured] }
+    Manifest:
+      type: object
+      required: [apiVersion, name, version]
+      properties:
+        apiVersion: { const: kigumi/v1 }
+        name: { type: string, examples: [catalog] }
+        version: { type: string, examples: [0.1.0] }
+        description: { type: string }
+        provides: { $ref: "#/components/schemas/Capabilities" }
+        requires: { $ref: "#/components/schemas/Capabilities" }
+        optional: { $ref: "#/components/schemas/Capabilities" }
+        mount: { type: string, examples: [/catalog] }
+        runtime:
+          type: object
+          properties:
+            localFs: { type: boolean }
+        ui:
+          type: object
+          properties:
+            entry: { type: string }
+            logout: { type: string }
+            nav:
+              type: object
+              required: [label]
+              properties:
+                label: { type: string }
+                icon: { type: string }
+                order: { type: integer }
+        api:
+          type: object
+          properties:
+            openapi: { type: string, description: The plugin's OpenAPI document under /api<mount>. }
+        public:
+          type: array
+          items: { type: string }
+        permissions:
+          type: array
+          items:
+            type: object
+            required: [name, description]
+            properties:
+              name: { type: string }
+              description: { type: string }
+              resource: { type: string }
+        auth:
+          type: object
+          required: [label]
+          properties:
+            label: { type: string }
+            icon: { type: string }
+            cookies:
+              type: array
+              items: { type: string }
+            anonymous: { type: boolean }
+        configSchema:
+          type: object
+          description: A JSON Schema for the plugin's config.
+    Capabilities:
+      type: array
+      items: { type: string, examples: [catalog.v1] }

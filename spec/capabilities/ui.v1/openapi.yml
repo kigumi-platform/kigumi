@@ -46,9 +46,15 @@ paths:
         "304":
           description: If-None-Match matches the current ETag.
         "404":
-          description: The provider has no such file.
+          description: The provider has no such file (not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: The provider is not ready (not configured yet).
+          description: The provider is not ready (not_configured).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
     head:
       operationId: headFile
       summary: Get the headers of a static file of the shell
@@ -60,10 +66,24 @@ paths:
         "304":
           description: If-None-Match matches the current ETag.
         "404":
-          description: The provider has no such file.
+          description: The provider has no such file (not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   securitySchemes:
     pluginToken:
       type: http
       scheme: bearer
       description: The provider's plugin token, sent by core.
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [not_found, not_configured] }
+            message: { type: string }
