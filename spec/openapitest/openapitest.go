@@ -7,6 +7,7 @@ package openapitest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -17,10 +18,14 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	"gopkg.in/yaml.v3"
 )
 
-const docURL = "openapi.json"
+// docURL names the document for the schema library. An absolute URN, so the
+// library never resolves it against the working directory.
+const docURL = "urn:kigumi:openapi"
 
 // Doc is a parsed OpenAPI document.
 type Doc struct {
@@ -187,9 +192,43 @@ func (d *Doc) CheckResponse(method, path string, status int, contentType string,
 		return fmt.Errorf("%s %s: status %d: body is not JSON: %v", method, path, status, err)
 	}
 	if err := sch.Validate(inst); err != nil {
-		return fmt.Errorf("%s %s: status %d: body does not match %s: %v", method, path, status, ptr, err)
+		return fmt.Errorf("%s %s: status %d: body does not match %s: %s", method, path, status, ptr, mismatch(err))
 	}
 	return nil
+}
+
+var printer = message.NewPrinter(language.English)
+
+// mismatch says what is wrong with a body, one item per failed keyword, each
+// at its place in the body: "at '/items/0': missing property 'name'". The
+// caller names the schema by its pointer in the document, so the library's
+// schema URLs are left out.
+func mismatch(err error) string {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return err.Error()
+	}
+	var out []string
+	var walk func(*jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) == 0 {
+			out = append(out, fmt.Sprintf("at '%s': %s", pointer(e.InstanceLocation), e.ErrorKind.LocalizedString(printer)))
+		}
+		for _, c := range e.Causes {
+			walk(c)
+		}
+	}
+	walk(ve)
+	return strings.Join(out, "; ")
+}
+
+// pointer is a JSON pointer to a place in the body; "" is the whole body.
+func pointer(tokens []string) string {
+	var b strings.Builder
+	for _, t := range tokens {
+		b.WriteString("/" + escape(t))
+	}
+	return b.String()
 }
 
 // CompileAll compiles every response schema, so a broken schema or $ref

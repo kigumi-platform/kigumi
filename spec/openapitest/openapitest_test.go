@@ -51,6 +51,7 @@ func TestCheckResponse(t *testing.T) {
 		{"GET", "/things/a", 200, "application/json", `{"name":"a"}`, ""},
 		{"HEAD", "/things/a", 200, "application/json", ``, ""},
 		{"GET", "/things/a", 200, "application/json; charset=utf-8", `{"name":1}`, "does not match"},
+		{"GET", "/things/a", 200, "application/json", `{}`, "does not match /paths/~1things~1{name}/get/responses/200/content/application~1json/schema: at '': missing property 'name'"},
 		{"GET", "/things/a", 404, "application/json", `{"error":{}}`, ""},
 		{"GET", "/things/a", 404, "application/json", `{}`, "does not match"},
 		{"GET", "/things/a", 503, "application/json", `{}`, "status 503 not documented"},
@@ -66,5 +67,24 @@ func TestCheckResponse(t *testing.T) {
 	}
 	if !d.Covers("/files/x") || d.Covers("/nope") {
 		t.Error("Covers")
+	}
+}
+
+// A mismatch names each failure by its place in the body, and the schema only
+// by its pointer in the document: no schema library URLs.
+func TestMismatch(t *testing.T) {
+	d := MustParse([]byte(doc))
+	err := d.CheckResponse("GET", "/things/a", 200, "application/json", []byte(`{"name":1}`))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	got := err.Error()
+	if want := "at '/name': got number, want string"; !strings.HasSuffix(got, want) {
+		t.Errorf("got %q, want it to end in %q", got, want)
+	}
+	for _, s := range []string{"urn:", "file:", "jsonschema", "\n"} {
+		if strings.Contains(got, s) {
+			t.Errorf("%q has %q", got, s)
+		}
 	}
 }
