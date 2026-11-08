@@ -310,3 +310,16 @@ func TestDependents(t *testing.T) {
 		})
 	}
 }
+
+func TestManyProviders(t *testing.T) {
+	for _, c := range []string{"auth.v1", "catalog-source.v1", "catalog-entity-ui.v1", "workflow.v1", "docs-source.v1"} {
+		if !ManyProviders(c) {
+			t.Errorf("%s: want many providers", c)
+		}
+	}
+	for _, c := range []string{"catalog.v1", "permission.v1", "ui.v1"} {
+		if ManyProviders(c) {
+			t.Errorf("%s: want one provider", c)
+		}
+	}
+}

@@ -1,0 +1,180 @@
+openapi: 3.1.0
+info:
+  title: kigumi docs-source.v1
+  version: 1.0.0
+  description: >
+    Capability provided by docs sources: plugins that fetch documentation
+    pages (from folders, git repositories, ...) for the docs plugin, which
+    renders them. A Documentation entity names its pages with spec.source,
+    `<scheme>:<rest>`, such as `fs:handbook/payments` or
+    `git:https://github.com/my-org/payments#docs`; each source handles the
+    schemes it lists in info, and the caller sends it the source as written.
+    Any number of plugins may provide it, so callers list the providers with
+    GET /_kigumi/providers/docs-source.v1 and address each one as
+    /_kigumi/cap/docs-source.v1@{plugin}/...; the provider receives the path
+    without the @{plugin} suffix, as documented here. Browsers cannot call it
+    (403 capability_reserved).
+
+
+    A source is the boundary between untrusted catalog content and the host:
+    spec.source is written by whoever edits the catalog, so a source serves
+    only what its admin allowed (named folders, allowed hosts and
+    repositories) and only the files its include and exclude patterns admit.
+    A file it does not serve is answered as missing, so callers cannot tell
+    excluded files from absent ones. Sources do not check users: the caller
+    does, and calls as itself (no X-Kigumi-Identity).
+paths:
+  /_kigumi/cap/docs-source.v1/info:
+    get:
+      operationId: getDocsSourceInfo
+      summary: The schemes the source handles
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The schemes, such as fs or git.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schemes]
+                properties:
+                  schemes:
+                    type: array
+                    minItems: 1
+                    items: { type: string, pattern: "^[a-z][a-z0-9+.-]*$", examples: [fs, git] }
+  /_kigumi/cap/docs-source.v1/tree:
+    parameters:
+      - $ref: "#/components/parameters/Source"
+      - name: If-None-Match
+        in: header
+        required: false
+        description: The ETag of an earlier answer for this source.
+        schema: { type: string }
+    get:
+      operationId: getDocsTree
+      summary: The files of a source
+      description: >
+        Every file the source serves for this spec.source, at its current
+        revision: paths relative to the source's folder, slash-separated,
+        sorted. Hidden folders are left out, and so are files over 8 MiB.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The files. Carries an ETag that changes with the revision.
+          headers:
+            ETag:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tree"
+        "304":
+          description: If-None-Match matches the current ETag.
+        "400":
+          description: The source is not one this plugin can read (bad_source), such as an unknown scheme or a malformed location.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The source points outside what the admin allowed (source_not_allowed).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: The source's folder does not exist (source_not_found).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "502":
+          description: The source's origin cannot be reached and nothing is cached (source_unreachable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: The source is not configured yet (source_unavailable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /_kigumi/cap/docs-source.v1/file:
+    parameters:
+      - $ref: "#/components/parameters/Source"
+      - name: path
+        in: query
+        required: true
+        description: A file's path from tree.
+        schema: { type: string, examples: [runbooks/restart.md] }
+      - name: If-None-Match
+        in: header
+        required: false
+        description: The ETag of an earlier answer for this file.
+        schema: { type: string }
+    get:
+      operationId: getDocsFile
+      summary: One file of a source
+      description: >
+        The file's bytes as stored, with a Content-Type guessed from its
+        extension. Only files tree lists are served.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The file. Carries an ETag that changes with its content.
+          headers:
+            ETag:
+              required: true
+              schema: { type: string }
+          content:
+            "*/*": {}
+        "304":
+          description: If-None-Match matches the current ETag.
+        "400":
+          description: A malformed source or path (bad_source, bad_path).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The source points outside what the admin allowed (source_not_allowed).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such file, or one the source does not serve (not_found), or no such source folder (source_not_found).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "502":
+          description: The source's origin cannot be reached and nothing is cached (source_unreachable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: The source is not configured yet (source_unavailable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+components:
+  securitySchemes:
+    pluginToken:
+      type: http
+      scheme: bearer
+      description: The caller's plugin token (core sends the provider's own token when it calls the provider).
+  parameters:
+    Source:
+      name: source
+      in: query
+      required: true
+      description: A Documentation entity's spec.source, as written.
+      schema: { type: string, examples: ["fs:handbook/payments", "git:https://github.com/my-org/payments#docs"] }
+  schemas:
+    Tree:
+      type: object
+      required: [revision, files]
+      properties:
+        revision:
+          type: string
+          description: Changes whenever any file does, such as a git commit or a hash of the files' sizes and times.
+        files:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            required: [path, size]
+            properties:
+              path: { type: string, examples: [README.md, runbooks/restart.md] }
+              size: { type: integer, minimum: 0 }
+        truncated:
+          type: boolean
+          description: More than 10000 files matched; files lists the first 10000 by path.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_source, source_not_allowed, source_not_found, not_found, source_unreachable] }
+            message: { type: string }
