@@ -57,7 +57,7 @@ paths:
       description: >
         Every file the source serves for this spec.source, at its current
         revision: paths relative to the source's folder, slash-separated,
-        sorted. Hidden folders are left out, and so are files over 8 MiB.
+        sorted. Hidden files and folders are left out, and so are files over 8 MiB.
       security:
         - pluginToken: []
       responses:
