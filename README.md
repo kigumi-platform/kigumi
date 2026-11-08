@@ -210,9 +210,13 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 Issues and pull requests are welcome.
 
 ```sh
-make test     # go test -short ./... skips the end-to-end test
+make test     # core, its contracts and the end-to-end test (go test -short ./... skips it)
 make vet
+make smoke    # the demo in kigumi-plugins with the contract check in enforce mode, driven through every plugin
+make demo     # the demo, to try a change by hand
 ```
+
+`make smoke` and `make demo` need [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) next to this repository, and `make smoke` needs the demo's ports (8080, 8090, 5556) free.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(config): add server.dataDir`.
 
