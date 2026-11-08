@@ -183,7 +183,8 @@ func (s *Suite) fail(msg string) {
 
 // Main runs the tests, then reports what the documents do not allow. The
 // "no test calls it" check needs the whole package, so it is skipped when
-// tests are selected with -run or -skip.
+// tests are selected with -run or -skip, and so is Config's when none of the
+// selected tests fetched the manifest.
 func (s *Suite) Main(m *testing.M) int {
 	code := m.Run()
 	if code != 0 {

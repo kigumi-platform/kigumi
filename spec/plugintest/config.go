@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"kigumi.sadman.xyz/kigumi/spec/openapitest"
 )
 
 // configRow is a table row, with its first cell when that names an option.
@@ -37,6 +39,9 @@ func (s *Suite) configDocumented() []string {
 	manifest := s.manifest
 	s.mu.Unlock()
 	if manifest == nil {
+		if !openapitest.RunAll() {
+			return nil // tests were selected; the manifest's may not be among them
+		}
 		return []string{"config: no test fetched the manifest"}
 	}
 	var m struct {
