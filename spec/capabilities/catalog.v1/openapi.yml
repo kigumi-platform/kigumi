@@ -130,10 +130,11 @@ components:
         kind:
           type: string
           description: >
-            Component, API, Resource, System, Domain, Group, User or Workflow,
+            Component, API, Resource, System, Domain, Group, User, Workflow or
+            Documentation,
             or a kind the provider is configured to load as well (the catalog
             plugin's extraKinds, such as Role).
-          examples: [Component, API, Resource, System, Domain, Group, User, Workflow]
+          examples: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
         metadata:
           type: object
           required: [name]
@@ -151,7 +152,9 @@ components:
             Kind specific. Component, API and others: type, lifecycle, owner (group ref),
             system, dependsOn, providesApis, consumesApis. User: profile (displayName,
             email, picture) and memberOf (group refs). Group: type, profile, parent
-            and members (user refs).
+            and members (user refs). Documentation: type, owner, lifecycle, source
+            (where its pages live, such as fs:handbook/payments) and documents
+            (refs of the entities it documents).
           additionalProperties: true
         relations:
           type: array
@@ -166,7 +169,8 @@ components:
           type: string
           description: >
             ownedBy, ownerOf, partOf, hasPart, dependsOn, dependencyOf, providesApi,
-            apiProvidedBy, consumesApi, apiConsumedBy, memberOf, hasMember, childOf or parentOf.
+            apiProvidedBy, consumesApi, apiConsumedBy, memberOf, hasMember, childOf, parentOf,
+            documents or documentedBy.
           examples: [memberOf]
         targetRef:
           type: string
