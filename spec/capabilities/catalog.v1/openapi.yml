@@ -146,6 +146,19 @@ components:
             labels: { type: object, additionalProperties: { type: string } }
             annotations: { type: object, additionalProperties: { type: string } }
             tags: { type: array, items: { type: string } }
+            links:
+              type: array
+              description: >
+                Links to what is outside the catalog, such as the entity's
+                repository or a dashboard, in order. Left out when it has none.
+              items:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: string, description: An http or https URL. }
+                  title: { type: string }
+                  icon: { type: string, description: "A kigumi icon name, such as git-branch." }
+                  type: { type: string, description: "What the link is, such as repo or dashboard." }
         spec:
           type: object
           description: >
