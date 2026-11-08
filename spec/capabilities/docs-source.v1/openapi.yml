@@ -62,7 +62,7 @@ paths:
         - pluginToken: []
       responses:
         "200":
-          description: The files. Carries an ETag that changes with the revision.
+          description: The files. Carries an ETag that changes with the revision and the editUrl.
           headers:
             ETag:
               required: true
@@ -168,6 +168,16 @@ components:
         truncated:
           type: boolean
           description: More than 10000 files matched; files lists the first 10000 by path.
+        editUrl:
+          type: string
+          description: >
+            Where people edit these files, from the source's configuration: an
+            absolute http or https URL pattern with {path} in it, and no other
+            placeholder, which the caller fills in with a file's path as files
+            lists it (slash-separated, with everything but letters, digits,
+            slashes and -._~ percent-escaped). Left out when there is none.
+            The docs plugin shows it as a page's Edit link.
+          examples: ["https://github.com/acme/payments/edit/main/docs/{path}"]
     Error:
       type: object
       required: [error]
