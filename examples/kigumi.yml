@@ -36,7 +36,7 @@ plugins:                                # at least one auth plugin (auth.v1)
 
   - name: catalog-source-fs
     run: ./kigumi-plugins/catalog-source-fs/bin/catalog-source-fs
-    config: {}                          # root is required; see its README
+    config: {}                          # path is required; see its README
 
   - name: permission-rbac
     run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
