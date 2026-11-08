@@ -90,6 +90,14 @@ components:
           type: integer
           minimum: 0
           description: 1-based line where the document starts, 0 when unknown.
+        editUrl:
+          type: string
+          description: >
+            Where people edit the document, such as the file in a git host's
+            web editor: an absolute http or https URL, from the source's
+            configuration. Left out when there is none. The catalog shows it
+            as an entity's Edit link.
+          examples: ["https://github.com/acme/catalog/edit/main/teams/org.yaml"]
         document:
           description: >
             The document parsed to JSON, whatever its shape: the caller
