@@ -25,6 +25,10 @@ permissions:
   pluginAccess: true             # default: on when a plugin provides permission.v1
   required: false                # true: refuse to start without a permission.v1 provider
 
+log:
+  level: info                    # debug, info (default), warn or error; kigumi run --log-level overrides it
+  format: json                   # json (default) or text
+
 plugins:                         # at least one
   - name: catalog                # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
     run: ./plugins/catalog       # managed: path to the executable. Exactly one of run / url
@@ -39,6 +43,8 @@ plugins:                         # at least one
       icon: list                 # one of the shell's icons
       order: 10                  # lower comes first
       # hidden: true             # leave the entry out; its pages stay reachable
+    log:                         # managed only: this plugin's log level instead of log.level
+      level: debug
     config:                      # optional, validated against the plugin's configSchema
       refresh: 30s
 ```
@@ -53,6 +59,8 @@ plugins:                         # at least one
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
+| `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
+| `log.format` | `json` | `json` writes one JSON object per line; `text` is easier to read in a terminal. Plugins' lines come out in the same format. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
 | `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
@@ -61,6 +69,7 @@ plugins:                         # at least one
 | `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
 | `plugins[].isolation` | `kit` | How other plugins' pages embed this plugin's UI extensions (catalog entity tabs and cards). `kit` and `frame` run them sandboxed, able to call only the plugin's own API: `kit` has the page draw them with its UI kit, as part of itself, `frame` shows them in a frame of their own (and is used for extensions not made of the kit). `native` puts them in the page with the user's whole session; use it only for plugins you trust as much as core. |
 | `plugins[].nav` | the manifest's `ui.nav` | Changes the plugin's entry in the navigation (`/_kigumi/nav`), so the operator decides what the sidebar shows and in which order. Each of `label` (at most 40 characters), `icon` (a name of the shell's icons) and `order` (lower first; ties by label) replaces the manifest's; `hidden: true` leaves the entry out, though its pages stay reachable, and cannot be set with the others. A plugin with pages but no entry of its own gets one with `label`; `nav` on a plugin without pages fails boot. The label also names the plugin in the API docs. |
+| `plugins[].log` | `log.level` | `level` sets one managed plugin's level, to debug it alone. Not allowed with `url`: an external plugin's logging is its own. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
 
 ## How core behaves

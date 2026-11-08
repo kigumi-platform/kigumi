@@ -186,7 +186,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 
 | Command | What it does |
 |---|---|
-| `kigumi run [-c kigumi.yml]` | Start core and every plugin |
+| `kigumi run [-c kigumi.yml] [-log-level debug]` | Start core and every plugin |
 | `kigumi validate [-c kigumi.yml]` | Check the config, plugin configs and dependencies, without starting anything |
 | `kigumi plugins list` | Plugins of a running core, with status |
 | `kigumi plugins health` | Exits non-zero if any plugin isn't ready |

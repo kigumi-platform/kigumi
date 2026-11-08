@@ -55,6 +55,12 @@ func (c *Config) validate() Errors {
 	default:
 		add("server.contractCheck", c.line("server", 1), "must be off, warn or enforce, got %q", c.Server.ContractCheck)
 	}
+	if !ValidLogLevel(c.Log.Level) {
+		add("log.level", c.line("log", 1), "must be debug, info, warn or error, got %q", c.Log.Level)
+	}
+	if c.Log.Format != LogJSON && c.Log.Format != LogText {
+		add("log.format", c.line("log", 1), "must be json or text, got %q", c.Log.Format)
+	}
 	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
 		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
 	}
@@ -104,6 +110,14 @@ func (c *Config) validate() Errors {
 		}
 		if p.Isolation != IsolationKit && p.Isolation != IsolationFrame && p.Isolation != IsolationNative {
 			add(field("isolation"), p.Line, "must be %s, %s or %s, got %q", IsolationKit, IsolationFrame, IsolationNative, p.Isolation)
+		}
+		if l := p.Log; l != nil {
+			switch {
+			case p.Run == "":
+				add(field("log"), p.Line, "is for managed plugins (run): an external plugin's logging is its own")
+			case !ValidLogLevel(l.Level):
+				add(field("log.level"), p.Line, "must be debug, info, warn or error, got %q", l.Level)
+			}
 		}
 		if n := p.Nav; n != nil {
 			switch {

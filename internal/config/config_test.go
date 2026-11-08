@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -294,6 +295,12 @@ func TestValidation(t *testing.T) {
 		{"requires regex", hdr + "plugins:\n  - name: a\n    run: ./a\n    requires: [catalog]\n", []string{"plugins[0].requires[0]:"}},
 		{"isolation value", hdr + "plugins:\n  - name: a\n    run: ./a\n    isolation: none\n", []string{`plugins[0].isolation: must be kit, frame or native, got "none"`}},
 		{"nav unknown key", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {title: A}\n", []string{"plugins[0].nav.title:"}},
+		{"log level", hdr + "log: {level: verbose}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.level: must be debug, info, warn or error"}},
+		{"log format", hdr + "log: {format: xml}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.format: must be json or text"}},
+		{"log key", hdr + "log: {color: true}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.color"}},
+		{"plugin log level", hdr + "plugins:\n  - name: a\n    run: ./a\n    log: {level: loud}\n", []string{"plugins[0].log.level: must be debug"}},
+		{"plugin log key", hdr + "plugins:\n  - name: a\n    run: ./a\n    log: {format: text}\n", []string{"plugins[0].log.format"}},
+		{"plugin log external", hdr + "plugins:\n  - name: a\n    url: http://a\n    token: t\n    log: {level: debug}\n", []string{"plugins[0].log: is for managed plugins"}},
 		{"nav hidden and label", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {hidden: true, label: A}\n", []string{"plugins[0].nav: hidden leaves the entry out"}},
 		{"nav label spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: \" A\"}\n", []string{"plugins[0].nav.label:"}},
 		{"nav label long", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: " + strings.Repeat("x", 41) + "}\n", []string{"plugins[0].nav.label: must be at most 40"}},
@@ -319,6 +326,26 @@ func TestNav(t *testing.T) {
 	}
 	if n := c.Plugins[2].Nav; n == nil || !n.Hidden || n.Order != nil {
 		t.Errorf("hidden %+v", n)
+	}
+}
+
+func TestLog(t *testing.T) {
+	c, err := Parse([]byte("apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n"), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Log.Level != "info" || c.Log.Format != "json" || c.PluginLogLevel(c.Plugins[0]) != "info" {
+		t.Errorf("defaults %+v", c.Log)
+	}
+	c, err = Parse([]byte("apiVersion: kigumi/v1\nlog: {level: warn, format: text}\nplugins:\n  - name: a\n    run: ./a\n  - name: b\n    run: ./b\n    log: {level: debug}\n"), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Log.Format != "text" || c.PluginLogLevel(c.Plugins[0]) != "warn" || c.PluginLogLevel(c.Plugins[1]) != "debug" {
+		t.Errorf("set %+v", c.Log)
+	}
+	if LogLevel("debug") != slog.LevelDebug || LogLevel("error") != slog.LevelError || LogLevel("info") != slog.LevelInfo {
+		t.Errorf("levels")
 	}
 }
 

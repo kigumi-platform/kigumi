@@ -22,6 +22,10 @@ permissions:
   pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1
   required: true                        # refuse to start without a permission.v1 provider. Default false
 
+log:
+  level: info                           # debug, info (default), warn or error; kigumi run --log-level overrides it
+  format: json                          # json (default) or text, easier to read in a terminal
+
 plugins:                                # at least one auth plugin (auth.v1)
   # Managed plugins: core starts and supervises the process.
   - name: auth-basic                    # must equal the manifest's name
@@ -33,6 +37,7 @@ plugins:                                # at least one auth plugin (auth.v1)
     mount: /catalog                     # default: the manifest's mount, else /<name>
     isolation: kit                      # kit (default), frame or native: how other pages embed its UI extensions
     nav: {label: Software, order: 10}   # change its sidebar entry: label, icon, order (lower first), or hidden: true
+    log: {level: debug}                 # managed only: its own log level instead of log.level
     config: {}
 
   - name: catalog-source-fs

@@ -397,6 +397,12 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 	cfg := echoConfig(t, dir, "echo-a", "echo-b")
 	cfg.Server.Listen = "0.0.0.0:18080"
 	cfg.Server.BaseURL = "https://idp.example.com"
+	cfg.Log.Level = "warn"
+	for i := range cfg.Plugins {
+		if cfg.Plugins[i].Name == "echo-b" {
+			cfg.Plugins[i].Log = &config.PluginLog{Level: "debug"}
+		}
+	}
 	c := newCore(t, cfg)
 	echoEnv(c, map[string]string{
 		"echo-a": manifestYAML("echo-a", []string{"cap-a.v1"}, nil, ""),
@@ -427,7 +433,8 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 			t.Errorf("%s KIGUMI_DATA_DIR = %q, want %q", n, got.DataDir, want)
 		}
 		// Plugins reach core on loopback, never through the public URL.
-		for _, want := range []string{"KIGUMI_CORE=http://127.0.0.1:18080", "KIGUMI_BASE_URL=https://idp.example.com"} {
+		level := map[string]string{"echo-a": "warn", "echo-b": "debug"}[n] // log.level, or the plugin's own
+		for _, want := range []string{"KIGUMI_CORE=http://127.0.0.1:18080", "KIGUMI_BASE_URL=https://idp.example.com", "KIGUMI_LOG_LEVEL=" + level} {
 			if !slices.Contains(got.Env, want) {
 				t.Errorf("%s env missing %s", n, want)
 			}

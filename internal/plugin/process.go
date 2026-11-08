@@ -311,17 +311,18 @@ func (p *Process) spawn() (*child, error) {
 }
 
 // pump logs each line of a plugin's output at INFO. A stderr line that is a
-// JSON object with a "level" field is logged at that level instead.
+// JSON object is logged as the record it is: at its "level", with its "msg"
+// and its other fields.
 func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, stderr bool) {
 	defer wg.Done()
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), maxLogLine)
 	for sc.Scan() {
-		level := slog.LevelInfo
+		level, msg, attrs := slog.LevelInfo, sc.Text(), []slog.Attr(nil)
 		if stderr {
-			level = lineLevel(sc.Text())
+			level, msg, attrs = logLine(sc.Text())
 		}
-		p.logger.Log(context.Background(), level, sc.Text())
+		p.logger.LogAttrs(context.Background(), level, msg, attrs...)
 	}
 	if err := sc.Err(); err != nil {
 		p.logger.Warn("plugin log capture stopped", "error", err)
@@ -329,20 +330,60 @@ func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, stderr bool) {
 	}
 }
 
-// lineLevel returns the level named by a JSON log line's "level" field
-// (DEBUG, INFO, WARN or ERROR, any case), and INFO for any other line.
-func lineLevel(line string) slog.Level {
+// logLine reads a plugin's log line. A JSON object gives its level (DEBUG,
+// INFO, WARN or ERROR, any case; INFO otherwise), its msg and its other
+// fields, in order. Its time is dropped, as core stamps the record, and a
+// field named plugin, which core sets, is kept as plugin_field. Any other
+// line is its text, at INFO.
+func logLine(line string) (slog.Level, string, []slog.Attr) {
+	plain := func() (slog.Level, string, []slog.Attr) { return slog.LevelInfo, line, nil }
 	if !strings.HasPrefix(line, "{") {
-		return slog.LevelInfo
+		return plain()
 	}
-	var l struct {
-		Level string `json:"level"`
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return plain()
 	}
-	var lv slog.Level
-	if json.Unmarshal([]byte(line), &l) != nil || lv.UnmarshalText([]byte(l.Level)) != nil {
-		return slog.LevelInfo
+	level, msg := slog.LevelInfo, ""
+	var attrs []slog.Attr
+	for dec.More() {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			return plain()
+		}
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return plain()
+		}
+		s, isString := v.(string)
+		switch key {
+		case "level":
+			var lv slog.Level
+			if isString && lv.UnmarshalText([]byte(s)) == nil {
+				level = lv
+			}
+			continue
+		case "msg":
+			if isString {
+				msg = s
+				continue
+			}
+		case "time":
+			continue
+		case "plugin":
+			key = "plugin_field"
+		}
+		attrs = append(attrs, slog.Any(key, v))
 	}
-	return lv
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') || dec.More() {
+		return plain()
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return plain()
+	}
+	return level, msg, attrs
 }
 
 // supervise runs until Stop, restarting the child whenever it exits.

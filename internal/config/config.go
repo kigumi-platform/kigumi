@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ type Config struct {
 	Server      Server      `yaml:"server"`
 	Auth        Auth        `yaml:"auth"`
 	Permissions Permissions `yaml:"permissions"`
+	Log         Log         `yaml:"log"`
 	Plugins     []PluginRef `yaml:"plugins"`
 	Dir         string      `yaml:"-"` // directory of the config file
 
@@ -84,6 +86,46 @@ func internalURL(host, port string) string {
 	return "http://" + strings.Replace(net.JoinHostPort(host, port), "%", "%25", 1)
 }
 
+// Log holds logging settings.
+type Log struct {
+	Level  string `yaml:"level"`  // LogDebug, LogInfo (default), LogWarn or LogError
+	Format string `yaml:"format"` // LogJSON (default) or LogText
+}
+
+// Log levels and formats.
+const (
+	LogDebug = "debug"
+	LogInfo  = "info"
+	LogWarn  = "warn"
+	LogError = "error"
+	LogJSON  = "json"
+	LogText  = "text"
+)
+
+// LogLevel is the slog level of a valid level name.
+func LogLevel(name string) slog.Level {
+	switch name {
+	case LogDebug:
+		return slog.LevelDebug
+	case LogWarn:
+		return slog.LevelWarn
+	case LogError:
+		return slog.LevelError
+	}
+	return slog.LevelInfo
+}
+
+// ValidLogLevel reports whether name is a log level.
+func ValidLogLevel(name string) bool {
+	return name == LogDebug || name == LogInfo || name == LogWarn || name == LogError
+}
+
+// PluginLog is a managed plugin's own logging: its level, instead of
+// log.level.
+type PluginLog struct {
+	Level string `yaml:"level"`
+}
+
 // Auth holds authentication settings.
 type Auth struct {
 	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
@@ -141,9 +183,19 @@ type PluginRef struct {
 	Isolation string `yaml:"isolation"`
 	// Nav changes the plugin's entry in the navigation, nil for the
 	// plugin's own.
-	Nav    *Nav           `yaml:"nav"`
+	Nav *Nav `yaml:"nav"`
+	// Log changes a managed plugin's log level, nil for log.level.
+	Log    *PluginLog     `yaml:"log"`
 	Config map[string]any `yaml:"config"`
 	Line   int            `yaml:"-"` // line of the list item, for errors
+}
+
+// PluginLogLevel is the level a managed plugin logs at.
+func (c *Config) PluginLogLevel(p PluginRef) string {
+	if p.Log != nil && p.Log.Level != "" {
+		return p.Log.Level
+	}
+	return c.Log.Level
 }
 
 // Nav is the operator's change to a plugin's navigation entry: each field
@@ -157,12 +209,14 @@ type Nav struct {
 }
 
 var (
-	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "plugins"}
+	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins"}
+	logKeys    = []string{"level", "format"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
 	authKeys   = []string{"users"}
 	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "config"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
+	pluginLog  = []string{"level"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
@@ -223,12 +277,18 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(pm, "permissions", permKeys)...)
 		}
+		if lg := mapValue(root, "log"); lg != nil && lg.Kind == yaml.MappingNode {
+			errs = append(errs, checkKeys(lg, "log", logKeys)...)
+		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
 				if item.Kind == yaml.MappingNode {
 					errs = append(errs, checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys)...)
 					if nv := mapValue(item, "nav"); nv != nil && nv.Kind == yaml.MappingNode {
 						errs = append(errs, checkKeys(nv, fmt.Sprintf("plugins[%d].nav", i), navKeys)...)
+					}
+					if lv := mapValue(item, "log"); lv != nil && lv.Kind == yaml.MappingNode {
+						errs = append(errs, checkKeys(lv, fmt.Sprintf("plugins[%d].log", i), pluginLog)...)
 					}
 				}
 			}
@@ -282,6 +342,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
+	}
+	if c.Log.Level == "" {
+		c.Log.Level = LogInfo
+	}
+	if c.Log.Format == "" {
+		c.Log.Format = LogJSON
 	}
 	if c.Server.Listen == "" {
 		c.Server.Listen = ":8080"

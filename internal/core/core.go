@@ -23,6 +23,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/contractcheck"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
@@ -358,7 +359,8 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 	if err := os.Chmod(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("plugin %s: set data dir mode: %w", ref.Name, err)
 	}
-	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL}
+	level := c.cfg.PluginLogLevel(ref)
+	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_LOG_LEVEL": level}
 	for k, v := range c.extraEnv[ref.Name] {
 		env[k] = v
 	}
@@ -366,7 +368,7 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 	starts := 0
 	p := plugin.NewProcess(plugin.ProcessOptions{
 		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.internalURL,
-		Token: token, Env: env, Logger: c.logger,
+		Token: token, Env: env, Logger: logging.WithLevel(c.logger, config.LogLevel(level)),
 		// After a restart the monitor reads the manifest and pushes the config
 		// again, even when the new process comes up healthy at once.
 		OnStart: func() {

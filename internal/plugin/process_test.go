@@ -307,8 +307,8 @@ func TestProcessStderrLogLevels(t *testing.T) {
 	eventually(t, 5*time.Second, "stderr output", func() bool { return strings.Count(buf.String(), "plugin=lv") >= 4 })
 	for _, want := range []string{
 		"level=INFO msg=\"plain stderr\" plugin=lv",
-		"level=ERROR msg=\"{\\\"level\\\":\\\"error\\\"",
-		"level=DEBUG msg=\"{\\\"level\\\":\\\"DEBUG\\\"",
+		"level=ERROR msg=boom plugin=lv", // the record the line is
+		"level=DEBUG msg=detail plugin=lv",
 	} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("logs missing %s:\n%s", want, buf.String())
@@ -319,25 +319,34 @@ func TestProcessStderrLogLevels(t *testing.T) {
 	}
 }
 
-func TestLineLevel(t *testing.T) {
+func TestLogLine(t *testing.T) {
 	tests := []struct {
-		line string
-		want slog.Level
+		line  string
+		level slog.Level
+		msg   string
+		attrs string
 	}{
-		{"plain text", slog.LevelInfo},
-		{"", slog.LevelInfo},
-		{`{"level":"debug"}`, slog.LevelDebug},
-		{`{"level":"INFO"}`, slog.LevelInfo},
-		{`{"level":"Warn"}`, slog.LevelWarn},
-		{`{"level":"ERROR","msg":"x"}`, slog.LevelError},
-		{`{"level":"verbose"}`, slog.LevelInfo},
-		{`{"level":3}`, slog.LevelInfo},
-		{`{"msg":"no level"}`, slog.LevelInfo},
-		{`{not json`, slog.LevelInfo},
+		{"plain text", slog.LevelInfo, "plain text", ""},
+		{"", slog.LevelInfo, "", ""},
+		{`{"level":"debug"}`, slog.LevelDebug, "", ""},
+		{`{"level":"INFO","msg":"hi"}`, slog.LevelInfo, "hi", ""},
+		{`{"level":"Warn"}`, slog.LevelWarn, "", ""},
+		{`{"time":"2026-01-01T00:00:00Z","level":"ERROR","msg":"x","err":"boom","n":3,"plugin":"spoof","o":{"a":1}}`, slog.LevelError, "x", "err=boom n=3 plugin_field=spoof o=map[a:1]"},
+		{`{"level":"verbose","msg":"m"}`, slog.LevelInfo, "m", ""},
+		{`{"level":3}`, slog.LevelInfo, "", ""},
+		{`{"msg":7}`, slog.LevelInfo, "", "msg=7"},
+		{`{not json`, slog.LevelInfo, "{not json", ""},
+		{`{"msg":"a"} trailing`, slog.LevelInfo, `{"msg":"a"} trailing`, ""},
+		{`{"msg":"a"`, slog.LevelInfo, `{"msg":"a"`, ""},
 	}
 	for _, tc := range tests {
-		if got := lineLevel(tc.line); got != tc.want {
-			t.Errorf("lineLevel(%q) = %v, want %v", tc.line, got, tc.want)
+		level, msg, attrs := logLine(tc.line)
+		var got []string
+		for _, a := range attrs {
+			got = append(got, a.String())
+		}
+		if level != tc.level || msg != tc.msg || strings.Join(got, " ") != tc.attrs {
+			t.Errorf("logLine(%q) = %v %q %q, want %v %q %q", tc.line, level, msg, got, tc.level, tc.msg, tc.attrs)
 		}
 	}
 }

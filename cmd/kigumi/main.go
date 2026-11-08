@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -22,6 +21,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
@@ -32,7 +32,7 @@ const (
 	usage = `usage: kigumi <command>
 
 commands:
-  run             start the core
+  run             start the core (-c kigumi.yml, -log-level debug)
   validate        validate configuration
   plugins list    list plugins
   plugins health  show plugin health
@@ -89,7 +89,12 @@ func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) bool {
 func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	path := fs.String("c", defaultConfig, "config file")
+	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: log.level)")
 	if !parseFlags(fs, args, stderr) {
+		return 2
+	}
+	if *logLevel != "" && !config.ValidLogLevel(*logLevel) {
+		fmt.Fprintf(stderr, "error: -log-level must be debug, info, warn or error, got %q\n", *logLevel)
 		return 2
 	}
 	cfg, err := config.Load(*path)
@@ -97,7 +102,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	if *logLevel != "" {
+		cfg.Log.Level = *logLevel
+	}
+	level := config.LogLevel(cfg.Log.Level)
+	floor := level
+	for _, p := range cfg.Plugins {
+		floor = min(floor, config.LogLevel(cfg.PluginLogLevel(p)))
+	}
+	logger := logging.New(stderr, cfg.Log.Format == config.LogText, level, floor)
 	c, err := core.New(cfg, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
