@@ -138,9 +138,22 @@ type PluginRef struct {
 	// kit, frame shows them in a frame (and is what kit falls back to for an
 	// extension that is not made of the kit). "native" puts them in
 	// the page with the user's full session, for plugins the operator trusts.
-	Isolation string         `yaml:"isolation"`
-	Config    map[string]any `yaml:"config"`
-	Line      int            `yaml:"-"` // line of the list item, for errors
+	Isolation string `yaml:"isolation"`
+	// Nav changes the plugin's entry in the navigation, nil for the
+	// plugin's own.
+	Nav    *Nav           `yaml:"nav"`
+	Config map[string]any `yaml:"config"`
+	Line   int            `yaml:"-"` // line of the list item, for errors
+}
+
+// Nav is the operator's change to a plugin's navigation entry: each field
+// set replaces the plugin's own; Hidden leaves the entry out (its pages stay
+// reachable).
+type Nav struct {
+	Label  string `yaml:"label"`
+	Icon   string `yaml:"icon"`
+	Order  *int   `yaml:"order"`
+	Hidden bool   `yaml:"hidden"`
 }
 
 var (
@@ -148,7 +161,8 @@ var (
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
 	authKeys   = []string{"users"}
 	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "config"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "config"}
+	navKeys    = []string{"label", "icon", "order", "hidden"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
@@ -213,6 +227,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			for i, item := range pl.Content {
 				if item.Kind == yaml.MappingNode {
 					errs = append(errs, checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys)...)
+					if nv := mapValue(item, "nav"); nv != nil && nv.Kind == yaml.MappingNode {
+						errs = append(errs, checkKeys(nv, fmt.Sprintf("plugins[%d].nav", i), navKeys)...)
+					}
 				}
 			}
 		}

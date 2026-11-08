@@ -4,10 +4,17 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
+
+const maxNavLabel = 40
+
+// navIcon is a nav icon's name, as the shell knows its icons.
+var navIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // FieldError is one problem found in the config.
 type FieldError struct {
@@ -97,6 +104,16 @@ func (c *Config) validate() Errors {
 		}
 		if p.Isolation != IsolationKit && p.Isolation != IsolationFrame && p.Isolation != IsolationNative {
 			add(field("isolation"), p.Line, "must be %s, %s or %s, got %q", IsolationKit, IsolationFrame, IsolationNative, p.Isolation)
+		}
+		if n := p.Nav; n != nil {
+			switch {
+			case n.Hidden && (n.Label != "" || n.Icon != "" || n.Order != nil):
+				add(field("nav"), p.Line, "hidden leaves the entry out: set label, icon and order, or hidden, not both")
+			case n.Label != strings.TrimSpace(n.Label) || utf8.RuneCountInString(n.Label) > maxNavLabel:
+				add(field("nav.label"), p.Line, "must be at most %d characters, without spaces around it", maxNavLabel)
+			case n.Icon != "" && !navIcon.MatchString(n.Icon):
+				add(field("nav.icon"), p.Line, "must match %s", navIcon)
+			}
 		}
 		for j, r := range p.Requires {
 			if !naming.Capability.MatchString(r) {

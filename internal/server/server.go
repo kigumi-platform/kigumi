@@ -228,10 +228,13 @@ func (s *server) navEntries() []navEntry {
 	var entries []navEntry
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
-		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Nav == nil {
+		if !ok {
 			continue
 		}
-		n := e.Manifest.UI.Nav
+		n := e.NavEntry()
+		if n == nil {
+			continue
+		}
 		entries = append(entries, navEntry{st.Name, navItem{
 			Label: n.Label,
 			Icon:  n.Icon,

@@ -32,6 +32,7 @@ plugins:                                # at least one auth plugin (auth.v1)
     run: ./kigumi-plugins/catalog/bin/catalog
     mount: /catalog                     # default: the manifest's mount, else /<name>
     isolation: kit                      # kit (default), frame or native: how other pages embed its UI extensions
+    nav: {label: Software, order: 10}   # change its sidebar entry: label, icon, order (lower first), or hidden: true
     config: {}
 
   - name: catalog-source-fs

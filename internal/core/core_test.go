@@ -175,6 +175,10 @@ func TestBootErrors(t *testing.T) {
 		{"plugin access without permission provider", manifestYAML("p", nil, nil, ""), "", "permissions:\n  pluginAccess: true\n",
 			"permissions.pluginAccess is true but no plugin provides permission.v1"},
 		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "", "config"},
+		{"nav without pages", manifestYAML("p", nil, nil, ""), "    nav: {order: 5}\n", "",
+			"plugin p: nav is set but the plugin has no pages (no ui in its manifest)"},
+		{"nav without a label of its own", manifestYAML("p", nil, nil, "ui:\n  entry: /\n"), "    nav: {order: 5}\n", "",
+			"plugin p: nav.label is required: the plugin has no nav entry of its own"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -192,6 +196,20 @@ func TestBootErrors(t *testing.T) {
 				t.Errorf("plugin was configured despite boot error")
 			}
 		})
+	}
+}
+
+func TestNavConfig(t *testing.T) {
+	f := newFake(t, manifestYAML("p", nil, nil, "ui:\n  entry: /\n"), nil)
+	g := newFake(t, manifestYAML("q", nil, nil, ""), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    nav: {label: Tools, order: 5}\n  - name: q\n    url: %s\n    token: tok\n    nav: {hidden: true}\n", f.URL, g.URL))
+	c := newCore(t, cfg)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err) // hidden needs no pages: it changes nothing
+	}
+	e, _ := c.reg.Get("p")
+	if n := e.NavEntry(); n == nil || n.Label != "Tools" || n.Order != 5 {
+		t.Errorf("nav = %+v", n)
 	}
 }
 

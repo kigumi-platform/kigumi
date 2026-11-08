@@ -235,6 +235,14 @@ func (c *Core) boot(ctx context.Context) error {
 		if ref.URL != "" && b.m.Runtime.LocalFS && !ref.SharedFS {
 			return fmt.Errorf("plugin %s: manifest requires localFs but the plugin is external; set sharedFs: true if it shares core's filesystem", ref.Name)
 		}
+		if n := ref.Nav; n != nil && !n.Hidden {
+			switch {
+			case b.m.UI == nil:
+				return fmt.Errorf("plugin %s: nav is set but the plugin has no pages (no ui in its manifest)", ref.Name)
+			case b.m.UI.Nav == nil && n.Label == "":
+				return fmt.Errorf("plugin %s: nav.label is required: the plugin has no nav entry of its own", ref.Name)
+			}
+		}
 		b.mount = ref.Mount
 		if b.mount == "" {
 			b.mount = b.m.DefaultMount()
@@ -299,7 +307,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		// Registered before the push so the plugin can call its providers with
 		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation})
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation, Nav: b.ref.Nav})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}

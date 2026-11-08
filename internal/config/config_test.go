@@ -293,6 +293,11 @@ func TestValidation(t *testing.T) {
 		{"mount unique", hdr + "plugins:\n  - name: a\n    run: ./a\n    mount: /x\n  - name: b\n    run: ./b\n    mount: /x\n", []string{"line 8: plugins[1].mount:"}},
 		{"requires regex", hdr + "plugins:\n  - name: a\n    run: ./a\n    requires: [catalog]\n", []string{"plugins[0].requires[0]:"}},
 		{"isolation value", hdr + "plugins:\n  - name: a\n    run: ./a\n    isolation: none\n", []string{`plugins[0].isolation: must be kit, frame or native, got "none"`}},
+		{"nav unknown key", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {title: A}\n", []string{"plugins[0].nav.title:"}},
+		{"nav hidden and label", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {hidden: true, label: A}\n", []string{"plugins[0].nav: hidden leaves the entry out"}},
+		{"nav label spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: \" A\"}\n", []string{"plugins[0].nav.label:"}},
+		{"nav label long", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: " + strings.Repeat("x", 41) + "}\n", []string{"plugins[0].nav.label: must be at most 40"}},
+		{"nav icon", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {icon: Book}\n", []string{"plugins[0].nav.icon:"}},
 		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},
 	}
 	for _, tc := range tests {
@@ -300,6 +305,20 @@ func TestValidation(t *testing.T) {
 			_, err := Parse([]byte(tc.src), "/d", env(nil))
 			assertErrContains(t, err, tc.want...)
 		})
+	}
+}
+
+func TestNav(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n  - name: b\n    run: ./b\n    nav: {label: Runbooks, icon: book, order: 25}\n  - name: c\n    run: ./c\n    nav: {hidden: true}\n"
+	c, err := Parse([]byte(src), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := c.Plugins[1].Nav; c.Plugins[0].Nav != nil || n == nil || n.Label != "Runbooks" || n.Icon != "book" || n.Order == nil || *n.Order != 25 || n.Hidden {
+		t.Errorf("nav %+v %+v", c.Plugins[0].Nav, c.Plugins[1].Nav)
+	}
+	if n := c.Plugins[2].Nav; n == nil || !n.Hidden || n.Order != nil {
+		t.Errorf("hidden %+v", n)
 	}
 }
 

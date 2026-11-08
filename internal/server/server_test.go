@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
@@ -590,6 +592,31 @@ func TestNavTieBreak(t *testing.T) {
 	}
 	if got[0].Label != "Alpha" {
 		t.Errorf("got %v", got)
+	}
+}
+
+// TestNavConfig: kigumi.yml's nav changes a plugin's entry: its label,
+// icon and order, or leaves it out.
+func TestNavConfig(t *testing.T) {
+	order := 5
+	h, e := setup(t, nil,
+		spec{name: "a", mount: "/a", nav: &manifest.Nav{Label: "A", Icon: "list", Order: 10}, entry: "/"},
+		spec{name: "b", mount: "/b", nav: &manifest.Nav{Label: "B", Order: 20}, entry: "/"},
+		spec{name: "c", mount: "/c", nav: &manifest.Nav{Label: "C", Order: 30}, entry: "/"})
+	b, _ := e.reg.Get("b")
+	b.Nav = &config.Nav{Label: "Bee", Icon: "book", Order: &order}
+	c, _ := e.reg.Get("c")
+	c.Nav = &config.Nav{Hidden: true}
+	var got []navItem
+	if err := json.Unmarshal(do(h, "GET", "/_kigumi/nav", nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []navItem{{Label: "Bee", Icon: "book", Order: 5, Path: "/b/"}, {Label: "A", Icon: "list", Order: 10, Path: "/a/"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("nav = %+v, want %+v", got, want)
+	}
+	if do(h, "GET", "/c/", nil).Code != 200 {
+		t.Error("a hidden entry's pages must stay reachable")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
@@ -460,5 +461,35 @@ func TestMonitorResyncsRestarted(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 	if n := calls.count("a"); n != 1 {
 		t.Fatalf("resync(a) = %d, want once", n)
+	}
+}
+
+func TestNavEntry(t *testing.T) {
+	order := 7
+	ui := func(n *manifest.Nav) *manifest.Manifest {
+		return &manifest.Manifest{UI: &manifest.UI{Entry: "/", Nav: n}}
+	}
+	own := &manifest.Nav{Label: "Docs", Icon: "book", Order: 20}
+	for _, tc := range []struct {
+		name string
+		e    Entry
+		want *manifest.Nav
+	}{
+		{"own", Entry{Manifest: ui(own)}, own},
+		{"order", Entry{Manifest: ui(own), Nav: &config.Nav{Order: &order}}, &manifest.Nav{Label: "Docs", Icon: "book", Order: 7}},
+		{"label and icon", Entry{Manifest: ui(own), Nav: &config.Nav{Label: "Runbooks", Icon: "file"}}, &manifest.Nav{Label: "Runbooks", Icon: "file", Order: 20}},
+		{"hidden", Entry{Manifest: ui(own), Nav: &config.Nav{Hidden: true}}, nil},
+		{"none of its own", Entry{Manifest: ui(nil)}, nil},
+		{"one from config", Entry{Manifest: ui(nil), Nav: &config.Nav{Label: "Tools"}}, &manifest.Nav{Label: "Tools"}},
+		{"no label", Entry{Manifest: ui(nil), Nav: &config.Nav{Order: &order}}, nil},
+		{"no pages", Entry{Manifest: &manifest.Manifest{}, Nav: &config.Nav{Label: "X"}}, nil},
+	} {
+		got := tc.e.NavEntry()
+		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+	if own.Order != 20 {
+		t.Error("the manifest's entry changed")
 	}
 }

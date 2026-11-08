@@ -34,6 +34,11 @@ plugins:                         # at least one
     requires: [permission.v1]    # optional, added to the manifest's requires
     sharedFs: false              # external only: allow a plugin whose manifest says runtime.localFs
     isolation: kit               # kit (default), frame or native: how other pages embed its UI extensions
+    nav:                         # optional: change the plugin's entry in the navigation
+      label: Catalog             # its name, at most 40 characters
+      icon: list                 # one of the shell's icons
+      order: 10                  # lower comes first
+      # hidden: true             # leave the entry out; its pages stay reachable
     config:                      # optional, validated against the plugin's configSchema
       refresh: 30s
 ```
@@ -55,6 +60,7 @@ plugins:                         # at least one
 | `plugins[].requires` | none | Extra capabilities, added to the manifest's. Each must look like `name.v1`. |
 | `plugins[].sharedFs` | `false` | External plugins whose manifest sets `runtime.localFs: true` are refused unless this is `true`. |
 | `plugins[].isolation` | `kit` | How other plugins' pages embed this plugin's UI extensions (catalog entity tabs and cards). `kit` and `frame` run them sandboxed, able to call only the plugin's own API: `kit` has the page draw them with its UI kit, as part of itself, `frame` shows them in a frame of their own (and is used for extensions not made of the kit). `native` puts them in the page with the user's whole session; use it only for plugins you trust as much as core. |
+| `plugins[].nav` | the manifest's `ui.nav` | Changes the plugin's entry in the navigation (`/_kigumi/nav`), so the operator decides what the sidebar shows and in which order. Each of `label` (at most 40 characters), `icon` (a name of the shell's icons) and `order` (lower first; ties by label) replaces the manifest's; `hidden: true` leaves the entry out, though its pages stay reachable, and cannot be set with the others. A plugin with pages but no entry of its own gets one with `label`; `nav` on a plugin without pages fails boot. The label also names the plugin in the API docs. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
 
 ## How core behaves

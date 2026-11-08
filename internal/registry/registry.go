@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
@@ -43,6 +44,40 @@ type Entry struct {
 	// Isolation is how other plugins' pages embed this plugin's UI
 	// extensions: "kit", "frame" or "native" (kigumi.yml).
 	Isolation string
+	// Nav is kigumi.yml's change to the plugin's nav entry, nil for none.
+	Nav *config.Nav
+}
+
+// NavEntry is the plugin's entry in the navigation: the manifest's, with
+// kigumi.yml's changes; nil for none.
+func (e *Entry) NavEntry() *manifest.Nav {
+	if e.Manifest == nil || e.Manifest.UI == nil {
+		return nil
+	}
+	var n manifest.Nav
+	if own := e.Manifest.UI.Nav; own != nil {
+		n = *own
+	} else if e.Nav == nil {
+		return nil
+	}
+	if o := e.Nav; o != nil {
+		if o.Hidden {
+			return nil
+		}
+		if o.Label != "" {
+			n.Label = o.Label
+		}
+		if o.Icon != "" {
+			n.Icon = o.Icon
+		}
+		if o.Order != nil {
+			n.Order = *o.Order
+		}
+	}
+	if n.Label == "" {
+		return nil
+	}
+	return &n
 }
 
 // PluginState is the externally visible state of one plugin.
