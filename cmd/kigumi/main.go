@@ -8,11 +8,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -179,6 +181,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	var problems []string
 	var missing []string
 	var nodes []graph.Node
+	provides := map[string][]string{}
 	for _, ref := range cfg.Plugins {
 		if ref.Run == "" {
 			missing = append(missing, ref.Name)
@@ -190,10 +193,10 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if err == nil {
+			// The file is what the plugin prints with -manifest, under its
+			// default name; core starts it under the configured one.
+			m.Name = ref.Name
 			err = m.Validate()
-		}
-		if err == nil && m.Name != ref.Name {
-			err = fmt.Errorf("manifest name is %q, must equal the configured name", m.Name)
 		}
 		if err == nil {
 			_, err = m.ResolveConfig(ref.Config)
@@ -208,6 +211,13 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		}
 		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
 		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount})
+		provides[ref.Name] = m.Provides
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Pickers)) {
+		plugin, _, _ := strings.Cut(cfg.Pickers[name].Source, "/")
+		if p, ok := provides[plugin]; ok && !slices.Contains(p, "picker.v1") {
+			problems = append(problems, fmt.Sprintf("pickers.%s: plugin %s does not provide picker.v1", name, plugin))
+		}
 	}
 
 	switch {
