@@ -42,7 +42,10 @@ type Doc struct {
 type Op struct {
 	Method string // upper case
 	Path   string // as documented, with {templates}
-	re     *regexp.Regexp
+	// Optional is x-optional: true on the operation: only some providers of
+	// the contract implement it, so Untested does not ask for a test of it.
+	Optional bool
+	re       *regexp.Regexp
 }
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -76,8 +79,9 @@ func Parse(data []byte) (*Doc, error) {
 	for p, item := range paths {
 		item, _ := item.(map[string]any)
 		for _, m := range methods {
-			if _, ok := item[m]; ok {
-				d.ops = append(d.ops, Op{Method: strings.ToUpper(m), Path: p, re: template(p)})
+			if op, ok := item[m]; ok {
+				op, _ := op.(map[string]any)
+				d.ops = append(d.ops, Op{Method: strings.ToUpper(m), Path: p, Optional: op["x-optional"] == true, re: template(p)})
 			}
 		}
 	}

@@ -7,13 +7,14 @@ import (
 )
 
 // Untested lists the documented operations CheckResponse has not seen, so a
-// test suite can fail on documentation nothing exercises.
+// test suite can fail on documentation nothing exercises. Operations marked
+// x-optional are left out unless seen.
 func (d *Doc) Untested() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []string
 	for _, op := range d.ops {
-		if !d.hit[op.Method+" "+op.Path] {
+		if !op.Optional && !d.hit[op.Method+" "+op.Path] {
 			out = append(out, op.Method+" "+op.Path)
 		}
 	}

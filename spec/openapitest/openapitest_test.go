@@ -88,3 +88,23 @@ func TestMismatch(t *testing.T) {
 		}
 	}
 }
+
+func TestUntested(t *testing.T) {
+	d, err := Parse([]byte(`openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a: {get: {responses: {"204": {description: ok}}}}
+  /b: {get: {x-optional: true, responses: {"204": {description: ok}}}}
+  /c: {get: {responses: {"204": {description: ok}}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Untested(); strings.Join(got, ",") != "GET /a,GET /c" {
+		t.Errorf("before: %v", got)
+	}
+	d.CheckResponse("GET", "/a", 204, "", nil)
+	if got := d.Untested(); strings.Join(got, ",") != "GET /c" {
+		t.Errorf("after: %v", got)
+	}
+}

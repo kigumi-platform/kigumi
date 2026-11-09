@@ -62,6 +62,7 @@ paths:
     post:
       operationId: checkSession
       summary: Say whether a session core keeps still stands
+      x-optional: true
       description: >
         For providers with auth.sessions: core and auth.revalidate: core asks,
         at most that often per session, whether a session the provider
@@ -70,7 +71,8 @@ paths:
         may change groups, name and email, never sub. If the provider cannot
         answer, core keeps the session for up to twice auth.revalidate since
         its last answer, then refuses its requests (503 auth_unavailable)
-        until the provider answers again.
+        until the provider answers again. Other providers need not
+        implement it.
       security:
         - pluginToken: []
       requestBody:

@@ -203,7 +203,7 @@ Core can hold plugins in any language to the same documents at run time: run it 
 
 Add `.Config("README.md")` to also hold your README to your configSchema: its `## Configuration` section must name every option to two levels, in backticks (`refresh`, `entityPage.layouts`, or `kinds` in the row for `match`), and each of its table rows must name an option the schema has.
 
-A plugin with its own API must document it: an answer under `/api` that no document covers fails the tests. Your document is held to the same rules as the contracts: every 4xx and 5xx response uses the shared `Error` schema (mark a response that reports a state, like a readiness 503, with `x-not-error: true`), and `<placeholders>` in descriptions go in backticks so they render.
+A plugin with its own API must document it: an answer under `/api` that no document covers fails the tests. Your document is held to the same rules as the contracts: every 4xx and 5xx response uses the shared `Error` schema (mark a response that reports a state, like a readiness 503, with `x-not-error: true`), and `<placeholders>` in descriptions go in backticks so they render. An operation marked `x-optional: true`, such as auth.v1's session check, which only providers with `auth.sessions: core` answer, needs no test unless your plugin serves it.
 
 ## Errors
 
