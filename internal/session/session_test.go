@@ -1,0 +1,226 @@
+package session
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var policy = Policy{IdleTimeout: time.Hour, MaxAge: 24 * time.Hour, MaxPerUser: 2}
+
+// clock is a time that tests move on.
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time      { return c.t }
+func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
+func newClock() *clock               { return &clock{time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)} }
+func alice() Identity {
+	return Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev"}}
+}
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(path, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kigumi", "sessions.json")
+	s := open(t, path)
+	c := newClock()
+	s.now = c.now
+
+	tok, x, err := s.Create("basic", alice(), "ext-1", time.Time{}, "10.0.0.1", "curl", "")
+	if err != nil || len(tok) < 40 || x.ID == "" || x.Expires != c.t.Add(24*time.Hour) {
+		t.Fatalf("%q %+v %v", tok, x, err)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), tok) || !strings.Contains(string(b), Hash(tok)) {
+		t.Error("the file holds the token, or not its hash")
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	if got, ok := s.Lookup(tok); !ok || got.Identity.Subject != "user:default/alice" || got.Provider != "basic" || got.ExternalID != "ext-1" {
+		t.Fatalf("%+v %v", got, ok)
+	}
+	if _, ok := s.Lookup("nope"); ok {
+		t.Error("unknown token found")
+	}
+
+	// Use keeps it alive; idleness ends it.
+	c.add(50 * time.Minute)
+	if _, ok := s.Lookup(tok); !ok {
+		t.Fatal("ended while in use")
+	}
+	c.add(50 * time.Minute)
+	if _, ok := s.Lookup(tok); !ok {
+		t.Fatal("ended within the idle timeout of its last use")
+	}
+	c.add(time.Hour)
+	if _, ok := s.Lookup(tok); ok {
+		t.Error("alive after the idle timeout")
+	}
+
+	// MaxAge ends it however busy, and notAfter sooner.
+	tok, _, _ = s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	for range 25 {
+		c.add(59 * time.Minute)
+		s.Lookup(tok)
+	}
+	if _, ok := s.Lookup(tok); ok {
+		t.Error("alive after MaxAge")
+	}
+	tok, x, _ = s.Create("oidc", alice(), "", c.t.Add(10*time.Minute), "", "", "")
+	if x.Expires != c.t.Add(10*time.Minute) {
+		t.Errorf("notAfter: %v", x.Expires)
+	}
+	c.add(11 * time.Minute)
+	if _, ok := s.Lookup(tok); ok {
+		t.Error("alive after notAfter")
+	}
+}
+
+func TestStoreReplaceAndLimit(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "s.json"))
+	c := newClock()
+	s.now = c.now
+	old, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	c.add(time.Second)
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", old)
+	if _, ok := s.Lookup(old); ok {
+		t.Error("the replaced token still signs in")
+	}
+	// MaxPerUser 2: a third session ends the oldest.
+	c.add(time.Second)
+	second, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	c.add(time.Second)
+	bob, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	c.add(time.Second)
+	third, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	for t2, want := range map[string]bool{tok: false, second: true, third: true, bob: true} {
+		if _, ok := s.Lookup(t2); ok != want {
+			t.Errorf("alive %v, want %v", ok, want)
+		}
+	}
+	if x, err := s.Delete(third); err != nil || x == nil {
+		t.Fatal(x, err)
+	}
+	if _, ok := s.Lookup(third); ok {
+		t.Error("alive after Delete")
+	}
+	if x, err := s.Delete(third); x != nil || err != nil {
+		t.Error("deleted twice")
+	}
+}
+
+func TestStorePersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.json")
+	s := open(t, path)
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	gone, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	s.Delete(gone)
+	s2 := open(t, path)
+	if x, ok := s2.Lookup(tok); !ok || x.Identity.Groups[0] != "group:default/dev" {
+		t.Errorf("after reopening: %+v %v", x, ok)
+	}
+	if _, ok := s2.Lookup(gone); ok {
+		t.Error("a deleted session came back")
+	}
+
+	// LastSeen is flushed later, not on every request.
+	c := newClock()
+	c.t = time.Now().Add(2 * time.Minute)
+	s2.now = c.now
+	s2.Lookup(tok)
+	if !s2.dirty {
+		t.Fatal("LastSeen not moved")
+	}
+	if err := s2.Flush(); err != nil || s2.dirty {
+		t.Fatal(err)
+	}
+	if x, _ := open(t, path).Lookup(tok); !x.LastSeen.Equal(c.t) {
+		t.Errorf("LastSeen %v, want %v", x.LastSeen, c.t)
+	}
+
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path, policy); err == nil {
+		t.Error("a broken file opened")
+	}
+}
+
+func TestLogins(t *testing.T) {
+	l := NewLogins()
+	c := newClock()
+	l.now = c.now
+	id, secret, err := l.Start("basic", "/catalog/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Ticket(id, "oidc", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("another provider's ticket: %v", err)
+	}
+	if _, err := l.Ticket("nope", "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("unknown login: %v", err)
+	}
+	ticket, err := l.Ticket(id, "basic", alice(), "sid", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("second ticket: %v", err)
+	}
+	x, err := l.Redeem(ticket, secret)
+	if err != nil || x.Provider != "basic" || x.Next != "/catalog/" || x.Identity.Subject != "user:default/alice" || x.ExternalID != "sid" {
+		t.Fatalf("%+v %v", x, err)
+	}
+	if _, err := l.Redeem(ticket, secret); !errors.Is(err, ErrBadTicket) {
+		t.Errorf("redeemed twice: %v", err)
+	}
+
+	// Another browser's ticket fails, and is spent by the try.
+	id, _, _ = l.Start("basic", "/")
+	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{})
+	_, mine, _ := l.Start("basic", "/")
+	if _, err := l.Redeem(ticket, mine); !errors.Is(err, ErrBadTicket) {
+		t.Errorf("another browser's ticket: %v", err)
+	}
+
+	// Tickets and sign-ins expire.
+	id, secret, _ = l.Start("basic", "/")
+	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{})
+	c.add(TicketTTL)
+	if _, err := l.Redeem(ticket, secret); !errors.Is(err, ErrBadTicket) {
+		t.Errorf("expired ticket: %v", err)
+	}
+	id, _, _ = l.Start("basic", "/")
+	c.add(LoginTTL)
+	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("expired login: %v", err)
+	}
+}
+
+func TestLoginsBounded(t *testing.T) {
+	l := NewLogins()
+	c := newClock()
+	l.now = c.now
+	for range maxLogins {
+		if _, _, err := l.Start("basic", "/"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := l.Start("basic", "/"); !errors.Is(err, ErrTooManyLogins) {
+		t.Errorf("over the cap: %v", err)
+	}
+	c.add(LoginTTL)
+	if _, _, err := l.Start("basic", "/"); err != nil {
+		t.Errorf("after the others expired: %v", err)
+	}
+}

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -128,7 +130,23 @@ type PluginLog struct {
 
 // Auth holds authentication settings.
 type Auth struct {
-	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
+	Users    string   `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
+	Sessions Sessions `yaml:"sessions"`
+}
+
+// Sessions bounds the sign-in sessions core keeps for auth providers with
+// auth.sessions: core. Durations are Go durations, such as 8h.
+type Sessions struct {
+	IdleTimeout string `yaml:"idleTimeout"` // default 8h: a session not used for this long ends
+	MaxAge      string `yaml:"maxAge"`      // default 168h: a session ends this long after sign-in
+	MaxPerUser  int    `yaml:"maxPerUser"`  // default 20: a user's oldest sessions end beyond this many
+}
+
+// Durations are IdleTimeout and MaxAge, which validate has checked.
+func (s Sessions) Durations() (idle, maxAge time.Duration) {
+	idle, _ = time.ParseDuration(s.IdleTimeout)
+	maxAge, _ = time.ParseDuration(s.MaxAge)
+	return idle, maxAge
 }
 
 // Permissions holds authorization settings.
@@ -212,7 +230,8 @@ var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins"}
 	logKeys    = []string{"level", "format"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
-	authKeys   = []string{"users"}
+	authKeys   = []string{"users", "sessions"}
+	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
 	permKeys   = []string{"pluginAccess", "required"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
@@ -272,6 +291,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 					fe.Msg = removedGuestMsg
 				}
 				errs = append(errs, fe)
+			}
+			if ss := mapValue(au, "sessions"); ss != nil && ss.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(ss, "auth.sessions", sessKeys)...)
 			}
 		}
 		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
@@ -343,6 +365,10 @@ func (c *Config) applyDefaults() {
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
 	}
+	ss := &c.Auth.Sessions
+	ss.IdleTimeout = cmp.Or(ss.IdleTimeout, "8h")
+	ss.MaxAge = cmp.Or(ss.MaxAge, "168h")
+	ss.MaxPerUser = cmp.Or(ss.MaxPerUser, 20)
 	if c.Log.Level == "" {
 		c.Log.Level = LogInfo
 	}

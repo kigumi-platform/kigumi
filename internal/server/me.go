@@ -2,10 +2,11 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
-	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -66,6 +67,11 @@ func (s *server) logins() []meLogin {
 			continue
 		}
 		l := meLogin{Name: e.Name, Label: e.Name, Href: mountJoin(e, e.Manifest.UI.Entry)}
+		if e.Manifest.CoreSessions() && s.sessions != nil {
+			// Core starts the sign-in, so that the session it ends in is
+			// bound to this browser.
+			l.Href = loginPath + "?provider=" + url.QueryEscape(e.Name)
+		}
 		if a := e.Manifest.Auth; a != nil {
 			l.Icon, l.Anonymous = a.Icon, a.Anonymous
 			if a.Label != "" {
@@ -91,13 +97,18 @@ func (s *server) loginTarget(logins []meLogin) *string {
 	return &logins[0].Href
 }
 
-// logoutPath is the logout path of the auth provider named idp, or nil when
-// it has none.
+// logoutPath is where to sign out of a session of the auth provider named
+// idp: core's for a provider whose sessions core keeps, else the provider's
+// logout path; nil when it has none.
 func (s *server) logoutPath(idp string) *string {
 	if idp == "" {
 		return nil
 	}
 	e, ok := s.reg.Get(idp)
+	if ok && s.isAuthProvider(idp) && e.Manifest.CoreSessions() && s.sessions != nil {
+		l := logoutPath
+		return &l
+	}
 	if !ok || !s.isAuthProvider(idp) || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Logout == "" {
 		return nil
 	}

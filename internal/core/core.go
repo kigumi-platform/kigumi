@@ -25,9 +25,11 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
+	"kigumi.sadman.xyz/kigumi/internal/session"
 )
 
 const (
@@ -53,6 +55,12 @@ type Core struct {
 
 	handler atomic.Pointer[http.Handler]
 	ready   atomic.Bool // boot finished; /_kigumi/health answers 503 until then
+
+	// sessions keeps the sign-ins of auth plugins with auth.sessions: core,
+	// flushed until stopSessions is closed.
+	sessions     *session.Store
+	stopSessions chan struct{}
+	sessionsDone chan struct{}
 
 	// contracts checks plugins' answers (server.contractCheck); nil when off.
 	contracts   *contractcheck.Checker
@@ -275,11 +283,14 @@ func (c *Core) boot(ctx context.Context) error {
 
 	// Serve from here on: a requirer may call its provider (registered
 	// earlier, in graph order) while it is being configured.
-	auth := server.PluginAuth{Registry: reg}
+	if err := c.openSessions(); err != nil {
+		return err
+	}
+	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions}
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
-	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger}
+	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}
@@ -502,6 +513,7 @@ func (c *Core) teardown(ctx context.Context) error {
 		c.cancelBoot()
 	}
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
+	stopSessions, sessionsDone := c.stopSessions, c.sessionsDone
 	runtimeDir := c.runtimeDir
 	order := c.order
 	procs := maps.Clone(c.procs)
@@ -526,12 +538,39 @@ func (c *Core) teardown(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	if stopSessions != nil {
+		close(stopSessions)
+		<-sessionsDone
+	}
 	if runtimeDir != "" {
 		if err := os.RemoveAll(runtimeDir); err != nil {
 			errs = append(errs, fmt.Errorf("remove runtime dir: %w", err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// openSessions opens the store of core's sessions, in core's own folder of
+// the data directory (named after the plugin name core reserves), and
+// flushes it until teardown.
+func (c *Core) openSessions() error {
+	idle, maxAge := c.cfg.Auth.Sessions.Durations()
+	path := filepath.Join(c.cfg.Server.DataDir, naming.ReservedPluginName, "sessions.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("sessions: %w", err)
+	}
+	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.cfg.Auth.Sessions.MaxPerUser})
+	if err != nil {
+		return fmt.Errorf("sessions: %w", err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sessions, c.stopSessions, c.sessionsDone = store, make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(c.sessionsDone)
+		store.Run(c.stopSessions, func(err error) { c.logger.Error("save sessions", "error", err) })
+	}()
+	return nil
 }
 
 // withDisplay returns cur with the sign-in label and icon from m, when both

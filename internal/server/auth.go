@@ -14,6 +14,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/session"
 )
 
 const (
@@ -56,7 +57,11 @@ type PluginAuth struct {
 	// Catalog, when set, replaces the groups and profile the provider returned
 	// with those of the user's catalog User entity.
 	Catalog *CatalogResolver
-	timeout time.Duration // zero means authTimeout
+	// Sessions, when set, holds the sign-ins of providers with
+	// auth.sessions: core. A request with a session in force is that
+	// session's user, whoever else it carries, and no provider is asked.
+	Sessions *session.Store
+	timeout  time.Duration // zero means authTimeout
 }
 
 func (a PluginAuth) timeoutOrDefault() time.Duration {
@@ -68,6 +73,9 @@ func (a PluginAuth) timeoutOrDefault() time.Duration {
 
 // Authenticate implements Authenticator.
 func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
+	if id, ok, err := a.fromSession(r); ok {
+		return id, err
+	}
 	names := a.Registry.Providers(authCapability)
 	providers := make([]*registry.Entry, 0, len(names))
 	for _, n := range names {
@@ -205,33 +213,75 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if err := json.Unmarshal(rawID, &pid); err != nil {
 		return fail("bad identity: %v", err)
 	}
+	sub, groups, err := checkIdentity(pid)
+	if err != nil {
+		return fail("%v", err)
+	}
+	id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
+	return id, true, err
+}
+
+// checkIdentity checks a provider's identity: sub a user ref, groups group
+// refs. It returns them in full form, groups sorted, nil when none.
+func checkIdentity(pid providerIdentity) (sub entityref.Ref, groups []string, err error) {
 	if pid.Subject == "" {
-		return fail("identity has no sub")
+		return sub, nil, errors.New("identity has no sub")
 	}
-	sub, err := entityref.Parse(pid.Subject, "user")
+	sub, err = entityref.Parse(pid.Subject, "user")
 	if err != nil || sub.Kind != "user" {
-		return fail("sub %q is not a user ref", pid.Subject)
+		return sub, nil, fmt.Errorf("sub %q is not a user ref", pid.Subject)
 	}
-	if a.Catalog != nil {
-		id, err := a.resolveFromCatalog(r.Context(), sub)
-		if id != nil {
-			id.IdP = e.Name
-		}
-		return id, true, err
-	}
-	groups := make([]string, 0, len(pid.Groups))
 	for _, g := range pid.Groups {
 		ref, err := entityref.Parse(g, "group")
 		if err != nil || ref.Kind != "group" {
-			return fail("group %q is not a group ref", g)
+			return sub, nil, fmt.Errorf("group %q is not a group ref", g)
 		}
 		groups = append(groups, ref.String())
 	}
-	out := &identity.Identity{Subject: sub.String(), Groups: sortedUnique(groups), Name: pid.Name, Email: pid.Email, IdP: e.Name}
-	if len(out.Groups) == 0 {
-		out.Groups = nil
+	if groups = sortedUnique(groups); len(groups) == 0 {
+		groups = nil
 	}
-	return out, true, nil
+	return sub, groups, nil
+}
+
+// identityOf is the identity of sub, signed in through provider idp: from
+// the catalog with users: catalog (nil when it has no such user), else as
+// the provider described it.
+func (a PluginAuth) identityOf(ctx context.Context, sub entityref.Ref, groups []string, name, email, idp string) (*identity.Identity, error) {
+	if a.Catalog != nil {
+		id, err := a.resolveFromCatalog(ctx, sub)
+		if id != nil {
+			id.IdP = idp
+		}
+		return id, err
+	}
+	return &identity.Identity{Subject: sub.String(), Groups: groups, Name: name, Email: email, IdP: idp}, nil
+}
+
+// fromSession is the identity of the core session r carries. ok is false
+// when it carries none in force, and the providers are asked as before. A
+// session of a provider no longer in the graph, or no longer handing its
+// sign-ins to core, ends.
+func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool, err error) {
+	if a.Sessions == nil {
+		return nil, false, nil
+	}
+	token := sessionToken(r)
+	x, found := a.Sessions.Lookup(token)
+	if !found {
+		return nil, false, nil
+	}
+	e, registered := a.Registry.Get(x.Provider)
+	if !a.Registry.Provides(x.Provider, authCapability) || registered && !e.Manifest.CoreSessions() {
+		_, _ = a.Sessions.Delete(token)
+		return nil, false, nil
+	}
+	sub, err := entityref.Parse(x.Identity.Subject, "user")
+	if err != nil {
+		return nil, true, fmt.Errorf("%w: session of %q: %w", ErrAuthUnavailable, x.Identity.Subject, err)
+	}
+	id, err = a.identityOf(r.Context(), sub, x.Identity.Groups, x.Identity.Name, x.Identity.Email, x.Provider)
+	return id, true, err
 }
 
 // resolveFromCatalog takes the identity of sub from its catalog User entity. A

@@ -158,6 +158,13 @@ components:
               type: array
               items: { type: string }
             anonymous: { type: boolean }
+            sessions:
+              type: string
+              enum: [core]
+              description: >
+                core: the plugin hands each sign-in to core (POST
+                /_kigumi/login/tickets), which keeps the session; needs
+                ui.entry. Left out, the plugin keeps its own sessions.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

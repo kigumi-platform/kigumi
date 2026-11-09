@@ -1,0 +1,296 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode"
+
+	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/session"
+)
+
+// Core's own cookies. The session cookie takes the __Host- prefix over
+// https, so that no other site on the domain can set it; neither cookie ever
+// reaches a plugin.
+const (
+	sessionCookie       = "kigumi_sid"
+	secureSessionCookie = "__Host-kigumi_sid"
+	loginCookie         = "kigumi_login"
+
+	loginPath         = "/_kigumi/login"
+	loginCompletePath = "/_kigumi/login/complete"
+	logoutPath        = "/_kigumi/logout"
+
+	maxTicketBody = 64 << 10
+	maxExternalID = 256
+	maxUserAgent  = 256
+)
+
+// coreCookies are the cookies core sets for itself.
+var coreCookies = []string{sessionCookie, secureSessionCookie, loginCookie}
+
+// secureRequest reports whether the browser reached core over https.
+func secureRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// sessionCookieName is the session cookie of a request made the way r is.
+func sessionCookieName(r *http.Request) string {
+	if secureRequest(r) {
+		return secureSessionCookie
+	}
+	return sessionCookie
+}
+
+// sessionToken is the session token r carries: over https only the
+// __Host- cookie counts, so a cookie another site set is never taken.
+func sessionToken(r *http.Request) string {
+	c, err := r.Cookie(sessionCookieName(r))
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// expireCookie is a Set-Cookie that removes the cookie name at path.
+func expireCookie(r *http.Request, name, path string) *http.Cookie {
+	return &http.Cookie{Name: name, Path: path, MaxAge: -1, HttpOnly: true, Secure: secureRequest(r) || strings.HasPrefix(name, "__Host-"), SameSite: http.SameSiteLaxMode}
+}
+
+// localPath is next when it is a path on this site, else "/".
+func localPath(next string) string {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") ||
+		strings.ContainsFunc(next, unicode.IsControl) {
+		return "/"
+	}
+	return next
+}
+
+// coreSessionProvider is the auth provider name when it hands its sign-ins
+// to core.
+func (s *server) coreSessionProvider(name string) (*registry.Entry, bool) {
+	e, ok := s.reg.Get(name)
+	if !ok || !s.isAuthProvider(name) || !e.Manifest.CoreSessions() {
+		return nil, false
+	}
+	return e, true
+}
+
+// handleLogin starts a sign-in through an auth provider whose sessions core
+// keeps: it gives the browser a login cookie and sends it to the provider's
+// sign-in page with the login id, which the provider hands back with the
+// user it signed in.
+func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	e, ok := s.coreSessionProvider(r.URL.Query().Get("provider"))
+	if !ok || s.sessions == nil {
+		notFound(w)
+		return
+	}
+	if !s.servable(w, e) {
+		return
+	}
+	id, secret, err := s.pending.Start(e.Name, localPath(r.URL.Query().Get("next")))
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "too_many_logins", "too many sign-ins in progress; try again shortly")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: loginCookie, Value: secret, Path: loginPath, MaxAge: int(session.LoginTTL / time.Second),
+		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+	target := mountJoin(e, e.Manifest.UI.Entry)
+	sep := "?"
+	if strings.Contains(target, "?") {
+		sep = "&"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, target+sep+"login="+url.QueryEscape(id), http.StatusFound)
+}
+
+// ticketRequest is what a provider sends once it has signed a user in.
+type ticketRequest struct {
+	Login      string           `json:"login"`
+	Identity   providerIdentity `json:"identity"`
+	ExternalID string           `json:"externalId"`
+	NotAfter   *time.Time       `json:"notAfter"`
+}
+
+// handleTicket serves POST /_kigumi/login/tickets, called by an auth provider
+// with auth.sessions: core when it has signed a user in: it answers with the
+// URL to send the browser to, where core starts the session.
+func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
+	caller, ok := s.callerFromToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {
+		writeError(w, http.StatusForbidden, "forbidden", "only auth plugins with auth.sessions: core may hand over sign-ins")
+		return
+	}
+	var in ticketRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTicketBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
+		return
+	}
+	id, err := sessionIdentity(in.Identity)
+	switch {
+	case err != nil:
+		writeError(w, http.StatusBadRequest, "bad_identity", err.Error())
+		return
+	case len(in.ExternalID) > maxExternalID:
+		writeError(w, http.StatusBadRequest, "bad_request", "externalId is too long")
+		return
+	case in.NotAfter != nil && !in.NotAfter.After(time.Now()):
+		writeError(w, http.StatusBadRequest, "bad_request", "notAfter is in the past")
+		return
+	}
+	var notAfter time.Time
+	if in.NotAfter != nil {
+		notAfter = *in.NotAfter
+	}
+	ticket, err := s.pending.Ticket(in.Login, caller.Name, id, in.ExternalID, notAfter)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "login_not_found", "no sign-in through this plugin with that login id is in progress; it may have expired")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"redirect": loginCompletePath + "?ticket=" + url.QueryEscape(ticket)})
+}
+
+// sessionIdentity checks the identity a provider hands over, as core checks
+// one it answers authenticate with.
+func sessionIdentity(pid providerIdentity) (session.Identity, error) {
+	sub, groups, err := checkIdentity(pid)
+	if err != nil {
+		return session.Identity{}, err
+	}
+	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email}, nil
+}
+
+// handleLoginComplete serves the URL a provider sends the browser to: it
+// redeems the ticket, which must come with the login cookie of the browser
+// that started the sign-in, and starts the session.
+func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
+	if s.sessions == nil {
+		notFound(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.SetCookie(w, expireCookie(r, loginCookie, loginPath))
+	var secret string
+	if c, err := r.Cookie(loginCookie); err == nil {
+		secret = c.Value
+	}
+	x, err := s.pending.Redeem(r.URL.Query().Get("ticket"), secret)
+	if err == nil {
+		if _, ok := s.coreSessionProvider(x.Provider); !ok {
+			err = errors.New("the auth plugin no longer hands sign-ins to core")
+		}
+	}
+	if err != nil {
+		s.log.Info("sign-in refused", "error", err)
+		writeError(w, http.StatusBadRequest, "login_failed", "this sign-in has expired, was already used or was started in another browser; sign in again")
+		return
+	}
+	ua := r.UserAgent()
+	if len(ua) > maxUserAgent {
+		ua = ua[:maxUserAgent]
+	}
+	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, clientIP(r), ua, sessionToken(r))
+	if err != nil {
+		s.log.Error("start session", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	// One sign-in per browser: the auth plugins' own sessions end.
+	for _, c := range s.authProviderCookies(r, nil) {
+		http.SetCookie(w, c)
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookieName(r), Value: token, Path: "/", Expires: sess.Expires,
+		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
+	})
+	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP)
+	http.Redirect(w, r, x.Next, http.StatusSeeOther)
+}
+
+// handleLogout ends the browser's session, and the auth plugins' own, and
+// sends it home. Only a form on this site may post it.
+func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross_origin", "sign out from this site")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if s.sessions != nil {
+		if x, err := s.sessions.Delete(sessionToken(r)); err != nil {
+			s.log.Error("end session", "error", err)
+		} else if x != nil {
+			s.log.Info("signed out", "sub", x.Identity.Subject, "provider", x.Provider, "session", x.ID)
+		}
+	}
+	for _, c := range s.authProviderCookies(r, nil) {
+		http.SetCookie(w, c)
+	}
+	http.SetCookie(w, expireCookie(r, sessionCookieName(r), "/"))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// sameOrigin reports whether r comes from a page of this site, as far as the
+// browser says: fetch metadata, else Origin. A request saying neither is
+// not from a browser that could be tricked into it.
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Host == r.Host
+}
+
+// clientIP is the address the request came from, for the session's record.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// authProviderCookies are Set-Cookies that remove the session cookies of
+// every auth provider but those keep reports, at "/" and at the provider's
+// mount, where providers set them.
+func (s *server) authProviderCookies(r *http.Request, keep func(provider *registry.Entry, cookie string) bool) []*http.Cookie {
+	var out []*http.Cookie
+	for _, n := range s.reg.Providers(authCapability) {
+		p, ok := s.reg.Get(n)
+		if !ok {
+			continue
+		}
+		paths := []string{"/"}
+		if m := strings.TrimRight(p.Mount, "/"); m != "" {
+			paths = append(paths, m)
+		}
+		for _, name := range authCookies(p) {
+			if keep != nil && keep(p, name) {
+				continue
+			}
+			for _, path := range paths {
+				out = append(out, expireCookie(r, name, path))
+			}
+		}
+	}
+	return out
+}

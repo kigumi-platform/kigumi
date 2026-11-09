@@ -16,6 +16,11 @@ info:
     below. If an asked provider answers anything other than a valid 200
     body, or does not answer within 2 s, core answers the user
     503 auth_unavailable (fail closed). A provider never denies a request.
+    A provider may hand its sign-ins to core instead of keeping sessions of
+    its own (manifest auth.sessions: core; see /_kigumi/login in core's
+    document): a request carrying a core session in force is that session's
+    user and no provider is asked. Such a provider still answers
+    authenticate, for requests with an Authorization header.
 paths:
   /_kigumi/cap/auth.v1/authenticate:
     post:

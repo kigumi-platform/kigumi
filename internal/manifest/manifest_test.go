@@ -218,6 +218,19 @@ func TestValidate(t *testing.T) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Cookies: []string{"s", "t", "s"}}
 		}, `auth.cookies[2]: duplicate cookie name "s"`},
+		{"auth sessions core", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore}
+			m.UI = &UI{Entry: "/login"}
+		}, ""},
+		{"auth sessions core without a sign-in page", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore}
+		}, "auth.sessions: core needs a sign-in page (ui.entry)"},
+		{"auth sessions unknown", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: "mine"}
+		}, `auth.sessions: must be "core" or left out`},
 		{"ui entry relative", func(m *Manifest) { m.UI = &UI{Entry: "app"} }, "ui.entry: must start with /"},
 		{"ui entry ok", func(m *Manifest) { m.UI = &UI{Entry: "/app"} }, ""},
 		{"ui logout ok", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/logout"} }, ""},

@@ -1,0 +1,277 @@
+// Package session keeps the sign-in sessions core issues for auth providers
+// that hand sign-ins to core (manifest auth.sessions: core): who signed in,
+// through which provider, and until when. Browsers hold a random token; the
+// store keeps only its hash, so a copy of the store cannot be replayed as a
+// cookie.
+package session
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+)
+
+// Defaults of Policy.
+const (
+	DefaultIdleTimeout = 8 * time.Hour
+	DefaultMaxAge      = 7 * 24 * time.Hour
+	DefaultMaxPerUser  = 20
+)
+
+// touchEvery is how stale LastSeen may get: a request moves it on at most
+// this often, which bounds how often the store is written.
+const touchEvery = time.Minute
+
+// Policy bounds sessions.
+type Policy struct {
+	IdleTimeout time.Duration // ends a session not used for this long
+	MaxAge      time.Duration // ends a session this long after sign-in
+	MaxPerUser  int           // a user's oldest sessions end beyond this many
+}
+
+// Identity is who signed in, as the provider said.
+type Identity struct {
+	Subject string   `json:"sub"`
+	Groups  []string `json:"groups,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Email   string   `json:"email,omitempty"`
+}
+
+// Session is one sign-in.
+type Session struct {
+	ID       string   `json:"id"`       // public: names the session to list and end it, never signs anyone in
+	Provider string   `json:"provider"` // the auth provider that signed the user in
+	Identity Identity `json:"identity"`
+	// ExternalID is the provider's name for the sign-in, such as an OIDC
+	// sid, for the provider to end it by.
+	ExternalID string    `json:"externalId,omitempty"`
+	Created    time.Time `json:"created"`
+	LastSeen   time.Time `json:"lastSeen"`
+	Expires    time.Time `json:"expires"` // absolute: MaxAge after Created, or the provider's notAfter when sooner
+	IP         string    `json:"ip,omitempty"`
+	UserAgent  string    `json:"userAgent,omitempty"`
+}
+
+// Store holds sessions in memory and in a file, written on every sign-in and
+// sign-out and, for LastSeen, at most every touchEvery.
+type Store struct {
+	path   string
+	policy Policy
+	now    func() time.Time
+
+	mu     sync.Mutex
+	byHash map[string]*Session // by sha256 of the token, hex
+	dirty  bool                // LastSeen moved since the last write
+}
+
+// file is the store on disk.
+type file struct {
+	Sessions map[string]*Session `json:"sessions"`
+}
+
+// Open loads the store at path, creating it on first use, and drops the
+// sessions that ended while core was down.
+func Open(path string, policy Policy) (*Store, error) {
+	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}}
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, fmt.Errorf("read sessions: %w", err)
+	default:
+		var f file
+		if err := json.Unmarshal(b, &f); err != nil {
+			return nil, fmt.Errorf("read sessions %s: %w", path, err)
+		}
+		if f.Sessions != nil {
+			s.byHash = f.Sessions
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	return s, s.writeLocked()
+}
+
+// Hash is how the store names the session of token.
+func Hash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func random(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b) // never fails on supported platforms
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// live reports whether x is still in force at now.
+func (s *Store) live(x *Session, now time.Time) bool {
+	return now.Before(x.Expires) && now.Sub(x.LastSeen) < s.policy.IdleTimeout
+}
+
+// expireLocked drops the sessions that ended.
+func (s *Store) expireLocked() {
+	now := s.now()
+	for h, x := range s.byHash {
+		if !s.live(x, now) {
+			delete(s.byHash, h)
+		}
+	}
+}
+
+// Create starts a session for id, signed in through provider, and returns
+// the token the browser holds. notAfter, when not zero, ends it sooner than
+// MaxAge. replaces, a token the browser held before, is ended, so a sign-in
+// never keeps an older session's token.
+func (s *Store) Create(provider string, id Identity, externalID string, notAfter time.Time, ip, userAgent, replaces string) (string, *Session, error) {
+	now := s.now()
+	x := &Session{
+		ID: random(16), Provider: provider, Identity: id, ExternalID: externalID,
+		Created: now, LastSeen: now, Expires: now.Add(s.policy.MaxAge), IP: ip, UserAgent: userAgent,
+	}
+	if !notAfter.IsZero() && notAfter.Before(x.Expires) {
+		x.Expires = notAfter
+	}
+	token := random(32)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	if replaces != "" {
+		delete(s.byHash, Hash(replaces))
+	}
+	s.byHash[Hash(token)] = x
+	// The user's oldest sessions go beyond MaxPerUser.
+	var mine []string
+	for h, o := range s.byHash {
+		if o.Identity.Subject == id.Subject {
+			mine = append(mine, h)
+		}
+	}
+	if extra := len(mine) - s.policy.MaxPerUser; extra > 0 {
+		slices.SortFunc(mine, func(a, b string) int { return s.byHash[a].Created.Compare(s.byHash[b].Created) })
+		for _, h := range mine[:extra] {
+			delete(s.byHash, h)
+		}
+	}
+	if err := s.writeLocked(); err != nil {
+		delete(s.byHash, Hash(token))
+		return "", nil, err
+	}
+	out := *x
+	return token, &out, nil
+}
+
+// Lookup returns the session of token when it is in force, marking it used.
+func (s *Store) Lookup(token string) (*Session, bool) {
+	if token == "" {
+		return nil, false
+	}
+	h := Hash(token)
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x, ok := s.byHash[h]
+	if !ok {
+		return nil, false
+	}
+	if !s.live(x, now) {
+		delete(s.byHash, h)
+		s.dirty = true
+		return nil, false
+	}
+	if now.Sub(x.LastSeen) >= touchEvery {
+		x.LastSeen = now
+		s.dirty = true
+	}
+	out := *x
+	return &out, true
+}
+
+// Delete ends the session of token, reporting the session it ended.
+func (s *Store) Delete(token string) (*Session, error) {
+	if token == "" {
+		return nil, nil
+	}
+	h := Hash(token)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x, ok := s.byHash[h]
+	if !ok {
+		return nil, nil
+	}
+	delete(s.byHash, h)
+	return x, s.writeLocked()
+}
+
+// Flush writes the LastSeen changes not written yet.
+func (s *Store) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.dirty {
+		return nil
+	}
+	s.expireLocked()
+	return s.writeLocked()
+}
+
+// Run flushes every touchEvery until stop is closed, then once more.
+func (s *Store) Run(stop <-chan struct{}, logErr func(error)) {
+	t := time.NewTicker(touchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+		case <-stop:
+			if err := s.Flush(); err != nil {
+				logErr(err)
+			}
+			return
+		}
+		if err := s.Flush(); err != nil {
+			logErr(err)
+		}
+	}
+}
+
+// writeLocked replaces the file with the store, readable by core alone.
+func (s *Store) writeLocked() error {
+	b, err := json.Marshal(file{Sessions: s.byHash})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".sessions-*")
+	if err != nil {
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), s.path); err != nil {
+		return fmt.Errorf("write sessions: %w", err)
+	}
+	s.dirty = false
+	return nil
+}

@@ -17,6 +17,10 @@ server:
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
+  sessions:                             # sign-ins core keeps, for auth plugins with auth.sessions: core
+    idleTimeout: 8h                     # a session not used for this long ends. Default 8h
+    maxAge: 168h                        # a session ends this long after sign-in, however busy. Default 168h (7 days)
+    maxPerUser: 20                      # a user's oldest sessions end beyond this many. Default 20
 
 permissions:
   pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1

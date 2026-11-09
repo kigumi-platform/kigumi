@@ -264,9 +264,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				pr.Out.Trailer = nil
 			} else {
 				pr.SetXForwarded()
-				if strip := s.foreignAuthCookies(e); len(strip) > 0 {
-					stripCookies(h, strip)
-				}
+				stripCookies(h, s.foreignAuthCookies(e))
 			}
 			h.Del("Authorization")
 			if e.Token != "" {
@@ -374,12 +372,15 @@ func chooserPath(p *registry.Entry) string {
 	return strings.TrimRight(p.Mount, "/") + "/login"
 }
 
-// foreignAuthCookies returns the session cookie names declared by auth
-// providers other than target, minus those target declares itself: the
-// cookies that must not reach target.
+// foreignAuthCookies returns core's own cookies and the session cookie
+// names declared by auth providers other than target, minus those target
+// declares itself: the cookies that must not reach target.
 func (s *server) foreignAuthCookies(target *registry.Entry) map[string]bool {
 	own := authCookies(target)
 	strip := map[string]bool{}
+	for _, c := range coreCookies {
+		strip[c] = true
+	}
 	for _, n := range s.reg.Providers(authCapability) {
 		if n == target.Name {
 			continue
@@ -399,10 +400,11 @@ func (s *server) foreignAuthCookies(target *registry.Entry) map[string]bool {
 
 // endOtherSessions keeps one sign-in per browser. When an auth provider's
 // response starts a session (sets one of its own cookies), the cookies of
-// every other auth provider are expired, so an earlier guest or password
-// session is not left behind. A POST to a provider's logout path expires the
-// cookies of every auth provider, so signing out leads to the sign-in page
-// instead of falling back to an older session. Server-side sessions that
+// every other auth provider are expired and core's session ends, so an
+// earlier guest or password session is not left behind. A POST to a
+// provider's logout path expires the cookies of every auth provider and ends
+// core's session, so signing out leads to the sign-in page instead of
+// falling back to an older session. Server-side sessions of providers that
 // lose their cookie are no longer reachable and end at their own expiry.
 func (s *server) endOtherSessions(r *http.Request, e *registry.Entry, resp *http.Response) {
 	if !s.isAuthProvider(e.Name) {
@@ -422,25 +424,18 @@ func (s *server) endOtherSessions(r *http.Request, e *registry.Entry, resp *http
 	if !logout && !started {
 		return
 	}
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	for _, n := range s.reg.Providers(authCapability) {
-		p, ok := s.reg.Get(n)
-		if !ok || (!logout && n == e.Name) {
-			continue
+	cookies := s.authProviderCookies(r, func(p *registry.Entry, name string) bool {
+		// The provider's own answer decides about its cookies.
+		return set[name] || !logout && (p.Name == e.Name || slices.Contains(own, name))
+	})
+	if token := sessionToken(r); token != "" && s.sessions != nil {
+		if _, err := s.sessions.Delete(token); err != nil {
+			s.log.Error("end session", "error", err)
 		}
-		paths := []string{"/"}
-		if m := strings.TrimRight(p.Mount, "/"); m != "" {
-			paths = append(paths, m)
-		}
-		for _, name := range authCookies(p) {
-			if set[name] || (!logout && slices.Contains(own, name)) {
-				continue // the provider's own answer decides about its cookies
-			}
-			for _, path := range paths {
-				c := &http.Cookie{Name: name, Path: path, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode}
-				resp.Header.Add("Set-Cookie", c.String())
-			}
-		}
+		cookies = append(cookies, expireCookie(r, sessionCookieName(r), "/"))
+	}
+	for _, c := range cookies {
+		resp.Header.Add("Set-Cookie", c.String())
 	}
 }
 

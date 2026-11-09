@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"kigumi.sadman.xyz/kigumi/internal/naming"
@@ -63,6 +64,17 @@ func (c *Config) validate() Errors {
 	}
 	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
 		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
+	}
+	for _, d := range []struct{ key, v string }{{"idleTimeout", c.Auth.Sessions.IdleTimeout}, {"maxAge", c.Auth.Sessions.MaxAge}} {
+		if v, err := time.ParseDuration(d.v); err != nil || v < time.Minute {
+			add("auth.sessions."+d.key, c.line("auth", 1), "must be a Go duration of at least 1m, such as 8h, got %q", d.v)
+		}
+	}
+	if idle, maxAge := c.Auth.Sessions.Durations(); idle > maxAge {
+		add("auth.sessions.idleTimeout", c.line("auth", 1), "must not be longer than maxAge")
+	}
+	if n := c.Auth.Sessions.MaxPerUser; n < 1 || n > 1000 {
+		add("auth.sessions.maxPerUser", c.line("auth", 1), "must be 1 to 1000, got %d", n)
 	}
 	if len(c.Plugins) == 0 {
 		add("plugins", 1, "at least one plugin is required")

@@ -259,6 +259,124 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/login:
+    get:
+      operationId: startLogin
+      summary: Start a sign-in
+      description: >
+        Starts a sign-in through an auth plugin whose sessions core keeps
+        (manifest auth.sessions: core): sets the kigumi_login cookie, which
+        binds the sign-in to this browser, and redirects to the plugin's
+        sign-in page with a login id. /_kigumi/me lists this URL as such a
+        plugin's href. Sign-ins in progress last 10 minutes.
+      security: []
+      parameters:
+        - name: provider
+          in: query
+          required: true
+          description: The auth plugin.
+          schema: { type: string, examples: [auth-oidc] }
+        - name: next
+          in: query
+          description: Where to go once signed in, a path on this site; / when left out or not such a path.
+          schema: { type: string, examples: [/catalog/] }
+      responses:
+        "302":
+          description: "To the plugin's sign-in page, with `login=<id>` added to its query."
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/login/tickets:
+    post:
+      operationId: createLoginTicket
+      summary: Hand a sign-in to core
+      description: >
+        For auth plugins with auth.sessions: core (plugin token): once the
+        plugin has signed a user in, it hands over who, for the login id core
+        gave its sign-in page, and sends the browser to the redirect it gets.
+        Core checks the identity as it checks an authenticate answer. A
+        login gets one ticket, which the browser must bring within a minute.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, identity]
+              additionalProperties: false
+              properties:
+                login: { type: string, description: The login id from the sign-in page's query. }
+                identity:
+                  type: object
+                  required: [sub]
+                  properties:
+                    sub: { type: string, minLength: 1, examples: ["user:default/alice"] }
+                    groups: { type: array, items: { type: string } }
+                    name: { type: string }
+                    email: { type: string }
+                externalId:
+                  type: string
+                  maxLength: 256
+                  description: The plugin's own name for the sign-in, such as an OIDC sid.
+                notAfter:
+                  type: string
+                  format: date-time
+                  description: When the session must end at the latest, such as when the identity provider's sign-in does; sooner than auth.sessions.maxAge only.
+      responses:
+        "201":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect]
+                properties:
+                  redirect: { type: string, examples: ["/_kigumi/login/complete?ticket=…"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404":
+          description: No sign-in with that login id through this plugin is in progress, or it has a ticket already (login_not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/login/complete:
+    get:
+      operationId: completeLogin
+      summary: Finish a sign-in
+      description: >
+        Redeems a ticket, which must come with the login cookie of the browser
+        that started the sign-in, and starts the session: sets the session
+        cookie (kigumi_sid, __Host-kigumi_sid over https; HttpOnly, SameSite
+        Lax), ends the auth plugins' own sessions in this browser, and
+        redirects to next. A ticket is spent by any try.
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "303":
+          description: Signed in; to where the sign-in was started for.
+        "400":
+          description: The ticket is unknown, spent or expired, or the sign-in was started in another browser (login_failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/logout:
+    post:
+      operationId: logout
+      summary: Sign out
+      description: >
+        Ends the browser's core session and the auth plugins' own sessions,
+        and redirects home. /_kigumi/me gives it as logout for sessions core
+        keeps. Only pages of this site may post it (Sec-Fetch-Site, Origin).
+      responses:
+        "303":
+          description: Signed out; to /.
+        "403": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken:
@@ -328,13 +446,13 @@ components:
               label: { type: string }
               icon: { type: string, description: Its icon on the login chooser. }
               anonymous: { type: boolean, description: It signs people in as guests. }
-              href: { type: string, description: Its login page. }
+              href: { type: string, description: "Its login page: `/_kigumi/login?provider=<name>` for a plugin whose sessions core keeps." }
         login:
           type: [string, "null"]
           description: Where to send a user who is not logged in.
         logout:
           type: [string, "null"]
-          description: POST here to log out; null when nobody is logged in or the plugin has no logout.
+          description: POST here to log out (/_kigumi/logout for sessions core keeps); null when nobody is logged in or the plugin has no logout.
         profile:
           type: [string, "null"]
           description: "With `auth.users: catalog`, the page of the user's User entity; null otherwise and for guests."

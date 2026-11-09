@@ -108,6 +108,18 @@ type Auth struct {
 	// Anonymous providers are also asked about requests no other provider
 	// recognised.
 	Anonymous bool `yaml:"anonymous" json:"anonymous,omitempty"`
+	// Sessions is SessionsCore when the provider hands each sign-in to core,
+	// which keeps the session; empty when the provider keeps its own.
+	Sessions string `yaml:"sessions" json:"sessions,omitempty"`
+}
+
+// SessionsCore is the auth.sessions of a provider whose sessions core keeps.
+const SessionsCore = "core"
+
+// CoreSessions reports whether core keeps the sessions of the provider m
+// describes.
+func (m *Manifest) CoreSessions() bool {
+	return m != nil && m.Auth != nil && m.Auth.Sessions == SessionsCore
 }
 
 const (
@@ -274,6 +286,12 @@ func (m *Manifest) Validate() error {
 		}
 		if len(m.Auth.Cookies) > maxAuthCookies {
 			add("auth.cookies: at most %d cookie names", maxAuthCookies)
+		}
+		if m.Auth.Sessions != "" && m.Auth.Sessions != SessionsCore {
+			add("auth.sessions: must be %q or left out", SessionsCore)
+		}
+		if m.Auth.Sessions == SessionsCore && (m.UI == nil || m.UI.Entry == "") {
+			add("auth.sessions: core needs a sign-in page (ui.entry)")
 		}
 		for i, c := range m.Auth.Cookies {
 			if !cookieName.MatchString(c) {

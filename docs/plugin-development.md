@@ -132,7 +132,16 @@ auth:
   label: Sign in with Acme SSO   # 1 to 64 characters, shown on the login chooser
   cookies: [kigumi_oidc]         # 0 to 8 session cookie names it sets; it is asked about requests carrying them
   anonymous: false               # true: also asked about requests no other auth plugin recognised
+  sessions: core                 # optional: hand each sign-in to core, which keeps the session (needs ui.entry)
 ```
+
+With `sessions: core` the plugin only signs users in; core keeps the session, so the operator's `auth.sessions` policy, sign-out and session ends apply the same whatever plugin signed a user in:
+
+1. `/_kigumi/me` lists the plugin's login as `/_kigumi/login?provider=<name>`. Core gives the browser a login cookie and sends it to `ui.entry` with `?login=<id>`.
+2. Once the plugin has signed the user in, it calls `POST {KIGUMI_CORE}/_kigumi/login/tickets` with its bearer token and `{"login":"<id>","identity":{"sub":"alice","groups":["dev"]}}`, plus optionally `externalId` (its own name for the sign-in, such as an OIDC `sid`) and `notAfter` (when the session must end at the latest). The identity is checked as an `authenticate` answer is.
+3. It redirects the browser to the `redirect` it gets back (`/_kigumi/login/complete?ticket=…`). Core checks the ticket against the login cookie, so a sign-in finishes only in the browser that started it, sets its session cookie (which never reaches plugins) and sends the user on.
+
+Core signs users out at `POST /_kigumi/logout`. Such a plugin still answers `authenticate`, for requests with an `Authorization` header.
 
 A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides`, `requires` and `optional` must not overlap, and capability names look like `catalog.v1`.
 

@@ -20,6 +20,10 @@ server:
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
+  sessions:                      # sign-ins core keeps, for auth plugins with auth.sessions: core
+    idleTimeout: 8h
+    maxAge: 168h
+    maxPerUser: 20
 
 permissions:
   pluginAccess: true             # default: on when a plugin provides permission.v1
@@ -57,6 +61,10 @@ plugins:                         # at least one
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `server.contractCheck` | `off` | `warn` checks every answer a plugin gives core against its contracts, logs each violation and counts it in `kigumi_contract_violations_total`; `enforce` also replaces the answer with `502 contract_violation`. Use `enforce` in CI and end-to-end tests, `warn` in staging. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
+| `auth.sessions` | | The sign-in sessions core keeps for auth plugins that hand their sign-ins to core (manifest `auth.sessions: core`). Plugins that keep their own sessions are not affected. |
+| `auth.sessions.idleTimeout` | `8h` | A session not used for this long ends. A Go duration of at least `1m`, no longer than `maxAge`. |
+| `auth.sessions.maxAge` | `168h` | A session ends this long after sign-in, however busy; sooner when the auth plugin says so (`notAfter`). |
+| `auth.sessions.maxPerUser` | `20` | A user's oldest sessions end beyond this many (1 to 1000). |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
 | `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |

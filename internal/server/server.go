@@ -18,6 +18,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/session"
 )
 
 // Options configures the server.
@@ -34,18 +35,25 @@ type Options struct {
 	// Collectors are more metrics for /_kigumi/metrics, such as the
 	// contract check's.
 	Collectors []prometheus.Collector
+
+	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
+	// the same store as Auth's. Nil turns core's sign-in endpoints off.
+	Sessions *session.Store
 }
 
 type server struct {
-	reg     *registry.Registry
-	signer  *identity.Signer
-	auth    Authenticator
-	log     *slog.Logger
-	perms   *PermissionChecker
-	metrics *metrics
-	promH   http.Handler
-	jwksH   http.Handler
-	mux     *http.ServeMux
+	reg    *registry.Registry
+	signer *identity.Signer
+	auth   Authenticator
+	log    *slog.Logger
+	perms  *PermissionChecker
+	// sessions and pending are core's sessions and the sign-ins in progress.
+	sessions *session.Store
+	pending  *session.Logins
+	metrics  *metrics
+	promH    http.Handler
+	jwksH    http.Handler
+	mux      *http.ServeMux
 }
 
 // New returns the core HTTP handler.
@@ -56,6 +64,9 @@ func New(opts Options) http.Handler {
 		auth:   opts.Auth,
 		log:    opts.Logger,
 		perms:  opts.Permissions,
+
+		sessions: opts.Sessions,
+		pending:  session.NewLogins(),
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
@@ -115,6 +126,10 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},
+		{pattern: "GET " + loginPath, handler: s.handleLogin},
+		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
+		{pattern: "GET " + loginCompletePath, handler: s.handleLoginComplete},
+		{pattern: "POST " + logoutPath, handler: s.handleLogout},
 		{pattern: pluginCapPrefix, handler: s.pluginCapability, undocumented: capCalls},
 		{pattern: pluginCapPrefix + "/", handler: s.pluginCapability, undocumented: capCalls},
 		{pattern: "/_kigumi", handler: notFoundH, undocumented: unknownCore},
