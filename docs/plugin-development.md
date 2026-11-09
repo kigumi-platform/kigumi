@@ -159,7 +159,7 @@ Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, 
 
 | Variable | Value |
 |---|---|
-| `KIGUMI_PLUGIN_NAME` | The configured name. |
+| `KIGUMI_PLUGIN_NAME` | The configured name. Report it as the manifest `name`. |
 | `KIGUMI_LISTEN` | `unix:<absolute socket path>`. Listen there. |
 | `KIGUMI_CORE` | Core's local address, for capability calls: the address core's listener bound, with a wildcard host (`0.0.0.0`, `::`) replaced by `127.0.0.1` (`::1`); a specific listen IP is used as it is. |
 | `KIGUMI_BASE_URL` | Core's public URL (`server.baseUrl`), for links and redirects. |
@@ -167,6 +167,8 @@ Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, 
 | `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |
 | `KIGUMI_DATA_DIR` | Absolute path of the plugin's private data directory. Keep durable state here. |
 | `KIGUMI_LOG_LEVEL` | `debug`, `info`, `warn` or `error`: the level to log at (`log.level`, or the plugin's `log.level`). |
+
+A plugin has a default name, but reports `KIGUMI_PLUGIN_NAME` when it is set, and uses it wherever it names itself, such as `/_kigumi/login?provider=<name>`. Then one binary runs as several plugins, such as two `auth-oidc` instances for two identity providers, each with its own `mount`.
 
 ## Logging
 
