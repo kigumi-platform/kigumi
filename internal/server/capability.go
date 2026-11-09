@@ -139,8 +139,11 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
-	// Many-provider capabilities are plugin plumbing.
-	if slices.Contains(browserReserved, capability) || graph.ManyProviders(capability) {
+	// Many-provider capabilities are plugin plumbing, unless their contract
+	// is for browsers too (x-kigumi-browser); then the call names its
+	// provider, which the user must be allowed to use.
+	many := graph.ManyProviders(capability)
+	if _, forBrowsers := browserCapabilities()[capability]; slices.Contains(browserReserved, capability) || many && !forBrowsers {
 		writeCapabilityReserved(sw, capability)
 		return
 	}
@@ -155,6 +158,9 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	}
 	p := s.providerFor(sw, capability, at)
 	if p == nil {
+		return
+	}
+	if many && s.perms != nil && !s.pluginAllowed(sw, r, id, p) {
 		return
 	}
 	*label = p.Name

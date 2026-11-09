@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: kigumi picker.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that suggest values for a form field as
+    the user types: catalog entities, repositories, projects, accounts.
+    Any number of plugins may provide it, each with its own pickers. A
+    picker is named `<plugin>/<id>`; callers address the plugin as
+    /_kigumi/cap/picker.v1@{plugin}/... (browsers at
+    /api/_cap/picker.v1@{plugin}/...); the provider receives the path
+    without the @{plugin} suffix, as documented here. Calls are made for a
+    user (X-Kigumi-Identity), and the provider suggests only what that user
+    may see. A suggestion only helps the user choose: whoever receives the
+    chosen value must check it again.
+x-kigumi-browser: true
+paths:
+  /_kigumi/cap/picker.v1/pickers:
+    get:
+      operationId: listPickers
+      summary: List the provider's pickers
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The pickers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Picker" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/picker.v1/pickers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" } }
+    get:
+      operationId: suggest
+      summary: Suggest values
+      description: >
+        Up to limit values matching q, best first. The picker's own
+        parameters, as its listing declares them, narrow the search as
+        further query parameters; one declared multiple takes
+        comma-separated values. An unknown picker is 404; a parameter it
+        does not declare, or a bad value, is 400.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: What the user typed; empty for the first suggestions.
+          schema: { type: string, maxLength: 256 }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
+      responses:
+        "200":
+          description: The suggestions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: "#/components/schemas/Suggestion" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [picker_not_found, bad_param] }
+            message: { type: string }
+    Picker:
+      type: object
+      required: [id, label, params]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        label: { type: string, minLength: 1, maxLength: 64 }
+        description: { type: string, maxLength: 256 }
+        params:
+          type: array
+          description: The query parameters that narrow its suggestions.
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+              description: { type: string, maxLength: 256 }
+              multiple: { type: boolean, description: Takes comma-separated values, any of which may match. }
+    Suggestion:
+      type: object
+      required: [value, label]
+      properties:
+        value: { type: string, minLength: 1, maxLength: 512, description: What the field takes when this is picked. }
+        label: { type: string, minLength: 1, maxLength: 128 }
+        description: { type: string, maxLength: 256, description: A second line, such as the value when the label is a name. }

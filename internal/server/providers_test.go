@@ -335,3 +335,56 @@ func TestProvidersMountAndAccess(t *testing.T) {
 		}
 	})
 }
+
+// A many-provider capability marked for browsers (picker.v1) is called by
+// naming its provider, which the user must be allowed to use.
+func TestCapabilityBrowserMany(t *testing.T) {
+	nodes := []graph.Node{
+		{Name: "cat", Provides: []string{"picker.v1"}, Mount: "/cat"},
+		{Name: "gh", Provides: []string{"picker.v1"}, Mount: "/gh"},
+		{Name: "perm", Provides: []string{"permission.v1"}, Mount: "/perm"},
+	}
+	g, err := graph.Resolve(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	fake := &fakePerm{deny: map[string]bool{"plugin:gh": true}}
+	for _, n := range nodes {
+		var h http.Handler = echoServer(t).Config.Handler
+		if n.Name == "perm" {
+			h = fake
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		c, err := plugin.NewURLClient(n.Name, srv.URL, "tok-"+n.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name})
+		reg.SetHealth(n.Name, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Registry: reg, Signer: signer, Auth: staticAuth{&identity.Identity{Subject: "user:default/alice"}}, Permissions: NewPermissionChecker(reg, signer)})
+
+	e := decodeEcho(t, do(h, "GET", "/api/_cap/picker.v1@cat/pickers/entity?q=al", nil))
+	if e.Path != "/_kigumi/cap/picker.v1/pickers/entity" || e.Query != "q=al" {
+		t.Errorf("forwarded %+v", e)
+	}
+	if id, err := signer.Verify(e.Headers["X-Kigumi-Identity"][0], time.Now()); err != nil || id.Subject != "user:default/alice" {
+		t.Errorf("identity %v %v", id, err)
+	}
+	for target, want := range map[string]string{
+		"/api/_cap/picker.v1/pickers":      "provider_required",
+		"/api/_cap/picker.v1@gh/pickers":   "forbidden",
+		"/api/_cap/picker.v1@perm/pickers": "capability_not_found",
+		"/api/_cap/permission.v1@perm/x":   "capability_reserved",
+	} {
+		if rec := do(h, "GET", target, nil); errCode(t, rec) != want {
+			t.Errorf("%s: %d %s", target, rec.Code, rec.Body)
+		}
+	}
+}

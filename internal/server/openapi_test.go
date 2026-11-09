@@ -94,11 +94,12 @@ func TestOpenAPIFiles(t *testing.T) {
 }
 
 // catalog.v1 is marked for browsers: its derived document lists the same
-// operations under /api/_cap/catalog.v1 with no plugin token.
+// operations under /api/_cap/catalog.v1 with no plugin token. picker.v1 is
+// marked too, for its providers called by name.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 1 || caps["catalog.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1 only", len(caps))
+	if len(caps) != 2 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1 and picker.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {
