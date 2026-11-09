@@ -183,6 +183,16 @@ paths:
         required: false
         description: The ETag of an earlier answer.
         schema: { type: string }
+      - name: Kigumi-Match
+        in: header
+        required: false
+        description: >
+          The optional Match fields the catalog applies, comma-separated, such
+          as `not`. A provider sends a field only when it is listed: a catalog
+          that does not list it would ignore it and show the extension on
+          more entities. Left out, the catalog applies only kinds, types and
+          annotations.
+        schema: { type: string, examples: [not] }
     get:
       operationId: listExtensions
       summary: List the plugin's entity tabs
@@ -198,7 +208,7 @@ paths:
           description: The extensions.
           headers:
             ETag:
-              description: Changes whenever the answer would.
+              description: Changes whenever the answer would, Kigumi-Match included.
               schema: { type: string }
           content:
             application/json:
@@ -284,7 +294,8 @@ components:
       type: object
       description: >
         The entities the tab is shown on. Every field given must match; an
-        empty match selects every entity.
+        empty match selects every entity. An entity that one of `not`
+        selects is left out.
       properties:
         kinds:
           type: array
@@ -303,3 +314,21 @@ components:
             Annotations the entity must have: `"*"` for any value, otherwise
             this exact value.
           examples: [{ "argocd/app-name": "*" }]
+        not:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: >
+            Entities to leave out: each entry is a match of kinds, types and
+            annotations, with at least one of them and no `not` of its own,
+            and an entity that any entry selects is left out. Send it only
+            when the catalog lists `not` in Kigumi-Match.
+          items:
+            type: object
+            minProperties: 1
+            additionalProperties: false
+            properties:
+              kinds: { type: array, items: { type: string } }
+              types: { type: array, items: { type: string } }
+              annotations: { type: object, additionalProperties: { type: string } }
+          examples: [[{ kinds: [Documentation] }]]
