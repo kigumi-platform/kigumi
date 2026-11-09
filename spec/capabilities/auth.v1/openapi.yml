@@ -58,6 +58,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/cap/auth.v1/session:
+    post:
+      operationId: checkSession
+      summary: Say whether a session core keeps still stands
+      description: >
+        For providers with auth.sessions: core and auth.revalidate: core asks,
+        at most that often per session, whether a session the provider
+        signed in still stands, and who it is now, so that a removed user, a
+        changed password or new groups apply within that time. The answer
+        may change groups, name and email, never sub. If the provider cannot
+        answer, core keeps the session for up to twice auth.revalidate since
+        its last answer, then refuses its requests (503 auth_unavailable)
+        until the provider answers again.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sub, externalId]
+              properties:
+                sub: { type: string, description: The session's user, a full ref., examples: ["user:default/alice"] }
+                externalId: { type: string, description: What the provider handed over with the sign-in, empty if nothing. }
+      responses:
+        "200":
+          description: >
+            The session's identity now, or {"identity": null} when it no
+            longer stands, which ends it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity]
+                properties:
+                  identity:
+                    oneOf:
+                      - type: "null"
+                      - $ref: "#/components/schemas/Identity"
+        "400":
+          description: A malformed request body (bad_request). Core keeps the session as when the provider cannot answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The provider is not ready (not_configured). Core keeps the session as when the provider cannot answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   securitySchemes:
     pluginToken:
@@ -107,10 +157,12 @@ components:
         identity:
           oneOf:
             - type: "null"
-            - type: object
-              required: [sub]
-              properties:
-                sub: { type: string, minLength: 1 }
-                groups: { type: array, items: { type: string } }
-                name: { type: string }
-                email: { type: string }
+            - $ref: "#/components/schemas/Identity"
+    Identity:
+      type: object
+      required: [sub]
+      properties:
+        sub: { type: string, minLength: 1 }
+        groups: { type: array, items: { type: string } }
+        name: { type: string }
+        email: { type: string }

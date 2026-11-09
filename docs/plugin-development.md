@@ -133,6 +133,7 @@ auth:
   cookies: [kigumi_oidc]         # 0 to 8 session cookie names it sets; it is asked about requests carrying them
   anonymous: false               # true: also asked about requests no other auth plugin recognised
   sessions: core                 # optional: hand each sign-in to core, which keeps the session (needs ui.entry)
+  revalidate: 1m                 # optional, with sessions: core: how often core asks whether a session still stands
 ```
 
 With `sessions: core` the plugin only signs users in; core keeps the session, so the operator's `auth.sessions` policy, sign-out and session ends apply the same whatever plugin signed a user in:
@@ -142,6 +143,8 @@ With `sessions: core` the plugin only signs users in; core keeps the session, so
 3. It redirects the browser to the `redirect` it gets back (`/_kigumi/login/complete?ticket=…`). Core checks the ticket against the login cookie, so a sign-in finishes only in the browser that started it, sets its session cookie (which never reaches plugins) and sends the user on.
 
 Core signs users out at `POST /_kigumi/logout`. Such a plugin still answers `authenticate`, for requests with an `Authorization` header.
+
+With `revalidate`, core asks the plugin at `POST /_kigumi/cap/auth.v1/session` with `{"sub","externalId"}`, at most that often per session, whether the session still stands: `200 {"identity":{...}}` with the user's current groups and profile (never another `sub`), or `200 {"identity":null}` to end it. That is how a removed user or a changed password signs out within the interval. If the plugin cannot answer, the session keeps working for up to twice the interval since its last answer, then gets `503 auth_unavailable` until the plugin answers again.
 
 A managed plugin may ship the same document as `plugin.yml` next to its binary, which lets `kigumi validate` check the whole graph without starting anything. The manifest `name` must equal the configured name, `provides`, `requires` and `optional` must not overlap, and capability names look like `catalog.v1`.
 

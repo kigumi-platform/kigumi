@@ -224,3 +224,36 @@ func TestLoginsBounded(t *testing.T) {
 		t.Errorf("after the others expired: %v", err)
 	}
 }
+
+func TestStoreChecks(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "s.json"))
+	c := newClock()
+	s.now = c.now
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	if s.StartCheck(tok, time.Minute) {
+		t.Fatal("due right after sign-in")
+	}
+	c.add(time.Minute)
+	if !s.StartCheck(tok, time.Minute) || s.StartCheck(tok, time.Minute) {
+		t.Fatal("not due, or two checks at once")
+	}
+	// No answer changes nothing, and lets the next request try again.
+	s.EndCheck(tok, false, nil)
+	if !s.StartCheck(tok, time.Minute) {
+		t.Fatal("not due after an unanswered check")
+	}
+	ops := Identity{Subject: "user:default/alice", Groups: []string{"group:default/ops"}}
+	s.EndCheck(tok, true, &ops)
+	if x, _ := s.Lookup(tok); x.Identity.Groups[0] != "group:default/ops" || !x.Checked.Equal(c.t) {
+		t.Errorf("after the check: %+v", x)
+	}
+	c.add(time.Minute)
+	s.StartCheck(tok, time.Minute)
+	s.EndCheck(tok, true, nil)
+	if _, ok := s.Lookup(tok); ok {
+		t.Error("alive after the provider ended it")
+	}
+	if s.StartCheck("nope", 0) {
+		t.Error("an unknown session is due")
+	}
+}

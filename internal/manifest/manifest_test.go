@@ -227,6 +227,20 @@ func TestValidate(t *testing.T) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Sessions: SessionsCore}
 		}, "auth.sessions: core needs a sign-in page (ui.entry)"},
+		{"auth revalidate", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore, Revalidate: "30s"}
+			m.UI = &UI{Entry: "/login"}
+		}, ""},
+		{"auth revalidate too often", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore, Revalidate: "1s"}
+			m.UI = &UI{Entry: "/login"}
+		}, "auth.revalidate: must be a Go duration from 10s to 24h0m0s"},
+		{"auth revalidate without core sessions", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Revalidate: "30s"}
+		}, "auth.revalidate: is only for auth.sessions: core"},
 		{"auth sessions unknown", func(m *Manifest) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Sessions: "mine"}

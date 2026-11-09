@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -111,7 +112,17 @@ type Auth struct {
 	// Sessions is SessionsCore when the provider hands each sign-in to core,
 	// which keeps the session; empty when the provider keeps its own.
 	Sessions string `yaml:"sessions" json:"sessions,omitempty"`
+	// Revalidate, with Sessions core, is how often core asks the provider
+	// whether a session still stands (auth.v1 session), as a Go duration;
+	// empty, never.
+	Revalidate string `yaml:"revalidate" json:"revalidate,omitempty"`
 }
+
+// Bounds of auth.revalidate.
+const (
+	minRevalidate = 10 * time.Second
+	maxRevalidate = 24 * time.Hour
+)
 
 // SessionsCore is the auth.sessions of a provider whose sessions core keeps.
 const SessionsCore = "core"
@@ -120,6 +131,16 @@ const SessionsCore = "core"
 // describes.
 func (m *Manifest) CoreSessions() bool {
 	return m != nil && m.Auth != nil && m.Auth.Sessions == SessionsCore
+}
+
+// RevalidateEvery is how often core asks the provider m describes whether a
+// session still stands; zero, never.
+func (m *Manifest) RevalidateEvery() time.Duration {
+	if !m.CoreSessions() {
+		return 0
+	}
+	d, _ := time.ParseDuration(m.Auth.Revalidate)
+	return d
 }
 
 const (
@@ -292,6 +313,15 @@ func (m *Manifest) Validate() error {
 		}
 		if m.Auth.Sessions == SessionsCore && (m.UI == nil || m.UI.Entry == "") {
 			add("auth.sessions: core needs a sign-in page (ui.entry)")
+		}
+		if r := m.Auth.Revalidate; r != "" {
+			d, err := time.ParseDuration(r)
+			switch {
+			case m.Auth.Sessions != SessionsCore:
+				add("auth.revalidate: is only for auth.sessions: core")
+			case err != nil || d < minRevalidate || d > maxRevalidate:
+				add("auth.revalidate: must be a Go duration from %s to %s, got %q", minRevalidate, maxRevalidate, r)
+			}
 		}
 		for i, c := range m.Auth.Cookies {
 			if !cookieName.MatchString(c) {

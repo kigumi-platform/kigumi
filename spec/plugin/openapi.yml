@@ -165,6 +165,12 @@ components:
                 core: the plugin hands each sign-in to core (POST
                 /_kigumi/login/tickets), which keeps the session; needs
                 ui.entry. Left out, the plugin keeps its own sessions.
+            revalidate:
+              type: string
+              description: >
+                With sessions core: how often core asks the plugin whether a
+                session still stands (auth.v1 session), a Go duration from
+                10s to 24h, such as 1m. Left out, never.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

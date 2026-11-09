@@ -20,6 +20,7 @@ import (
 const (
 	authCapability = "auth.v1"
 	authPath       = "/_kigumi/cap/auth.v1/authenticate"
+	sessionPath    = "/_kigumi/cap/auth.v1/session"
 	authTimeout    = 2 * time.Second
 )
 
@@ -276,12 +277,70 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 		_, _ = a.Sessions.Delete(token)
 		return nil, false, nil
 	}
+	if every := e.Manifest.RevalidateEvery(); registered && every > 0 {
+		switch {
+		case a.Sessions.StartCheck(token, every):
+			who, answered, err := a.revalidate(r, e, x)
+			if err := a.Sessions.EndCheck(token, answered, who); err != nil {
+				return nil, true, fmt.Errorf("%w: %w", ErrAuthUnavailable, err)
+			}
+			switch {
+			case answered && who == nil:
+				return nil, false, nil // ended at the provider
+			case answered:
+				x.Identity = *who
+			case time.Since(x.Checked) >= 2*every:
+				return nil, true, err
+			}
+		case time.Since(x.Checked) >= 2*every:
+			// Another request is checking a session long overdue.
+			return nil, true, fmt.Errorf("%w: session of %s is being revalidated", ErrAuthUnavailable, x.Provider)
+		}
+	}
 	sub, err := entityref.Parse(x.Identity.Subject, "user")
 	if err != nil {
 		return nil, true, fmt.Errorf("%w: session of %q: %w", ErrAuthUnavailable, x.Identity.Subject, err)
 	}
 	id, err = a.identityOf(r.Context(), sub, x.Identity.Groups, x.Identity.Name, x.Identity.Email, x.Provider)
 	return id, true, err
+}
+
+// revalidate asks provider e whether session x still stands, and who it is
+// now. answered is false when e could not say (err tells why); then who is
+// nil. who is nil too when the session no longer stands. The provider may
+// change groups and profile, never the user.
+func (a PluginAuth) revalidate(r *http.Request, e *registry.Entry, x *session.Session) (who *session.Identity, answered bool, err error) {
+	switch a.Registry.Status(e.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+	default:
+		return nil, false, fmt.Errorf("%w: provider %s is not available", ErrAuthUnavailable, e.Name)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), a.timeoutOrDefault())
+	defer cancel()
+	var raw map[string]json.RawMessage
+	in := map[string]string{"sub": x.Identity.Subject, "externalId": x.ExternalID}
+	if err := e.Client.PostJSON(ctx, sessionPath, in, &raw); err != nil {
+		return nil, false, fmt.Errorf("%w: provider %s: %w", ErrAuthUnavailable, e.Name, err)
+	}
+	rawID, ok := raw["identity"]
+	if !ok {
+		return nil, false, fmt.Errorf("%w: provider %s: session check answered no identity key", ErrAuthUnavailable, e.Name)
+	}
+	if string(rawID) == "null" {
+		return nil, true, nil
+	}
+	var pid providerIdentity
+	if err := json.Unmarshal(rawID, &pid); err != nil {
+		return nil, false, fmt.Errorf("%w: provider %s: session check: %w", ErrAuthUnavailable, e.Name, err)
+	}
+	id, err := sessionIdentity(pid)
+	if err == nil && id.Subject != x.Identity.Subject {
+		err = fmt.Errorf("answered for %s", id.Subject)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: provider %s: session check: %w", ErrAuthUnavailable, e.Name, err)
+	}
+	return &id, true, nil
 }
 
 // resolveFromCatalog takes the identity of sub from its catalog User entity. A

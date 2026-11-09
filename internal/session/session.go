@@ -58,6 +58,7 @@ type Session struct {
 	Created    time.Time `json:"created"`
 	LastSeen   time.Time `json:"lastSeen"`
 	Expires    time.Time `json:"expires"` // absolute: MaxAge after Created, or the provider's notAfter when sooner
+	Checked    time.Time `json:"checked"` // when the provider last said it stands: sign-in, or its last revalidation
 	IP         string    `json:"ip,omitempty"`
 	UserAgent  string    `json:"userAgent,omitempty"`
 }
@@ -69,9 +70,10 @@ type Store struct {
 	policy Policy
 	now    func() time.Time
 
-	mu     sync.Mutex
-	byHash map[string]*Session // by sha256 of the token, hex
-	dirty  bool                // LastSeen moved since the last write
+	mu       sync.Mutex
+	byHash   map[string]*Session // by sha256 of the token, hex
+	dirty    bool                // LastSeen or a check moved since the last write
+	checking map[string]bool     // sessions a revalidation is under way for
 }
 
 // file is the store on disk.
@@ -82,7 +84,7 @@ type file struct {
 // Open loads the store at path, creating it on first use, and drops the
 // sessions that ended while core was down.
 func Open(path string, policy Policy) (*Store, error) {
-	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}}
+	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}, checking: map[string]bool{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -138,7 +140,7 @@ func (s *Store) Create(provider string, id Identity, externalID string, notAfter
 	now := s.now()
 	x := &Session{
 		ID: random(16), Provider: provider, Identity: id, ExternalID: externalID,
-		Created: now, LastSeen: now, Expires: now.Add(s.policy.MaxAge), IP: ip, UserAgent: userAgent,
+		Created: now, LastSeen: now, Expires: now.Add(s.policy.MaxAge), Checked: now, IP: ip, UserAgent: userAgent,
 	}
 	if !notAfter.IsZero() && notAfter.Before(x.Expires) {
 		x.Expires = notAfter
@@ -212,6 +214,42 @@ func (s *Store) Delete(token string) (*Session, error) {
 	}
 	delete(s.byHash, h)
 	return x, s.writeLocked()
+}
+
+// StartCheck reports whether the session of token is due a revalidation,
+// last checked every or longer ago, and no other is under way; it then
+// marks one under way, which EndCheck ends.
+func (s *Store) StartCheck(token string, every time.Duration) bool {
+	h := Hash(token)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x, ok := s.byHash[h]
+	if !ok || s.checking[h] || s.now().Sub(x.Checked) < every {
+		return false
+	}
+	s.checking[h] = true
+	return true
+}
+
+// EndCheck ends the revalidation StartCheck began. answered false means the
+// provider could not say, which changes nothing. Otherwise id is who the
+// session is now, or nil when it no longer stands, which ends it.
+func (s *Store) EndCheck(token string, answered bool, id *Identity) error {
+	h := Hash(token)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.checking, h)
+	x, ok := s.byHash[h]
+	if !ok || !answered {
+		return nil
+	}
+	if id == nil {
+		delete(s.byHash, h)
+		return s.writeLocked()
+	}
+	x.Identity, x.Checked = *id, s.now()
+	s.dirty = true
+	return nil
 }
 
 // Flush writes the LastSeen changes not written yet.

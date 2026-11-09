@@ -2,11 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +27,12 @@ type sessionEnv struct {
 }
 
 func sessionSetup(t *testing.T) *sessionEnv {
+	return sessionSetupWith(t, "", nil)
+}
+
+// sessionSetupWith is sessionSetup with sso revalidating every revalidate,
+// answering its session checks with check.
+func sessionSetupWith(t *testing.T, revalidate string, check http.HandlerFunc) *sessionEnv {
 	t.Helper()
 	pwPage := func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/pw/signin" {
@@ -33,7 +42,7 @@ func sessionSetup(t *testing.T) *sessionEnv {
 		json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
 	}
 	m := multiSetup(t, false,
-		authProv{name: "sso", auth: &manifest.Auth{Label: "SSO", Sessions: manifest.SessionsCore}, ui: &manifest.UI{Entry: "/start"}, answer: nullID},
+		authProv{name: "sso", auth: &manifest.Auth{Label: "SSO", Sessions: manifest.SessionsCore, Revalidate: revalidate}, ui: &manifest.UI{Entry: "/start"}, answer: nullID, page: check},
 		authProv{name: "pw", auth: &manifest.Auth{Label: "Password", Cookies: []string{"pw_s"}}, ui: &manifest.UI{Entry: "/login", Logout: "/logout"}, answer: userID("bob"), page: pwPage},
 	)
 	store, err := session.Open(filepath.Join(t.TempDir(), "sessions.json"), session.Policy{IdleTimeout: time.Hour, MaxAge: 24 * time.Hour, MaxPerUser: 5})
@@ -263,5 +272,90 @@ func TestCoreSessionEndsWithOthers(t *testing.T) {
 	}
 	if _, ok := e.store.Lookup(token); ok {
 		t.Error("session of a removed provider kept")
+	}
+}
+
+func TestCoreSessionRevalidate(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		answer = `{"identity":{"sub":"alice","groups":["ops"]}}`
+		got    map[string]string
+	)
+	set := func(a string) { mu.Lock(); answer = a; mu.Unlock() }
+	check := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != sessionPath {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		json.NewDecoder(r.Body).Decode(&got)
+		if answer == "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, answer)
+	}
+	const every = 100 * time.Millisecond
+	e := sessionSetupWith(t, every.String(), check)
+	c := e.signIn(t, "alice", nil)
+	cookie := map[string]string{"Cookie": c.Name + "=" + c.Value}
+	groups := func() string {
+		t.Helper()
+		rec := do(e.h, "GET", "/app/x", cookie)
+		if rec.Code != 200 {
+			return strconv.Itoa(rec.Code)
+		}
+		id, err := e.signer.VerifyFor(decodeEcho(t, rec).Headers["X-Kigumi-Identity"][0], "app", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(id.Groups, ",")
+	}
+	if g := groups(); g != "group:default/dev" {
+		t.Fatalf("before revalidation: %s", g)
+	}
+	time.Sleep(every)
+	if g := groups(); g != "group:default/ops" {
+		t.Errorf("after revalidation: %s", g)
+	}
+	mu.Lock()
+	if got["sub"] != "user:default/alice" || got["externalId"] != "sid-1" {
+		t.Errorf("session check sent %v", got)
+	}
+	mu.Unlock()
+
+	// A provider that cannot answer leaves the session as it was, for up to
+	// twice the interval.
+	set("")
+	time.Sleep(every)
+	if g := groups(); g != "group:default/ops" {
+		t.Errorf("provider failing, within the grace: %s", g)
+	}
+	time.Sleep(every)
+	if g := groups(); g != "503" {
+		t.Errorf("provider failing, past the grace: %s", g)
+	}
+	// Another user, or a malformed answer, counts as no answer.
+	for _, a := range []string{`{"identity":{"sub":"bob"}}`, `{}`, `{"identity":{"sub":"alice","groups":["user:x"]}}`} {
+		set(a)
+		if g := groups(); g != "503" {
+			t.Errorf("answer %s: %s", a, g)
+		}
+	}
+	set(`{"identity":{"sub":"alice"}}`)
+	if g := groups(); g != "" {
+		t.Errorf("answered again: %q", g)
+	}
+
+	// The provider ends it.
+	set(`{"identity":null}`)
+	time.Sleep(every)
+	if g := groups(); g != "401" && g != "302" {
+		t.Errorf("ended at the provider: %s", g)
+	}
+	if _, ok := e.store.Lookup(c.Value); ok {
+		t.Error("session kept after the provider ended it")
 	}
 }
