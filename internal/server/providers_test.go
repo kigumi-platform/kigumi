@@ -221,7 +221,7 @@ func TestCapabilityAddressedBrowser(t *testing.T) {
 	}{
 		{"many-provider", "/api/_cap/catalog-source.v1/documents", 403, "capability_reserved"},
 		{"many-provider addressed", "/api/_cap/catalog-source.v1@fs/documents", 403, "capability_reserved"},
-		{"single provider misnamed", "/api/_cap/catalog.v1@fs/items", 404, "capability_not_found"},
+		{"single provider misnamed", "/api/_cap/catalog.v1@fs/problems", 404, "capability_not_found"},
 		{"malformed plugin", "/api/_cap/catalog.v1@/items", 400, "bad_capability"},
 	}
 	for _, tt := range tests {
@@ -235,8 +235,8 @@ func TestCapabilityAddressedBrowser(t *testing.T) {
 	}
 	t.Run("single provider named", func(t *testing.T) {
 		h, _ := manySetup(t, nil)
-		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1@catalog/items", nil))
-		if e.Path != "/_kigumi/cap/catalog.v1/items" {
+		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1@catalog/problems", nil))
+		if e.Path != "/_kigumi/cap/catalog.v1/problems" {
 			t.Errorf("path %q", e.Path)
 		}
 	})

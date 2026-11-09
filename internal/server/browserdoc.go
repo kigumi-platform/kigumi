@@ -3,6 +3,8 @@ package server
 import (
 	"fmt"
 	"io/fs"
+	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -124,4 +126,76 @@ func mapDel(m *yaml.Node, key string) {
 			return
 		}
 	}
+}
+
+// browserOp is one operation a browser contract lists: its method and its
+// path's segments below /_kigumi/cap/<capability>, "{...}" matching any one
+// segment.
+type browserOp struct {
+	method string
+	segs   []string
+}
+
+var browserMethods = []string{"get", "put", "post", "delete", "patch"}
+
+// browserOps maps each browser capability to the operations its contract
+// lists: all a browser may call there.
+var browserOps = sync.OnceValue(func() map[string][]browserOp {
+	out := map[string][]browserOp{}
+	for c, src := range browserCapabilities() {
+		var doc struct {
+			Paths map[string]map[string]any `yaml:"paths"`
+		}
+		if err := yaml.Unmarshal(src, &doc); err != nil {
+			panic(fmt.Sprintf("spec %s: %v", c, err)) // embedded at build time; tests catch it
+		}
+		prefix := pluginCapPrefix + "/" + c
+		for p, item := range doc.Paths {
+			rest, ok := strings.CutPrefix(p, prefix)
+			if !ok {
+				panic(fmt.Sprintf("spec %s: path %s is not under %s", c, p, prefix))
+			}
+			for _, m := range browserMethods {
+				if _, ok := item[m]; ok {
+					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/")})
+				}
+			}
+		}
+	}
+	return out
+})
+
+// browserAllows reports whether a browser may call method on path (below
+// /_kigumi/cap/<capability>) of capability, and else the methods the path
+// takes (none for a path the contract does not list). HEAD goes with GET.
+func browserAllows(capability, method, path string) (bool, []string) {
+	segs := strings.Split(path, "/")
+	var methods []string
+	for _, op := range browserOps()[capability] {
+		if !matchSegs(op.segs, segs) {
+			continue
+		}
+		if op.method == method || op.method == http.MethodGet && method == http.MethodHead {
+			return true, nil
+		}
+		methods = append(methods, op.method)
+	}
+	slices.Sort(methods)
+	return false, methods
+}
+
+func matchSegs(tmpl, segs []string) bool {
+	if len(tmpl) != len(segs) {
+		return false
+	}
+	for i, t := range tmpl {
+		if strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}") {
+			if segs[i] == "" {
+				return false
+			}
+		} else if t != segs[i] {
+			return false
+		}
+	}
+	return true
 }

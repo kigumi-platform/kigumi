@@ -234,6 +234,29 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	})
+	t.Run("only the contract's operations", func(t *testing.T) {
+		h, _ := capSetup(t, fixedAuth{"alice"})
+		for _, tt := range []struct {
+			method, target string
+			status         int
+			code, allow    string
+		}{
+			{"GET", "/api/_cap/catalog.v1/entities/component/default/x", 200, "", ""},
+			{"HEAD", "/api/_cap/catalog.v1/problems", 200, "", ""},
+			{"POST", "/api/_cap/catalog.v1/entities", 405, "method_not_allowed", "GET"},
+			{"DELETE", "/api/_cap/catalog.v1/entities/component/default/x", 405, "method_not_allowed", "GET"},
+			{"GET", "/api/_cap/catalog.v1/admin/reload", 404, "operation_not_found", ""},
+			{"GET", "/api/_cap/catalog.v1", 404, "operation_not_found", ""},
+			{"GET", "/api/_cap/catalog.v1/entities/", 404, "operation_not_found", ""},
+			{"GET", "/api/_cap/catalog.v1/entities/component/default/x/y", 404, "operation_not_found", ""},
+			{"GET", "/api/_cap/catalog.v1/entities/component/default%2Fx/y", 404, "operation_not_found", ""},
+		} {
+			rec := do(h, tt.method, tt.target, nil)
+			if rec.Code != tt.status || tt.code != "" && errCode(t, rec) != tt.code || rec.Header().Get("Allow") != tt.allow {
+				t.Errorf("%s %s: %d %q %s", tt.method, tt.target, rec.Code, rec.Header().Get("Allow"), rec.Body)
+			}
+		}
+	})
 	t.Run("provider down", func(t *testing.T) {
 		h, env := capSetup(t, nil)
 		env.reg.SetHealth("catalog", false, nil)
@@ -271,14 +294,14 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 func TestCapabilityBrowser(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		h, env := capSetup(t, fixedAuth{"alice"})
-		rec := do(h, "GET", "/api/_cap/catalog.v1/items?q=1", map[string]string{
+		rec := do(h, "GET", "/api/_cap/catalog.v1/entities?q=1", map[string]string{
 			"Authorization": "Bearer secret", "X-Kigumi-Caller": "spoofed", "X-Kigumi-Identity": "forged",
 		})
 		if rec.Code != 200 {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 		e := decodeEcho(t, rec)
-		if e.Path != "/_kigumi/cap/catalog.v1/items" || e.Query != "q=1" {
+		if e.Path != "/_kigumi/cap/catalog.v1/entities" || e.Query != "q=1" {
 			t.Errorf("%+v", e)
 		}
 		if _, ok := e.Headers["X-Kigumi-Caller"]; ok {
@@ -297,8 +320,8 @@ func TestCapabilityBrowser(t *testing.T) {
 	})
 	t.Run("anonymous", func(t *testing.T) {
 		h, _ := capSetup(t, nil)
-		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1/", nil))
-		if e.Path != "/_kigumi/cap/catalog.v1/" {
+		e := decodeEcho(t, do(h, "GET", "/api/_cap/catalog.v1/problems", nil))
+		if e.Path != "/_kigumi/cap/catalog.v1/problems" {
 			t.Errorf("path %q", e.Path)
 		}
 	})
@@ -308,13 +331,14 @@ func TestCapabilityBrowser(t *testing.T) {
 		status       int
 		code         string
 	}{
-		{"auth unavailable", "/api/_cap/catalog.v1/x", failAuth{}, 503, "auth_unavailable"},
+		{"auth unavailable", "/api/_cap/catalog.v1/problems", failAuth{}, 503, "auth_unavailable"},
 		{"reserved", "/api/_cap/auth.v1/authenticate", failAuth{}, 403, "capability_reserved"},
 		{"reserved permission", "/api/_cap/permission.v1/authorize", failAuth{}, 403, "capability_reserved"},
 		{"malformed", "/api/_cap/nope/x", nil, 400, "bad_capability"},
 		{"missing", "/api/_cap", nil, 400, "bad_capability"},
 		{"missing slash", "/api/_cap/", nil, 400, "bad_capability"},
-		{"unknown", "/api/_cap/ghost.v1/x", nil, 404, "capability_not_found"},
+		{"not for browsers", "/api/_cap/ghost.v1/x", nil, 403, "capability_reserved"},
+		{"provided, not for browsers", "/api/_cap/ui.v1/x", nil, 403, "capability_reserved"},
 	}
 	for _, tt := range errs {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,7 +352,7 @@ func TestCapabilityBrowser(t *testing.T) {
 	t.Run("provider down", func(t *testing.T) {
 		h, env := capSetup(t, nil)
 		env.reg.SetStopped("catalog")
-		rec := do(h, "GET", "/api/_cap/catalog.v1/x", nil)
+		rec := do(h, "GET", "/api/_cap/catalog.v1/problems", nil)
 		if rec.Code != 503 || errCode(t, rec) != "provider_unavailable" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
@@ -343,8 +367,8 @@ func TestCapabilityBasePath(t *testing.T) {
 	reg.Add(&registry.Entry{Name: "catalog", Mount: "/catalog", Client: c})
 	reg.SetHealth("catalog", true, nil)
 	sg, _ := identity.GenerateSigner()
-	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg, Auth: withGuest(nil, true)}), "GET", "/api/_cap/catalog.v1/a", nil))
-	if e.Path != "/base/_kigumi/cap/catalog.v1/a" {
+	e := decodeEcho(t, do(New(Options{Registry: reg, Signer: sg, Auth: withGuest(nil, true)}), "GET", "/api/_cap/catalog.v1/problems", nil))
+	if e.Path != "/base/_kigumi/cap/catalog.v1/problems" {
 		t.Errorf("path %q", e.Path)
 	}
 }
@@ -438,7 +462,7 @@ func TestCapabilityLogLevel(t *testing.T) {
 		{"system call", "/_kigumi/cap/catalog.v1/x", system, "DEBUG"},
 		{"user call", "/_kigumi/cap/catalog.v1/x", withIdentity, "INFO"},
 		{"system client error", "/_kigumi/cap/ghost.v1/x", system, "INFO"},
-		{"browser call", "/api/_cap/catalog.v1/x", func(env) map[string]string { return nil }, "INFO"},
+		{"browser call", "/api/_cap/catalog.v1/problems", func(env) map[string]string { return nil }, "INFO"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

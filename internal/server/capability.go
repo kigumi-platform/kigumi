@@ -139,12 +139,26 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
-	// Many-provider capabilities are plugin plumbing, unless their contract
-	// is for browsers too (x-kigumi-browser); then the call names its
-	// provider, which the user must be allowed to use.
+	// Browsers reach only the capabilities whose contract is for them
+	// (x-kigumi-browser), and there only the operations it lists; the rest
+	// is plugin plumbing. A many-provider call names its provider, which the
+	// user must be allowed to use.
 	many := graph.ManyProviders(capability)
-	if _, forBrowsers := browserCapabilities()[capability]; slices.Contains(browserReserved, capability) || many && !forBrowsers {
+	if slices.Contains(browserReserved, capability) {
 		writeCapabilityReserved(sw, capability)
+		return
+	}
+	if _, forBrowsers := browserCapabilities()[capability]; !forBrowsers {
+		writeError(sw, http.StatusForbidden, "capability_reserved", capability+" is for plugins: browsers call only capabilities whose contract is for browsers")
+		return
+	}
+	if ok, methods := browserAllows(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability)); !ok {
+		if len(methods) == 0 {
+			writeError(sw, http.StatusNotFound, "operation_not_found", capability+" has no such operation")
+			return
+		}
+		sw.Header().Set("Allow", strings.Join(methods, ", "))
+		writeError(sw, http.StatusMethodNotAllowed, "method_not_allowed", capability+" takes "+strings.Join(methods, ", ")+" here")
 		return
 	}
 	id, err := s.auth.Authenticate(r)

@@ -251,7 +251,7 @@ func TestPluginAuthServer(t *testing.T) {
 	t.Run("browser capability route fail closed", func(t *testing.T) {
 		reg, signer := authSetup(t, reply(`x`, 200))
 		h := New(Options{Registry: reg, Signer: signer, Auth: PluginAuth{Registry: reg}})
-		rec := do(h, "GET", "/api/_cap/catalog.v1/x", nil)
+		rec := do(h, "GET", "/api/_cap/catalog.v1/problems", nil)
 		if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
 			t.Errorf("%d %s", rec.Code, rec.Body)
 		}

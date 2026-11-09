@@ -44,12 +44,12 @@ func withGuest(inner Authenticator, on bool) Authenticator {
 	return guestAuth{inner}
 }
 
-// guestSetup builds "app" (mount /app, provides data.v1) and, when loginEntry
+// guestSetup builds "app" (mount /app, provides catalog.v1) and, when loginEntry
 // is not "none", an auth.v1 provider "idp" at /auth whose UI entry is
 // loginEntry (empty means no ui section).
 func guestSetup(t *testing.T, guest bool, auth Authenticator, loginEntry string) (http.Handler, *identity.Signer) {
 	t.Helper()
-	nodes := []graph.Node{{Name: "app", Mount: "/app", Provides: []string{"data.v1"}}}
+	nodes := []graph.Node{{Name: "app", Mount: "/app", Provides: []string{"catalog.v1"}}}
 	if loginEntry != "none" {
 		nodes = append(nodes, graph.Node{Name: "idp", Mount: "/auth", Provides: []string{"auth.v1"}})
 	}
@@ -114,7 +114,7 @@ func TestGuestPolicy(t *testing.T) {
 		// Guest after a provider with a login page.
 		{name: "guest, provider, ui", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/app/x", wantCode: 200, wantGuest: true},
 		{name: "guest, provider, api", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/api/app/x", wantCode: 200, wantGuest: true},
-		{name: "guest, provider, capability", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/api/_cap/data.v1/x", wantCode: 200, wantGuest: true},
+		{name: "guest, provider, capability", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/api/_cap/catalog.v1/problems", wantCode: 200, wantGuest: true},
 		{name: "guest, login page stays available", guest: true, auth: staticAuth{}, entry: loginEntry, target: "/auth/login", wantCode: 200, wantGuest: true},
 		// No guest, no provider recognises anyone: fail closed.
 		{name: "no guest, no provider, ui", auth: AnonymousAuth{}, entry: "none", target: "/app/x", wantCode: 401, wantErr: "unauthenticated"},
@@ -127,7 +127,7 @@ func TestGuestPolicy(t *testing.T) {
 		{name: "no guest, entry with query", auth: staticAuth{}, entry: "/login?x=1", target: "/app", wantCode: 302, wantLoc: "/auth/login?x=1&next=%2Fapp"},
 		{name: "no guest, provider without ui", auth: staticAuth{}, entry: "", target: "/app/x", wantCode: 401, wantErr: "unauthenticated"},
 		{name: "no guest, api is 401", auth: staticAuth{}, entry: loginEntry, target: "/api/app/x", wantCode: 401, wantErr: "unauthenticated"},
-		{name: "no guest, capability is 401", auth: staticAuth{}, entry: loginEntry, target: "/api/_cap/data.v1/x", wantCode: 401, wantErr: "unauthenticated"},
+		{name: "no guest, capability is 401", auth: staticAuth{}, entry: loginEntry, target: "/api/_cap/catalog.v1/problems", wantCode: 401, wantErr: "unauthenticated"},
 		{name: "no guest, login page ui exempt", auth: staticAuth{}, entry: loginEntry, target: "/auth/login", wantCode: 200, wantNone: true},
 		{name: "no guest, login page subpath exempt", auth: staticAuth{}, entry: loginEntry, target: "/auth/callback?code=1", wantCode: 200, wantNone: true},
 		{name: "no guest, login api exempt", auth: staticAuth{}, entry: loginEntry, target: "/api/auth/session", wantCode: 200, wantNone: true},

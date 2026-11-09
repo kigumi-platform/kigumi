@@ -507,7 +507,7 @@ func TestUnauthenticatedRouting(t *testing.T) {
 		{"two logins without shell redirect to the first", false, []authProv{pb, pa}, "/app/x", 302, "/pb/login?next=%2Fapp%2Fx"},
 		{"no login is 401", true, []authProv{tokens}, "/app/x", 401, ""},
 		{"api is 401", true, []authProv{pa, pb}, "/api/app/x", 401, ""},
-		{"capability is 401", true, []authProv{pa, pb}, "/api/_cap/ui.v1/x", 401, ""},
+		{"capability is 401", true, []authProv{pa, pb}, "/api/_cap/picker.v1@shell/pickers", 401, ""},
 		// Always reachable without an identity.
 		{"chooser", true, []authProv{pa, pb}, "/ui/login", 200, ""},
 		{"first provider mount", true, []authProv{pa, pb}, "/pa/login", 200, ""},
