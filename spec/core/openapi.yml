@@ -373,9 +373,46 @@ paths:
         Ends the browser's core session and the auth plugins' own sessions,
         and redirects home. /_kigumi/me gives it as logout for sessions core
         keeps. Only pages of this site may post it (Sec-Fetch-Site, Origin).
+        A provider with auth.logout: true hears of it (auth.v1 logout) and
+        may name where the browser goes instead, such as its identity
+        provider's sign-out page.
       responses:
         "303":
-          description: Signed out; to /.
+          description: Signed out; to /, or where the provider said.
+        "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/sessions/end:
+    post:
+      operationId: endSessions
+      summary: End sign-ins that ended at the identity provider
+      description: >
+        For auth plugins with auth.sessions: core (plugin token): ends the
+        sessions the calling plugin started with this externalId, such as
+        when its identity provider reports a sign-out (OIDC back-channel
+        logout). Other plugins' sessions are never touched.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalId]
+              additionalProperties: false
+              properties:
+                externalId: { type: string, minLength: 1, maxLength: 256, description: As handed over with the sign-in. }
+      responses:
+        "200":
+          description: How many sessions ended; 0 when none was in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ended]
+                properties:
+                  ended: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:

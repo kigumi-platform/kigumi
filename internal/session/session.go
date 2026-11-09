@@ -216,6 +216,27 @@ func (s *Store) Delete(token string) (*Session, error) {
 	return x, s.writeLocked()
 }
 
+// EndExternal ends the sessions provider started with externalID, reporting
+// those it ended.
+func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {
+	if externalID == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Session
+	for h, x := range s.byHash {
+		if x.Provider == provider && x.ExternalID == externalID {
+			delete(s.byHash, h)
+			out = append(out, x)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, s.writeLocked()
+}
+
 // StartCheck reports whether the session of token is due a revalidation,
 // last checked every or longer ago, and no other is under way; it then
 // marks one under way, which EndCheck ends.

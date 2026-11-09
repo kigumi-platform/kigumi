@@ -130,6 +130,7 @@ func (s *server) routes() []route {
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
 		{pattern: "GET " + loginCompletePath, handler: s.handleLoginComplete},
 		{pattern: "POST " + logoutPath, handler: s.handleLogout},
+		{pattern: "POST " + sessionsEndPath, handler: s.handleSessionsEnd},
 		{pattern: pluginCapPrefix, handler: s.pluginCapability, undocumented: capCalls},
 		{pattern: pluginCapPrefix + "/", handler: s.pluginCapability, undocumented: capCalls},
 		{pattern: "/_kigumi", handler: notFoundH, undocumented: unknownCore},

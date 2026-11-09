@@ -241,6 +241,15 @@ func TestValidate(t *testing.T) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Revalidate: "30s"}
 		}, "auth.revalidate: is only for auth.sessions: core"},
+		{"auth logout", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore, Logout: true}
+			m.UI = &UI{Entry: "/login"}
+		}, ""},
+		{"auth logout without core sessions", func(m *Manifest) {
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Logout: true}
+		}, "auth.logout: is only for auth.sessions: core"},
 		{"auth sessions unknown", func(m *Manifest) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Sessions: "mine"}

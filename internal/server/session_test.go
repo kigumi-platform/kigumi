@@ -27,12 +27,12 @@ type sessionEnv struct {
 }
 
 func sessionSetup(t *testing.T) *sessionEnv {
-	return sessionSetupWith(t, "", nil)
+	return sessionSetupWith(t, nil, nil)
 }
 
-// sessionSetupWith is sessionSetup with sso revalidating every revalidate,
-// answering its session checks with check.
-func sessionSetupWith(t *testing.T, revalidate string, check http.HandlerFunc) *sessionEnv {
+// sessionSetupWith is sessionSetup with sso's auth section changed by edit,
+// and page serving sso's other paths, such as its auth.v1 calls.
+func sessionSetupWith(t *testing.T, edit func(*manifest.Auth), page http.HandlerFunc) *sessionEnv {
 	t.Helper()
 	pwPage := func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/pw/signin" {
@@ -41,8 +41,12 @@ func sessionSetupWith(t *testing.T, revalidate string, check http.HandlerFunc) *
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
 	}
+	sso := &manifest.Auth{Label: "SSO", Sessions: manifest.SessionsCore}
+	if edit != nil {
+		edit(sso)
+	}
 	m := multiSetup(t, false,
-		authProv{name: "sso", auth: &manifest.Auth{Label: "SSO", Sessions: manifest.SessionsCore, Revalidate: revalidate}, ui: &manifest.UI{Entry: "/start"}, answer: nullID, page: check},
+		authProv{name: "sso", auth: sso, ui: &manifest.UI{Entry: "/start"}, answer: nullID, page: page},
 		authProv{name: "pw", auth: &manifest.Auth{Label: "Password", Cookies: []string{"pw_s"}}, ui: &manifest.UI{Entry: "/login", Logout: "/logout"}, answer: userID("bob"), page: pwPage},
 	)
 	store, err := session.Open(filepath.Join(t.TempDir(), "sessions.json"), session.Policy{IdleTimeout: time.Hour, MaxAge: 24 * time.Hour, MaxPerUser: 5})
@@ -298,7 +302,7 @@ func TestCoreSessionRevalidate(t *testing.T) {
 		io.WriteString(w, answer)
 	}
 	const every = 100 * time.Millisecond
-	e := sessionSetupWith(t, every.String(), check)
+	e := sessionSetupWith(t, func(a *manifest.Auth) { a.Revalidate = every.String() }, check)
 	c := e.signIn(t, "alice", nil)
 	cookie := map[string]string{"Cookie": c.Name + "=" + c.Value}
 	groups := func() string {
@@ -357,5 +361,119 @@ func TestCoreSessionRevalidate(t *testing.T) {
 	}
 	if _, ok := e.store.Lookup(c.Value); ok {
 		t.Error("session kept after the provider ended it")
+	}
+}
+
+func TestCoreSessionLogoutTellsProvider(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		answer = `{"redirect":"https://idp.example/logout?id_token_hint=x"}`
+		got    []map[string]string
+	)
+	page := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != providerLogoutPath {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		var in map[string]string
+		json.NewDecoder(r.Body).Decode(&in)
+		got = append(got, in)
+		if answer == "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, answer)
+	}
+	e := sessionSetupWith(t, func(a *manifest.Auth) { a.Logout = true }, page)
+	logout := func() string {
+		t.Helper()
+		c := e.signIn(t, "alice", nil)
+		rec := do(e.h, "POST", "/_kigumi/logout", map[string]string{"Cookie": c.Name + "=" + c.Value, "Sec-Fetch-Site": "same-origin"})
+		checkSpec("POST", "/_kigumi/logout", rec)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("logout: %d", rec.Code)
+		}
+		if _, ok := e.store.Lookup(c.Value); ok {
+			t.Error("the session outlived the sign-out")
+		}
+		return rec.Header().Get("Location")
+	}
+	if to := logout(); to != "https://idp.example/logout?id_token_hint=x" {
+		t.Errorf("to %s", to)
+	}
+	mu.Lock()
+	if len(got) != 1 || got[0]["sub"] != "user:default/alice" || got[0]["externalId"] != "sid-1" {
+		t.Errorf("told %v", got)
+	}
+	mu.Unlock()
+	for a, want := range map[string]string{
+		`{"redirect":null}`:                       "/",
+		`{"redirect":"/bye"}`:                     "/bye",
+		`{"redirect":"http://127.0.0.1:5556/x"}`:  "http://127.0.0.1:5556/x",
+		`{"redirect":"http://idp.example/x"}`:     "/",
+		`{"redirect":"//evil.example"}`:           "/",
+		`{"redirect":"javascript:alert(1)"}`:      "/",
+		`{"redirect":"https://u:p@idp.example/"}`: "/",
+		`{}`: "/",
+		``:   "/",
+	} {
+		mu.Lock()
+		answer = a
+		mu.Unlock()
+		if to := logout(); to != want {
+			t.Errorf("answer %q: to %s, want %s", a, to, want)
+		}
+	}
+}
+
+func TestCoreSessionLogoutNotTold(t *testing.T) {
+	told := false
+	e := sessionSetupWith(t, nil, func(w http.ResponseWriter, r *http.Request) { told = true; http.NotFound(w, r) })
+	c := e.signIn(t, "alice", nil)
+	rec := do(e.h, "POST", "/_kigumi/logout", map[string]string{"Cookie": c.Name + "=" + c.Value})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" || told {
+		t.Errorf("%d %s told=%v", rec.Code, rec.Header().Get("Location"), told)
+	}
+}
+
+func TestCoreSessionsEnd(t *testing.T) {
+	e := sessionSetup(t)
+	c := e.signIn(t, "alice", nil)
+	end := func(token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", sessionsEndPath, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		checkSpec("POST", sessionsEndPath, rec)
+		return rec
+	}
+	for _, x := range []struct {
+		token, body string
+		code        int
+	}{
+		{"", `{"externalId":"sid-1"}`, 401},
+		{"tok-app", `{"externalId":"sid-1"}`, 403},
+		{"tok-pw", `{"externalId":"sid-1"}`, 403},
+		{"tok-sso", `{}`, 400},
+		{"tok-sso", `{"externalId":"sid-1","sub":"x"}`, 400},
+		{"tok-sso", `{"externalId":"other"}`, 200},
+	} {
+		if rec := end(x.token, x.body); rec.Code != x.code {
+			t.Errorf("%s %s: %d %s", x.token, x.body, rec.Code, rec.Body)
+		}
+	}
+	if _, ok := e.store.Lookup(c.Value); !ok {
+		t.Fatal("ended by a refused call")
+	}
+	if rec := end("tok-sso", `{"externalId":"sid-1"}`); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"ended":1}` {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if _, ok := e.store.Lookup(c.Value); ok {
+		t.Error("alive after the provider ended it")
 	}
 }

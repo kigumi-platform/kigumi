@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -25,6 +26,10 @@ const (
 	loginPath         = "/_kigumi/login"
 	loginCompletePath = "/_kigumi/login/complete"
 	logoutPath        = "/_kigumi/logout"
+	sessionsEndPath   = "/_kigumi/sessions/end"
+	// providerLogoutPath is the auth.v1 operation core calls to tell a
+	// provider with auth.logout of a sign-out.
+	providerLogoutPath = "/_kigumi/cap/auth.v1/logout"
 
 	maxTicketBody = 64 << 10
 	maxExternalID = 256
@@ -229,18 +234,120 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	target := "/"
 	if s.sessions != nil {
 		if x, err := s.sessions.Delete(sessionToken(r)); err != nil {
 			s.log.Error("end session", "error", err)
 		} else if x != nil {
 			s.log.Info("signed out", "sub", x.Identity.Subject, "provider", x.Provider, "session", x.ID)
+			if to := s.tellLogout(r, x); to != "" {
+				target = to
+			}
 		}
 	}
 	for _, c := range s.authProviderCookies(r, nil) {
 		http.SetCookie(w, c)
 	}
 	http.SetCookie(w, expireCookie(r, sessionCookieName(r), "/"))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	w.Header().Set("Location", target)
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+// tellLogout tells the provider of session x, when it asks to hear of
+// sign-outs (auth.logout), that x ended, and returns where it says the
+// browser goes next: "" for home. The user is signed out whatever it says.
+func (s *server) tellLogout(r *http.Request, x *session.Session) string {
+	e, ok := s.coreSessionProvider(x.Provider)
+	if !ok || !e.Manifest.Auth.Logout {
+		return ""
+	}
+	switch s.reg.Status(e.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+	default:
+		s.log.Warn("sign-out not passed on: provider not available", "provider", e.Name, "session", x.ID)
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), authTimeout)
+	defer cancel()
+	var out struct {
+		Redirect *string `json:"redirect"`
+	}
+	if err := e.Client.PostJSON(ctx, providerLogoutPath, map[string]string{"sub": x.Identity.Subject, "externalId": x.ExternalID}, &out); err != nil {
+		s.log.Warn("sign-out not passed on", "provider", e.Name, "session", x.ID, "error", err)
+		return ""
+	}
+	if out.Redirect == nil {
+		return ""
+	}
+	to, ok := logoutTarget(*out.Redirect)
+	if !ok {
+		s.log.Warn("ignoring the provider's sign-out redirect: not an https URL or a local path", "provider", e.Name)
+	}
+	return to
+}
+
+// logoutTarget is raw when the browser may be sent there after signing out:
+// a path on this site, or an absolute https URL (http on a loopback host,
+// for development) with no credentials in it.
+func logoutTarget(raw string) (string, bool) {
+	if strings.HasPrefix(raw, "/") {
+		if localPath(raw) != raw {
+			return "", false
+		}
+		return raw, true
+	}
+	if strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return "", false
+	}
+	switch h := u.Hostname(); {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && (h == "localhost" || net.ParseIP(h).IsLoopback()):
+	default:
+		return "", false
+	}
+	return raw, true
+}
+
+// handleSessionsEnd serves POST /_kigumi/sessions/end, called by an auth
+// provider with auth.sessions: core when sign-ins it handed over ended at
+// its identity provider: it ends the caller's sessions with that externalId.
+func (s *server) handleSessionsEnd(w http.ResponseWriter, r *http.Request) {
+	caller, ok := s.callerFromToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {
+		writeError(w, http.StatusForbidden, "forbidden", "only auth plugins with auth.sessions: core may end sessions")
+		return
+	}
+	var in struct {
+		ExternalID string `json:"externalId"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTicketBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
+		return
+	}
+	if in.ExternalID == "" || len(in.ExternalID) > maxExternalID {
+		writeError(w, http.StatusBadRequest, "bad_request", "externalId must be 1 to 256 bytes")
+		return
+	}
+	ended, err := s.sessions.EndExternal(caller.Name, in.ExternalID)
+	if err != nil {
+		s.log.Error("end sessions", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	for _, x := range ended {
+		s.log.Info("signed out by the provider", "sub", x.Identity.Subject, "provider", x.Provider, "session", x.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"ended": len(ended)})
 }
 
 // sameOrigin reports whether r comes from a page of this site, as far as the

@@ -116,6 +116,10 @@ type Auth struct {
 	// whether a session still stands (auth.v1 session), as a Go duration;
 	// empty, never.
 	Revalidate string `yaml:"revalidate" json:"revalidate,omitempty"`
+	// Logout, with Sessions core, has core tell the provider when a user
+	// signs out (auth.v1 logout), so it can end the sign-in at its identity
+	// provider too.
+	Logout bool `yaml:"logout" json:"logout,omitempty"`
 }
 
 // Bounds of auth.revalidate.
@@ -322,6 +326,9 @@ func (m *Manifest) Validate() error {
 			case err != nil || d < minRevalidate || d > maxRevalidate:
 				add("auth.revalidate: must be a Go duration from %s to %s, got %q", minRevalidate, maxRevalidate, r)
 			}
+		}
+		if m.Auth.Logout && m.Auth.Sessions != SessionsCore {
+			add("auth.logout: is only for auth.sessions: core")
 		}
 		for i, c := range m.Auth.Cookies {
 			if !cookieName.MatchString(c) {

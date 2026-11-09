@@ -257,3 +257,21 @@ func TestStoreChecks(t *testing.T) {
 		t.Error("an unknown session is due")
 	}
 }
+
+func TestStoreEndExternal(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "s.json"))
+	a, _, _ := s.Create("oidc", alice(), "h1", time.Time{}, "", "", "")
+	b, _, _ := s.Create("oidc", alice(), "h2", time.Time{}, "", "", "")
+	other, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "h1", time.Time{}, "", "", "")
+	if x, err := s.EndExternal("oidc", "h1"); err != nil || len(x) != 1 || x[0].ExternalID != "h1" {
+		t.Fatal(x, err)
+	}
+	for tok, want := range map[string]bool{a: false, b: true, other: true} {
+		if _, ok := s.Lookup(tok); ok != want {
+			t.Errorf("alive %v, want %v", ok, want)
+		}
+	}
+	if x, _ := s.EndExternal("oidc", ""); x != nil {
+		t.Error("an empty externalId ended sessions")
+	}
+}

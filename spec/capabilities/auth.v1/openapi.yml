@@ -110,6 +110,60 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/cap/auth.v1/logout:
+    post:
+      operationId: logout
+      summary: Hear that a user signed out
+      x-optional: true
+      description: >
+        For providers with auth.sessions: core and auth.logout: true: when a
+        user signs out (POST /_kigumi/logout), core ends the session, then
+        tells the provider which sign-in ended, so it can drop what it keeps
+        for it and end it at its identity provider too. The provider may
+        answer a URL to send the browser to, such as the identity provider's
+        end-session endpoint; core sends the browser there instead of to /.
+        Core waits up to 2 s; if the provider does not answer, or answers
+        anything else, the user is still signed out and goes to /. Other
+        providers need not implement it.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sub, externalId]
+              properties:
+                sub: { type: string, description: The session's user, a full ref., examples: ["user:default/alice"] }
+                externalId: { type: string, description: What the provider handed over with the sign-in, empty if nothing. }
+      responses:
+        "200":
+          description: Where the browser goes next, or null for /.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect]
+                properties:
+                  redirect:
+                    description: >
+                      An absolute https URL (http on a loopback host), or a
+                      path on this site. Core ignores anything else.
+                    oneOf:
+                      - type: "null"
+                      - type: string
+                        examples: ["https://sso.example.com/logout?id_token_hint=..."]
+        "400":
+          description: A malformed request body (bad_request).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The provider is not ready (not_configured).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   securitySchemes:
     pluginToken:
