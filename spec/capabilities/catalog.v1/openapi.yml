@@ -33,7 +33,7 @@ paths:
           schema: { type: string }
         - name: q
           in: query
-          description: Case-insensitive match on name, title and description.
+          description: Case-insensitive match on name, title and description, and on a User's or Group's spec.profile displayName and email.
           schema: { type: string }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
