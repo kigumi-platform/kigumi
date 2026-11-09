@@ -222,6 +222,53 @@ paths:
                     items: { $ref: "#/components/schemas/Extension" }
         "304":
           description: Unchanged since the tag sent in If-None-Match.
+  /_kigumi/cap/catalog-entity-ui.v1/presence:
+    get:
+      operationId: getPresence
+      summary: Whether the plugin's extensions have something for an entity
+      description: >
+        For each of the plugin's extensions that declares `presence`, whether
+        it has something to show on the entity for the user: docs that
+        document it, runs it had. The catalog asks as the user
+        (X-Kigumi-Identity), on the entity pages where such an extension
+        matches, and its operator chooses whether an extension without
+        anything shows; it shows when this call fails, is slow, or leaves the
+        extension out. Answer quickly: the page waits for it, about a
+        second at most.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: entity
+          in: query
+          required: true
+          description: The entity's ref, `kind:namespace/name`, lowercase kind.
+          schema: { type: string, examples: ["component:default/payments"] }
+      responses:
+        "200":
+          description: By extension id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: object
+                    additionalProperties:
+                      $ref: "#/components/schemas/Presence"
+                    examples: [{ docs: { present: false } }]
+        "400":
+          description: A malformed entity ref (bad_entity).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No such entity, or one the user may not read (not_found).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     pluginToken:
@@ -282,6 +329,13 @@ components:
             all of a row on a wide screen, or what the cards before it in its
             row leave. The catalog may show it at another width (its
             operator's layout) and in another order.
+        presence:
+          type: boolean
+          default: false
+          description: >
+            The plugin answers the presence call for this extension, so the
+            catalog can leave it out of the pages of entities it has nothing
+            for, as its operator chooses.
         kit:
           type: boolean
           default: false
@@ -290,6 +344,13 @@ components:
             (the `kit` isolation): it renders plain HTML and SVG into its
             light DOM, styled with kit.css classes (`k-*`) only. Without it,
             the extension runs in `frame` where the operator chose `kit`.
+    Presence:
+      type: object
+      required: [present]
+      properties:
+        present:
+          type: boolean
+          description: The extension has something to show on the entity for the user.
     Match:
       type: object
       description: >
