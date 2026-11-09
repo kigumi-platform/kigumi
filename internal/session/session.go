@@ -216,6 +216,74 @@ func (s *Store) Delete(token string) (*Session, error) {
 	return x, s.writeLocked()
 }
 
+// List returns subject's sessions in force, most recently used first.
+func (s *Store) List(subject string) []Session {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Session
+	for _, x := range s.byHash {
+		if x.Identity.Subject == subject && s.live(x, now) {
+			out = append(out, *x)
+		}
+	}
+	slices.SortFunc(out, func(a, b Session) int {
+		if c := b.LastSeen.Compare(a.LastSeen); c != 0 {
+			return c
+		}
+		return b.Created.Compare(a.Created)
+	})
+	return out
+}
+
+// Get returns the session in force with the public id.
+func (s *Store) Get(id string) (*Session, bool) {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.byHash {
+		if x.ID == id && s.live(x, now) {
+			out := *x
+			return &out, true
+		}
+	}
+	return nil, false
+}
+
+// DeleteID ends the session with the public id, reporting the session it
+// ended.
+func (s *Store) DeleteID(id string) (*Session, error) {
+	if id == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for h, x := range s.byHash {
+		if x.ID == id {
+			delete(s.byHash, h)
+			return x, s.writeLocked()
+		}
+	}
+	return nil, nil
+}
+
+// DeleteUser ends all of subject's sessions, reporting those it ended.
+func (s *Store) DeleteUser(subject string) ([]*Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Session
+	for h, x := range s.byHash {
+		if x.Identity.Subject == subject {
+			delete(s.byHash, h)
+			out = append(out, x)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, s.writeLocked()
+}
+
 // EndExternal ends the sessions provider started with externalID, reporting
 // those it ended.
 func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {

@@ -18,7 +18,8 @@ type declaredPermission struct {
 }
 
 // handlePermissions serves GET /_kigumi/permissions to plugins: every
-// permission the plugins declare, and core's plugin.access, so a
+// permission the plugins declare, and core's own (plugin.access, and
+// core.sessions.manage when core keeps sessions), so a
 // permission.v1 provider can list what there is to grant. It is a list
 // only: decisions never depend on it.
 func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +30,9 @@ func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	items := []declaredPermission{{
 		Name: pluginAccessName, Description: "Open the plugin: its pages and API", Resource: "plugin", Plugin: "kigumi",
 	}}
+	if s.sessions != nil {
+		items = append(items, declaredPermission{Name: sessionsManage, Description: "See and end other users' sessions", Plugin: "kigumi"})
+	}
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
 		if !ok || e.Manifest == nil {

@@ -66,6 +66,13 @@ func NewPermissionChecker(reg *registry.Registry, signer *identity.Signer) *Perm
 // authorize call (one plugin.access check per name not answered by the cache).
 // Any failure returns an error and no decisions.
 func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, plugins []string) (map[string]bool, error) {
+	return c.allowed(ctx, id, plugins, func(name string) check {
+		return check{Permission: pluginAccessName, Resource: &resource{"plugin", name}}
+	})
+}
+
+// allowed answers checkFor(key) for each of keys, caching by key.
+func (c *PermissionChecker) allowed(ctx context.Context, id identity.Identity, plugins []string, checkFor func(string) check) (map[string]bool, error) {
 	out := make(map[string]bool, len(plugins))
 	groups := slices.Clone(id.Groups)
 	slices.Sort(groups)
@@ -99,7 +106,11 @@ func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, p
 		return out, nil
 	}
 
-	results, err := c.authorize(ctx, id, missing)
+	checks := make([]check, len(missing))
+	for i, name := range missing {
+		checks[i] = checkFor(name)
+	}
+	results, err := c.authorize(ctx, id, checks)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +137,28 @@ func (c *PermissionChecker) remove(el *list.Element) {
 	c.order.Remove(el)
 }
 
-func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity, plugins []string) ([]bool, error) {
+// Granted reports whether id holds the global permission name (a check
+// without a resource), cached as plugin access is.
+func (c *PermissionChecker) Granted(ctx context.Context, id identity.Identity, name string) (bool, error) {
+	// A key no plugin name can take: plugin names never contain a space.
+	got, err := c.allowed(ctx, id, []string{"permission " + name}, func(string) check { return check{Permission: name} })
+	if err != nil {
+		return false, err
+	}
+	return got["permission "+name], nil
+}
+
+type resource struct {
+	Type string `json:"type"`
+	Ref  string `json:"ref"`
+}
+
+type check struct {
+	Permission string    `json:"permission"`
+	Resource   *resource `json:"resource,omitempty"`
+}
+
+func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity, checks []check) ([]bool, error) {
 	p, ok := c.reg.Provider(permissionCapability)
 	if !ok {
 		return nil, errors.New("no provider for " + permissionCapability)
@@ -140,18 +172,6 @@ func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity,
 	if err != nil {
 		return nil, fmt.Errorf("sign identity: %w", err)
 	}
-	type resource struct {
-		Type string `json:"type"`
-		Ref  string `json:"ref"`
-	}
-	type check struct {
-		Permission string   `json:"permission"`
-		Resource   resource `json:"resource"`
-	}
-	checks := make([]check, len(plugins))
-	for i, name := range plugins {
-		checks[i] = check{pluginAccessName, resource{"plugin", name}}
-	}
 	var resp struct {
 		Results []struct {
 			Allow *bool `json:"allow"`
@@ -162,10 +182,10 @@ func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity,
 	if err := p.Client.PostJSONAs(ctx, coreCaller, token, permissionPath, map[string]any{"checks": checks}, &resp); err != nil {
 		return nil, fmt.Errorf("authorize: %w", err)
 	}
-	if len(resp.Results) != len(plugins) {
-		return nil, fmt.Errorf("authorize: %d results for %d checks", len(resp.Results), len(plugins))
+	if len(resp.Results) != len(checks) {
+		return nil, fmt.Errorf("authorize: %d results for %d checks", len(resp.Results), len(checks))
 	}
-	allow := make([]bool, len(plugins))
+	allow := make([]bool, len(checks))
 	for i, r := range resp.Results {
 		if r.Allow == nil {
 			return nil, fmt.Errorf("authorize: result %d has no allow", i)

@@ -414,6 +414,91 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/sessions:
+    get:
+      operationId: listSessions
+      summary: List sessions
+      description: >
+        The signed-in user's sessions in force (those core keeps, for auth
+        plugins with auth.sessions: core), most recently used first; with
+        ?user=, another user's, for users holding core.sessions.manage.
+        Guests and anonymous callers get 401. 404 when core keeps no
+        sessions.
+      parameters:
+        - name: user
+          in: query
+          required: false
+          schema: { type: string, examples: ["user:default/alice"] }
+          description: A user ref; default the caller.
+      responses:
+        "200":
+          description: The sessions, and whether the caller may manage other users' sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, manage, items]
+                properties:
+                  user: { type: string, description: The user whose sessions these are, a full ref. }
+                  manage: { type: boolean, description: Whether the caller holds core.sessions.manage. }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: endUserSessions
+      summary: End all of a user's sessions
+      description: >
+        Ends every session of ?user= (required): the caller's own, or any
+        user's with core.sessions.manage, such as when someone leaves. Each
+        session's auth plugin hears of it as of a sign-out (auth.v1 logout).
+        Pages of this site and API clients only (Sec-Fetch-Site, Origin).
+      parameters:
+        - name: user
+          in: query
+          required: true
+          schema: { type: string, examples: ["user:default/alice"] }
+      responses:
+        "200":
+          description: How many sessions ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ended]
+                properties:
+                  ended: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/sessions/{id}:
+    delete:
+      operationId: endSession
+      summary: End a session
+      description: >
+        Ends one of the caller's sessions, or any user's with
+        core.sessions.manage; another user's session is 404 to those who may
+        not manage it. Ending the session the request signs in with signs
+        this browser out. The session's auth plugin hears of it as of a
+        sign-out (auth.v1 logout). Pages of this site and API clients only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Ended.
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken:
@@ -427,6 +512,19 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Session:
+      type: object
+      required: [id, provider, providerLabel, created, lastSeen, expires, current]
+      properties:
+        id: { type: string, description: Names the session to end it; never signs anyone in. }
+        provider: { type: string, description: The auth plugin that signed the user in. }
+        providerLabel: { type: string, description: Its auth.label. }
+        created: { type: string, format: date-time }
+        lastSeen: { type: string, format: date-time, description: Last use, to the minute. }
+        expires: { type: string, format: date-time, description: When it ends at the latest; it ends sooner when idle. }
+        ip: { type: string, description: Where it signed in from. }
+        userAgent: { type: string, description: The browser it signed in with. }
+        current: { type: boolean, description: Whether the request listing it signs in with it. }
     Error:
       type: object
       required: [error]
@@ -493,6 +591,12 @@ components:
         profile:
           type: [string, "null"]
           description: "With `auth.users: catalog`, the page of the user's User entity; null otherwise and for guests."
+        sessions:
+          type: string
+          description: >
+            The ui.v1 shell's page of the user's sessions
+            (`<shell mount>/sessions`), when core keeps sessions and there is a shell;
+            left out for guests and otherwise.
     NavItem:
       type: object
       required: [label, icon, order, path]

@@ -275,3 +275,45 @@ func TestStoreEndExternal(t *testing.T) {
 		t.Error("an empty externalId ended sessions")
 	}
 }
+
+func TestStoreListAndDelete(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "s.json"))
+	c := newClock()
+	s.now = c.now
+	old, a, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	c.add(2 * time.Minute)
+	_, b, _ := s.Create("oidc", alice(), "", time.Time{}, "", "", "")
+	_, bob, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	if l := s.List("user:default/alice"); len(l) != 2 || l[0].ID != b.ID || l[1].ID != a.ID {
+		t.Fatalf("list %+v", l)
+	}
+	c.add(2 * time.Minute)
+	s.Lookup(old) // used last, so first
+	if l := s.List("user:default/alice"); l[0].ID != a.ID {
+		t.Errorf("not by last use: %+v", l)
+	}
+	if x, ok := s.Get(bob.ID); !ok || x.Identity.Subject != "user:default/bob" {
+		t.Errorf("get %+v %v", x, ok)
+	}
+	if _, ok := s.Get("nope"); ok {
+		t.Error("unknown id found")
+	}
+	if x, err := s.DeleteID(a.ID); err != nil || x == nil || x.ID != a.ID {
+		t.Fatal(x, err)
+	}
+	if _, ok := s.Lookup(old); ok {
+		t.Error("alive after DeleteID")
+	}
+	if x, _ := s.DeleteID(a.ID); x != nil {
+		t.Error("deleted twice")
+	}
+	if x, err := s.DeleteUser("user:default/alice"); err != nil || len(x) != 1 || x[0].ID != b.ID {
+		t.Fatal(x, err)
+	}
+	if l := s.List("user:default/alice"); len(l) != 0 {
+		t.Errorf("left %+v", l)
+	}
+	if l := s.List("user:default/bob"); len(l) != 1 {
+		t.Errorf("bob's ended too: %+v", l)
+	}
+}

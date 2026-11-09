@@ -35,6 +35,9 @@ type meResponse struct {
 	Logout *string   `json:"logout"`
 	// Profile is the page of the user's User entity, with auth.users: catalog.
 	Profile *string `json:"profile"`
+	// Sessions is the ui.v1 shell's page of the user's sessions, when core
+	// keeps sessions; left out otherwise.
+	Sessions *string `json:"sessions,omitempty"`
 }
 
 // handleMe reports who is logged in and how to log in or out, for UI shells.
@@ -52,6 +55,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		resp.User = newMeUser(*id)
 		resp.Logout = s.logoutPath(id.IdP)
 		resp.Profile = s.profilePath(*id)
+		resp.Sessions = s.sessionsPage(*id)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
@@ -129,6 +133,18 @@ func (s *server) profilePath(id identity.Identity) *string {
 		return nil
 	}
 	l := mountJoin(p, ref.Kind+"/"+ref.Namespace+"/"+ref.Name)
+	return &l
+}
+
+// sessionsPage is the ui.v1 shell's page listing id's sessions
+// (<shell mount>/sessions), or nil when core keeps no sessions, there is no
+// shell or id is a guest.
+func (s *server) sessionsPage(id identity.Identity) *string {
+	p, ok := s.reg.Provider(uiCapability)
+	if s.sessions == nil || !ok || id.Guest {
+		return nil
+	}
+	l := strings.TrimRight(p.Mount, "/") + "/sessions"
 	return &l
 }
 
