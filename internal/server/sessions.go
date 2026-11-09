@@ -124,11 +124,15 @@ func (s *server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 	}
 	current := s.currentSessionID(r)
 	items := []sessionView{}
-	for _, x := range s.sessions.List(user) {
+	name := ""
+	for i, x := range s.sessions.List(user) {
+		if i == 0 {
+			name = x.Identity.Name // from the most recently used session
+		}
 		items = append(items, s.viewOf(x, current))
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"user": user, "manage": manage, "items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"user": user, "name": name, "profile": s.userPage(user), "manage": manage, "items": items})
 }
 
 // handleSessionEnd serves DELETE /_kigumi/sessions/{id}: ends one of the

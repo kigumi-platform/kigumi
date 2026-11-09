@@ -437,9 +437,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [user, manage, items]
+                required: [user, name, profile, manage, items]
                 properties:
                   user: { type: string, description: The user whose sessions these are, a full ref. }
+                  name: { type: string, description: "The user's display name from their most recently used session; empty when unknown." }
+                  profile:
+                    type: [string, "null"]
+                    description: "With `auth.users: catalog`, the page of the user's User entity; null otherwise."
                   manage: { type: boolean, description: Whether the caller holds core.sessions.manage. }
                   items:
                     type: array

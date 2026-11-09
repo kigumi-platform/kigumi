@@ -175,6 +175,24 @@ func TestSessionsList(t *testing.T) {
 	}
 }
 
+// The list names the user from their latest session, and links no profile
+// when users do not come from the catalog.
+func TestSessionsListNameAndProfile(t *testing.T) {
+	e := sessionsSetup(t)
+	admin, _ := e.signIn(t, "admin", "x")
+	if _, _, err := e.store.Create("sso", session.Identity{Subject: "user:default/carol", Name: "Carol Example"}, "c1", time.Time{}, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.call(t, "GET", sessionsPath+"?user=carol", admin)
+	var got struct {
+		Name    string  `json:"name"`
+		Profile *string `json:"profile"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Name != "Carol Example" || got.Profile != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestSessionsEnd(t *testing.T) {
 	e := sessionsSetup(t)
 	alice, mine := e.signIn(t, "alice", "a1")

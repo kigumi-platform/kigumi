@@ -123,13 +123,31 @@ func (s *server) logoutPath(idp string) *string {
 // profilePath is the catalog page of id's User entity, or nil when users do
 // not come from the catalog, id is a guest or the catalog has no mount.
 func (s *server) profilePath(id identity.Identity) *string {
-	a, ok := s.auth.(PluginAuth)
-	if !ok || a.Catalog == nil || id.Guest {
+	if id.Guest {
 		return nil
 	}
-	ref, err := entityref.Parse(id.Subject, "user")
+	return s.userPage(id.Subject)
+}
+
+// userPage is the catalog page of the User entity sub, or nil when users do
+// not come from the catalog, sub is no user ref or the catalog has no mount.
+func (s *server) userPage(sub string) *string {
+	a, ok := s.auth.(PluginAuth)
+	if !ok || a.Catalog == nil {
+		return nil
+	}
+	ref, err := entityref.Parse(sub, "user")
+	if err != nil {
+		return nil
+	}
+	return s.catalogPage(ref)
+}
+
+// catalogPage is the catalog page of the entity ref, or nil when the catalog
+// has no mount.
+func (s *server) catalogPage(ref entityref.Ref) *string {
 	p, found := s.reg.Provider(catalogCapability)
-	if err != nil || !found || p.Mount == "" {
+	if !found || p.Mount == "" {
 		return nil
 	}
 	l := mountJoin(p, ref.Kind+"/"+ref.Namespace+"/"+ref.Name)
