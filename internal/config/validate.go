@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,6 +17,18 @@ const maxNavLabel = 40
 
 // navIcon is a nav icon's name, as the shell knows its icons.
 var navIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// Picker names and ids are picker.v1's picker ids; parameter names are its
+// parameter names. q and limit are the contract's own.
+var (
+	pickerID    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	pickerParam = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,31}$`)
+)
+
+const (
+	maxPickerValue  = 256
+	maxPickerValues = 50
+)
 
 // FieldError is one problem found in the config.
 type FieldError struct {
@@ -144,6 +157,61 @@ func (c *Config) validate() Errors {
 		for j, r := range p.Requires {
 			if !naming.Capability.MatchString(r) {
 				add(fmt.Sprintf("%s[%d]", field("requires"), j), p.Line, "must match %s", naming.Capability)
+			}
+		}
+	}
+	errs = append(errs, c.validatePickers(names)...)
+	return errs
+}
+
+// validatePickers checks the named pickers' shape; that each source's plugin
+// provides picker.v1 is checked against its manifest when core starts.
+func (c *Config) validatePickers(plugins map[string]bool) Errors {
+	var errs Errors
+	names := make([]string, 0, len(c.Pickers))
+	for name := range c.Pickers {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		p := c.Pickers[name]
+		base := "pickers." + name
+		add := func(path, format string, args ...any) {
+			errs = append(errs, FieldError{Path: path, Line: c.line(path, p.Line), Msg: fmt.Sprintf(format, args...)})
+		}
+		if !pickerID.MatchString(name) {
+			add(base, "a picker name must match %s", pickerID)
+		}
+		plugin, id, ok := strings.Cut(p.Source, "/")
+		switch {
+		case p.Source == "":
+			add(base+".source", "source is required: the picker.v1 picker <plugin>/<id> that answers it")
+		case !ok || !naming.PluginName.MatchString(plugin) || !pickerID.MatchString(id):
+			add(base+".source", "must be <plugin>/<id>, such as catalog/entity, got %q", p.Source)
+		case !plugins[plugin]:
+			add(base+".source", "no plugin named %q is configured", plugin)
+		}
+		params := make([]string, 0, len(p.Params))
+		for k := range p.Params {
+			params = append(params, k)
+		}
+		slices.Sort(params)
+		for _, k := range params {
+			path := base + ".params." + k
+			vs := p.Params[k]
+			switch {
+			case k == "q" || k == "limit":
+				add(path, "%s is set by the page, not by a named picker", k)
+			case !pickerParam.MatchString(k):
+				add(path, "a parameter name must match %s", pickerParam)
+			case len(vs) == 0 || len(vs) > maxPickerValues:
+				add(path, "must have 1 to %d values", maxPickerValues)
+			case slices.Contains(vs, ""):
+				add(path, "values must not be empty")
+			case slices.ContainsFunc(vs, func(v string) bool { return strings.Contains(v, ",") }):
+				add(path, "a value in a list must not contain a comma: list the values instead")
+			case slices.ContainsFunc(vs, func(v string) bool { return len(v) > maxPickerValue }):
+				add(path, "values must be at most %d bytes", maxPickerValue)
 			}
 		}
 	}

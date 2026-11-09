@@ -511,3 +511,50 @@ func TestPermissionsPluginAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestPickers(t *testing.T) {
+	src := `apiVersion: kigumi/v1
+plugins:
+  - name: catalog
+    run: ./catalog
+pickers:
+  user: {source: catalog/entity, params: {kind: User}}
+  owner:
+    source: catalog/entity
+    params:
+      kind: [User, Group]
+      lifecycle: "production, experimental"
+`
+	c, err := Parse([]byte(src), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Pickers["user"]; p.Source != "catalog/entity" || !reflect.DeepEqual(p.Params["kind"], PickerValues{"User"}) || p.Line != 6 {
+		t.Errorf("user %+v", p)
+	}
+	if p := c.Pickers["owner"]; !reflect.DeepEqual(p.Params["kind"], PickerValues{"User", "Group"}) || !reflect.DeepEqual(p.Params["lifecycle"], PickerValues{"production", "experimental"}) {
+		t.Errorf("owner %+v", p)
+	}
+}
+
+func TestPickerErrors(t *testing.T) {
+	head := "apiVersion: kigumi/v1\nplugins:\n  - name: catalog\n    run: ./catalog\npickers:\n"
+	for body, want := range map[string]string{
+		"  user: {params: {kind: User}}\n":                            "pickers.user.source: source is required",
+		"  user: {source: entity}\n":                                  "pickers.user.source: must be <plugin>/<id>",
+		"  user: {source: github/repos}\n":                            `no plugin named "github" is configured`,
+		"  User: {source: catalog/entity}\n":                          "pickers.User: a picker name must match",
+		"  user: {source: catalog/entity, color: red}\n":              "pickers.user.color: unknown key",
+		"  user: {source: catalog/entity, params: {q: a}}\n":          "pickers.user.params.q: q is set by the page",
+		"  user: {source: catalog/entity, params: {Kind: a}}\n":       "pickers.user.params.Kind: a parameter name must match",
+		"  user: {source: catalog/entity, params: {kind: []}}\n":      "pickers.user.params.kind: must have 1 to 50 values",
+		"  user: {source: catalog/entity, params: {kind: 'a,,b'}}\n":  "values must not be empty",
+		"  user: {source: catalog/entity, params: {kind: ['a,b']}}\n": "must not contain a comma",
+		"  user: {source: catalog/entity, params: {kind: {a: b}}}\n":  "must be a string or a list of strings",
+	} {
+		_, err := Parse([]byte(head+body), "/d", env(nil))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+}

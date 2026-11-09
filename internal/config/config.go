@@ -25,7 +25,10 @@ type Config struct {
 	Permissions Permissions `yaml:"permissions"`
 	Log         Log         `yaml:"log"`
 	Plugins     []PluginRef `yaml:"plugins"`
-	Dir         string      `yaml:"-"` // directory of the config file
+	// Pickers are the named pickers pages ask for by role, such as user,
+	// instead of naming the plugin that answers.
+	Pickers map[string]Picker `yaml:"pickers"`
+	Dir     string            `yaml:"-"` // directory of the config file
 
 	lines map[string]int // YAML path -> line of its key
 }
@@ -208,6 +211,40 @@ type PluginRef struct {
 	Line   int            `yaml:"-"` // line of the list item, for errors
 }
 
+// Picker is a named picker: the picker.v1 picker <plugin>/<id> that
+// answers it and the parameters it is called with.
+type Picker struct {
+	Source string                  `yaml:"source"`
+	Params map[string]PickerValues `yaml:"params"`
+	Line   int                     `yaml:"-"` // line of the name, for errors
+}
+
+// PickerValues are a picker parameter's values, any of which may match:
+// written as a list, or as one string of comma-separated values.
+type PickerValues []string
+
+// UnmarshalYAML takes a scalar, split at commas, or a list of scalars.
+func (v *PickerValues) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		*v = nil
+		for _, part := range strings.Split(n.Value, ",") {
+			*v = append(*v, strings.TrimSpace(part))
+		}
+		return nil
+	case yaml.SequenceNode:
+		*v = nil
+		for _, c := range n.Content {
+			if c.Kind != yaml.ScalarNode {
+				return fmt.Errorf("line %d: a picker parameter value must be a string", c.Line)
+			}
+			*v = append(*v, strings.TrimSpace(c.Value))
+		}
+		return nil
+	}
+	return fmt.Errorf("line %d: a picker parameter must be a string or a list of strings", n.Line)
+}
+
 // PluginLogLevel is the level a managed plugin logs at.
 func (c *Config) PluginLogLevel(p PluginRef) string {
 	if p.Log != nil && p.Log.Level != "" {
@@ -227,7 +264,7 @@ type Nav struct {
 }
 
 var (
-	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins"}
+	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins", "pickers"}
 	logKeys    = []string{"level", "format"}
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
 	authKeys   = []string{"users", "sessions"}
@@ -236,6 +273,7 @@ var (
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
 	pluginLog  = []string{"level"}
+	pickerKeys = []string{"source", "params"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
@@ -315,6 +353,13 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 				}
 			}
 		}
+		if pk := mapValue(root, "pickers"); pk != nil && pk.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(pk.Content); i += 2 {
+				if item := pk.Content[i+1]; item.Kind == yaml.MappingNode {
+					errs = append(errs, checkKeys(item, "pickers."+pk.Content[i].Value, pickerKeys)...)
+				}
+			}
+		}
 		errs = append(errs, expand(root, "", lookupEnv, cfg.lines)...)
 		if err := root.Decode(cfg); err != nil {
 			// Keep the key and ${VAR} errors found so far; the partly decoded
@@ -325,6 +370,14 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			for i, item := range pl.Content {
 				if i < len(cfg.Plugins) {
 					cfg.Plugins[i].Line = item.Line
+				}
+			}
+		}
+		if pk := mapValue(root, "pickers"); pk != nil && pk.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(pk.Content); i += 2 {
+				if p, ok := cfg.Pickers[pk.Content[i].Value]; ok {
+					p.Line = pk.Content[i].Line
+					cfg.Pickers[pk.Content[i].Value] = p
 				}
 			}
 		}

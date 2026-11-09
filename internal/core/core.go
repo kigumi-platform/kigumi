@@ -275,6 +275,10 @@ func (c *Core) boot(ctx context.Context) error {
 	if msg := c.cfg.Permissions.ProviderProblem(permProvided); msg != "" {
 		return errors.New(msg)
 	}
+	pickers, err := namedPickers(c.cfg.Pickers, byName, g)
+	if err != nil {
+		return err
+	}
 	reg := registry.New(g)
 	c.mu.Lock()
 	c.order, c.reg = g.Order, reg
@@ -290,7 +294,7 @@ func (c *Core) boot(ctx context.Context) error {
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
-	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions}
+	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

@@ -59,3 +59,15 @@ plugins:                                # at least one auth plugin (auth.v1)
     url: http://scaffolder:8080
     token: ${SCAFFOLDER_TOKEN}          # required with url. ${VAR} expands from core's environment; unset is an error
     sharedFs: false                     # true lets in a plugin whose manifest says runtime.localFs
+
+# Named pickers: pages ask for one by role (<kigumi-picker name="user">) and
+# get the picker.v1 picker named here, so the operator decides what answers.
+# Unset, user and group are the catalog.v1 provider's entity picker.
+pickers:
+  user:
+    source: catalog/entity              # <plugin>/<picker id>; the plugin must provide picker.v1
+    params: {kind: User}                # the picker's own parameters: a string, or a list for any of several
+  owner:
+    source: catalog/entity
+    params:
+      kind: [User, Group]

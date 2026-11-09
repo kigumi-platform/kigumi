@@ -51,6 +51,12 @@ plugins:                         # at least one
       level: debug
     config:                      # optional, validated against the plugin's configSchema
       refresh: 30s
+
+pickers:                         # optional: named pickers pages ask for by role
+  user:                          # ^[a-z0-9][a-z0-9-]{0,62}$
+    source: catalog/entity       # required: the picker.v1 picker <plugin>/<id>
+    params:                      # optional: the picker's own parameters
+      kind: [User]               # a string, or a list: any of the values may match
 ```
 
 | Key | Default | Notes |
@@ -78,11 +84,16 @@ plugins:                         # at least one
 | `plugins[].isolation` | `kit` | How other plugins' pages embed this plugin's UI extensions (catalog entity tabs and cards). `kit` and `frame` run them sandboxed, able to call only the plugin's own API: `kit` has the page draw them with its UI kit, as part of itself, `frame` shows them in a frame of their own (and is used for extensions not made of the kit). `native` puts them in the page with the user's whole session; use it only for plugins you trust as much as core. |
 | `plugins[].nav` | the manifest's `ui.nav` | Changes the plugin's entry in the navigation (`/_kigumi/nav`), so the operator decides what the sidebar shows and in which order. Each of `label` (at most 40 characters), `icon` (a name of the shell's icons) and `order` (lower first; ties by label) replaces the manifest's; `hidden: true` leaves the entry out, though its pages stay reachable, and cannot be set with the others. A plugin with pages but no entry of its own gets one with `label`; `nav` on a plugin without pages fails boot. The label also names the plugin in the API docs. |
 | `plugins[].log` | `log.level` | `level` sets one managed plugin's level, to debug it alone. Not allowed with `url`: an external plugin's logging is its own. |
+| `pickers` | `user` and `group`, see below | Named pickers: a page asks for one by name (`<kigumi-picker name="user">`, a workflow parameter's picker) instead of naming the plugin that answers, so the operator decides where users, groups or repositories are looked up. |
+| `pickers.<name>.source` | required | The picker.v1 picker `<plugin>/<id>`. The plugin must be configured, and must provide `picker.v1` (checked against its manifest when core starts). |
+| `pickers.<name>.params` | none | The parameters the picker is called with, as its listing declares them. Each is a string, or a list of strings any of which may match; core sends a list comma-separated (`kind=User,Group`), so a list item cannot contain a comma, and a string with commas is several values. `q` and `limit` are the page's. The page adds no parameters of its own to a named picker: the operator may point it at another plugin, whose parameters differ. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
 
 Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_kigumi/sessions/<id>` (the `ui.v1` shell links them from the user menu, at `<shell mount>/sessions`); `DELETE /_kigumi/sessions?user=<ref>` ends all of a user's sessions. Seeing and ending other users' sessions needs the `core.sessions.manage` permission from the `permission.v1` provider; without one, nobody has it. Each session's auth plugin hears of an ended session as of a sign-out.
 
 ## How core behaves
+
+- Named pickers: unless `pickers` sets them, `user` and `group` are `<p>/entity` with `kind: User` and `kind: Group`, where `<p>` is the `catalog.v1` provider, when it also provides `picker.v1`. `GET /_kigumi/pickers` lists them for pages, leaving out those whose plugin the caller may not access (with the plugin access check on). Once a source's plugin answers, core checks each named picker against the plugin's listing (`GET /_kigumi/cap/picker.v1/pickers`): an unknown picker id, a parameter the picker does not declare, or several values for one it does not declare `multiple` is logged as a warning and the name is left out, never the other names. Listings are cached for a minute.
 
 - Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.

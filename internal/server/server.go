@@ -16,6 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
@@ -39,6 +40,10 @@ type Options struct {
 	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
 	// the same store as Auth's. Nil turns core's sign-in endpoints off.
 	Sessions *session.Store
+
+	// Pickers are the named pickers GET /_kigumi/pickers serves, defaults
+	// included.
+	Pickers map[string]config.Picker
 }
 
 type server struct {
@@ -54,6 +59,9 @@ type server struct {
 	promH    http.Handler
 	jwksH    http.Handler
 	mux      *http.ServeMux
+
+	pickers      map[string]config.Picker
+	pickerChecks *pickerChecks
 }
 
 // New returns the core HTTP handler.
@@ -67,6 +75,9 @@ func New(opts Options) http.Handler {
 
 		sessions: opts.Sessions,
 		pending:  session.NewLogins(),
+
+		pickers:      opts.Pickers,
+		pickerChecks: newPickerChecks(),
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
@@ -125,6 +136,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
+		{pattern: "GET " + pickersPath, handler: s.handlePickers},
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},
 		{pattern: "GET " + loginPath, handler: s.handleLogin},
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
