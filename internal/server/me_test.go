@@ -18,6 +18,12 @@ import (
 // (nil for none); withAuth false leaves the provider out entirely.
 func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI) http.Handler {
 	t.Helper()
+	return meSetupWith(t, guest, auth, withAuth, ui, nil)
+}
+
+// meSetupWith is meSetup with idp's manifest changed by mutate.
+func meSetupWith(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI, mutate func(*manifest.Manifest)) http.Handler {
+	t.Helper()
 	nodes := []graph.Node{{Name: "app", Mount: "/app"}}
 	if withAuth {
 		nodes = append(nodes, graph.Node{Name: "idp", Mount: "/auth", Provides: []string{"auth.v1"}})
@@ -35,6 +41,9 @@ func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *ma
 		m := &manifest.Manifest{Version: "1.0.0"}
 		if n.Name == "idp" {
 			m.UI = ui
+			if mutate != nil {
+				mutate(m)
+			}
 		}
 		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Manifest: m, Client: c, Token: "tok-" + n.Name})
 		reg.SetHealth(n.Name, true, nil)
@@ -133,6 +142,17 @@ func TestMe(t *testing.T) {
 		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
 		if got.Login != nil || got.Logout != nil {
 			t.Errorf("login = %v, logout = %v", got.Login, got.Logout)
+		}
+	})
+
+	t.Run("pages that are no sign-in page", func(t *testing.T) {
+		no := false
+		h := meSetupWith(t, false, staticAuth{}, true, &manifest.UI{Entry: "/"}, func(m *manifest.Manifest) {
+			m.Auth = &manifest.Auth{Label: "Tokens", Login: &no}
+		})
+		got := decodeMe(t, do(h, "GET", "/_kigumi/me", nil))
+		if len(got.Logins) != 0 || got.Login != nil {
+			t.Errorf("logins = %+v, login = %v", got.Logins, got.Login)
 		}
 	})
 

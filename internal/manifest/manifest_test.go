@@ -226,7 +226,19 @@ func TestValidate(t *testing.T) {
 		{"auth sessions core without a sign-in page", func(m *Manifest) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Sessions: SessionsCore}
-		}, "auth.sessions: core needs a sign-in page (ui.entry)"},
+		}, "auth.sessions: core needs a sign-in page"},
+		{"auth sessions core with login false", func(m *Manifest) {
+			no := false
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Sessions: SessionsCore, Login: &no}
+			m.UI = &UI{Entry: "/login"}
+		}, "auth.sessions: core needs a sign-in page"},
+		{"auth login false", func(m *Manifest) {
+			no := false
+			m.Provides = []string{"auth.v1"}
+			m.Auth = &Auth{Label: "x", Login: &no}
+			m.UI = &UI{Entry: "/"}
+		}, ""},
 		{"auth revalidate", func(m *Manifest) {
 			m.Provides = []string{"auth.v1"}
 			m.Auth = &Auth{Label: "x", Sessions: SessionsCore, Revalidate: "30s"}
@@ -275,6 +287,33 @@ func TestValidate(t *testing.T) {
 		{"api openapi dotdot", func(m *Manifest) { m.API = &API{OpenAPI: "/a/../b"} }, "api.openapi: must not contain empty or dot segments"},
 		{"ui logout dot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/./b"} }, "ui.logout: must not contain empty or dot segments"},
 		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
+		{"menu ok", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.admin", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{
+				{Label: "API tokens", Path: "/tokens", Icon: "key"},
+				{Label: "All tokens", Path: "/admin", Section: MenuAdmin, Permission: "x.admin"},
+			}}
+		}, ""},
+		{"menu no label", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Path: "/a"}}} }, "ui.menu[0].label: must be 1 to 40 characters"},
+		{"menu label spaces", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: " a", Path: "/a"}}} }, "ui.menu[0].label:"},
+		{"menu path", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "a"}}} }, "ui.menu[0].path: must start with /"},
+		{"menu section", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Section: "nav"}}}
+		}, "ui.menu[0].section: must be one of account, admin, help"},
+		{"menu icon", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Icon: "Key"}}} }, "ui.menu[0].icon:"},
+		{"menu permission unlisted", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.admin"}}}
+		}, "ui.menu[0].permission: must be a global permission listed in permissions"},
+		{"menu permission with resource", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.read", Description: "d", Resource: "thing"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.read"}}}
+		}, "ui.menu[0].permission:"},
+		{"menu too many", func(m *Manifest) {
+			m.UI = &UI{Entry: "/"}
+			for i := range 9 {
+				m.UI.Menu = append(m.UI.Menu, MenuItem{Label: "a", Path: fmt.Sprintf("/a%d", i)})
+			}
+		}, "ui.menu: at most 8 items"},
 		{"schema does not compile", func(m *Manifest) {
 			m.ConfigSchema = map[string]any{"type": "bogus"}
 		}, "configSchema:"},

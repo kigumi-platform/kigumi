@@ -581,7 +581,7 @@ components:
         optional: { type: [array, "null"], items: { type: string } }
     Me:
       type: object
-      required: [user, logins, login, logout, profile]
+      required: [user, logins, login, logout, profile, menu]
       properties:
         user:
           oneOf:
@@ -627,6 +627,23 @@ components:
             The ui.v1 shell's page of the user's sessions
             (`<shell mount>/sessions`), when core keeps sessions and there is a shell;
             left out for guests and otherwise.
+        menu:
+          type: array
+          description: >
+            The links plugins add to the user menu (manifest `ui.menu`) that
+            this user may see: of ready plugins the user may access, holding
+            each link's permission; guests see help links only, and nobody
+            logged in sees none. Sorted by section (account, admin, help),
+            then order, then label.
+          items:
+            type: object
+            required: [plugin, label, href, section]
+            properties:
+              plugin: { type: string }
+              label: { type: string, examples: [API tokens] }
+              href: { type: string, examples: [/auth-token/] }
+              section: { type: string, enum: [account, admin, help] }
+              icon: { type: string, description: One of the shell's icons. }
     NamedPicker:
       type: object
       required: [name, source, params]

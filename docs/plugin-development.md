@@ -111,6 +111,13 @@ ui:
     label: Hello            # shown on the root page and at /_kigumi/nav
     icon: smile
     order: 10
+  menu:                     # optional, at most 8: links in the user menu
+    - label: Hello settings # 1 to 40 characters
+      path: /settings       # under the mount
+      section: account      # account (default, the user's own settings), admin or help; guests see help only
+      icon: settings        # optional, one of the shell's icons
+      order: 10             # optional, within the section; ties by label
+      permission: hello.admin # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
 public: [/assets/]          # optional: paths under the mount served without a user (files sandboxed frames load)
 configSchema:               # JSON Schema for the plugin's `config:` section
   type: object
@@ -135,6 +142,7 @@ auth:
   sessions: core                 # optional: hand each sign-in to core, which keeps the session (needs ui.entry)
   revalidate: 1m                 # optional, with sessions: core: how often core asks whether a session still stands
   logout: true                   # optional, with sessions: core: hear of sign-outs, to end them at the identity provider too
+  login: false                   # optional: ui.entry is no sign-in page, only pages for signed-in users (e.g. managing API tokens)
 ```
 
 With `sessions: core` the plugin only signs users in; core keeps the session, so the operator's `auth.sessions` policy, sign-out and session ends apply the same whatever plugin signed a user in:

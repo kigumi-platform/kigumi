@@ -1,12 +1,17 @@
 package server
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -38,6 +43,18 @@ type meResponse struct {
 	// Sessions is the ui.v1 shell's page of the user's sessions, when core
 	// keeps sessions; left out otherwise.
 	Sessions *string `json:"sessions,omitempty"`
+	// Menu are the links plugins add to the user menu that the user may
+	// see.
+	Menu []meMenuItem `json:"menu"` // never null
+}
+
+type meMenuItem struct {
+	Plugin  string `json:"plugin"`
+	Label   string `json:"label"`
+	Href    string `json:"href"`
+	Section string `json:"section"`
+	Icon    string `json:"icon,omitempty"`
+	order   int
 }
 
 // handleMe reports who is logged in and how to log in or out, for UI shells.
@@ -49,16 +66,108 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(w, err)
 		return
 	}
-	resp := meResponse{Logins: s.logins()}
+	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}}
 	resp.Login = s.loginTarget(resp.Logins)
 	if id != nil {
 		resp.User = newMeUser(*id)
 		resp.Logout = s.logoutPath(id.IdP)
 		resp.Profile = s.profilePath(*id)
 		resp.Sessions = s.sessionsPage(*id)
+		resp.Menu = s.menuItems(r.Context(), *id)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// menuItems lists the user menu links (manifest ui.menu) id may see: those
+// of ready plugins id may access, holding each link's permission. Guests see
+// help links only. Permissions it cannot check leave links out: the menu is
+// a convenience, and each page checks again.
+func (s *server) menuItems(ctx context.Context, id identity.Identity) []meMenuItem {
+	type candidate struct {
+		item       meMenuItem
+		permission string
+	}
+	var found []candidate
+	for _, st := range s.reg.States() {
+		switch st.Status {
+		case registry.StatusReady, registry.StatusDegraded:
+		default:
+			continue
+		}
+		e, ok := s.reg.Get(st.Name)
+		if !ok || e.Manifest == nil || e.Manifest.UI == nil {
+			continue
+		}
+		for _, m := range e.Manifest.UI.Menu {
+			section := m.Section
+			if section == "" {
+				section = manifest.MenuAccount
+			}
+			if id.Guest && section != manifest.MenuHelp {
+				continue
+			}
+			found = append(found, candidate{meMenuItem{
+				Plugin: e.Name, Label: m.Label, Href: mountJoin(e, m.Path), Section: section, Icon: m.Icon, order: m.Order,
+			}, m.Permission})
+		}
+	}
+	if len(found) == 0 {
+		return []meMenuItem{}
+	}
+
+	var access map[string]bool
+	if s.perms != nil {
+		var plugins []string
+		for _, c := range found {
+			if !s.isAuthProvider(c.item.Plugin) && !slices.Contains(plugins, c.item.Plugin) {
+				plugins = append(plugins, c.item.Plugin)
+			}
+		}
+		if len(plugins) > 0 {
+			var err error
+			if access, err = s.perms.Allowed(ctx, id, plugins); err != nil {
+				slog.WarnContext(ctx, "user menu: plugin access could not be checked", "err", err)
+				access = map[string]bool{}
+			}
+		}
+	}
+	granted := map[string]bool{}
+	out := []meMenuItem{}
+	for _, c := range found {
+		if s.perms != nil && !s.isAuthProvider(c.item.Plugin) && !access[c.item.Plugin] {
+			continue
+		}
+		if c.permission != "" {
+			if s.perms == nil {
+				continue // nobody holds a permission without a provider
+			}
+			allow, done := granted[c.permission]
+			if !done {
+				var err error
+				if allow, err = s.perms.Granted(ctx, id, c.permission); err != nil {
+					slog.WarnContext(ctx, "user menu: permission could not be checked", "permission", c.permission, "err", err)
+					allow = false
+				}
+				granted[c.permission] = allow
+			}
+			if !allow {
+				continue
+			}
+		}
+		out = append(out, c.item)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Section != b.Section {
+			return slices.Index(manifest.MenuSections, a.Section) < slices.Index(manifest.MenuSections, b.Section)
+		}
+		if a.order != b.order {
+			return a.order < b.order
+		}
+		return a.Label < b.Label
+	})
+	return out
 }
 
 // logins lists the registered auth providers that have a login page
@@ -67,7 +176,7 @@ func (s *server) logins() []meLogin {
 	out := []meLogin{}
 	for _, n := range s.reg.Providers(authCapability) {
 		e, ok := s.reg.Get(n)
-		if !ok || e.Manifest == nil || e.Manifest.UI == nil || e.Manifest.UI.Entry == "" {
+		if !ok || e.Manifest == nil || !e.Manifest.SignIn() {
 			continue
 		}
 		l := meLogin{Name: e.Name, Label: e.Name, Href: mountJoin(e, e.Manifest.UI.Entry)}

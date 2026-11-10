@@ -125,6 +125,22 @@ components:
           properties:
             entry: { type: string }
             logout: { type: string }
+            menu:
+              type: array
+              maxItems: 8
+              description: Links in the user menu to pages of the plugin.
+              items:
+                type: object
+                required: [label, path]
+                properties:
+                  label: { type: string, minLength: 1, maxLength: 40 }
+                  path: { type: string, description: The page, under the plugin's mount. }
+                  section: { type: string, enum: [account, admin, help], default: account }
+                  icon: { type: string }
+                  order: { type: integer }
+                  permission:
+                    type: string
+                    description: A global permission of the plugin's own (listed in permissions) a user must hold to see the link.
             nav:
               type: object
               required: [label]
@@ -158,6 +174,13 @@ components:
               type: array
               items: { type: string }
             anonymous: { type: boolean }
+            login:
+              type: boolean
+              default: true
+              description: >
+                false: ui.entry is no sign-in page, so it is not offered to
+                log in; the plugin only authenticates requests (such as with
+                API tokens) and its pages are for signed-in users.
             sessions:
               type: string
               enum: [core]

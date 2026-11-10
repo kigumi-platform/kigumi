@@ -77,7 +77,7 @@ func (f *fakePerm) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var res []result
 	for _, c := range in.Checks {
-		res = append(res, result{!f.deny[c.Resource.Type+":"+c.Resource.Ref], "test"})
+		res = append(res, result{!f.deny[c.Resource.Type+":"+c.Resource.Ref] && !f.deny["perm:"+c.Permission], "test"})
 	}
 	if f.short && len(res) > 0 {
 		res = res[1:]
@@ -469,6 +469,95 @@ func TestNavFiltering(t *testing.T) {
 		rec := do(h, "GET", "/_kigumi/nav", nil)
 		if rec.Code != 200 || len(labels(t, rec)) != 2 {
 			t.Errorf("nav: %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestMeMenu(t *testing.T) {
+	menus := map[string][]manifest.MenuItem{
+		"app": {
+			{Label: "Tokens", Path: "/tokens", Icon: "key"},
+			{Label: "All tokens", Path: "/admin", Section: manifest.MenuAdmin, Permission: "app.admin"},
+			{Label: "App help", Path: "/help", Section: manifest.MenuHelp},
+		},
+		"other": {{Label: "Alerts", Path: "/alerts", Order: -1}, {Label: "Zzz", Path: "/z", Order: -1}},
+		"idp":   {{Label: "Password", Path: "/password"}},
+	}
+	setMenus := func(reg *registry.Registry) {
+		for name, items := range menus {
+			e, _ := reg.Get(name)
+			e.Manifest.UI.Menu = items
+		}
+	}
+	hrefs := func(t *testing.T, h http.Handler) string {
+		t.Helper()
+		var out []string
+		for _, it := range decodeMe(t, do(h, "GET", "/_kigumi/me", nil)).Menu {
+			out = append(out, it.Section+":"+it.Href)
+		}
+		return strings.Join(out, ",")
+	}
+
+	t.Run("filtered and sorted", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{deny: map[string]bool{"perm:app.admin": true}}, false, nil)
+		setMenus(e.reg)
+		if got := hrefs(t, e.h); got != "account:/other/alerts,account:/other/z,account:/auth/password,account:/app/tokens,help:/app/help" {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("permission granted", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		setMenus(e.reg)
+		if got := hrefs(t, e.h); !strings.Contains(got, "admin:/app/admin,help:") {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("plugin access denied", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{deny: map[string]bool{"plugin:app": true, "plugin:idp": true}}, false, nil)
+		setMenus(e.reg)
+		if got := hrefs(t, e.h); got != "account:/other/alerts,account:/other/z,account:/auth/password" {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("not ready", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		setMenus(e.reg)
+		e.reg.SetHealth("app", false, nil)
+		if got := hrefs(t, e.h); strings.Contains(got, "/app/") {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("provider error leaves links out", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{status: 500}, false, nil)
+		setMenus(e.reg)
+		rec := do(e.h, "GET", "/_kigumi/me", nil)
+		if rec.Code != 200 {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if got := hrefs(t, e.h); got != "account:/auth/password" {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("guest sees help only", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, true, staticAuth{})
+		setMenus(e.reg)
+		if got := hrefs(t, e.h); got != "help:/app/help" {
+			t.Errorf("menu = %s", got)
+		}
+	})
+	t.Run("anonymous gets an empty menu", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, staticAuth{})
+		setMenus(e.reg)
+		if body := do(e.h, "GET", "/_kigumi/me", nil).Body.String(); !strings.Contains(body, `"menu":[]`) {
+			t.Errorf("body = %s", body)
+		}
+	})
+	t.Run("without permissions nobody holds a link's permission", func(t *testing.T) {
+		e := permSetup(t, nil, false, nil)
+		setMenus(e.reg)
+		h := New(Options{Registry: e.reg, Signer: e.signer, Auth: staticAuth{&identity.Identity{Subject: "user:default/alice"}}})
+		if got := hrefs(t, h); strings.Contains(got, "admin:") || !strings.Contains(got, "account:/app/tokens") {
+			t.Errorf("menu = %s", got)
 		}
 	})
 }

@@ -63,7 +63,49 @@ type UI struct {
 	// Logout is the path under mount that signs the user out on POST. Only
 	// auth.v1 providers' values are used, by /_kigumi/me.
 	Logout string `yaml:"logout" json:"logout,omitempty"`
+	// Menu are links the plugin adds to the user menu, such as a page of
+	// the user's own settings. /_kigumi/me lists those the user may see.
+	Menu []MenuItem `yaml:"menu" json:"menu,omitempty"`
 }
+
+// MenuItem is a link in the user menu to a page of the plugin.
+type MenuItem struct {
+	Label string `yaml:"label" json:"label"`
+	// Path is the page, under the plugin's mount.
+	Path string `yaml:"path" json:"path"`
+	// Section is where in the menu the link goes: MenuAccount (the default)
+	// for the user's own settings, MenuAdmin for administration, MenuHelp
+	// for help. Guests see help links only.
+	Section string `yaml:"section" json:"section,omitempty"`
+	// Icon names one of the shell's icons, as a nav icon does.
+	Icon string `yaml:"icon" json:"icon,omitempty"`
+	// Order places the link in its section; lower comes first, ties by
+	// label.
+	Order int `yaml:"order" json:"order,omitempty"`
+	// Permission, when set, is a global permission of the plugin's own
+	// (listed in permissions) a user must hold to see the link. Without a
+	// permission.v1 provider nobody holds it.
+	Permission string `yaml:"permission" json:"permission,omitempty"`
+}
+
+// User menu sections.
+const (
+	MenuAccount = "account"
+	MenuAdmin   = "admin"
+	MenuHelp    = "help"
+)
+
+// MenuSections are the user menu's sections, in the order the menu shows
+// them.
+var MenuSections = []string{MenuAccount, MenuAdmin, MenuHelp}
+
+const (
+	maxMenuItems = 8
+	maxMenuLabel = 40
+)
+
+// menuIcon is an icon's name, as the shell knows its icons.
+var menuIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // API describes the plugin's HTTP API for API docs.
 type API struct {
@@ -120,6 +162,15 @@ type Auth struct {
 	// signs out (auth.v1 logout), so it can end the sign-in at its identity
 	// provider too.
 	Logout bool `yaml:"logout" json:"logout,omitempty"`
+	// Login, when false, says ui.entry is no sign-in page: the provider only
+	// authenticates requests, such as with API tokens, and its pages are
+	// for signed-in users. Unset means true.
+	Login *bool `yaml:"login" json:"login,omitempty"`
+}
+
+// SignIn reports whether the auth provider's ui.entry is a sign-in page.
+func (m *Manifest) SignIn() bool {
+	return (m.Auth == nil || m.Auth.Login == nil || *m.Auth.Login) && m.UI != nil && m.UI.Entry != ""
 }
 
 // Bounds of auth.revalidate.
@@ -266,6 +317,28 @@ func (m *Manifest) Validate() error {
 		if m.UI.Nav != nil && m.UI.Nav.Label == "" {
 			add("ui.nav.label: is required")
 		}
+		if len(m.UI.Menu) > maxMenuItems {
+			add("ui.menu: at most %d items", maxMenuItems)
+		}
+		for i, it := range m.UI.Menu {
+			if n := utf8.RuneCountInString(it.Label); n == 0 || n > maxMenuLabel || strings.TrimSpace(it.Label) != it.Label {
+				add("ui.menu[%d].label: must be 1 to %d characters, without leading or trailing space", i, maxMenuLabel)
+			}
+			if msg := checkSubpath(it.Path); msg != "" {
+				add("ui.menu[%d].path: %s", i, msg)
+			}
+			if it.Section != "" && !slices.Contains(MenuSections, it.Section) {
+				add("ui.menu[%d].section: must be one of %s", i, strings.Join(MenuSections, ", "))
+			}
+			if it.Icon != "" && !menuIcon.MatchString(it.Icon) {
+				add("ui.menu[%d].icon: must match %s", i, menuIcon)
+			}
+			if it.Permission != "" && !slices.ContainsFunc(m.Permissions, func(p Permission) bool {
+				return p.Name == it.Permission && p.Resource == ""
+			}) {
+				add("ui.menu[%d].permission: must be a global permission listed in permissions", i)
+			}
+		}
 	}
 
 	if len(m.Public) > maxPublic {
@@ -315,8 +388,8 @@ func (m *Manifest) Validate() error {
 		if m.Auth.Sessions != "" && m.Auth.Sessions != SessionsCore {
 			add("auth.sessions: must be %q or left out", SessionsCore)
 		}
-		if m.Auth.Sessions == SessionsCore && (m.UI == nil || m.UI.Entry == "") {
-			add("auth.sessions: core needs a sign-in page (ui.entry)")
+		if m.Auth.Sessions == SessionsCore && !m.SignIn() {
+			add("auth.sessions: core needs a sign-in page (ui.entry, and auth.login not false)")
 		}
 		if r := m.Auth.Revalidate; r != "" {
 			d, err := time.ParseDuration(r)
