@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info:
+  title: kigumi diagram-render.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that draw diagrams from text, such as D2
+    or PlantUML, as SVG on the server, for plugins that show them (the docs
+    plugin draws fenced blocks in a language a provider lists). Any number
+    of plugins may provide it, each for its own languages; callers list the
+    providers, ask each for its languages, and address one as
+    /_kigumi/cap/diagram-render.v1@{plugin}/...; the provider receives the
+    path without the @{plugin} suffix, as documented here. Calls are system
+    calls by the calling plugin, which shows the result to its users: the
+    source is that plugin's to show, and a provider needs no identity. The
+    SVG it answers is drawn as an image (no scripts, no outside requests);
+    callers should still show it only as an image, or as a file with a
+    sandboxing Content-Security-Policy.
+paths:
+  /_kigumi/cap/diagram-render.v1/languages:
+    get:
+      operationId: listLanguages
+      summary: List the languages the provider draws
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The languages.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Language" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/diagram-render.v1/render:
+    post:
+      operationId: render
+      summary: Draw a diagram as SVG
+      description: >
+        Draws source, in one of the provider's languages, for a page in the
+        given theme. The same request draws the same SVG, so callers may
+        keep it by the request's content. A source that cannot be drawn is
+        400 bad_source, its message what a page shows the reader; one too
+        big or too slow to draw is 413 or 422 too_complex. A language the
+        provider does not list is 404.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language, source]
+              properties:
+                language: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$" }
+                source: { type: string, maxLength: 262144 }
+                theme:
+                  type: string
+                  enum: [light, dark]
+                  default: light
+                  description: The page's theme, so the diagram matches it.
+      responses:
+        "200":
+          description: The diagram.
+          content:
+            image/svg+xml:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_source, language_not_found, too_complex, bad_request] }
+            message: { type: string }
+    Language:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{0,31}$"
+          description: As written after a fenced block's ```, such as d2.
+        label: { type: string, maxLength: 64, description: "Its name for people, such as D2." }
