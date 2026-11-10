@@ -1,0 +1,218 @@
+package config
+
+import (
+	"slices"
+
+	"kigumi.sadman.xyz/kigumi/internal/naming"
+)
+
+// SchemaID is the $id of the kigumi.yml JSON Schema.
+const SchemaID = "https://kigumi.sadman.xyz/schemas/kigumi.yml.json"
+
+// Schema is the JSON Schema of kigumi.yml, for editors and CI: every key
+// core reads, described, with each plugin's config an open object. kigumi
+// schema adds each plugin's configSchema (see WithPluginConfigs). It checks
+// shape only; Parse also checks what a schema cannot, such as unique names
+// and mounts.
+func Schema() map[string]any {
+	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	enum := func(desc string, def string, values ...string) map[string]any {
+		return map[string]any{"type": "string", "enum": values, "default": def, "description": desc}
+	}
+	duration := func(desc, def string) map[string]any {
+		return map[string]any{"type": "string", "default": def, "description": desc + ", as a Go duration of at least 1m, such as " + def}
+	}
+	object := func(desc string, props map[string]any) map[string]any {
+		return map[string]any{"type": "object", "additionalProperties": false, "description": desc, "properties": props}
+	}
+	level := enum("debug, info, warn or error", LogInfo, LogDebug, LogInfo, LogWarn, LogError)
+
+	plugin := object("A plugin core runs (run) or reaches (url)", map[string]any{
+		"name": map[string]any{"type": "string", "pattern": naming.PluginName.String(),
+			"description": "Unique; must equal the manifest's name, and is the default mount (/<name>)"},
+		"run":   str("Managed plugin: path of the executable core starts and supervises, relative to this file. Exactly one of run and url"),
+		"url":   map[string]any{"type": "string", "pattern": "^https?://", "description": "External plugin: its http(s) URL. Exactly one of run and url"},
+		"token": str("External plugins only, required with url: the bearer token core sends to the plugin, such as ${PLUGIN_TOKEN}"),
+		"mount": str("Where the plugin's pages and /api<mount> are served; default the manifest's mount, else /<name>. Starts with /, not under /api, /_kigumi or /_cap"),
+		"requires": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": naming.Capability.String()},
+			"description": "Capabilities added to the manifest's requires, such as catalog.v1, so the plugin starts after their providers"},
+		"sharedFs": map[string]any{"type": "boolean", "default": false,
+			"description": "External plugins only: allow a plugin whose manifest says runtime.localFs, as it shares core's filesystem"},
+		"isolation": enum("How other plugins' pages embed this plugin's UI extensions: kit and frame sandboxed, native with the user's whole session (only for plugins you trust as much as core)",
+			IsolationKit, IsolationKit, IsolationFrame, IsolationNative),
+		"nav": object("Changes the plugin's entry in the navigation", map[string]any{
+			"label":  map[string]any{"type": "string", "minLength": 1, "maxLength": maxNavLabel, "description": "Its name in the navigation"},
+			"icon":   map[string]any{"type": "string", "pattern": navIcon.String(), "description": "One of the shell's icons"},
+			"order":  map[string]any{"type": "integer", "description": "Position in the navigation; lower comes first, ties by label"},
+			"hidden": map[string]any{"type": "boolean", "default": false, "description": "Leave the entry out; its pages stay reachable. Not with label, icon or order"},
+		}),
+		"log": object("Managed plugins only: this plugin's own logging", map[string]any{
+			"level": level,
+		}),
+		"config": map[string]any{"type": "object",
+			"description": "The plugin's options, checked against its manifest's configSchema; see the plugin's README"},
+	})
+	plugin["required"] = []string{"name"}
+	plugin["oneOf"] = []any{
+		map[string]any{"required": []string{"run"}},
+		map[string]any{"required": []string{"url", "token"}},
+	}
+
+	picker := object("A named picker", map[string]any{
+		"source": map[string]any{"type": "string", "pattern": `^[a-z][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62}$`,
+			"description": "The picker.v1 picker that answers it, <plugin>/<id>, such as catalog/entity"},
+		"params": map[string]any{"type": "object",
+			"description":   "The picker's parameters: each a string, or a list of strings any of which may match",
+			"propertyNames": map[string]any{"pattern": pickerParam.String(), "not": map[string]any{"enum": []string{"q", "limit"}}},
+			"additionalProperties": map[string]any{"anyOf": []any{
+				map[string]any{"type": "string", "minLength": 1, "maxLength": maxPickerValue},
+				map[string]any{"type": "array", "minItems": 1, "maxItems": maxPickerValues,
+					"items": map[string]any{"type": "string", "minLength": 1, "maxLength": maxPickerValue, "pattern": "^[^,]*$"}},
+			}}},
+	})
+	picker["required"] = []string{"source"}
+
+	return allowEnvRefs(map[string]any{
+		"$schema":              "https://json-schema.org/draft/2020-12/schema",
+		"$id":                  SchemaID,
+		"title":                "kigumi.yml",
+		"description":          "kigumi core configuration; see docs/configuration.md",
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"apiVersion", "plugins"},
+		"properties": map[string]any{
+			"apiVersion": map[string]any{"const": "kigumi/v1", "description": "Must be kigumi/v1"},
+			"server": object("Core server settings", map[string]any{
+				"listen":        str("host:port to serve on; default :8080"),
+				"baseUrl":       str("Core's public URL, for links and redirects, passed to managed plugins as KIGUMI_BASE_URL; default http://localhost:<listen port>"),
+				"dataDir":       str("Parent of each managed plugin's data directory, relative to this file; default data"),
+				"contractCheck": enum("Hold plugins' answers to their contracts: off, warn (log and count) or enforce (also replace the answer with 502)", ContractOff, ContractOff, ContractWarn, ContractEnforce),
+			}),
+			"auth": object("Authentication settings", map[string]any{
+				"users": enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),
+				"sessions": object("The sign-in sessions core keeps for auth plugins with auth.sessions: core", map[string]any{
+					"idleTimeout": duration("A session not used for this long ends; no longer than maxAge", "8h"),
+					"maxAge":      duration("A session ends this long after sign-in", "168h"),
+					"maxPerUser":  map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 20, "description": "A user's oldest sessions end beyond this many"},
+				}),
+			}),
+			"permissions": object("Authorization settings", map[string]any{
+				"pluginAccess": map[string]any{"type": "boolean", "description": "Check plugin.access with the permission.v1 provider before each plugin and when building the nav; default on when a plugin provides permission.v1"},
+				"required":     map[string]any{"type": "boolean", "default": false, "description": "Refuse to start without a permission.v1 provider"},
+			}),
+			"log": object("Logging", map[string]any{
+				"level":  level,
+				"format": enum("json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
+			}),
+			"plugins": map[string]any{"type": "array", "minItems": 1, "items": plugin,
+				"description": "The plugins, at least one of them an auth plugin (auth.v1); configured and started in dependency order"},
+			"pickers": map[string]any{"type": "object",
+				"description":          "Named pickers pages ask for by role, such as user; unset, user and group are the catalog's entity picker",
+				"propertyNames":        map[string]any{"pattern": pickerID.String()},
+				"additionalProperties": picker},
+		},
+	})
+}
+
+// WithPluginConfigs returns schema with each plugin's config checked against
+// its configSchema: configSchemas maps a plugin's configured name to its
+// manifest's configSchema.
+func WithPluginConfigs(schema map[string]any, configSchemas map[string]map[string]any) map[string]any {
+	plugins := schema["properties"].(map[string]any)["plugins"].(map[string]any)
+	item := plugins["items"].(map[string]any)
+	var rules []any
+	for _, name := range sortedKeys(configSchemas) {
+		rules = append(rules, map[string]any{
+			"if":   map[string]any{"properties": map[string]any{"name": map[string]any{"const": name}}, "required": []string{"name"}},
+			"then": map[string]any{"properties": map[string]any{"config": allowEnvRefs(configSchemas[name])}},
+		})
+	}
+	if len(rules) > 0 {
+		item["allOf"] = rules
+	}
+	return schema
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// envRefSchema is a string that is only ${NAME} references, which core
+// replaces from its environment before checking the value.
+var envRefSchema = map[string]any{"type": "string", "pattern": `^(\$\{[^}]*\})+$`, "$comment": envRefComment}
+
+const envRefComment = "a ${NAME} reference, replaced from core's environment"
+
+// allowEnvRefs lets every string with an enum, pattern or format in schema
+// also be a ${NAME} reference, as core expands them in every string value.
+// It changes schema in place and returns it.
+func allowEnvRefs(schema map[string]any) map[string]any {
+	var walk func(s map[string]any) map[string]any
+	walk = func(s map[string]any) map[string]any {
+		if s["$comment"] == envRefComment {
+			return s // walked already: schemas share parts
+		}
+		for _, k := range []string{"properties", "patternProperties", "$defs"} {
+			if m, ok := s[k].(map[string]any); ok {
+				for name, v := range m {
+					if sub, ok := v.(map[string]any); ok {
+						m[name] = walk(sub)
+					}
+				}
+			}
+		}
+		for _, k := range []string{"items", "additionalProperties", "if", "then", "else", "not"} {
+			if sub, ok := s[k].(map[string]any); ok {
+				s[k] = walk(sub)
+			}
+		}
+		for _, k := range []string{"anyOf", "oneOf", "allOf"} {
+			if alts, ok := s[k].([]any); ok {
+				for i, a := range alts {
+					if sub, ok := a.(map[string]any); ok {
+						alts[i] = walk(sub)
+					}
+				}
+			}
+		}
+		t, typed := s["type"].(string)
+		if t == "string" || !typed && s["type"] == nil && stringEnum(s["enum"]) {
+			_, enum := s["enum"]
+			_, pattern := s["pattern"]
+			_, format := s["format"]
+			if enum || pattern || format {
+				out := map[string]any{"anyOf": []any{s, envRefSchema}, "$comment": envRefComment}
+				for _, k := range []string{"description", "default"} {
+					if v, ok := s[k]; ok {
+						out[k] = v
+					}
+				}
+				return out
+			}
+		}
+		return s
+	}
+	return walk(schema)
+}
+
+// stringEnum reports whether enum is a list of strings only.
+func stringEnum(enum any) bool {
+	var n int
+	switch vs := enum.(type) {
+	case []string:
+		n = len(vs)
+	case []any:
+		for _, v := range vs {
+			if _, ok := v.(string); !ok {
+				return false
+			}
+		}
+		n = len(vs)
+	}
+	return n > 0
+}

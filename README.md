@@ -188,6 +188,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 |---|---|
 | `kigumi run [-c kigumi.yml] [-log-level debug]` | Start core and every plugin |
 | `kigumi validate [-c kigumi.yml]` | Check the config, plugin configs and dependencies, without starting anything |
+| `kigumi schema [-c kigumi.yml]` | Print the JSON Schema of `kigumi.yml`, with each plugin's config, for editors and CI |
 | `kigumi plugins list` | Plugins of a running core, with status |
 | `kigumi plugins health` | Exits non-zero if any plugin isn't ready |
 | `kigumi version` | Print the version |

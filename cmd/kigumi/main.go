@@ -36,6 +36,7 @@ const (
 commands:
   run             start the core (-c kigumi.yml, -log-level debug)
   validate        validate configuration
+  schema          print the JSON Schema of kigumi.yml, with each plugin's config
   plugins list    list plugins
   plugins health  show plugin health
   version         print version
@@ -65,6 +66,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serve(ctx, args[1:], stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
+	case "schema":
+		return schema(args[1:], stdout, stderr)
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
 			return plugins(args[1], args[2:], stdout, stderr)

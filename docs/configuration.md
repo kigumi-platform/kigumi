@@ -91,6 +91,17 @@ pickers:                         # optional: named pickers pages ask for by role
 
 Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_kigumi/sessions/<id>` (the `ui.v1` shell links them from the user menu, at `<shell mount>/sessions`); `DELETE /_kigumi/sessions?user=<ref>` ends all of a user's sessions. Seeing and ending other users' sessions needs the `core.sessions.manage` permission from the `permission.v1` provider; without one, nobody has it. Each session's auth plugin hears of an ended session as of a sign-out.
 
+## Checking a config
+
+- `kigumi validate -c kigumi.yml` checks everything core checks at boot without starting anything: the keys below, each plugin's `config` against its `configSchema`, mounts, named pickers and dependencies. It reads the `plugin.yml` next to each managed plugin's binary (the plugins' `make build` writes it); a plugin without one is noted and its part left unchecked. Run it in CI before every deploy.
+- `kigumi schema -c kigumi.yml > kigumi.schema.json` writes a JSON Schema of the file, every key described, with each managed plugin's `configSchema` under its `config` (from the same `plugin.yml` files; it needs none of the `${VAR}`s set). Point an editor at it for completion, descriptions on hover and errors as you type; with the YAML extension of VS Code or JetBrains, start `kigumi.yml` with:
+
+  ```yaml
+  # yaml-language-server: $schema=./kigumi.schema.json
+  ```
+
+  Generate it again when plugins change. Any string with fixed values or a pattern may also be a `${VAR}` reference, as core expands those first. The schema checks shape only; `validate` also checks what a schema cannot, such as unique names and mounts.
+
 ## How core behaves
 
 - Named pickers: unless `pickers` sets them, `user` and `group` are `<p>/entity` with `kind: User` and `kind: Group`, where `<p>` is the `catalog.v1` provider, when it also provides `picker.v1`. `GET /_kigumi/pickers` lists them for pages, leaving out those whose plugin the caller may not access (with the plugin access check on). Once a source's plugin answers, core checks each named picker against the plugin's listing (`GET /_kigumi/cap/picker.v1/pickers`): an unknown picker id, a parameter the picker does not declare, or several values for one it does not declare `multiple` is logged as a warning and the name is left out, never the other names. Listings are cached for a minute.
