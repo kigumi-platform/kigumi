@@ -11,7 +11,8 @@
 //     covers it: a plugin's own API must be documented;
 //   - an API document that falls short of openapitest's Lint;
 //   - with Config, an option of the manifest's configSchema that the README
-//     does not document, or a documented one the schema does not have.
+//     does not document, or a documented one the schema does not have, or an
+//     option at any depth without a description.
 //
 // Use it from TestMain, and send every test request through Handler:
 //
@@ -86,7 +87,8 @@ func (s *Suite) API(mount string, doc []byte, skip ...string) *Suite {
 // manifest its tests fetch: the README's "## Configuration" section must
 // name, in backticks, every option to two levels (`refresh`,
 // `entityPage.layouts`), and each row of its tables must name an option the
-// schema has. Deeper options can be documented elsewhere.
+// schema has. Deeper options can be documented elsewhere, but every option,
+// at any depth, needs a description in the schema.
 func (s *Suite) Config(readme string) *Suite {
 	s.readme = readme
 	return s

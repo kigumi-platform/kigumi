@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -50,11 +51,16 @@ func (s *Suite) configDocumented() []string {
 	if err := json.Unmarshal(manifest, &m); err != nil {
 		return []string{"config: manifest: " + err.Error()}
 	}
+	var bad []string
+	for _, o := range undescribed(m.ConfigSchema, "") {
+		bad = append(bad, "config: configSchema option `"+o+"` has no description")
+	}
 	all := map[string]bool{}
 	var listed []string
 	options(m.ConfigSchema, "", 0, all, &listed)
 	if len(listed) == 0 {
-		return nil
+		sort.Strings(bad)
+		return bad
 	}
 	b, err := os.ReadFile(s.readme)
 	if err != nil {
@@ -65,7 +71,6 @@ func (s *Suite) configDocumented() []string {
 		return []string{"config: " + s.readme + " has no \"## Configuration\" section"}
 	}
 	rows := map[string]string{} // option -> its row
-	var bad []string
 	for _, row := range configRow.FindAllStringSubmatch(section, -1) {
 		rows[row[1]] = row[0]
 		if !all[row[1]] {
@@ -102,6 +107,40 @@ func options(schema map[string]any, prefix string, depth int, all map[string]boo
 			options(items, p+"[].", depth+1, all, listed)
 		}
 	}
+}
+
+// undescribed lists the schema's options, at any depth, that have no
+// description: the schema is where editors and tools explain an option.
+// Array items are name[], map values name.*.
+func undescribed(schema map[string]any, prefix string) []string {
+	var out []string
+	props, _ := schema["properties"].(map[string]any)
+	for n, v := range props {
+		sub, _ := v.(map[string]any)
+		if d, _ := sub["description"].(string); d == "" {
+			if _, ref := sub["$ref"]; !ref {
+				out = append(out, prefix+n)
+			}
+		}
+		out = append(out, undescribed(sub, prefix+n+".")...)
+	}
+	trim := strings.TrimSuffix(prefix, ".")
+	if items, ok := schema["items"].(map[string]any); ok {
+		out = append(out, undescribed(items, trim+"[].")...)
+	}
+	if values, ok := schema["additionalProperties"].(map[string]any); ok {
+		out = append(out, undescribed(values, prefix+"*.")...)
+	}
+	for _, k := range []string{"anyOf", "oneOf", "allOf"} {
+		alts, _ := schema[k].([]any)
+		for _, a := range alts {
+			if sub, ok := a.(map[string]any); ok {
+				out = append(out, undescribed(sub, prefix)...)
+			}
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }
 
 // configSection is the README's "## Configuration" section, up to the next

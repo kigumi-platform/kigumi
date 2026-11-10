@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-const configManifest = `{"apiVersion":"kigumi/v1","name":"p","version":"1","configSchema":{"type":"object","properties":{
-	"refresh":{"type":"string"},
-	"page":{"type":"object","properties":{"layouts":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"}}}},
-		"deep":{"type":"object","properties":{"x":{"type":"string"}}}}}}}}`
+const configManifest = `{"apiVersion":"kigumi/v1","name":"p","version":"1","configSchema":{"description":"d","type":"object","properties":{
+	"refresh":{"description":"d","type":"string"},
+	"page":{"description":"d","type":"object","properties":{"layouts":{"description":"d","type":"array","items":{"description":"d","type":"object","properties":{"name":{"description":"d","type":"string"}}}},
+		"deep":{"description":"d","type":"object","properties":{"x":{"description":"d","type":"string"}}}}}}}}`
 
 func TestConfigDocumented(t *testing.T) {
 	for _, c := range []struct{ name, readme, want string }{
@@ -43,5 +43,23 @@ func TestConfigDocumented(t *testing.T) {
 	}
 	if got := New("tok").Config("README.md").configDocumented(); len(got) != 1 || !strings.Contains(got[0], "no test fetched the manifest") {
 		t.Errorf("without a manifest: %q", got)
+	}
+}
+
+func TestUndescribed(t *testing.T) {
+	schema := map[string]any{"type": "object", "properties": map[string]any{
+		"ok":   map[string]any{"type": "string", "description": "d"},
+		"bare": map[string]any{"type": "string"},
+		"list": map[string]any{"type": "array", "description": "d", "items": map[string]any{
+			"properties": map[string]any{"name": map[string]any{"type": "string"}}}},
+		"byKey": map[string]any{"type": "object", "description": "d", "additionalProperties": map[string]any{
+			"properties": map[string]any{"v": map[string]any{"type": "string"}}}},
+		"either": map[string]any{"description": "d", "anyOf": []any{
+			map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}},
+			map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}}}},
+	}}
+	got := strings.Join(undescribed(schema, ""), " ")
+	if want := "bare byKey.*.v either.a list[].name"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
