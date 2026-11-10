@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -240,6 +241,15 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		if b.m.Name != ref.Name {
 			return fmt.Errorf("plugin %s: manifest name is %q, must equal the configured name", ref.Name, b.m.Name)
+		}
+		if ref.Manifest != "" {
+			// A copy for kigumi validate and schema: say when it is out of date,
+			// but run the plugin as it is.
+			if cp, err := manifest.LoadFile(ref.Manifest); err != nil {
+				c.logger.Warn("plugins[].manifest unreadable: kigumi validate cannot check this plugin", "plugin", ref.Name, "error", err)
+			} else if d := manifestDrift(b.m, cp); len(d) > 0 {
+				c.logger.Warn("plugins[].manifest is out of date: update it from the plugin's -manifest", "plugin", ref.Name, "differences", strings.Join(d, "; "))
+			}
 		}
 		if ref.URL != "" && b.m.Runtime.LocalFS && !ref.SharedFS {
 			return fmt.Errorf("plugin %s: manifest requires localFs but the plugin is external; set sharedFs: true if it shares core's filesystem", ref.Name)

@@ -17,9 +17,9 @@ import (
 )
 
 // schema prints the JSON Schema of kigumi.yml. With a config (-c, or
-// kigumi.yml when it exists), each managed plugin's config is checked
-// against the configSchema of the plugin.yml next to its binary, under the
-// configured name. It reads the config's plugin names and paths only, so it
+// kigumi.yml when it exists), each plugin's config is checked against the
+// configSchema of its manifest (plugins[].manifest, or the plugin.yml next
+// to its binary), under the configured name. It reads the config's plugin names and paths only, so it
 // needs none of the ${VAR}s set.
 func schema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("schema", flag.ContinueOnError)
@@ -50,17 +50,19 @@ func schema(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// pluginConfigSchemas maps each managed plugin of the config at path to the
+// pluginConfigSchemas maps each plugin of the config at path to the
 // configSchema in its plugin.yml, noting on stderr those it cannot read.
 func pluginConfigSchemas(path string, stderr io.Writer) (map[string]map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
+	// Only the fields used here, so no other value can fail to decode.
 	var doc struct {
 		Plugins []struct {
-			Name string `yaml:"name"`
-			Run  string `yaml:"run"`
+			Name     string `yaml:"name"`
+			Run      string `yaml:"run"`
+			Manifest string `yaml:"manifest"`
 		} `yaml:"plugins"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -68,17 +70,24 @@ func pluginConfigSchemas(path string, stderr io.Writer) (map[string]map[string]a
 	}
 	dir := filepath.Dir(path)
 	out := map[string]map[string]any{}
-	for _, p := range doc.Plugins {
-		if p.Name == "" || p.Run == "" {
-			continue // external plugins have no plugin.yml here
+	for _, d := range doc.Plugins {
+		p := config.PluginRef{Name: d.Name, Run: d.Run, Manifest: d.Manifest}
+		if p.Name == "" {
+			continue
 		}
-		run := p.Run
-		if !filepath.IsAbs(run) {
-			run = filepath.Join(dir, run)
+		for _, f := range []*string{&p.Run, &p.Manifest} {
+			if *f != "" && !filepath.IsAbs(*f) {
+				*f = filepath.Join(dir, *f)
+			}
 		}
-		m, err := manifest.LoadFile(filepath.Join(filepath.Dir(run), "plugin.yml"))
+		file := p.ManifestFile()
+		if file == "" {
+			fmt.Fprintf(stderr, "note: no manifest for %s (set plugins[].manifest); its config is not checked\n", p.Name)
+			continue
+		}
+		m, err := manifest.LoadFile(file)
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist) && p.Manifest == "":
 			fmt.Fprintf(stderr, "note: no plugin.yml for %s; its config is not checked\n", p.Name)
 		case err != nil:
 			return nil, fmt.Errorf("plugin %s: %w", p.Name, err)

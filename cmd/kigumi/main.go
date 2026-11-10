@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -35,7 +34,7 @@ const (
 
 commands:
   run             start the core (-c kigumi.yml, -log-level debug)
-  validate        validate configuration
+  validate        validate configuration (-strict: every plugin checked)
   schema          print the JSON Schema of kigumi.yml, with each plugin's config
   plugins list    list plugins
   plugins health  show plugin health
@@ -166,12 +165,14 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	return code
 }
 
-// validate checks the config and, where plugin.yml files are available next
-// to managed plugin binaries, the manifests and the dependency graph. It
-// never starts a process.
+// validate checks the config and, where each plugin's manifest is available
+// (plugins[].manifest, or the plugin.yml next to a managed plugin's binary),
+// its config, the manifests and the dependency graph. With -strict a plugin
+// without one is an error. It never starts a process.
 func validate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	path := fs.String("c", defaultConfig, "config file")
+	strict := fs.Bool("strict", false, "fail when a plugin's manifest is unavailable, so nothing goes unchecked (for CI)")
 	if !parseFlags(fs, args, stderr) {
 		return 2
 	}
@@ -186,12 +187,13 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	var nodes []graph.Node
 	provides := map[string][]string{}
 	for _, ref := range cfg.Plugins {
-		if ref.Run == "" {
+		file := ref.ManifestFile()
+		if file == "" {
 			missing = append(missing, ref.Name)
 			continue
 		}
-		m, err := manifest.LoadFile(filepath.Join(filepath.Dir(ref.Run), "plugin.yml"))
-		if errors.Is(err, os.ErrNotExist) {
+		m, err := manifest.LoadFile(file)
+		if errors.Is(err, os.ErrNotExist) && ref.Manifest == "" {
 			missing = append(missing, ref.Name)
 			continue
 		}
@@ -224,6 +226,8 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch {
+	case len(missing) > 0 && *strict:
+		problems = append(problems, fmt.Sprintf("manifest unavailable for: %s (build managed plugins so plugin.yml is next to the binary; give external ones plugins[].manifest)", strings.Join(missing, ", ")))
 	case len(missing) > 0:
 		if len(problems) == 0 {
 			fmt.Fprintf(stdout, "note: graph not checked, manifest unavailable for: %s\n", strings.Join(missing, ", "))

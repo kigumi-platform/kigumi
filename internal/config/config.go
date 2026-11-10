@@ -195,6 +195,11 @@ type PluginRef struct {
 	Mount    string   `yaml:"mount"`
 	Requires []string `yaml:"requires"`
 	SharedFS bool     `yaml:"sharedFs"`
+	// Manifest is the path of a copy of the plugin's manifest, what it
+	// prints with -manifest, for kigumi validate and kigumi schema when no
+	// plugin.yml is next to a binary (external plugins). Core warns at boot
+	// when the running plugin's manifest differs from it.
+	Manifest string `yaml:"manifest"`
 	// Isolation is how other plugins' pages embed this plugin's UI
 	// extensions. "kit" (default) and "frame" run them sandboxed, able to
 	// reach only the plugin's own API: kit has the page draw them with its UI
@@ -245,6 +250,18 @@ func (v *PickerValues) UnmarshalYAML(n *yaml.Node) error {
 	return fmt.Errorf("line %d: a picker parameter must be a string or a list of strings", n.Line)
 }
 
+// ManifestFile is where kigumi validate and kigumi schema read p's manifest:
+// its manifest, else the plugin.yml next to its binary, else "".
+func (p PluginRef) ManifestFile() string {
+	switch {
+	case p.Manifest != "":
+		return p.Manifest
+	case p.Run != "":
+		return filepath.Join(filepath.Dir(p.Run), "plugin.yml")
+	}
+	return ""
+}
+
 // PluginLogLevel is the level a managed plugin logs at.
 func (c *Config) PluginLogLevel(p PluginRef) string {
 	if p.Log != nil && p.Log.Level != "" {
@@ -270,7 +287,7 @@ var (
 	authKeys   = []string{"users", "sessions"}
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
 	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "isolation", "nav", "log", "config"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
 	pluginLog  = []string{"level"}
 	pickerKeys = []string{"source", "params"}
@@ -446,6 +463,9 @@ func (c *Config) applyDefaults() {
 		p := &c.Plugins[i]
 		if p.Run != "" && !filepath.IsAbs(p.Run) {
 			p.Run = filepath.Join(c.Dir, p.Run)
+		}
+		if p.Manifest != "" && !filepath.IsAbs(p.Manifest) {
+			p.Manifest = filepath.Join(c.Dir, p.Manifest)
 		}
 		if p.Isolation == "" {
 			p.Isolation = IsolationKit

@@ -378,3 +378,37 @@ func TestServeListenErrorBeforeBoot(t *testing.T) {
 		t.Errorf("plugin was contacted %d times before the listen error", manifestHits.Load())
 	}
 }
+
+func TestValidateStrictAndManifest(t *testing.T) {
+	guest := mf("g", "provides: [auth.v1]\nauth:\n  label: Guest\n  anonymous: true\n")
+	ext := "  - name: ext\n    url: http://ext:1\n    token: t\n"
+	schema := "configSchema:\n  type: object\n  additionalProperties: false\n  properties:\n    n: {type: integer}\n"
+	for _, tt := range []struct {
+		name, cfg, args string
+		manifests       map[string]string
+		code            int
+		want            string
+	}{
+		{"unchecked is a note", "plugins:\n  - name: g\n    run: ./g/g\n" + ext, "", map[string]string{"g": guest}, 0, "note: graph not checked, manifest unavailable for: ext"},
+		{"unchecked fails strict", "plugins:\n  - name: g\n    run: ./g/g\n" + ext, "-strict", map[string]string{"g": guest}, 1, "manifest unavailable for: ext"},
+		{"external with a manifest", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: 1}\n", "-strict",
+			map[string]string{"g": guest, "ext": mf("ext", schema)}, 0, "ok"},
+		{"external config checked", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: x}\n", "-strict",
+			map[string]string{"g": guest, "ext": mf("ext", schema)}, 1, "plugin ext"},
+		{"manifest file missing", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./nope.yml\n", "",
+			map[string]string{"g": guest}, 1, "nope.yml"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeProject(t, tt.cfg, tt.manifests)
+			args := []string{"validate", "-c", path}
+			if tt.args != "" {
+				args = append(args, tt.args)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run(args, &stdout, &stderr)
+			if out := stdout.String() + stderr.String(); code != tt.code || !strings.Contains(out, tt.want) {
+				t.Errorf("exit %d, want %d; output %q, want %q", code, tt.code, out, tt.want)
+			}
+		})
+	}
+}

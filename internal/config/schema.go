@@ -36,6 +36,7 @@ func Schema() map[string]any {
 		"mount": str("Where the plugin's pages and /api<mount> are served; default the manifest's mount, else /<name>. Starts with /, not under /api, /_kigumi or /_cap"),
 		"requires": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": naming.Capability.String()},
 			"description": "Capabilities added to the manifest's requires, such as catalog.v1, so the plugin starts after their providers"},
+		"manifest": str("Path of a copy of the plugin's manifest (what it prints with -manifest), relative to this file, for kigumi validate and kigumi schema when no plugin.yml is next to a binary, as for external plugins; core warns at boot when the running plugin's differs"),
 		"sharedFs": map[string]any{"type": "boolean", "default": false,
 			"description": "External plugins only: allow a plugin whose manifest says runtime.localFs, as it shares core's filesystem"},
 		"isolation": enum("How other plugins' pages embed this plugin's UI extensions: kit and frame sandboxed, native with the user's whole session (only for plugins you trust as much as core)",
