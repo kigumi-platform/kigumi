@@ -107,14 +107,21 @@ func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 			return e.Manifest != nil && e.Manifest.Auth != nil && e.Manifest.Auth.Anonymous
 		},
 	}
+	// A request that brought credentials is never let in as a guest: if
+	// nobody accepts them, such as an expired API token, it is refused, so
+	// its client learns they are bad.
+	credentials := len(r.Header.Values("Authorization")) > 0
 	for _, eligible := range steps {
 		for _, e := range providers {
 			if !eligible(e) {
 				continue
 			}
 			id, done, err := ask(e)
-			if err != nil || done {
-				return id, err
+			if err != nil {
+				return nil, err
+			}
+			if done && !(credentials && id != nil && id.Guest) {
+				return id, nil
 			}
 		}
 	}

@@ -11,7 +11,10 @@ info:
     order: those whose declared cookies the request carries; then, if none
     answered and the request has an Authorization header, every other
     provider; then those marked anonymous. The first answer that is not
-    {"identity": null} wins. Core addresses a provider as
+    {"identity": null} wins, except that a request with an Authorization
+    header is never let in as a guest: a {"guest": true} answer to it is
+    passed over, so credentials nobody accepts (such as an expired API
+    token) get 401 rather than guest access. Core addresses a provider as
     `/_kigumi/cap/auth.v1@<plugin>/authenticate`; the provider sees the path
     below. If an asked provider answers anything other than a valid 200
     body, or does not answer within 2 s, core answers the user
