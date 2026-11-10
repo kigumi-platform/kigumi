@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: kigumi diagram-render.v1
+  title: kigumi diagram.v1
   version: 1.0.0
   description: >
     Capability provided by plugins that draw diagrams from text, such as D2
@@ -8,7 +8,7 @@ info:
     plugin draws fenced blocks in a language a provider lists). Any number
     of plugins may provide it, each for its own languages; callers list the
     providers, ask each for its languages, and address one as
-    /_kigumi/cap/diagram-render.v1@{plugin}/...; the provider receives the
+    /_kigumi/cap/diagram.v1@{plugin}/...; the provider receives the
     path without the @{plugin} suffix, as documented here. Calls are system
     calls by the calling plugin, which shows the result to its users: the
     source is that plugin's to show, and a provider needs no identity. The
@@ -16,7 +16,7 @@ info:
     callers should still show it only as an image, or as a file with a
     sandboxing Content-Security-Policy.
 paths:
-  /_kigumi/cap/diagram-render.v1/languages:
+  /_kigumi/cap/diagram.v1/languages:
     get:
       operationId: listLanguages
       summary: List the languages the provider draws
@@ -36,7 +36,7 @@ paths:
                     items: { $ref: "#/components/schemas/Language" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /_kigumi/cap/diagram-render.v1/render:
+  /_kigumi/cap/diagram.v1/render:
     post:
       operationId: render
       summary: Draw a diagram as SVG

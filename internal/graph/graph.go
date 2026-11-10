@@ -17,7 +17,7 @@ var manyProviders = map[string]bool{
 	"workflow.v1":          true,
 	"docs-source.v1":       true,
 	"picker.v1":            true,
-	"diagram-render.v1":    true,
+	"diagram.v1":           true,
 }
 
 // ManyProviders reports whether capability may have any number of providers.
