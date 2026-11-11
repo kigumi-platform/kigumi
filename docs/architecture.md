@@ -122,6 +122,7 @@ flowchart LR
 | `/_kigumi/providers/<capability>` | Listing the providers of a many-provider capability |
 | `/_kigumi/jwks` | Keys to verify the signed identity on each request |
 | `/_kigumi/permissions` | Permissions every plugin declares |
+| `/_kigumi/users/activity` | When users were last active, and when their API tokens stop unless they are active again |
 | `/_kigumi/me`, `/_kigumi/nav` | The signed-in user, sign-in options and navigation, for UIs |
 | `/_kigumi/apis` | API documents, for API docs |
 | `/_kigumi/ui/*` | The shell's stylesheet, script and icons, for every page |

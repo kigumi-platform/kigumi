@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -48,6 +49,10 @@ type Options struct {
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
 	RateLimits RateLimits
+
+	// OwnerMaxIdle is Auth's, for GET /_kigumi/users/activity: how long
+	// after their owner was last active delegated credentials stop.
+	OwnerMaxIdle time.Duration
 }
 
 type server struct {
@@ -67,6 +72,7 @@ type server struct {
 
 	pickers      map[string]config.Picker
 	pickerChecks *pickerChecks
+	ownerMaxIdle time.Duration
 }
 
 // New returns the core HTTP handler.
@@ -84,6 +90,7 @@ func New(opts Options) http.Handler {
 
 		pickers:      opts.Pickers,
 		pickerChecks: newPickerChecks(),
+		ownerMaxIdle: opts.OwnerMaxIdle,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
@@ -141,6 +148,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/jwks", handler: func(w http.ResponseWriter, r *http.Request) { s.jwksH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
+		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},

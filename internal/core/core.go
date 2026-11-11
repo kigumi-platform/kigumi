@@ -306,7 +306,7 @@ func (c *Core) boot(ctx context.Context) error {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
-		RateLimits: rateLimits(c.cfg.Server.RateLimit)}
+		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

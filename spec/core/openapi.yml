@@ -203,6 +203,47 @@ paths:
         "304":
           description: Unchanged since the ETag sent in If-None-Match.
         "401": { $ref: "#/components/responses/Error" }
+  /_kigumi/users/activity:
+    get:
+      operationId: getUserActivity
+      summary: When users were last active
+      description: >
+        For plugins (plugin token): when core last knew each named user
+        active, signed in or confirmed by their auth plugin (auth.v1 user),
+        and when their delegated credentials, such as API tokens, stop
+        unless they are active again (auth.credentials.ownerMaxIdle), so a
+        plugin can warn of it. Users core does not know are left out: their
+        delegated credentials do not work until they sign in.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: user
+          in: query
+          required: true
+          description: 1 to 200 user refs; repeat the parameter.
+          schema: { type: array, items: { type: string }, minItems: 1, maxItems: 200 }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: The users core knows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [user, lastActive]
+                      properties:
+                        user: { type: string, examples: ["user:default/alice"] }
+                        lastActive: { type: string, format: date-time }
+                        until: { type: string, format: date-time, description: Absent when ownerMaxIdle is 0. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /_kigumi/pickers:
     get:
       operationId: listNamedPickers
