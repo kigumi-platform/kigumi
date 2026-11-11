@@ -162,6 +162,23 @@ type PluginLog struct {
 type Auth struct {
 	Users    string   `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
 	Sessions Sessions `yaml:"sessions"`
+	// Credentials bound delegated credentials, such as API tokens, which
+	// act as a user who signed in earlier.
+	Credentials Credentials `yaml:"credentials"`
+}
+
+// Credentials bound delegated credentials. Durations are Go durations.
+type Credentials struct {
+	OwnerMaxIdle string `yaml:"ownerMaxIdle"` // default 720h: a credential stops working when its owner was neither seen signed in nor confirmed by their auth plugin for this long; 0 is never
+	OwnerRefresh string `yaml:"ownerRefresh"` // default 1h: ask the owner's auth plugin who they are now (auth.v1 user) when core's knowledge is older
+}
+
+// Durations are OwnerMaxIdle (0: never) and OwnerRefresh, which validate
+// has checked.
+func (c Credentials) Durations() (maxIdle, refresh time.Duration) {
+	maxIdle, _ = time.ParseDuration(c.OwnerMaxIdle)
+	refresh, _ = time.ParseDuration(c.OwnerRefresh)
+	return maxIdle, refresh
 }
 
 // Sessions bounds the sign-in sessions core keeps for auth providers with
@@ -313,8 +330,9 @@ var (
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit"}
 	rateKeys   = []string{"user", "anonymous"}
 	limitKeys  = []string{"perMinute", "burst"}
-	authKeys   = []string{"users", "sessions"}
+	authKeys   = []string{"users", "sessions", "credentials"}
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
+	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
 	permKeys   = []string{"pluginAccess", "required"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
@@ -386,6 +404,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			}
 			if ss := mapValue(au, "sessions"); ss != nil && ss.Kind == yaml.MappingNode {
 				errs = append(errs, checkKeys(ss, "auth.sessions", sessKeys)...)
+			}
+			if cr := mapValue(au, "credentials"); cr != nil && cr.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(cr, "auth.credentials", credKeys)...)
 			}
 		}
 		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
@@ -484,6 +505,9 @@ func (c *Config) applyDefaults() {
 	ss.IdleTimeout = cmp.Or(ss.IdleTimeout, "8h")
 	ss.MaxAge = cmp.Or(ss.MaxAge, "168h")
 	ss.MaxPerUser = cmp.Or(ss.MaxPerUser, 20)
+	cr := &c.Auth.Credentials
+	cr.OwnerMaxIdle = cmp.Or(cr.OwnerMaxIdle, "720h")
+	cr.OwnerRefresh = cmp.Or(cr.OwnerRefresh, "1h")
 	if c.Log.Level == "" {
 		c.Log.Level = LogInfo
 	}

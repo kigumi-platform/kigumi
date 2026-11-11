@@ -324,7 +324,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 
 // authFailed answers a failed authentication; it fails closed.
 func (s *server) authFailed(w http.ResponseWriter, err error) {
-	if writeRateLimited(w, err) {
+	if writeRateLimited(w, err) || writeCredentialError(w, err) {
 		return
 	}
 	s.log.Warn("authentication unavailable", "error", err)

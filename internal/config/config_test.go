@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -442,6 +443,36 @@ func TestAuthUsers(t *testing.T) {
 			}
 			if cfg.Auth.Users != tc.want {
 				t.Errorf("users = %q, want %q", cfg.Auth.Users, tc.want)
+			}
+		})
+	}
+}
+
+func TestAuthCredentials(t *testing.T) {
+	tests := []struct {
+		name, auth, wantErr string
+		maxIdle, refresh    time.Duration
+	}{
+		{name: "default", maxIdle: 720 * time.Hour, refresh: time.Hour},
+		{name: "set", auth: "auth:\n  credentials: {ownerMaxIdle: 168h, ownerRefresh: 10m}\n", maxIdle: 168 * time.Hour, refresh: 10 * time.Minute},
+		{name: "never", auth: "auth:\n  credentials: {ownerMaxIdle: \"0\"}\n", refresh: time.Hour},
+		{name: "short idle", auth: "auth:\n  credentials: {ownerMaxIdle: 30m}\n", wantErr: "auth.credentials.ownerMaxIdle: must be 0 (never) or a Go duration of at least 1h"},
+		{name: "short refresh", auth: "auth:\n  credentials: {ownerRefresh: 10s}\n", wantErr: "auth.credentials.ownerRefresh: must be a Go duration of at least 1m"},
+		{name: "refresh past idle", auth: "auth:\n  credentials: {ownerMaxIdle: 2h, ownerRefresh: 3h}\n", wantErr: "auth.credentials.ownerRefresh: must not be longer than ownerMaxIdle"},
+		{name: "unknown key", auth: "auth:\n  credentials: {maxIdle: 2h}\n", wantErr: "auth.credentials.maxIdle"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.auth+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if maxIdle, refresh := cfg.Auth.Credentials.Durations(); maxIdle != tc.maxIdle || refresh != tc.refresh {
+				t.Errorf("got %v %v, want %v %v", maxIdle, refresh, tc.maxIdle, tc.refresh)
 			}
 		})
 	}

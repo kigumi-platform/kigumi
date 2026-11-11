@@ -113,6 +113,61 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/cap/auth.v1/user:
+    post:
+      operationId: lookupUser
+      summary: Say who a user is now
+      x-optional: true
+      description: >
+        For providers with auth.lookup: true. A delegated credential (see
+        Identity delegated), such as an API token, acts as its owner as core
+        knows them: from their latest signed-in request, or this answer.
+        When that is older than auth.credentials.ownerRefresh, core asks the
+        provider that last signed the owner in who they are now, at most
+        once at a time per user. New groups, name and email apply at once,
+        never a new sub; {"identity": null} says the provider no longer
+        knows the user, and core refuses their delegated credentials
+        (401 unauthenticated) until they sign in again. If the provider
+        cannot answer within 2 s, core keeps what it knew, up to
+        auth.credentials.ownerMaxIdle. A provider that can say whether a
+        user still exists, such as one with a user list or an identity
+        provider it can ask, should implement it; others need not.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sub]
+              properties:
+                sub: { type: string, description: The user, a full ref., examples: ["user:default/alice"] }
+      responses:
+        "200":
+          description: >
+            The user now, or `{"identity": null}` when the provider no
+            longer knows them.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity]
+                properties:
+                  identity:
+                    oneOf:
+                      - type: "null"
+                      - $ref: "#/components/schemas/Identity"
+        "400":
+          description: A malformed request body (bad_request). Core keeps what it knew, as when the provider cannot answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The provider is not ready (not_configured). Core keeps what it knew, as when the provider cannot answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/cap/auth.v1/logout:
     post:
       operationId: logout
@@ -261,6 +316,19 @@ components:
             not permissions, govern plugin.access. Absent or empty is no
             limit. A bad entry fails the answer (503 auth_unavailable).
             Passed in the identity core signs. Ignored in core-kept sessions.
+        delegated:
+          type: boolean
+          description: >
+            true for a credential that acts as a user who signed in earlier,
+            such as an API token, rather than a sign-in now. Core then
+            ignores groups, name and email here and gives the request the
+            user as it knows them now: with auth.users catalog from the
+            catalog, otherwise from their latest signed-in request or their
+            auth provider's answer to user. It refuses the request with 401
+            reauthentication_required when it has not seen the user signed
+            in, or when neither a signed-in request nor their provider
+            confirmed them for auth.credentials.ownerMaxIdle. Ignored in
+            core-kept sessions.
         credential:
           type: string
           pattern: "^[A-Za-z0-9._:-]{1,128}$"

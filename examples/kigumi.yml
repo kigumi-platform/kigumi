@@ -28,6 +28,9 @@ auth:
     idleTimeout: 8h                     # a session not used for this long ends. Default 8h
     maxAge: 168h                        # a session ends this long after sign-in, however busy. Default 168h (7 days)
     maxPerUser: 20                      # a user's oldest sessions end beyond this many. Default 20
+  credentials:                          # delegated credentials, such as API tokens
+    ownerMaxIdle: 720h                  # stop when the owner was not seen or confirmed for this long; 0 never. Default 720h (30 days)
+    ownerRefresh: 1h                    # ask the owner's auth plugin again when core's knowledge is older. Default 1h
 
 permissions:
   pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1

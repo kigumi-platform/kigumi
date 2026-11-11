@@ -162,6 +162,10 @@ type Auth struct {
 	// signs out (auth.v1 logout), so it can end the sign-in at its identity
 	// provider too.
 	Logout bool `yaml:"logout" json:"logout,omitempty"`
+	// Lookup has the provider answer auth.v1 user: who a user it signed in
+	// is now, so delegated credentials such as API tokens follow their
+	// owner's groups and stop when the owner is gone.
+	Lookup bool `yaml:"lookup" json:"lookup,omitempty"`
 	// Login, when false, says ui.entry is no sign-in page: the provider only
 	// authenticates requests, such as with API tokens, and its pages are
 	// for signed-in users. Unset means true.

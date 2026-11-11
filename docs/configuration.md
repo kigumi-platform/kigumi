@@ -31,6 +31,9 @@ auth:
     idleTimeout: 8h
     maxAge: 168h
     maxPerUser: 20
+  credentials:                   # delegated credentials, such as API tokens
+    ownerMaxIdle: 720h
+    ownerRefresh: 1h
 
 permissions:
   pluginAccess: true             # default: on when a plugin provides permission.v1
@@ -86,6 +89,9 @@ pickers:                         # optional: named pickers pages ask for by role
 | `auth.sessions.idleTimeout` | `8h` | A session not used for this long ends. A Go duration of at least `1m`, no longer than `maxAge`. |
 | `auth.sessions.maxAge` | `168h` | A session ends this long after sign-in, however busy; sooner when the auth plugin says so (`notAfter`). |
 | `auth.sessions.maxPerUser` | `20` | A user's oldest sessions end beyond this many (1 to 1000). |
+| `auth.credentials` | | Delegated credentials: those an auth plugin marks `delegated`, such as API tokens, which act as a user who signed in earlier. Core gives such a request its owner's groups and profile as it knows them now (with `auth.users: catalog`, from the catalog; otherwise from the owner's latest signed-in request, or their auth plugin's latest answer to `auth.v1 user`), not as they were when the credential was made. |
+| `auth.credentials.ownerMaxIdle` | `720h` | A credential stops working (`401 reauthentication_required`) when its owner was neither seen signed in nor confirmed by their auth plugin for this long, so the tokens of someone who left stop without anyone revoking them. A Go duration of at least `1h`, or `0` for never. |
+| `auth.credentials.ownerRefresh` | `1h` | When what core knows of the owner is older than this and their auth plugin answers `auth.v1 user` (manifest `auth.lookup`), core asks it who they are now: new groups apply, and a user it no longer knows has their credentials refused. At least `1m`, no longer than `ownerMaxIdle`. |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
 | `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |

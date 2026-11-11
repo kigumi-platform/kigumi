@@ -70,6 +70,14 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
+        "401":
+          description: >
+            A delegated credential, such as an API token, whose owner must
+            sign in again (reauthentication_required) or is gone
+            (unauthenticated).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/nav:

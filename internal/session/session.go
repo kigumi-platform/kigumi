@@ -74,17 +74,21 @@ type Store struct {
 	byHash   map[string]*Session // by sha256 of the token, hex
 	dirty    bool                // LastSeen or a check moved since the last write
 	checking map[string]bool     // sessions a revalidation is under way for
+	users    map[string]*User    // by sub
+	looking  map[string]bool     // users a lookup is under way for
 }
 
 // file is the store on disk.
 type file struct {
 	Sessions map[string]*Session `json:"sessions"`
+	Users    map[string]*User    `json:"users,omitempty"`
 }
 
 // Open loads the store at path, creating it on first use, and drops the
 // sessions that ended while core was down.
 func Open(path string, policy Policy) (*Store, error) {
-	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}, checking: map[string]bool{}}
+	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}, checking: map[string]bool{},
+		users: map[string]*User{}, looking: map[string]bool{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -97,6 +101,9 @@ func Open(path string, policy Policy) (*Store, error) {
 		}
 		if f.Sessions != nil {
 			s.byHash = f.Sessions
+		}
+		if f.Users != nil {
+			s.users = f.Users
 		}
 	}
 	s.mu.Lock()
@@ -373,7 +380,7 @@ func (s *Store) Run(stop <-chan struct{}, logErr func(error)) {
 
 // writeLocked replaces the file with the store, readable by core alone.
 func (s *Store) writeLocked() error {
-	b, err := json.Marshal(file{Sessions: s.byHash})
+	b, err := json.Marshal(file{Sessions: s.byHash, Users: s.users})
 	if err != nil {
 		return err
 	}

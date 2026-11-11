@@ -103,6 +103,18 @@ func (c *Config) validate() Errors {
 	if n := c.Auth.Sessions.MaxPerUser; n < 1 || n > 1000 {
 		add("auth.sessions.maxPerUser", c.line("auth", 1), "must be 1 to 1000, got %d", n)
 	}
+	cr := c.Auth.Credentials
+	maxIdle, idleErr := time.ParseDuration(cr.OwnerMaxIdle)
+	if idleErr != nil || maxIdle != 0 && maxIdle < time.Hour {
+		add("auth.credentials.ownerMaxIdle", c.line("auth", 1), "must be 0 (never) or a Go duration of at least 1h, such as 720h, got %q", cr.OwnerMaxIdle)
+	}
+	refresh, err := time.ParseDuration(cr.OwnerRefresh)
+	switch {
+	case err != nil || refresh < time.Minute:
+		add("auth.credentials.ownerRefresh", c.line("auth", 1), "must be a Go duration of at least 1m, such as 1h, got %q", cr.OwnerRefresh)
+	case idleErr == nil && maxIdle != 0 && refresh > maxIdle:
+		add("auth.credentials.ownerRefresh", c.line("auth", 1), "must not be longer than ownerMaxIdle")
+	}
 	if len(c.Plugins) == 0 {
 		add("plugins", 1, "at least one plugin is required")
 	}

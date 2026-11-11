@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/textproto"
 	"regexp"
@@ -22,6 +23,7 @@ const (
 	authCapability = "auth.v1"
 	authPath       = "/_kigumi/cap/auth.v1/authenticate"
 	sessionPath    = "/_kigumi/cap/auth.v1/session"
+	userPath       = "/_kigumi/cap/auth.v1/user"
 	authTimeout    = 2 * time.Second
 )
 
@@ -67,7 +69,15 @@ type PluginAuth struct {
 	// auth.sessions: core. A request with a session in force is that
 	// session's user, whoever else it carries, and no provider is asked.
 	Sessions *session.Store
-	timeout  time.Duration // zero means authTimeout
+	// OwnerMaxIdle and OwnerRefresh bound delegated credentials (see
+	// config.Credentials); they need Sessions, where core keeps what it
+	// knows of each user. A zero OwnerMaxIdle is never.
+	OwnerMaxIdle time.Duration
+	OwnerRefresh time.Duration
+	// Log is where lookups that fail are noted; nil is slog.Default.
+	Log     *slog.Logger
+	timeout time.Duration    // zero means authTimeout
+	now     func() time.Time // nil means time.Now
 }
 
 func (a PluginAuth) timeoutOrDefault() time.Duration {
@@ -77,8 +87,25 @@ func (a PluginAuth) timeoutOrDefault() time.Duration {
 	return authTimeout
 }
 
-// Authenticate implements Authenticator.
+// Authenticate implements Authenticator. A user's signed-in request is
+// noted as what core knows of them; a delegated credential gets its owner
+// as core knows them now (see owner).
 func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
+	id, err := a.find(r)
+	if err != nil || id == nil || id.Guest || a.Sessions == nil {
+		return id, err
+	}
+	if id.Delegated {
+		return a.owner(r, id)
+	}
+	if err := a.Sessions.SeenUser(id.IdP, session.Identity{Subject: id.Subject, Groups: id.Groups, Name: id.Name, Email: id.Email}, a.clock()); err != nil {
+		a.log().Warn("cannot save what core knows of a user", "user", id.Subject, "error", err)
+	}
+	return id, nil
+}
+
+// find is the caller as the providers say.
+func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 	if id, ok, err := a.fromSession(r); ok {
 		return id, err
 	}
@@ -182,6 +209,7 @@ type providerIdentity struct {
 	Name        string   `json:"name"`
 	Email       string   `json:"email"`
 	Credential  string   `json:"credential"`
+	Delegated   bool     `json:"delegated"`
 	Scopes      []string `json:"scopes"`
 	Permissions []string `json:"permissions"`
 }
@@ -251,7 +279,7 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 		}
 	}
 	if id != nil {
-		id.Scopes, id.Permissions = pid.Scopes, pid.Permissions
+		id.Scopes, id.Permissions, id.Delegated = pid.Scopes, pid.Permissions, pid.Delegated
 		if credentialRE.MatchString(pid.Credential) {
 			id.Credential = pid.Credential
 		}

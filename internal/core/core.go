@@ -300,7 +300,8 @@ func (c *Core) boot(ctx context.Context) error {
 	if err := c.openSessions(); err != nil {
 		return err
 	}
-	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions}
+	maxIdle, refresh := c.cfg.Auth.Credentials.Durations()
+	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, Log: c.logger}
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}

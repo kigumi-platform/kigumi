@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -315,5 +316,48 @@ func TestStoreListAndDelete(t *testing.T) {
 	}
 	if l := s.List("user:default/bob"); len(l) != 1 {
 		t.Errorf("bob's ended too: %+v", l)
+	}
+}
+
+func TestUsers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	s := open(t, path)
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	alice := Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev"}}
+	if err := s.SeenUser("basic", alice, t0); err != nil {
+		t.Fatal(err)
+	}
+	// The same identity moves Seen on at most every touchEvery, written
+	// with the next flush.
+	s.SeenUser("basic", alice, t0.Add(30*time.Second))
+	if u, _ := s.User(alice.Subject); !u.Seen.Equal(t0) {
+		t.Errorf("seen %v, want %v", u.Seen, t0)
+	}
+	s.SeenUser("basic", alice, t0.Add(2*time.Minute))
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if u, ok := open(t, path).User(alice.Subject); !ok || !u.Seen.Equal(t0.Add(2*time.Minute)) || u.Provider != "basic" {
+		t.Errorf("reopened %+v %v", u, ok)
+	}
+	// A change of groups is written at once.
+	ops := alice
+	ops.Groups = []string{"group:default/ops"}
+	s.SeenUser("basic", ops, t0.Add(3*time.Minute))
+	if u, _ := open(t, path).User(alice.Subject); !slices.Equal(u.Identity.Groups, ops.Groups) {
+		t.Errorf("reopened %+v", u)
+	}
+	if !s.StartUserLookup(alice.Subject) || s.StartUserLookup(alice.Subject) {
+		t.Error("a second lookup started while one is under way")
+	}
+	s.EndUserLookup(alice.Subject)
+	if !s.StartUserLookup(alice.Subject) {
+		t.Error("no lookup after the last ended")
+	}
+	if err := s.ForgetUser(alice.Subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := open(t, path).User(alice.Subject); ok {
+		t.Error("forgotten user still known")
 	}
 }

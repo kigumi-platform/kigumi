@@ -45,6 +45,10 @@ type Identity struct {
 	// used, such as an API token's id, so core can rate-limit it on its
 	// own. Core only; never signed.
 	Credential string `json:"-"`
+	// Delegated is true for a credential that acts as a user who signed in
+	// earlier, such as an API token, rather than a sign-in now. Core gives
+	// it the user's groups and profile as it knows them now.
+	Delegated bool `json:"-"`
 }
 
 // Guest returns the canonical guest identity, which core signs when an auth

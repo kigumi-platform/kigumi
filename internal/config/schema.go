@@ -108,6 +108,10 @@ func Schema() map[string]any {
 					"maxAge":      duration("A session ends this long after sign-in", "168h"),
 					"maxPerUser":  map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 20, "description": "A user's oldest sessions end beyond this many"},
 				}),
+				"credentials": object("Delegated credentials, such as API tokens, which act as a user who signed in earlier", map[string]any{
+					"ownerMaxIdle": duration("A credential stops working when its owner was neither seen signed in nor confirmed by their auth plugin for this long; 0 is never", "720h"),
+					"ownerRefresh": duration("Ask the owner's auth plugin who they are now when core's knowledge is older; no longer than ownerMaxIdle", "1h"),
+				}),
 			}),
 			"permissions": object("Authorization settings", map[string]any{
 				"pluginAccess": map[string]any{"type": "boolean", "description": "Check plugin.access with the permission.v1 provider before each plugin and when building the nav; default on when a plugin provides permission.v1"},

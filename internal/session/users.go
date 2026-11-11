@@ -1,0 +1,84 @@
+package session
+
+import (
+	"slices"
+	"time"
+)
+
+// User is what core last knew of a signed-in user: who they were at their
+// latest signed-in request, or when their provider last confirmed them. A
+// delegated credential, such as an API token, acts as its owner as known
+// here, so it follows the owner's groups as they change and stops when the
+// owner goes quiet.
+type User struct {
+	Provider string    `json:"provider"` // the auth provider that last signed them in
+	Identity Identity  `json:"identity"`
+	Seen     time.Time `json:"seen"` // their latest signed-in request, or the provider's latest confirmation
+}
+
+// SeenUser notes that a user made a signed-in request through provider as
+// id at now, or that provider confirmed them. A change of identity or
+// provider is written at once; otherwise Seen moves at most every
+// touchEvery, written with the next flush.
+func (s *Store) SeenUser(provider string, id Identity, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id.Subject]
+	if ok && u.Provider == provider && sameIdentity(u.Identity, id) {
+		if now.Sub(u.Seen) >= touchEvery {
+			u.Seen = now
+			s.dirty = true
+		}
+		return nil
+	}
+	s.users[id.Subject] = &User{Provider: provider, Identity: id, Seen: now}
+	s.dirty = true // a failed write is retried at the next flush
+	return s.writeLocked()
+}
+
+// User answers what core knows of sub.
+func (s *Store) User(sub string) (User, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[sub]
+	if !ok {
+		return User{}, false
+	}
+	return *u, true
+}
+
+// ForgetUser drops what core knows of sub, as when their provider says they
+// are gone.
+func (s *Store) ForgetUser(sub string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[sub]; !ok {
+		return nil
+	}
+	delete(s.users, sub)
+	return s.writeLocked()
+}
+
+// StartUserLookup reports whether the caller should ask sub's provider who
+// they are now: false while another lookup for sub is under way. A true
+// answer must be followed by EndUserLookup.
+func (s *Store) StartUserLookup(sub string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.looking[sub] {
+		return false
+	}
+	s.looking[sub] = true
+	return true
+}
+
+// EndUserLookup ends a lookup StartUserLookup began.
+func (s *Store) EndUserLookup(sub string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.looking, sub)
+}
+
+func sameIdentity(a, b Identity) bool {
+	return a.Subject == b.Subject && a.Name == b.Name && a.Email == b.Email && slices.Equal(a.Groups, b.Groups)
+}

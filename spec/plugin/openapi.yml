@@ -200,6 +200,12 @@ components:
                 With sessions core: core tells the plugin when a user signs
                 out (auth.v1 logout), so it can end the sign-in at its
                 identity provider too, and may send the browser there.
+            lookup:
+              type: boolean
+              description: >
+                The plugin answers auth.v1 user: who a user it signed in is
+                now, so delegated credentials, such as API tokens, follow
+                their owner's groups and stop when the owner is gone.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.
