@@ -14,6 +14,9 @@ type User struct {
 	Provider string    `json:"provider"` // the auth provider that last signed them in
 	Identity Identity  `json:"identity"`
 	Seen     time.Time `json:"seen"` // their latest signed-in request, or the provider's latest confirmation
+	// Checked is when core last asked the provider who they are, whatever
+	// the answer, so a provider that cannot say is not asked again at once.
+	Checked time.Time `json:"checked,omitzero"`
 }
 
 // SeenUser notes that a user made a signed-in request through provider as
@@ -34,6 +37,17 @@ func (s *Store) SeenUser(provider string, id Identity, now time.Time) error {
 	s.users[id.Subject] = &User{Provider: provider, Identity: id, Seen: now}
 	s.dirty = true // a failed write is retried at the next flush
 	return s.writeLocked()
+}
+
+// CheckedUser notes that core asked sub's provider who they are at now,
+// written with the next flush.
+func (s *Store) CheckedUser(sub string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.users[sub]; ok {
+		u.Checked = now
+		s.dirty = true
+	}
 }
 
 // User answers what core knows of sub.

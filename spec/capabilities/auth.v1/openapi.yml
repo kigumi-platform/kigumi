@@ -124,12 +124,15 @@ paths:
         knows them: from their latest signed-in request, or this answer.
         When that is older than auth.credentials.ownerRefresh, core asks the
         provider that last signed the owner in who they are now, at most
-        once at a time per user. New groups, name and email apply at once,
-        never a new sub; {"identity": null} says the provider no longer
-        knows the user, and core refuses their delegated credentials
-        (401 unauthenticated) until they sign in again. If the provider
-        cannot answer within 2 s, core keeps what it knew, up to
-        auth.credentials.ownerMaxIdle. A provider that can say whether a
+        once at a time per user and, whatever the answer, at most once per
+        ownerRefresh. New groups, name and email apply at once, never a new
+        sub; {"identity": null} says the provider no longer knows the user,
+        and core refuses their delegated credentials (401
+        reauthentication_required) until they sign in again;
+        {"unknown": true} says it cannot tell for this user (such as an
+        OpenID Connect provider holding no refresh token for them), and
+        core keeps what it knew, up to auth.credentials.ownerMaxIdle, as
+        when the provider does not answer within 2 s. A provider that can say whether a
         user still exists, such as one with a user list or an identity
         provider it can ask, should implement it; others need not.
       security:
@@ -146,18 +149,23 @@ paths:
       responses:
         "200":
           description: >
-            The user now, or `{"identity": null}` when the provider no
-            longer knows them.
+            The user now, `{"identity": null}` when the provider no longer
+            knows them, or `{"unknown": true}` when it cannot tell.
           content:
             application/json:
               schema:
-                type: object
-                required: [identity]
-                properties:
-                  identity:
-                    oneOf:
-                      - type: "null"
-                      - $ref: "#/components/schemas/Identity"
+                oneOf:
+                  - type: object
+                    required: [identity]
+                    properties:
+                      identity:
+                        oneOf:
+                          - type: "null"
+                          - $ref: "#/components/schemas/Identity"
+                  - type: object
+                    required: [unknown]
+                    properties:
+                      unknown: { const: true }
         "400":
           description: A malformed request body (bad_request). Core keeps what it knew, as when the provider cannot answer.
           content:

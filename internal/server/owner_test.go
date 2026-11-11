@@ -136,7 +136,7 @@ func TestDelegatedCredentialOwner(t *testing.T) {
 		browser(t, g)
 		age(t, g, 2*time.Hour)
 		g.user = `{"identity":null}`
-		if _, _, err := token(g); code(err) != "unauthenticated" {
+		if _, _, err := token(g); code(err) != "reauthentication_required" {
 			t.Fatalf("err %v", err)
 		}
 		if _, ok := g.store.User("user:default/alice"); ok {
@@ -154,14 +154,39 @@ func TestDelegatedCredentialOwner(t *testing.T) {
 		if groups, _, err := token(g); err != nil || !slices.Equal(groups, []string{"group:default/dev"}) {
 			t.Fatalf("%v %v", groups, err)
 		}
+		if g.calls != 1 {
+			t.Fatalf("%d lookups", g.calls)
+		}
+		token(g)
+		if g.calls != 1 {
+			t.Errorf("a failed lookup was retried within ownerRefresh: %d lookups", g.calls)
+		}
 		g.user = `{"identity":{"sub":"bob"}}`
-		if groups, _, err := token(g); err != nil || !slices.Equal(groups, []string{"group:default/dev"}) {
-			t.Fatalf("answer for another user taken: %v %v", groups, err)
+		age(t, g, 2*time.Hour)
+		if groups, _, err := token(g); err != nil || !slices.Equal(groups, []string{"group:default/dev"}) || g.calls != 2 {
+			t.Fatalf("answer for another user taken: %v %v, %d lookups", groups, err, g.calls)
 		}
 		g.user = ""
 		age(t, g, 31*24*time.Hour)
 		if _, _, err := token(g); code(err) != "reauthentication_required" {
 			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("lookup cannot say: what core knows, until ownerMaxIdle", func(t *testing.T) {
+		g := setup(t, true)
+		browser(t, g)
+		g.user = `{"unknown":true}`
+		age(t, g, 2*time.Hour)
+		if groups, _, err := token(g); err != nil || !slices.Equal(groups, []string{"group:default/dev"}) || g.calls != 1 {
+			t.Fatalf("%v %v, %d lookups", groups, err, g.calls)
+		}
+		token(g)
+		if g.calls != 1 {
+			t.Errorf("asked again within ownerRefresh: %d lookups", g.calls)
+		}
+		age(t, g, 30*24*time.Hour)
+		if _, _, err := token(g); code(err) != "reauthentication_required" || g.calls != 2 {
+			t.Fatalf("err %v, %d lookups", err, g.calls)
 		}
 	})
 	t.Run("401 at the edge", func(t *testing.T) {

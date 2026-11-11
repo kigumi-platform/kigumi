@@ -73,8 +73,7 @@ paths:
         "401":
           description: >
             A delegated credential, such as an API token, whose owner must
-            sign in again (reauthentication_required) or is gone
-            (unauthenticated).
+            sign in again (reauthentication_required).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

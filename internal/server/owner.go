@@ -61,22 +61,25 @@ func (a PluginAuth) owner(r *http.Request, id *identity.Identity) (*identity.Ide
 		return nil, &credentialError{"reauthentication_required", "this credential's owner must sign in again before it works"}
 	}
 	now := a.clock()
-	if now.Sub(u.Seen) >= a.OwnerRefresh {
+	if now.Sub(latest(u.Seen, u.Checked)) >= a.OwnerRefresh {
 		if e, ok := a.lookupProvider(u.Provider); ok && a.Sessions.StartUserLookup(id.Subject) {
-			who, answered, err := a.lookup(r.Context(), e, id.Subject)
+			who, answer, err := a.lookup(r.Context(), e, id.Subject)
 			a.Sessions.EndUserLookup(id.Subject)
-			switch {
-			case answered && who == nil:
+			a.Sessions.CheckedUser(id.Subject, now)
+			switch answer {
+			case lookupGone:
 				if err := a.Sessions.ForgetUser(id.Subject); err != nil {
 					a.log().Warn("cannot save what core knows of a user", "user", id.Subject, "error", err)
 				}
-				a.log().Info("credential refused: its owner is gone", "user", id.Subject, "provider", u.Provider)
-				return nil, &credentialError{"unauthenticated", "this credential's owner is no longer a user here"}
-			case answered:
+				a.log().Info("credential refused: its owner's auth plugin no longer knows them", "user", id.Subject, "provider", u.Provider)
+				return nil, &credentialError{"reauthentication_required", "this credential's owner must sign in again: their sign-in provider no longer knows them"}
+			case lookupFound:
 				if err := a.Sessions.SeenUser(u.Provider, *who, now); err != nil {
 					a.log().Warn("cannot save what core knows of a user", "user", id.Subject, "error", err)
 				}
 				u = session.User{Provider: u.Provider, Identity: *who, Seen: now}
+			case lookupUnknown:
+				a.log().Debug("a credential's owner's auth plugin cannot say who they are now", "user", id.Subject, "provider", u.Provider)
 			default:
 				a.log().Warn("cannot ask who a credential's owner is now; using what core knows", "user", id.Subject, "provider", u.Provider, "error", err)
 			}
@@ -106,33 +109,53 @@ func (a PluginAuth) lookupProvider(name string) (*registry.Entry, bool) {
 	return nil, false
 }
 
-// lookup asks provider e who sub is now. answered is false when e could not
-// say (err tells why); who is nil when e no longer knows sub. The provider
-// may change groups and profile, never the user.
-func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string) (who *session.Identity, answered bool, err error) {
+// lookupAnswer is what a provider said of a user.
+type lookupAnswer int
+
+const (
+	lookupFailed  lookupAnswer = iota // no usable answer
+	lookupFound                       // who they are now
+	lookupGone                        // it no longer knows them
+	lookupUnknown                     // it cannot say, such as for want of a refresh token
+)
+
+// lookup asks provider e who sub is now; who is set when it found them,
+// err when it failed. The provider may change groups and profile, never
+// the user.
+func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string) (who *session.Identity, answer lookupAnswer, err error) {
 	ctx, cancel := context.WithTimeout(parent, a.timeoutOrDefault())
 	defer cancel()
 	var raw map[string]json.RawMessage
 	if err := e.Client.PostJSON(ctx, userPath, map[string]string{"sub": sub}, &raw); err != nil {
-		return nil, false, err
+		return nil, lookupFailed, err
+	}
+	if string(raw["unknown"]) == "true" {
+		return nil, lookupUnknown, nil
 	}
 	rawID, ok := raw["identity"]
 	if !ok {
-		return nil, false, errors.New("answered no identity key")
+		return nil, lookupFailed, errors.New("answered no identity key")
 	}
 	if string(rawID) == "null" {
-		return nil, true, nil
+		return nil, lookupGone, nil
 	}
 	var pid providerIdentity
 	if err := json.Unmarshal(rawID, &pid); err != nil {
-		return nil, false, err
+		return nil, lookupFailed, err
 	}
 	id, err := sessionIdentity(pid)
 	if err == nil && id.Subject != sub {
 		err = fmt.Errorf("answered for %s", id.Subject)
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, lookupFailed, err
 	}
-	return &id, true, nil
+	return &id, lookupFound, nil
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
