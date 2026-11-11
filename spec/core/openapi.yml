@@ -601,6 +601,7 @@ components:
                   type: array
                   items: { type: string, examples: [group:default/dev] }
                 guest: { type: boolean }
+                readOnly: { type: boolean, description: "The caller may only read (GET and HEAD), as with a read-only API token; absent otherwise." }
         logins:
           type: array
           items:

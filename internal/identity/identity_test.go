@@ -273,13 +273,17 @@ func TestProfileClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Name != "Alice A" || out.Email != "alice@example.com" {
+	if out.Name != "Alice A" || out.Email != "alice@example.com" || out.ReadOnly {
 		t.Fatalf("got %+v", out)
 	}
 	tok, _ = s.Sign(Identity{Subject: "user:default/bob"}, "grafana", t0)
 	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[1])
 	if strings.Contains(string(payload), `"name"`) || strings.Contains(string(payload), `"email"`) {
 		t.Errorf("empty profile claims present: %s", payload)
+	}
+	tok, _ = s.Sign(Identity{Subject: "user:default/bob", ReadOnly: true}, "grafana", t0)
+	if out, err := s.Verify(tok, t0); err != nil || !out.ReadOnly {
+		t.Errorf("read-only: %+v %v", out, err)
 	}
 }
 

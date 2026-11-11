@@ -28,6 +28,13 @@ const (
 // fail closed.
 var ErrAuthUnavailable = errors.New("authentication unavailable")
 
+// ErrReadOnly is a request that would change something, made with a
+// credential that may only read.
+var ErrReadOnly = errors.New("read-only credential")
+
+// readMethod reports whether a read-only caller may use method.
+func readMethod(method string) bool { return method == http.MethodGet || method == http.MethodHead }
+
 // Authenticator identifies the caller of a proxied request. A nil identity
 // with a nil error means nobody is logged in. The identity's IdP names the
 // auth provider that recognised the caller, when there is one.
@@ -72,8 +79,17 @@ func (a PluginAuth) timeoutOrDefault() time.Duration {
 	return authTimeout
 }
 
-// Authenticate implements Authenticator.
+// Authenticate implements Authenticator. A read-only caller is refused
+// (ErrReadOnly) anything but GET and HEAD.
 func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
+	id, err := a.authenticate(r)
+	if err == nil && id != nil && id.ReadOnly && !readMethod(r.Method) {
+		return nil, ErrReadOnly
+	}
+	return id, err
+}
+
+func (a PluginAuth) authenticate(r *http.Request) (*identity.Identity, error) {
 	if id, ok, err := a.fromSession(r); ok {
 		return id, err
 	}
@@ -172,10 +188,11 @@ func requestClient(r *http.Request) map[string]string {
 // providerIdentity is what core takes from a provider's identity; anything
 // else it sends (guest, idp) is ignored.
 type providerIdentity struct {
-	Subject string   `json:"sub"`
-	Groups  []string `json:"groups"`
-	Name    string   `json:"name"`
-	Email   string   `json:"email"`
+	Subject  string   `json:"sub"`
+	Groups   []string `json:"groups"`
+	Name     string   `json:"name"`
+	Email    string   `json:"email"`
+	ReadOnly bool     `json:"readOnly"`
 }
 
 // ask calls e's authenticate endpoint with e's own cookies and the request's
@@ -237,6 +254,9 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 		return fail("%v", err)
 	}
 	id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
+	if id != nil {
+		id.ReadOnly = pid.ReadOnly
+	}
 	return id, true, err
 }
 

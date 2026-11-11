@@ -34,6 +34,9 @@ type Identity struct {
 	// IdP is the auth.v1 provider (plugin name) that authenticated the
 	// request; set by core only.
 	IdP string `json:"idp,omitempty"`
+	// ReadOnly limits the caller to reading (GET and HEAD), as for a
+	// read-only API token; set by core from the auth provider's answer.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // Guest returns the canonical guest identity, which core signs when an auth
@@ -43,11 +46,12 @@ func Guest() Identity {
 }
 
 type claims struct {
-	Groups []string `json:"groups,omitempty"`
-	Guest  bool     `json:"guest,omitempty"`
-	Name   string   `json:"name,omitempty"`
-	Email  string   `json:"email,omitempty"`
-	IdP    string   `json:"idp,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+	Guest    bool     `json:"guest,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Email    string   `json:"email,omitempty"`
+	IdP      string   `json:"idp,omitempty"`
+	ReadOnly bool     `json:"readOnly,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -80,11 +84,12 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 		return "", errors.New("sign identity: empty subject")
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		Groups: id.Groups,
-		Guest:  id.Guest,
-		Name:   id.Name,
-		Email:  id.Email,
-		IdP:    id.IdP,
+		Groups:   id.Groups,
+		Guest:    id.Guest,
+		Name:     id.Name,
+		Email:    id.Email,
+		IdP:      id.IdP,
+		ReadOnly: id.ReadOnly,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   id.Subject,
@@ -131,7 +136,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP}, nil
+	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, ReadOnly: c.ReadOnly}, nil
 }
 
 // JWKSHandler serves the public key as a JWK Set.

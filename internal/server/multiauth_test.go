@@ -268,6 +268,31 @@ func TestAuthRoutingServer(t *testing.T) {
 			t.Errorf("forwarded %+v", id)
 		}
 	})
+	t.Run("read-only identity may only read", func(t *testing.T) {
+		env := multiSetup(t, false, authProv{name: "tok", auth: &manifest.Auth{Label: "T"}, answer: `{"identity":{"sub":"alice","readOnly":true}}`})
+		bearer := map[string]string{"Authorization": "Bearer t"}
+		for _, m := range []string{"GET", "HEAD"} {
+			rec := do(env.handler(), m, "/api/app/x", bearer)
+			if rec.Code != 200 {
+				t.Fatalf("%s: %d %s", m, rec.Code, rec.Body)
+			}
+		}
+		id := forwardedIdentity(t, env.signer, decodeEcho(t, do(env.handler(), "GET", "/app/x", bearer)).Headers)
+		if id == nil || !id.ReadOnly || id.Subject != "user:default/alice" {
+			t.Errorf("forwarded %+v", id)
+		}
+		if rec := do(env.handler(), "GET", "/_kigumi/me", bearer); !strings.Contains(rec.Body.String(), `"readOnly":true`) {
+			t.Errorf("me: %s", rec.Body)
+		}
+		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+			for _, target := range []string{"/api/app/x", "/app/x"} {
+				rec := do(env.handler(), m, target, bearer)
+				if rec.Code != 403 || errCode(t, rec) != "read_only" {
+					t.Errorf("%s %s: %d %s", m, target, rec.Code, rec.Body)
+				}
+			}
+		}
+	})
 	t.Run("provider only sees its own cookies", func(t *testing.T) {
 		env := multiSetup(t, false,
 			authProv{name: "pa", auth: &manifest.Auth{Label: "A", Cookies: []string{"sa"}}, answer: nullID},

@@ -235,3 +235,10 @@ components:
         groups: { type: array, items: { type: string } }
         name: { type: string }
         email: { type: string }
+        readOnly:
+          type: boolean
+          description: >
+            true limits the request to reading, as for a read-only API
+            token: core answers anything but GET and HEAD with 403 read_only
+            and passes readOnly in the identity it signs. Ignored in
+            core-kept sessions.
