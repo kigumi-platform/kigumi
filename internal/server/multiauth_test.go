@@ -268,8 +268,8 @@ func TestAuthRoutingServer(t *testing.T) {
 			t.Errorf("forwarded %+v", id)
 		}
 	})
-	t.Run("read-only identity may only read", func(t *testing.T) {
-		env := multiSetup(t, false, authProv{name: "tok", auth: &manifest.Auth{Label: "T"}, answer: `{"identity":{"sub":"alice","readOnly":true}}`})
+	t.Run("scoped identity", func(t *testing.T) {
+		env := multiSetup(t, false, authProv{name: "tok", auth: &manifest.Auth{Label: "T"}, answer: `{"identity":{"sub":"alice","scopes":["app:read"],"permissions":["catalog.entity.read"]}}`})
 		bearer := map[string]string{"Authorization": "Bearer t"}
 		for _, m := range []string{"GET", "HEAD"} {
 			rec := do(env.handler(), m, "/api/app/x", bearer)
@@ -278,18 +278,55 @@ func TestAuthRoutingServer(t *testing.T) {
 			}
 		}
 		id := forwardedIdentity(t, env.signer, decodeEcho(t, do(env.handler(), "GET", "/app/x", bearer)).Headers)
-		if id == nil || !id.ReadOnly || id.Subject != "user:default/alice" {
+		if id == nil || id.Subject != "user:default/alice" || !slices.Equal(id.Scopes, []string{"app:read"}) || !slices.Equal(id.Permissions, []string{"catalog.entity.read"}) {
 			t.Errorf("forwarded %+v", id)
 		}
-		if rec := do(env.handler(), "GET", "/_kigumi/me", bearer); !strings.Contains(rec.Body.String(), `"readOnly":true`) {
-			t.Errorf("me: %s", rec.Body)
+		if rec := do(env.handler(), "GET", "/_kigumi/me", bearer); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scopes":["app:read"]`) || !strings.Contains(rec.Body.String(), `"permissions":["catalog.entity.read"]`) {
+			t.Errorf("me: %d %s", rec.Code, rec.Body)
 		}
 		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 			for _, target := range []string{"/api/app/x", "/app/x"} {
 				rec := do(env.handler(), m, target, bearer)
-				if rec.Code != 403 || errCode(t, rec) != "read_only" {
+				if rec.Code != 403 || errCode(t, rec) != "insufficient_scope" || !strings.Contains(rec.Body.String(), "app:write") {
 					t.Errorf("%s %s: %d %s", m, target, rec.Code, rec.Body)
 				}
+			}
+		}
+	})
+	t.Run("scopes", func(t *testing.T) {
+		for _, tc := range []struct {
+			scopes string
+			method string
+			want   int
+		}{
+			{`["app:write"]`, "POST", 200},
+			{`["app:write"]`, "GET", 200},
+			{`["*:read"]`, "GET", 200},
+			{`["*:read"]`, "POST", 403},
+			{`["*:write"]`, "DELETE", 200},
+			{`["other:write"]`, "GET", 403},
+			{`["other:write","app:read"]`, "GET", 200},
+		} {
+			env := multiSetup(t, false, authProv{name: "tok", auth: &manifest.Auth{Label: "T"}, answer: `{"identity":{"sub":"alice","scopes":` + tc.scopes + `}}`})
+			if rec := do(env.handler(), tc.method, "/api/app/x", map[string]string{"Authorization": "Bearer t"}); rec.Code != tc.want {
+				t.Errorf("%s %s: %d %s", tc.scopes, tc.method, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("bad scopes fail the answer", func(t *testing.T) {
+		many := `"` + strings.Repeat(`app:read","`, maxScopes) + `app:read"`
+		for _, bad := range []string{
+			`"scopes":["app"]`,
+			`"scopes":["App:read"]`,
+			`"scopes":["app:admin"]`,
+			`"scopes":["app:read",""]`,
+			`"scopes":[` + many + `]`,
+			`"permissions":["not a permission"]`,
+			`"permissions":[` + strings.ReplaceAll(many, "app:read", "a.b") + `]`,
+		} {
+			env := multiSetup(t, false, authProv{name: "tok", auth: &manifest.Auth{Label: "T"}, answer: `{"identity":{"sub":"alice",` + bad + `}}`})
+			if rec := do(env.handler(), "GET", "/api/app/x", map[string]string{"Authorization": "Bearer t"}); rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
+				t.Errorf("%s: %d %s", bad, rec.Code, rec.Body)
 			}
 		}
 	})

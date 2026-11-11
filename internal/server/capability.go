@@ -126,6 +126,10 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*label = spec.target.Name
+	if capability == permissionCapability && outPath == permissionPath && spec.id != nil && len(spec.id.Permissions) > 0 {
+		s.forwardAuthorize(sw, r, spec)
+		return
+	}
 	s.forward(sw, r, spec)
 }
 
@@ -172,6 +176,9 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	}
 	p := s.providerFor(sw, capability, at)
 	if p == nil {
+		return
+	}
+	if id != nil && !inScope(sw, r, id, p.Name) {
 		return
 	}
 	if many && s.perms != nil && !s.pluginAllowed(sw, r, id, p) {

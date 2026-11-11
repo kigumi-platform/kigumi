@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -560,4 +561,115 @@ func TestMeMenu(t *testing.T) {
 			t.Errorf("menu = %s", got)
 		}
 	})
+}
+
+func TestCredentialPermissions(t *testing.T) {
+	scoped := identity.Identity{Subject: "user:default/alice", Permissions: []string{"app.read"}}
+	t.Run("core checks", func(t *testing.T) {
+		e := permSetup(t, &fakePerm{}, false, nil)
+		for name, want := range map[string]bool{"app.read": true, "app.write": false} {
+			got, err := e.pc.Granted(t.Context(), scoped, name)
+			if err != nil || got != want {
+				t.Errorf("%s: %v %v, want %v", name, got, err, want)
+			}
+		}
+		if n := e.fake.calls.Load(); n != 1 {
+			t.Errorf("calls = %d, want 1: a check the permissions deny is not asked", n)
+		}
+		if got, err := e.pc.Granted(t.Context(), identity.Identity{Subject: "user:default/alice"}, "app.write"); err != nil || !got {
+			t.Errorf("unscoped: %v %v", got, err)
+		}
+		if got, err := e.pc.Allowed(t.Context(), scoped, []string{"app"}); err != nil || !got["app"] {
+			t.Errorf("plugin.access: %v %v", got, err)
+		}
+	})
+	authorize := func(t *testing.T, e *permEnv, id identity.Identity) *httptest.ResponseRecorder {
+		t.Helper()
+		tok, err := e.signer.Sign(id, "app", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hdr := bearer("app")
+		hdr["X-Kigumi-Identity"] = tok
+		body := `{"checks":[{"permission":"app.read"},{"permission":"app.write"},{"permission":"app.write","resource":{"type":"x","ref":"1"}}]}`
+		r := httptest.NewRequest("POST", "/_kigumi/cap/permission.v1/authorize", strings.NewReader(body))
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		return rec
+	}
+	results := func(t *testing.T, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		var out struct {
+			Results []struct {
+				Allow  bool   `json:"allow"`
+				Reason string `json:"reason"`
+			} `json:"results"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		var s []string
+		for _, r := range out.Results {
+			s = append(s, fmt.Sprintf("%v/%s", r.Allow, r.Reason))
+		}
+		return strings.Join(s, " ")
+	}
+	setup := func(t *testing.T, f *fakePerm) *permEnv {
+		t.Helper()
+		e := permSetup(t, f, false, nil)
+		app, _ := e.reg.Get("app")
+		app.Requires = []string{"permission.v1"}
+		return e
+	}
+	t.Run("plugin checks are narrowed", func(t *testing.T) {
+		e := setup(t, &fakePerm{})
+		if got, want := results(t, authorize(t, e, scoped)), "true/test false/credential-permissions false/credential-permissions"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+		e.fake.mu.Lock()
+		if !slices.Equal(e.fake.last.perms, []string{"app.read", "app.write", "app.write"}) {
+			t.Errorf("provider saw %v", e.fake.last.perms)
+		}
+		e.fake.mu.Unlock()
+		if got, want := results(t, authorize(t, e, identity.Identity{Subject: "user:default/alice"})), "true/test true/test true/test"; got != want {
+			t.Errorf("unscoped got %s, want %s", got, want)
+		}
+	})
+	t.Run("an answer core cannot narrow fails closed", func(t *testing.T) {
+		for _, f := range []*fakePerm{{short: true}, {raw: `{"results":"yes"}`}, {raw: `{"results":[null,{},{}]}`}, {raw: `not json`}} {
+			rec := authorize(t, setup(t, f), scoped)
+			if rec.Code != 502 || errCode(t, rec) != "provider_unreachable" {
+				t.Errorf("%+v: %d %s", f, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("provider errors pass through", func(t *testing.T) {
+		rec := authorize(t, setup(t, &fakePerm{status: 400}), scoped)
+		if rec.Code != 400 {
+			t.Errorf("%d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestScopeAllows(t *testing.T) {
+	for _, tc := range []struct {
+		scopes         []string
+		plugin, method string
+		want           bool
+	}{
+		{nil, "app", "POST", true},
+		{[]string{"core:read"}, scopeCore, "GET", true},
+		{[]string{"core:read"}, scopeCore, "DELETE", false},
+		{[]string{"app:write"}, scopeCore, "GET", false},
+		{[]string{"*:read"}, scopeCore, "HEAD", true},
+		{[]string{"app:read"}, "app", "OPTIONS", false},
+	} {
+		ok, need := scopeAllows(&identity.Identity{Scopes: tc.scopes}, tc.plugin, tc.method)
+		if ok != tc.want || !strings.HasPrefix(need, tc.plugin+":") {
+			t.Errorf("%v %s %s: %v %s", tc.scopes, tc.plugin, tc.method, ok, need)
+		}
+	}
 }

@@ -606,7 +606,8 @@ components:
                   type: array
                   items: { type: string, examples: [group:default/dev] }
                 guest: { type: boolean }
-                readOnly: { type: boolean, description: "The caller may only read (GET and HEAD), as with a read-only API token; absent otherwise." }
+                scopes: { type: array, items: { type: string }, description: "The plugins the caller may read or write (`<plugin>:read` or `<plugin>:write`; * is every plugin, core is core's API), as with a scoped API token; absent when not limited." }
+                permissions: { type: array, items: { type: string }, description: "The only permissions any check may allow the caller, as with a scoped API token; absent when not limited." }
         logins:
           type: array
           items:

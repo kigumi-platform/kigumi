@@ -57,6 +57,9 @@ func (s *server) sessionsCaller(w http.ResponseWriter, r *http.Request) (*identi
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in to see your sessions")
 		return nil, false
 	}
+	if !inScope(w, r, id, scopeCore) {
+		return nil, false
+	}
 	return id, true
 }
 

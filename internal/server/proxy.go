@@ -117,6 +117,9 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if !ok {
 		return
 	}
+	if id != nil && !inScope(sw, r, id, e.Name) {
+		return
+	}
 	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
 		return
 	}
@@ -322,10 +325,6 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 // authFailed answers a failed authentication; it fails closed.
 func (s *server) authFailed(w http.ResponseWriter, err error) {
 	if writeRateLimited(w, err) {
-		return
-	}
-	if errors.Is(err, ErrReadOnly) {
-		writeError(w, http.StatusForbidden, "read_only", "this credential may only read: use GET or HEAD")
 		return
 	}
 	s.log.Warn("authentication unavailable", "error", err)

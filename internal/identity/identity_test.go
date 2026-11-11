@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,7 +274,7 @@ func TestProfileClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Name != "Alice A" || out.Email != "alice@example.com" || out.ReadOnly {
+	if out.Name != "Alice A" || out.Email != "alice@example.com" || out.Scopes != nil || out.Permissions != nil {
 		t.Fatalf("got %+v", out)
 	}
 	tok, _ = s.Sign(Identity{Subject: "user:default/bob"}, "grafana", t0)
@@ -281,9 +282,9 @@ func TestProfileClaims(t *testing.T) {
 	if strings.Contains(string(payload), `"name"`) || strings.Contains(string(payload), `"email"`) {
 		t.Errorf("empty profile claims present: %s", payload)
 	}
-	tok, _ = s.Sign(Identity{Subject: "user:default/bob", ReadOnly: true}, "grafana", t0)
-	if out, err := s.Verify(tok, t0); err != nil || !out.ReadOnly {
-		t.Errorf("read-only: %+v %v", out, err)
+	tok, _ = s.Sign(Identity{Subject: "user:default/bob", Scopes: []string{"app:read"}, Permissions: []string{"catalog.entity.read"}}, "grafana", t0)
+	if out, err := s.Verify(tok, t0); err != nil || !slices.Equal(out.Scopes, []string{"app:read"}) || !slices.Equal(out.Permissions, []string{"catalog.entity.read"}) {
+		t.Errorf("scoped: %+v %v", out, err)
 	}
 }
 

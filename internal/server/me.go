@@ -22,8 +22,10 @@ type meUser struct {
 	Picture string   `json:"picture,omitempty"`
 	Groups  []string `json:"groups"` // never null
 	Guest   bool     `json:"guest"`
-	// ReadOnly: the caller may only read, as with a read-only API token.
-	ReadOnly bool `json:"readOnly,omitempty"`
+	// Scopes and Permissions narrow what the caller may do, as for a
+	// scoped API token; absent for no limit.
+	Scopes      []string `json:"scopes,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
 }
 
 // meLogin is one way to log in: an auth provider with a login page.
@@ -287,5 +289,5 @@ func newMeUser(id identity.Identity) *meUser {
 	if groups == nil {
 		groups = []string{}
 	}
-	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest, ReadOnly: id.ReadOnly}
+	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest, Scopes: id.Scopes, Permissions: id.Permissions}
 }

@@ -34,9 +34,13 @@ type Identity struct {
 	// IdP is the auth.v1 provider (plugin name) that authenticated the
 	// request; set by core only.
 	IdP string `json:"idp,omitempty"`
-	// ReadOnly limits the caller to reading (GET and HEAD), as for a
-	// read-only API token; set by core from the auth provider's answer.
-	ReadOnly bool `json:"readOnly,omitempty"`
+	// Scopes and Permissions narrow what the caller may do, as for a
+	// scoped API token; set by core from the auth provider's answer, and
+	// empty for no limit. Scopes are <plugin>:read or <plugin>:write (* for
+	// every plugin, core for core's own API); Permissions are the only
+	// permissions any check may allow, plugin.access aside.
+	Scopes      []string `json:"scopes,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
 	// Credential is the auth provider's name for the credential the caller
 	// used, such as an API token's id, so core can rate-limit it on its
 	// own. Core only; never signed.
@@ -50,12 +54,13 @@ func Guest() Identity {
 }
 
 type claims struct {
-	Groups   []string `json:"groups,omitempty"`
-	Guest    bool     `json:"guest,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Email    string   `json:"email,omitempty"`
-	IdP      string   `json:"idp,omitempty"`
-	ReadOnly bool     `json:"readOnly,omitempty"`
+	Groups      []string `json:"groups,omitempty"`
+	Guest       bool     `json:"guest,omitempty"`
+	Name        string   `json:"name,omitempty"`
+	Email       string   `json:"email,omitempty"`
+	IdP         string   `json:"idp,omitempty"`
+	Scopes      []string `json:"scopes,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -88,12 +93,13 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 		return "", errors.New("sign identity: empty subject")
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		Groups:   id.Groups,
-		Guest:    id.Guest,
-		Name:     id.Name,
-		Email:    id.Email,
-		IdP:      id.IdP,
-		ReadOnly: id.ReadOnly,
+		Groups:      id.Groups,
+		Guest:       id.Guest,
+		Name:        id.Name,
+		Email:       id.Email,
+		IdP:         id.IdP,
+		Scopes:      id.Scopes,
+		Permissions: id.Permissions,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   id.Subject,
@@ -140,7 +146,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, ReadOnly: c.ReadOnly}, nil
+	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions}, nil
 }
 
 // JWKSHandler serves the public key as a JWK Set.

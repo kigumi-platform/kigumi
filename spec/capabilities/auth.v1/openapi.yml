@@ -235,13 +235,32 @@ components:
         groups: { type: array, items: { type: string } }
         name: { type: string }
         email: { type: string }
-        readOnly:
-          type: boolean
+        scopes:
+          type: array
+          maxItems: 50
+          items: { type: string, pattern: "^(\\*|[a-z][a-z0-9-]{0,62}):(read|write)$" }
           description: >
-            true limits the request to reading, as for a read-only API
-            token: core answers anything but GET and HEAD with 403 read_only
-            and passes readOnly in the identity it signs. Ignored in
+            Limits the request to these plugins, as for a scoped API token:
+            `<plugin>:read` allows GET and HEAD to that plugin,
+            `<plugin>:write` anything (write includes read), * names every plugin and core
+            names core's own API (such as the sessions API). Core answers a
+            request outside them with 403 insufficient_scope; the plugin is
+            the one serving the request (for a browser capability call, the
+            provider). /_kigumi/me and /_kigumi/nav are always allowed.
+            Absent or empty is no limit. A bad entry fails the answer (503
+            auth_unavailable). Passed in the identity core signs. Ignored in
             core-kept sessions.
+        permissions:
+          type: array
+          maxItems: 50
+          items: { type: string, pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" }
+          description: >
+            The only permissions any check may allow for the request: core
+            denies every other in its own checks and in the answers to
+            plugins' permission.v1 checks made with this identity. Scopes,
+            not permissions, govern plugin.access. Absent or empty is no
+            limit. A bad entry fails the answer (503 auth_unavailable).
+            Passed in the identity core signs. Ignored in core-kept sessions.
         credential:
           type: string
           pattern: "^[A-Za-z0-9._:-]{1,128}$"
