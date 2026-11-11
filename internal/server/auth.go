@@ -158,6 +158,17 @@ func filterCookies(lines []string, keep func(name string) bool) []string {
 	return out
 }
 
+// requestClient is where a request came from, as core sees it, for providers
+// that note where a credential is used: the peer's address (no proxy header
+// is trusted) and the User-Agent, cut to maxUserAgent bytes.
+func requestClient(r *http.Request) map[string]string {
+	c := map[string]string{"ip": clientIP(r)}
+	if ua := r.UserAgent(); ua != "" {
+		c["userAgent"] = truncateUA(ua)
+	}
+	return c
+}
+
 // providerIdentity is what core takes from a provider's identity; anything
 // else it sends (guest, idp) is ignored.
 type providerIdentity struct {
@@ -185,7 +196,7 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if v := r.Header.Values("Authorization"); len(v) > 0 {
 		headers["Authorization"] = v
 	}
-	in := map[string]any{"method": r.Method, "path": r.URL.Path, "host": r.Host, "headers": headers}
+	in := map[string]any{"method": r.Method, "path": r.URL.Path, "host": r.Host, "headers": headers, "client": requestClient(r)}
 	ctx, cancel := context.WithTimeout(r.Context(), a.timeoutOrDefault())
 	defer cancel()
 	var raw map[string]json.RawMessage

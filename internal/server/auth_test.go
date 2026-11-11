@@ -179,13 +179,15 @@ func TestPluginAuth(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer user-secret")
 		req.Header.Set("X-Other", "nope")
 		req.Header.Set("X-Forwarded-For", "1.2.3.4")
+		req.Header.Set("User-Agent", "curl/8.5.0")
+		req.RemoteAddr = "192.0.2.7:51234"
 		if _, err := (PluginAuth{Registry: reg}).Authenticate(req); err != nil {
 			t.Fatal(err)
 		}
 		if gotMethod != "POST" || gotPath != "/_kigumi/cap/auth.v1/authenticate" || gotAuth != "Bearer tok-idp" {
 			t.Errorf("%q %q %q", gotMethod, gotPath, gotAuth)
 		}
-		want := `{"headers":{"Authorization":["Bearer user-secret"],"Cookie":["session=abc"]},"host":"idp.example.com","method":"PUT","path":"/app/x"}`
+		want := `{"client":{"ip":"192.0.2.7","userAgent":"curl/8.5.0"},"headers":{"Authorization":["Bearer user-secret"],"Cookie":["session=abc"]},"host":"idp.example.com","method":"PUT","path":"/app/x"}`
 		got, _ := json.Marshal(body)
 		if string(got) != want {
 			t.Errorf("body\n got %s\nwant %s", got, want)

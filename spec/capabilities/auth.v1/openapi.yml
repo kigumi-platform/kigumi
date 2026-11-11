@@ -201,6 +201,16 @@ components:
             Cookie: { type: array, items: { type: string } }
             Authorization: { type: array, items: { type: string } }
           additionalProperties: false
+        client:
+          type: object
+          description: >
+            Where the request came from, as core sees it, for providers that
+            note where a credential is used. Optional: older cores leave it
+            out. ip is the address of core's peer; core trusts no proxy
+            header, so behind a proxy it is the proxy's.
+          properties:
+            ip: { type: string, examples: [192.0.2.7] }
+            userAgent: { type: string, maxLength: 256, description: The User-Agent header, cut to 256 bytes; absent when empty., examples: [curl/8.5.0] }
     AuthenticateResponse:
       type: object
       description: Either identity (an object or null) or guest true.

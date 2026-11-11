@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
@@ -204,11 +205,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "login_failed", "this sign-in has expired, was already used or was started in another browser; sign in again")
 		return
 	}
-	ua := r.UserAgent()
-	if len(ua) > maxUserAgent {
-		ua = ua[:maxUserAgent]
-	}
-	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, clientIP(r), ua, sessionToken(r))
+	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, clientIP(r), truncateUA(r.UserAgent()), sessionToken(r))
 	if err != nil {
 		s.log.Error("start session", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
@@ -367,7 +364,20 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && u.Host == r.Host
 }
 
-// clientIP is the address the request came from, for the session's record.
+// truncateUA cuts a User-Agent to maxUserAgent bytes, on a rune boundary.
+func truncateUA(ua string) string {
+	if len(ua) <= maxUserAgent {
+		return ua
+	}
+	ua = ua[:maxUserAgent]
+	for len(ua) > 0 && !utf8.ValidString(ua) {
+		ua = ua[:len(ua)-1]
+	}
+	return ua
+}
+
+// clientIP is the address the request came from, for the session's record
+// and auth providers.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
