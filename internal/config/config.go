@@ -41,6 +41,33 @@ type Server struct {
 	// ContractCheck is how core holds plugins' answers to the contracts in
 	// spec: ContractOff (default), ContractWarn or ContractEnforce.
 	ContractCheck string `yaml:"contractCheck"`
+	// RateLimit bounds how often users and browsers may call core.
+	RateLimit RateLimit `yaml:"rateLimit"`
+}
+
+// RateLimit holds core's rate limits.
+type RateLimit struct {
+	// User limits each signed-in user, and each API token, on its own;
+	// default 1200 a minute.
+	User Limit `yaml:"user"`
+	// Anonymous limits callers nobody signed in, guests included, by
+	// address; default off, as behind a proxy every caller has its address.
+	Anonymous Limit `yaml:"anonymous"`
+}
+
+// Limit is a token bucket: PerMinute requests a minute on average, up to
+// Burst at once (default a quarter of PerMinute). PerMinute 0 is no limit.
+type Limit struct {
+	PerMinute *int `yaml:"perMinute"`
+	Burst     int  `yaml:"burst"`
+}
+
+// Rate is the limit's requests a minute and burst, 0 when off.
+func (l Limit) Rate() (perMinute, burst int) {
+	if l.PerMinute == nil {
+		return 0, 0
+	}
+	return *l.PerMinute, l.Burst
 }
 
 // Server.ContractCheck values.
@@ -283,7 +310,9 @@ type Nav struct {
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins", "pickers"}
 	logKeys    = []string{"level", "format"}
-	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck"}
+	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit"}
+	rateKeys   = []string{"user", "anonymous"}
+	limitKeys  = []string{"perMinute", "burst"}
 	authKeys   = []string{"users", "sessions"}
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
 	permKeys   = []string{"pluginAccess", "required"}
@@ -339,6 +368,14 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		errs = append(errs, checkKeys(root, "", rootKeys)...)
 		if sv := mapValue(root, "server"); sv != nil && sv.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(sv, "server", serverKeys)...)
+			if rl := mapValue(sv, "rateLimit"); rl != nil && rl.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(rl, "server.rateLimit", rateKeys)...)
+				for _, k := range rateKeys {
+					if l := mapValue(rl, k); l != nil && l.Kind == yaml.MappingNode {
+						errs = append(errs, checkKeys(l, "server.rateLimit."+k, limitKeys)...)
+					}
+				}
+			}
 		}
 		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
 			for _, fe := range checkKeys(au, "auth", authKeys) {
@@ -434,6 +471,14 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
+	}
+	for l, def := range map[*Limit]int{&c.Server.RateLimit.User: 1200, &c.Server.RateLimit.Anonymous: 0} {
+		if l.PerMinute == nil {
+			l.PerMinute = &def
+		}
+		if l.Burst == 0 && *l.PerMinute > 0 {
+			l.Burst = max(1, (*l.PerMinute+3)/4)
+		}
 	}
 	ss := &c.Auth.Sessions
 	ss.IdleTimeout = cmp.Or(ss.IdleTimeout, "8h")

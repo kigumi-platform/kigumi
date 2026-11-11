@@ -44,12 +44,17 @@ type Options struct {
 	// Pickers are the named pickers GET /_kigumi/pickers serves, defaults
 	// included.
 	Pickers map[string]config.Picker
+
+	// RateLimits bound how often users and browsers may call core; zero
+	// rates are no limit.
+	RateLimits RateLimits
 }
 
 type server struct {
 	reg    *registry.Registry
 	signer *identity.Signer
 	auth   Authenticator
+	limits *rateLimiter
 	log    *slog.Logger
 	perms  *PermissionChecker
 	// sessions and pending are core's sessions and the sign-ins in progress.
@@ -70,6 +75,7 @@ func New(opts Options) http.Handler {
 		reg:    opts.Registry,
 		signer: opts.Signer,
 		auth:   opts.Auth,
+		limits: newRateLimiter(opts.RateLimits, nil),
 		log:    opts.Logger,
 		perms:  opts.Permissions,
 
@@ -326,7 +332,7 @@ func (s *server) navIdentity(w http.ResponseWriter, r *http.Request) (*identity.
 	if s.perms == nil {
 		return nil, true
 	}
-	id, err := s.auth.Authenticate(r)
+	id, err := s.authenticate(r)
 	if err != nil {
 		s.authFailed(w, err)
 		return nil, false

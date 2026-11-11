@@ -26,6 +26,14 @@ func Schema() map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "description": desc, "properties": props}
 	}
 	level := enum("debug, info, warn or error", LogInfo, LogDebug, LogInfo, LogWarn, LogError)
+	limit := func(desc string, def int) map[string]any {
+		return object(desc, map[string]any{
+			"perMinute": map[string]any{"type": "integer", "minimum": 0, "maximum": maxPerMinute, "default": def,
+				"description": "Requests a minute on average; 0 is no limit"},
+			"burst": map[string]any{"type": "integer", "minimum": 1, "maximum": maxBurst,
+				"description": "Requests at once; default a quarter of perMinute"},
+		})
+	}
 
 	plugin := object("A plugin core runs (run) or reaches (url)", map[string]any{
 		"name": map[string]any{"type": "string", "pattern": naming.PluginName.String(),
@@ -88,6 +96,10 @@ func Schema() map[string]any {
 				"baseUrl":       str("Core's public URL, for links and redirects, passed to managed plugins as KIGUMI_BASE_URL; default http://localhost:<listen port>"),
 				"dataDir":       str("Parent of each managed plugin's data directory, relative to this file; default data"),
 				"contractCheck": enum("Hold plugins' answers to their contracts: off, warn (log and count) or enforce (also replace the answer with 502)", ContractOff, ContractOff, ContractWarn, ContractEnforce),
+				"rateLimit": object("How often users and browsers may call core; over a limit core answers 429 rate_limited with Retry-After", map[string]any{
+					"user":      limit("Each signed-in user, and each API token, on its own", 1200),
+					"anonymous": limit("Callers nobody signed in, guests included, by address; behind a proxy every caller has the proxy's address, so leave it off there", 0),
+				}),
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users": enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),

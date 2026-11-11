@@ -9,6 +9,8 @@ import (
 type metrics struct {
 	requests *prometheus.CounterVec
 	duration *prometheus.HistogramVec
+	// rateLimited counts requests refused over a rate limit.
+	rateLimited *prometheus.CounterVec
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
@@ -22,8 +24,12 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Help:    "Forwarded request duration by plugin.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"plugin"}),
+		rateLimited: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_rate_limited_total",
+			Help: "Requests refused over a rate limit, by kind of caller (user or anonymous).",
+		}, []string{"kind"}),
 	}
-	pr.MustRegister(m.requests, m.duration, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, &upCollector{reg})
 	return m
 }
 

@@ -37,6 +37,10 @@ type Identity struct {
 	// ReadOnly limits the caller to reading (GET and HEAD), as for a
 	// read-only API token; set by core from the auth provider's answer.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// Credential is the auth provider's name for the credential the caller
+	// used, such as an API token's id, so core can rate-limit it on its
+	// own. Core only; never signed.
+	Credential string `json:"-"`
 }
 
 // Guest returns the canonical guest identity, which core signs when an auth

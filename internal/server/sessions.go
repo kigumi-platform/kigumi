@@ -48,7 +48,7 @@ func (s *server) sessionsCaller(w http.ResponseWriter, r *http.Request) (*identi
 		notFound(w)
 		return nil, false
 	}
-	id, err := s.auth.Authenticate(r)
+	id, err := s.authenticate(r)
 	if err != nil {
 		s.authFailed(w, err)
 		return nil, false

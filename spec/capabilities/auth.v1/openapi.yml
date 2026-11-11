@@ -242,3 +242,10 @@ components:
             token: core answers anything but GET and HEAD with 403 read_only
             and passes readOnly in the identity it signs. Ignored in
             core-kept sessions.
+        credential:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+          description: >
+            The provider's name for the credential the request used, such as
+            an API token's id, so core rate-limits it apart from its user's
+            other requests. Another value is ignored; never sent to plugins.

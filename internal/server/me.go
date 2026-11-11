@@ -63,7 +63,7 @@ type meMenuItem struct {
 // It never redirects and never answers 401: an anonymous caller gets user
 // null.
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
-	id, err := s.auth.Authenticate(r)
+	id, err := s.authenticate(r)
 	if err != nil {
 		s.authFailed(w, err)
 		return

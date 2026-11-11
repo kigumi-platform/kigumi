@@ -304,7 +304,8 @@ func (c *Core) boot(ctx context.Context) error {
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
-	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers}
+	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
+		RateLimits: rateLimits(c.cfg.Server.RateLimit)}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}
@@ -616,4 +617,13 @@ func adoptAuthDisplay(reg *registry.Registry, name string, m *manifest.Manifest)
 	updated := *e
 	updated.Manifest = &next
 	reg.Add(&updated)
+}
+
+// rateLimits is the server's form of server.rateLimit.
+func rateLimits(rl config.RateLimit) server.RateLimits {
+	rate := func(l config.Limit) server.Rate {
+		n, burst := l.Rate()
+		return server.Rate{PerMinute: n, Burst: burst}
+	}
+	return server.RateLimits{User: rate(rl.User), Anonymous: rate(rl.Anonymous)}
 }

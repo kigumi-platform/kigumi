@@ -473,6 +473,37 @@ func TestContractCheck(t *testing.T) {
 	}
 }
 
+func TestRateLimit(t *testing.T) {
+	tests := []struct {
+		name, server, wantErr string
+		user, anon            [2]int // perMinute, burst
+	}{
+		{name: "default", user: [2]int{1200, 300}},
+		{name: "set", server: "server:\n  rateLimit:\n    user: {perMinute: 60, burst: 5}\n    anonymous: {perMinute: 30}\n", user: [2]int{60, 5}, anon: [2]int{30, 8}},
+		{name: "user off", server: "server:\n  rateLimit:\n    user: {perMinute: 0}\n"},
+		{name: "negative", server: "server:\n  rateLimit:\n    user: {perMinute: -1}\n", wantErr: "server.rateLimit.user.perMinute: must be 0 (no limit) to 1000000"},
+		{name: "burst", server: "server:\n  rateLimit:\n    anonymous: {perMinute: 10, burst: 100001}\n", wantErr: "server.rateLimit.anonymous.burst: must be 1 to 100000"},
+		{name: "unknown key", server: "server:\n  rateLimit:\n    user: {perSecond: 1}\n", wantErr: "server.rateLimit.user.perSecond"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.server+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, b := cfg.Server.RateLimit.User.Rate()
+			an, ab := cfg.Server.RateLimit.Anonymous.Rate()
+			if [2]int{n, b} != tc.user || [2]int{an, ab} != tc.anon {
+				t.Errorf("user %d/%d anonymous %d/%d", n, b, an, ab)
+			}
+		})
+	}
+}
+
 func TestPermissionsPluginAccess(t *testing.T) {
 	tests := []struct {
 		name, perm, wantErr string

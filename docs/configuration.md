@@ -17,6 +17,13 @@ server:
                                  # Default "http://localhost:<listen port>"
   dataDir: data                  # parent of per-plugin data dirs. Default "data"
   contractCheck: off             # off (default), warn or enforce: hold plugins' answers to their contracts
+  rateLimit:
+    user:                        # each signed-in user, and each API token
+      perMinute: 1200
+      burst: 300
+    anonymous:                   # callers nobody signed in, by address
+      perMinute: 0               # off
+      burst: 1
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -67,6 +74,13 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |
 | `server.contractCheck` | `off` | `warn` checks every answer a plugin gives core against its contracts, logs each violation and counts it in `kigumi_contract_violations_total`; `enforce` also replaces the answer with `502 contract_violation`. Use `enforce` in CI and end-to-end tests, `warn` in staging. |
+| `server.rateLimit` | | How often users and browsers may call core: every request core authenticates (plugin pages and APIs, `/_kigumi/me`, the sessions API), not plugins calling core with their tokens or public files. Over a limit core answers `429 rate_limited` with `Retry-After`, logs once when a caller goes over, and counts refusals in `kigumi_rate_limited_total`. Each core process counts on its own. |
+| `server.rateLimit.user` | | Each signed-in user on their own, browser sessions together; each credential an auth plugin names apart (`credential` in its answer, such as each API token) on its own, so a busy tool does not lock its owner out. |
+| `server.rateLimit.user.perMinute` | `1200` | Requests a minute on average, 0 to 1000000; `0` is no limit. A page load is a few dozen requests. |
+| `server.rateLimit.user.burst` | a quarter of `perMinute` | Requests at once, 1 to 100000. |
+| `server.rateLimit.anonymous` | | Callers nobody signed in, guests included, by the address core sees. Core trusts no proxy header, so behind a proxy every caller has the proxy's address: leave it off there and limit at the proxy. |
+| `server.rateLimit.anonymous.perMinute` | `0` (off) | As for `user`. |
+| `server.rateLimit.anonymous.burst` | a quarter of `perMinute` | As for `user`. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.sessions` | | The sign-in sessions core keeps for auth plugins that hand their sign-ins to core (manifest `auth.sessions: core`). Plugins that keep their own sessions are not affected. |
 | `auth.sessions.idleTimeout` | `8h` | A session not used for this long ends. A Go duration of at least `1m`, no longer than `maxAge`. |

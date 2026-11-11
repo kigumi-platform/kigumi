@@ -52,6 +52,12 @@ func (e Errors) Error() string {
 	return strings.Join(lines, "\n")
 }
 
+// Bounds of server.rateLimit.
+const (
+	maxPerMinute = 1_000_000
+	maxBurst     = 100_000
+)
+
 func (c *Config) validate() Errors {
 	var errs Errors
 	add := func(path string, fallback int, format string, args ...any) {
@@ -68,6 +74,14 @@ func (c *Config) validate() Errors {
 	case ContractOff, ContractWarn, ContractEnforce:
 	default:
 		add("server.contractCheck", c.line("server", 1), "must be off, warn or enforce, got %q", c.Server.ContractCheck)
+	}
+	for key, l := range map[string]Limit{"user": c.Server.RateLimit.User, "anonymous": c.Server.RateLimit.Anonymous} {
+		path := "server.rateLimit." + key
+		if n, burst := l.Rate(); n < 0 || n > maxPerMinute {
+			add(path+".perMinute", c.line("server", 1), "must be 0 (no limit) to %d, got %d", maxPerMinute, n)
+		} else if burst < 0 || burst > maxBurst {
+			add(path+".burst", c.line("server", 1), "must be 1 to %d, got %d", maxBurst, burst)
+		}
 	}
 	if !ValidLogLevel(c.Log.Level) {
 		add("log.level", c.line("log", 1), "must be debug, info, warn or error, got %q", c.Log.Level)

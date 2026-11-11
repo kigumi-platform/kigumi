@@ -161,7 +161,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusMethodNotAllowed, "method_not_allowed", capability+" takes "+strings.Join(methods, ", ")+" here")
 		return
 	}
-	id, err := s.auth.Authenticate(r)
+	id, err := s.authenticate(r)
 	if err != nil {
 		s.authFailed(sw, err)
 		return

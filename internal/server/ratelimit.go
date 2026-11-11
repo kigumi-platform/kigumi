@@ -1,0 +1,174 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+)
+
+// Rate is a token bucket: PerMinute requests a minute on average, up to
+// Burst at once. A zero PerMinute is no limit.
+type Rate struct {
+	PerMinute int
+	Burst     int
+}
+
+// RateLimits bound how often callers may call core.
+type RateLimits struct {
+	// User limits each signed-in user, and each credential its auth
+	// provider names apart (such as each API token), on its own.
+	User Rate
+	// Anonymous limits callers nobody signed in, guests included, by
+	// address.
+	Anonymous Rate
+}
+
+// maxBuckets bounds the callers a limiter remembers; beyond it, it forgets
+// some at random, which only ever lets more through.
+const maxBuckets = 100_000
+
+// errRateLimited is a caller over its limit, to try again after retry.
+type errRateLimited struct{ retry time.Duration }
+
+func (e *errRateLimited) Error() string {
+	return fmt.Sprintf("rate limited: retry after %s", e.retry)
+}
+
+// limiter keeps a token bucket per caller.
+type limiter struct {
+	perSecond float64
+	burst     float64
+	now       func() time.Time
+
+	mu        sync.Mutex
+	buckets   map[string]*bucket
+	lastSweep time.Time
+}
+
+type bucket struct {
+	tokens  float64
+	last    time.Time
+	limited bool // over its limit since the last request let through
+}
+
+func newLimiter(r Rate, now func() time.Time) *limiter {
+	if r.PerMinute <= 0 {
+		return nil
+	}
+	return &limiter{perSecond: float64(r.PerMinute) / 60, burst: float64(max(r.Burst, 1)), now: now, buckets: map[string]*bucket{}}
+}
+
+// take spends one request of key's. When there is none, it answers how long
+// until there is, and whether key has just gone over its limit.
+func (l *limiter) take(key string) (retry time.Duration, started bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.sweep(now)
+	b, ok := l.buckets[key]
+	if !ok {
+		if len(l.buckets) >= maxBuckets {
+			for k := range l.buckets {
+				delete(l.buckets, k)
+				break
+			}
+		}
+		b = &bucket{tokens: l.burst, last: now}
+		l.buckets[key] = b
+	}
+	b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.perSecond)
+	b.last = now
+	if b.tokens >= 1 {
+		b.tokens--
+		b.limited = false
+		return 0, false
+	}
+	started = !b.limited
+	b.limited = true
+	return time.Duration((1 - b.tokens) / l.perSecond * float64(time.Second)), started
+}
+
+// sweep forgets, once a minute, the callers whose buckets have refilled:
+// they are as if never seen.
+func (l *limiter) sweep(now time.Time) {
+	if now.Sub(l.lastSweep) < time.Minute {
+		return
+	}
+	l.lastSweep = now
+	full := time.Duration(l.burst / l.perSecond * float64(time.Second))
+	for k, b := range l.buckets {
+		if now.Sub(b.last) >= full {
+			delete(l.buckets, k)
+		}
+	}
+}
+
+// rateLimiter applies RateLimits to authenticated callers.
+type rateLimiter struct {
+	user, anonymous *limiter
+}
+
+func newRateLimiter(r RateLimits, now func() time.Time) *rateLimiter {
+	if now == nil {
+		now = time.Now
+	}
+	return &rateLimiter{user: newLimiter(r.User, now), anonymous: newLimiter(r.Anonymous, now)}
+}
+
+// authenticate is Authenticate, then the caller's rate limit: over it, the
+// error is an *errRateLimited. Every request core answers for a user or
+// browser goes through here; plugins calling core with their tokens do
+// not.
+func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
+	id, err := s.auth.Authenticate(r)
+	if err != nil || s.limits == nil {
+		return id, err
+	}
+	l, kind, key := s.limits.anonymous, "anonymous", "ip:"+clientIP(r)
+	if id != nil && !id.Guest {
+		l, kind, key = s.limits.user, "user", "user:"+id.Subject
+		if id.Credential != "" {
+			key = "credential:" + id.IdP + "/" + id.Credential
+		}
+	}
+	if l == nil {
+		return id, nil
+	}
+	retry, started := l.take(key)
+	if retry == 0 {
+		return id, nil
+	}
+	s.metrics.rateLimited.WithLabelValues(kind).Inc()
+	if started {
+		args := []any{"kind", kind}
+		if id != nil && !id.Guest {
+			args = append(args, "user", id.Subject, "idp", id.IdP)
+			if id.Credential != "" {
+				args = append(args, "credential", id.Credential)
+			}
+		} else {
+			args = append(args, "ip", clientIP(r))
+		}
+		s.log.Warn("rate limit reached", args...)
+	}
+	return nil, &errRateLimited{retry}
+}
+
+// writeRateLimited answers 429 when err is a rate limit, and reports
+// whether it was.
+func writeRateLimited(w http.ResponseWriter, err error) bool {
+	var rl *errRateLimited
+	if !errors.As(err, &rl) {
+		return false
+	}
+	secs := max(1, int(math.Ceil(rl.retry.Seconds())))
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests; try again in "+strconv.Itoa(secs)+"s")
+	return true
+}

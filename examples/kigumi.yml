@@ -14,6 +14,13 @@ server:
   baseUrl: https://idp.example.com      # public URL, KIGUMI_BASE_URL for managed plugins. Default "http://localhost:<listen port>"
   dataDir: data                         # parent of each managed plugin's data dir, relative to this file. Default "data"
   contractCheck: off                    # off (default), warn or enforce: hold plugins' answers to their contracts
+  rateLimit:                            # over a limit core answers 429 rate_limited with Retry-After
+    user:                               # each signed-in user, and each API token, on its own
+      perMinute: 1200                   # requests a minute on average; 0 is no limit. Default 1200
+      burst: 300                        # requests at once. Default a quarter of perMinute
+    anonymous:                          # callers nobody signed in, guests included, by address
+      perMinute: 0                      # default 0 (off): behind a proxy every caller has the proxy's address
+      burst: 1                          # requests at once. Default a quarter of perMinute
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
