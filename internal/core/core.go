@@ -285,6 +285,10 @@ func (c *Core) boot(ctx context.Context) error {
 	if msg := c.cfg.Permissions.ProviderProblem(permProvided); msg != "" {
 		return errors.New(msg)
 	}
+	if msg := c.cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
+		return errors.New(msg)
+	}
+	prefixes := c.cfg.IdentityPrefixes()
 	pickers, err := namedPickers(c.cfg.Pickers, byName, g)
 	if err != nil {
 		return err
@@ -301,12 +305,12 @@ func (c *Core) boot(ctx context.Context) error {
 		return err
 	}
 	maxIdle, refresh := c.cfg.Auth.Credentials.Durations()
-	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, Log: c.logger}
+	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, Log: c.logger}
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
-		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle}
+		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

@@ -146,7 +146,7 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
 		return
 	}
-	id, err := sessionIdentity(in.Identity)
+	id, err := sessionIdentity(in.Identity, s.identityPrefixes.lane(caller.Name))
 	switch {
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "bad_identity", err.Error())
@@ -170,10 +170,10 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"redirect": loginCompletePath + "?ticket=" + url.QueryEscape(ticket)})
 }
 
-// sessionIdentity checks the identity a provider hands over, as core checks
-// one it answers authenticate with.
-func sessionIdentity(pid providerIdentity) (session.Identity, error) {
-	sub, groups, err := checkIdentity(pid)
+// sessionIdentity checks the identity a provider hands over in lane l, as
+// core checks one it answers authenticate with.
+func sessionIdentity(pid providerIdentity, l identityLane) (session.Identity, error) {
+	sub, groups, err := checkIdentity(pid, l)
 	if err != nil {
 		return session.Identity{}, err
 	}
@@ -269,7 +269,12 @@ func (s *server) tellLogout(r *http.Request, x *session.Session) string {
 	var out struct {
 		Redirect *string `json:"redirect"`
 	}
-	if err := e.Client.PostJSON(ctx, providerLogoutPath, map[string]string{"sub": x.Identity.Subject, "externalId": x.ExternalID}, &out); err != nil {
+	theirs, err := s.identityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
+	if err != nil {
+		s.log.Warn("sign-out not passed on", "provider", e.Name, "session", x.ID, "error", err)
+		return ""
+	}
+	if err := e.Client.PostJSON(ctx, providerLogoutPath, map[string]string{"sub": theirs, "externalId": x.ExternalID}, &out); err != nil {
 		s.log.Warn("sign-out not passed on", "provider", e.Name, "session", x.ID, "error", err)
 		return ""
 	}

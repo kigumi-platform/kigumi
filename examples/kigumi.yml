@@ -46,6 +46,11 @@ plugins:                                # at least one auth plugin (auth.v1)
     run: ./kigumi-plugins/auth-basic/bin/auth-basic
     config: {}                          # the plugin's options, checked against its configSchema; see its README
 
+  - name: partners                      # a second sign-in, for people outside the main directory
+    run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
+    identity: {prefix: partner}         # auth plugins only: its users and groups become partner.<name>
+    config: {}                          # issuer, clientId and clientSecretFile are required; see its README
+
   - name: catalog
     run: ./kigumi-plugins/catalog/bin/catalog
     mount: /catalog                     # default: the manifest's mount, else /<name>

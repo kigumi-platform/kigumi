@@ -290,7 +290,8 @@ func TestPluginAuthNormalization(t *testing.T) {
 	}{
 		{name: "plain", body: `{"sub":"alice","groups":["dev","ops"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev,group:default/ops"},
 		{name: "full refs", body: `{"sub":"user:default/alice","groups":["group:default/dev"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev"},
-		{name: "namespaced", body: `{"sub":"corp/alice","groups":["corp/dev"]}`, wantSub: "user:corp/alice", wantGroups: "group:corp/dev"},
+		{name: "namespaced user", body: `{"sub":"corp/alice"}`, wantErr: true},
+		{name: "namespaced group", body: `{"sub":"alice","groups":["corp/dev"]}`, wantErr: true},
 		{name: "case folded", body: `{"sub":"Alice","groups":["DEV"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev"},
 		{name: "deduplicated and sorted", body: `{"sub":"alice","groups":["ops","dev","group:default/ops","DEV"]}`, wantSub: "user:default/alice", wantGroups: "group:default/dev,group:default/ops"},
 		{name: "no groups", body: `{"sub":"alice"}`, wantSub: "user:default/alice"},

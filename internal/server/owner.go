@@ -125,8 +125,13 @@ const (
 func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string) (who *session.Identity, answer lookupAnswer, err error) {
 	ctx, cancel := context.WithTimeout(parent, a.timeoutOrDefault())
 	defer cancel()
+	lane := a.IdentityPrefixes.lane(e.Name)
+	theirs, err := lane.toPlugin(sub)
+	if err != nil {
+		return nil, lookupFailed, err
+	}
 	var raw map[string]json.RawMessage
-	if err := e.Client.PostJSON(ctx, userPath, map[string]string{"sub": sub}, &raw); err != nil {
+	if err := e.Client.PostJSON(ctx, userPath, map[string]string{"sub": theirs}, &raw); err != nil {
 		return nil, lookupFailed, err
 	}
 	if string(raw["unknown"]) == "true" {
@@ -143,7 +148,7 @@ func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string
 	if err := json.Unmarshal(rawID, &pid); err != nil {
 		return nil, lookupFailed, err
 	}
-	id, err := sessionIdentity(pid)
+	id, err := sessionIdentity(pid, lane)
 	if err == nil && id.Subject != sub {
 		err = fmt.Errorf("answered for %s", id.Subject)
 	}

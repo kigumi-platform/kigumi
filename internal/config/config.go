@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -254,10 +255,48 @@ type PluginRef struct {
 	// Nav changes the plugin's entry in the navigation, nil for the
 	// plugin's own.
 	Nav *Nav `yaml:"nav"`
+	// Identity changes how core names the users and groups of an auth
+	// plugin, nil for as the plugin names them.
+	Identity *PluginIdentity `yaml:"identity"`
 	// Log changes a managed plugin's log level, nil for log.level.
 	Log    *PluginLog     `yaml:"log"`
 	Config map[string]any `yaml:"config"`
 	Line   int            `yaml:"-"` // line of the list item, for errors
+}
+
+// PluginIdentity is how core names an auth plugin's users and groups.
+type PluginIdentity struct {
+	// Prefix, when set, is put before every user and group name the plugin
+	// hands over, as <prefix>.<name>, so its users can never be taken for
+	// another plugin's. Set it on a plugin whose users are not the main
+	// directory's, such as partners signing in with Google.
+	Prefix string `yaml:"prefix"`
+}
+
+// IdentityPrefix matches an identity prefix: no dots, so the first dot of a
+// prefixed name ends it.
+var IdentityPrefix = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,14}[a-z0-9])?$`)
+
+// IdentityPrefixes maps each plugin with an identity prefix to it.
+func (c *Config) IdentityPrefixes() map[string]string {
+	out := map[string]string{}
+	for _, p := range c.Plugins {
+		if p.Identity != nil && p.Identity.Prefix != "" {
+			out[p.Name] = p.Identity.Prefix
+		}
+	}
+	return out
+}
+
+// IdentityPrefixProblem says what is wrong with the identity prefixes
+// given the auth plugins (auth.v1 providers): "" when nothing.
+func (c *Config) IdentityPrefixProblem(authPlugins []string) string {
+	for _, p := range c.Plugins {
+		if p.Identity != nil && !slices.Contains(authPlugins, p.Name) {
+			return "plugin " + p.Name + ": identity is only for auth plugins (auth.v1 providers)"
+		}
+	}
+	return ""
 }
 
 // Picker is a named picker: the picker.v1 picker <plugin>/<id> that
@@ -334,9 +373,10 @@ var (
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
 	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
 	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "log", "config"}
+	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "identity", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
 	pluginLog  = []string{"level"}
+	identKeys  = []string{"prefix"}
 	pickerKeys = []string{"source", "params"}
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
@@ -424,6 +464,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 					}
 					if lv := mapValue(item, "log"); lv != nil && lv.Kind == yaml.MappingNode {
 						errs = append(errs, checkKeys(lv, fmt.Sprintf("plugins[%d].log", i), pluginLog)...)
+					}
+					if iv := mapValue(item, "identity"); iv != nil && iv.Kind == yaml.MappingNode {
+						errs = append(errs, checkKeys(iv, fmt.Sprintf("plugins[%d].identity", i), identKeys)...)
 					}
 				}
 			}

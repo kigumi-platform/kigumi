@@ -242,6 +242,8 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			problems = append(problems, "auth.users is catalog but no plugin provides catalog.v1")
 		} else if _, ok := g.Providers["permission.v1"]; cfg.Permissions.ProviderProblem(ok) != "" {
 			problems = append(problems, cfg.Permissions.ProviderProblem(ok))
+		} else if msg := cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
+			problems = append(problems, msg)
 		}
 	}
 	if len(problems) > 0 {

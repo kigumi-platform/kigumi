@@ -162,6 +162,9 @@ func (c *Config) validate() Errors {
 		if p.Isolation != IsolationKit && p.Isolation != IsolationFrame && p.Isolation != IsolationNative {
 			add(field("isolation"), p.Line, "must be %s, %s or %s, got %q", IsolationKit, IsolationFrame, IsolationNative, p.Isolation)
 		}
+		if id := p.Identity; id != nil && !IdentityPrefix.MatchString(id.Prefix) {
+			add(field("identity.prefix"), p.Line, "must match %s", IdentityPrefix)
+		}
 		if l := p.Log; l != nil {
 			switch {
 			case p.Run == "":

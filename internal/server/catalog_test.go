@@ -230,13 +230,13 @@ func TestCatalogSignIn(t *testing.T) {
 
 	t.Run("lookup uses the normalized ref", func(t *testing.T) {
 		var path string
-		reg, _ := catalogSetup(t, reply(`{"identity":{"sub":"team/Alice"}}`, 200), func(w http.ResponseWriter, r *http.Request) {
+		reg, _ := catalogSetup(t, reply(`{"identity":{"sub":"Alice"}}`, 200), func(w http.ResponseWriter, r *http.Request) {
 			path = r.URL.Path
 			w.WriteHeader(404)
 		})
 		a, _ := catalogAuth(reg)
 		_, _ = authenticate(a)
-		if path != "/_kigumi/cap/catalog.v1/entities/user/team/alice" {
+		if path != "/_kigumi/cap/catalog.v1/entities/user/default/alice" {
 			t.Errorf("path %q", path)
 		}
 	})

@@ -53,6 +53,9 @@ type Options struct {
 	// OwnerMaxIdle is Auth's, for GET /_kigumi/users/activity: how long
 	// after their owner was last active delegated credentials stop.
 	OwnerMaxIdle time.Duration
+	// IdentityPrefixes are the auth plugins' identity prefixes, as
+	// PluginAuth's, for the sign-ins they hand over.
+	IdentityPrefixes IdentityPrefixes
 }
 
 type server struct {
@@ -70,9 +73,10 @@ type server struct {
 	jwksH    http.Handler
 	mux      *http.ServeMux
 
-	pickers      map[string]config.Picker
-	pickerChecks *pickerChecks
-	ownerMaxIdle time.Duration
+	pickers          map[string]config.Picker
+	pickerChecks     *pickerChecks
+	ownerMaxIdle     time.Duration
+	identityPrefixes IdentityPrefixes
 }
 
 // New returns the core HTTP handler.
@@ -91,6 +95,8 @@ func New(opts Options) http.Handler {
 		pickers:      opts.Pickers,
 		pickerChecks: newPickerChecks(),
 		ownerMaxIdle: opts.OwnerMaxIdle,
+
+		identityPrefixes: opts.IdentityPrefixes,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}

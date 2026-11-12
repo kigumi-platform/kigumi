@@ -79,6 +79,9 @@ func TestSchemaCoversConfig(t *testing.T) {
 	for _, k := range pluginLog {
 		keys = append(keys, "plugins[].log."+k)
 	}
+	for _, k := range identKeys {
+		keys = append(keys, "plugins[].identity."+k)
+	}
 	for _, k := range keys {
 		if !inSchema[k] {
 			t.Errorf("the schema has no %s", k)
