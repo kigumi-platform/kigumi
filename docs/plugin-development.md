@@ -135,7 +135,7 @@ ui:
   entry: /login             # its login page; without ui.entry it is no login option but still authenticates (e.g. API tokens)
   logout: /logout           # POST here signs out; /_kigumi/me offers it to users this plugin logged in
 api:
-  openapi: /openapi.json    # optional: its OpenAPI document, served at /api<mount>/openapi.json; paths relative to /api<mount>
+  openapi: /openapi.json    # its OpenAPI document, served at /api<mount>/openapi.json; paths relative to /api<mount>. Set it if users or tools call your API: API docs list it, and the API token form offers your plugin as its own choice; without it a token reaches your API only with access to every plugin
 auth:
   label: Sign in with Acme SSO   # 1 to 64 characters, shown on the login chooser
   cookies: [kigumi_oidc]         # 0 to 8 session cookie names it sets; it is asked about requests carrying them
