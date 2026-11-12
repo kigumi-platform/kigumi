@@ -98,6 +98,19 @@ components:
             configuration. Left out when there is none. The catalog shows it
             as an entity's Edit link.
           examples: ["https://github.com/acme/catalog/edit/main/teams/org.yaml"]
+        precedence:
+          type: string
+          enum: [curated, synced, observed]
+          default: curated
+          description: >
+            How much the document counts when another source defines the
+            same entity: curated (written by people, the default), synced
+            (copied from another system, such as a directory) or observed
+            (seen in use, such as a user who signed in). The entity is
+            taken from the document of highest precedence, and the others
+            yield to it quietly; between documents of the same precedence
+            the first source in kigumi.yml wins and the others are
+            duplicates, which the catalog reports as problems.
         document:
           description: >
             The document parsed to JSON, whatever its shape: the caller
