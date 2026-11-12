@@ -80,6 +80,9 @@ type PluginAuth struct {
 	// GroupMap, when set, maps the group ids providers hand over
 	// (idpGroups) to groups; nil drops them.
 	GroupMap *GroupMap
+	// Observers, when set, hear of each session check that confirms a
+	// sign-in.
+	Observers *SigninObservers
 	// UnknownUsersFromClaims, with Catalog, lets in a user without a User
 	// entity, with the identity the provider handed over.
 	UnknownUsersFromClaims bool
@@ -218,6 +221,7 @@ type providerIdentity struct {
 	IdPGroups   []string `json:"idpGroups"`
 	Name        string   `json:"name"`
 	Email       string   `json:"email"`
+	IdPSubject  string   `json:"idpSubject"`
 	Credential  string   `json:"credential"`
 	Delegated   bool     `json:"delegated"`
 	Scopes      []string `json:"scopes"`
@@ -310,6 +314,9 @@ func checkIdentity(pid providerIdentity, l identityLane) (sub entityref.Ref, gro
 	if err := checkIdPGroups(pid.IdPGroups); err != nil {
 		return sub, nil, err
 	}
+	if err := checkIdPSubject(pid.IdPSubject); err != nil {
+		return sub, nil, err
+	}
 	if pid.Delegated && l.prefix != "" {
 		return sub, nil, errors.New("an auth plugin with an identity prefix cannot hand over delegated credentials")
 	}
@@ -382,6 +389,7 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 				return nil, false, nil // ended at the provider
 			case answered:
 				x.Identity = *who
+				a.Observers.tell("revalidate", x.Provider, *who)
 			case time.Since(x.Checked) >= 2*every:
 				return nil, true, err
 			}

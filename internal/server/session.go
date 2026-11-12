@@ -179,7 +179,7 @@ func sessionIdentity(ctx context.Context, pid providerIdentity, l identityLane, 
 		return session.Identity{}, err
 	}
 	groups = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups)
-	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email}, nil
+	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email, IdPSubject: pid.IdPSubject}, nil
 }
 
 // handleLoginComplete serves the URL a provider sends the browser to: it
@@ -222,6 +222,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
 	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP)
+	s.observers.tell("signin", sess.Provider, sess.Identity)
 	http.Redirect(w, r, x.Next, http.StatusSeeOther)
 }
 

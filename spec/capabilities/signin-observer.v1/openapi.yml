@@ -1,0 +1,96 @@
+openapi: 3.1.0
+info:
+  title: kigumi signin-observer.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that want to hear of sign-ins, such as a
+    catalog source that lists the users who signed in. Any number of plugins
+    may provide it. Only core calls it, as itself (X-Kigumi-Caller: kigumi),
+    with the provider's own token: a provider takes calls with any other
+    caller as forged and answers 403. Core tells each provider that is up,
+    in kigumi.yml order, after the fact and without waiting: the answer, or
+    its absence, changes nothing, and an event that cannot be delivered
+    (the provider is down or slow, or too many are in flight) is not sent
+    again. Providers must therefore treat what they keep as a cache that
+    the next sign-in refreshes, and ignore an event older than one they
+    already have for the user. Core tells only of sign-ins to sessions it
+    keeps (auth plugins with auth.sessions: core), not of requests other
+    providers authenticate one by one, such as API tokens.
+paths:
+  /_kigumi/cap/signin-observer.v1/signins:
+    post:
+      operationId: signedIn
+      summary: Hear of a sign-in
+      description: >
+        A user signed in (event signin), or their auth plugin confirmed a
+        session again (event revalidate, as often as the plugin's
+        auth.revalidate), with the identity as core took it then: names
+        mapped to core's (identity prefix included), idpGroups mapped to
+        groups. It is what the auth plugin said, not the user's catalog
+        entity.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Signin" }
+      responses:
+        "204": { description: Heard. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, forbidden, unavailable] }
+            message: { type: string }
+    Signin:
+      type: object
+      required: [event, provider, user, groups, at]
+      properties:
+        event:
+          type: string
+          enum: [signin, revalidate]
+        provider:
+          type: string
+          description: The auth plugin that signed the user in, by its name in kigumi.yml.
+          examples: [auth-oidc]
+        user:
+          type: string
+          description: The user, a full ref in the default namespace.
+          examples: [user:default/carol, user:default/partner.dave]
+        idpSubject:
+          type: string
+          maxLength: 256
+          description: >
+            The identity provider's own id of the account, when the auth
+            plugin handed it over (auth.v1 idpSubject), such as an OIDC sub.
+            It identifies the account at that provider only.
+        groups:
+          type: array
+          items: { type: string }
+          description: Group refs, sorted; empty for none.
+          examples: [["group:default/dev"]]
+        name: { type: string, description: Display name, when the plugin gave one. }
+        email: { type: string, description: Email address, when the plugin gave one. }
+        at:
+          type: string
+          format: date-time
+          description: When core took the identity.

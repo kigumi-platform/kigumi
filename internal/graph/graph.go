@@ -18,6 +18,7 @@ var manyProviders = map[string]bool{
 	"docs-source.v1":       true,
 	"picker.v1":            true,
 	"diagram.v1":           true,
+	"signin-observer.v1":   true,
 }
 
 // ManyProviders reports whether capability may have any number of providers.

@@ -58,6 +58,8 @@ type Options struct {
 	IdentityPrefixes IdentityPrefixes
 	// GroupMap is Auth's, for the sign-ins plugins hand over.
 	GroupMap *GroupMap
+	// Observers is Auth's, told of each sign-in to a session core keeps.
+	Observers *SigninObservers
 }
 
 type server struct {
@@ -80,6 +82,7 @@ type server struct {
 	ownerMaxIdle     time.Duration
 	identityPrefixes IdentityPrefixes
 	groupMap         *GroupMap
+	observers        *SigninObservers
 }
 
 // New returns the core HTTP handler.
@@ -101,6 +104,7 @@ func New(opts Options) http.Handler {
 
 		identityPrefixes: opts.IdentityPrefixes,
 		groupMap:         opts.GroupMap,
+		observers:        opts.Observers,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}

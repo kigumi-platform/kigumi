@@ -117,6 +117,17 @@ func (c *Client) PostJSON(ctx context.Context, path string, in, out any) error {
 	return c.PostJSONAs(ctx, "", "", path, in, out)
 }
 
+// Post POSTs in as JSON to path, sending caller as X-Kigumi-Caller when
+// non-empty. Any 2xx answer is accepted and its body ignored.
+func (c *Client) Post(ctx context.Context, caller, path string, in any) error {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("plugin %s: encode %s: %w", c.name, path, err)
+	}
+	_, err = c.request(ctx, caller, "", http.MethodPost, path, b, false)
+	return err
+}
+
 // PostJSONAs is PostJSON that sends caller as X-Kigumi-Caller and identity as
 // X-Kigumi-Identity, each when non-empty.
 func (c *Client) PostJSONAs(ctx context.Context, caller, identity, path string, in, out any) error {

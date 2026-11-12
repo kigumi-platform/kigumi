@@ -308,6 +308,14 @@ components:
             in an id.
         name: { type: string }
         email: { type: string }
+        idpSubject:
+          type: string
+          maxLength: 256
+          description: >
+            The identity provider's own id of the account, such as an OIDC
+            sub, when it differs from the user name. Core passes it to the
+            providers of signin-observer.v1 and never uses it to name the
+            user. No control characters.
         scopes:
           type: array
           maxItems: 50

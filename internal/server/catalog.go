@@ -83,6 +83,16 @@ func (c *CatalogResolver) Resolve(ctx context.Context, user entityref.Ref) (*ide
 // maxPicture is the longest picture kept: /_kigumi/me sends it on every page.
 const maxPicture = 32 << 10
 
+// A User entity a catalog source made only because the user signed in, such
+// as catalog-source-signins does, is no User entity to core: it says only
+// what the auth plugin said, so it must not let a user in where
+// auth.unknownUsers: deny would not, nor keep one in once their own entity
+// is gone.
+const (
+	managedByAnnotation = "kigumi.dev/managed-by"
+	managedBySignin     = "signin"
+)
+
 var pictureRE = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp|svg\+xml)[;,]`)
 
 func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*identity.Identity, error) {
@@ -96,6 +106,9 @@ func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*ident
 		return nil, fmt.Errorf("catalog provider %s is not available", p.Name)
 	}
 	var entity struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
 		Spec struct {
 			Profile struct {
 				DisplayName string `json:"displayName"`
@@ -115,6 +128,9 @@ func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*ident
 			return nil, nil
 		}
 		return nil, fmt.Errorf("look up %s: %w", user, err)
+	}
+	if entity.Metadata.Annotations[managedByAnnotation] == managedBySignin {
+		return nil, nil
 	}
 	var groups []string
 	for _, rel := range entity.Relations {

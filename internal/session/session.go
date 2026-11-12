@@ -45,6 +45,9 @@ type Identity struct {
 	Groups  []string `json:"groups,omitempty"`
 	Name    string   `json:"name,omitempty"`
 	Email   string   `json:"email,omitempty"`
+	// IdPSubject is the provider's own id of the account, for observers of
+	// sign-ins; it never names the user.
+	IdPSubject string `json:"idpSubject,omitempty"`
 }
 
 // Session is one sign-in.
