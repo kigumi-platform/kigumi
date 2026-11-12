@@ -56,6 +56,8 @@ type Options struct {
 	// IdentityPrefixes are the auth plugins' identity prefixes, as
 	// PluginAuth's, for the sign-ins they hand over.
 	IdentityPrefixes IdentityPrefixes
+	// GroupMap is Auth's, for the sign-ins plugins hand over.
+	GroupMap *GroupMap
 }
 
 type server struct {
@@ -77,6 +79,7 @@ type server struct {
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
 	identityPrefixes IdentityPrefixes
+	groupMap         *GroupMap
 }
 
 // New returns the core HTTP handler.
@@ -97,6 +100,7 @@ func New(opts Options) http.Handler {
 		ownerMaxIdle: opts.OwnerMaxIdle,
 
 		identityPrefixes: opts.IdentityPrefixes,
+		groupMap:         opts.GroupMap,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}

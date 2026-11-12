@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
@@ -89,10 +90,20 @@ func (a PluginAuth) owner(r *http.Request, id *identity.Identity) (*identity.Ide
 		days := int(a.OwnerMaxIdle.Hours() / 24)
 		return nil, &credentialError{"reauthentication_required", "this credential's owner has not signed in for " + strconv.Itoa(days) + " days; they must sign in again before it works"}
 	}
-	if a.Catalog == nil {
+	if a.Catalog == nil || a.UnknownUsersFromClaims && !a.inCatalog(r.Context(), id.Subject) {
 		id.Groups, id.Name, id.Email = u.Identity.Groups, u.Identity.Name, u.Identity.Email
 	}
 	return id, nil
+}
+
+// inCatalog reports whether sub has a User entity, as identityOf found it.
+func (a PluginAuth) inCatalog(ctx context.Context, sub string) bool {
+	ref, err := entityref.Parse(sub, "user")
+	if err != nil {
+		return false
+	}
+	id, err := a.resolveFromCatalog(ctx, ref)
+	return err == nil && id != nil
 }
 
 // lookupProvider is the auth provider named name, when it answers auth.v1 user
@@ -148,7 +159,7 @@ func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string
 	if err := json.Unmarshal(rawID, &pid); err != nil {
 		return nil, lookupFailed, err
 	}
-	id, err := sessionIdentity(pid, lane)
+	id, err := sessionIdentity(ctx, pid, lane, a.GroupMap, e.Name)
 	if err == nil && id.Subject != sub {
 		err = fmt.Errorf("answered for %s", id.Subject)
 	}

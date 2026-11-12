@@ -27,6 +27,7 @@ server:
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
+  unknownUsers: deny             # users: catalog only: "deny" (default) or "claims" for users without a User entity
   sessions:                      # sign-ins core keeps, for auth plugins with auth.sessions: core
     idleTimeout: 8h
     maxAge: 168h
@@ -89,6 +90,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.rateLimit.anonymous.perMinute` | `0` (off) | As for `user`. |
 | `server.rateLimit.anonymous.burst` | a quarter of `perMinute` | As for `user`. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
+| `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |
 | `auth.sessions` | | The sign-in sessions core keeps for auth plugins that hand their sign-ins to core (manifest `auth.sessions: core`). Plugins that keep their own sessions are not affected. |
 | `auth.sessions.idleTimeout` | `8h` | A session not used for this long ends. A Go duration of at least `1m`, no longer than `maxAge`. |
 | `auth.sessions.maxAge` | `168h` | A session ends this long after sign-in, however busy; sooner when the auth plugin says so (`notAfter`). |
@@ -135,7 +137,16 @@ Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_ki
 
 - Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
-- `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in (and no further auth plugin is asked). Catalog lookups are cached for 30 seconds per user.
+- Groups from the identity provider: an auth plugin may hand over the provider's own group ids (auth.v1 `idpGroups`), such as Entra object ids or Okta group names. Each becomes a kigumi group only through a catalog `Group` entity that lists it in the annotation `kigumi.dev/idp-group.<plugin>`, where `<plugin>` is the auth plugin's name in `kigumi.yml`: a comma-separated list of ids. The ids no Group lists are dropped, so the catalog decides which of the provider's groups mean anything here, and one auth plugin's ids never map to groups meant for another's. A Group may map several ids, and an id may map to several Groups. Core reads the map from the catalog once a minute per auth plugin; when it cannot, it keeps the last one, and with none the ids map to nothing. The mapped groups count with `auth.users: auth` and for users let in by `auth.unknownUsers: claims`; a user with a `User` entity gets the entity's groups. Who may edit Group entities may grant these groups: keep the catalog source as protected as your permission policies. Renaming an auth plugin breaks its mappings.
+
+  ```yaml
+  kind: Group
+  metadata:
+    name: platform
+    annotations:
+      kigumi.dev/idp-group.auth-oidc: 3f2b9c1e-7d4a-4a52-9b1e-0c8d5e6f7a81
+  ```
+- `auth.users: catalog` looks up the `User` entity for the authenticated `sub` through `catalog.v1`. Groups come from its `memberOf` relations, `name` and `email` from `spec.profile`, and the auth plugin's own groups are ignored. A user without an entity is treated as not logged in (and no further auth plugin is asked), unless `auth.unknownUsers: claims`. Catalog lookups are cached for 30 seconds per user.
 - With the plugin access check on: a denied plugin answers `403 forbidden` (JSON for `/api/*`, a small HTML page for UI paths) and is left out of `/_kigumi/nav` and `/` (the plugin list `/` shows when no `ui.v1` shell is installed; with a shell, `/` redirects to it), which then also require an identity (anonymous `/_kigumi/nav` gets `401`). If the provider cannot answer, requests get `503 permission_unavailable` (never allowed). The auth plugins' mounts, `/_kigumi/*` and browser capability calls (`/api/_cap/*`) are not checked, except calls to a provider of a many-provider capability (`/api/_cap/picker.v1@<plugin>/...`), which need access to that plugin. Answers are cached for 10 seconds per user and plugin, so a policy change applies up to 10 seconds after the provider has reloaded it (the provider's own reload delay comes first).
 - Authentication routing: for each request core asks the auth plugins whose session cookies (manifest `auth.cookies`) the request carries; if none of them recognises the caller and the request has an `Authorization` header, every other auth plugin; then the plugins marked `auth.anonymous`. Each group goes in `kigumi.yml` order and the first answer that is not `null` wins. A request with an `Authorization` header is never let in as a guest: credentials nobody accepts, such as an expired API token, get `401`. A failing plugin that is asked fails the request with `503 auth_unavailable`.
 - A request nobody recognises gets `302` to the login page for UI paths, `401 unauthenticated` for `/api/*`. The login page is the `ui.v1` shell's chooser (`<shell mount>/login`) when there are two or more auth plugins with a `ui.entry` and a shell is installed, otherwise the first auth plugin's `<mount><ui.entry>`; `next=<path>` is appended. With no login page at all it is `401`. Every auth plugin's mount and the chooser stay reachable without a login.

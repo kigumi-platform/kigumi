@@ -106,7 +106,8 @@ func Schema() map[string]any {
 				}),
 			}),
 			"auth": object("Authentication settings", map[string]any{
-				"users": enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),
+				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),
+				"unknownUsers": enum("With users: catalog, a user without a User entity: deny treats them as not signed in; claims lets them in as their auth plugin describes them, with the groups it hands over", "deny", "deny", "claims"),
 				"sessions": object("The sign-in sessions core keeps for auth plugins with auth.sessions: core", map[string]any{
 					"idleTimeout": duration("A session not used for this long ends; no longer than maxAge", "8h"),
 					"maxAge":      duration("A session ends this long after sign-in", "168h"),

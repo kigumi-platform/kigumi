@@ -89,6 +89,12 @@ func (c *Config) validate() Errors {
 	if c.Log.Format != LogJSON && c.Log.Format != LogText {
 		add("log.format", c.line("log", 1), "must be json or text, got %q", c.Log.Format)
 	}
+	switch {
+	case c.Auth.UnknownUsers != "deny" && c.Auth.UnknownUsers != "claims":
+		add("auth.unknownUsers", c.line("auth", 1), "must be deny or claims, got %q", c.Auth.UnknownUsers)
+	case c.Auth.UnknownUsers == "claims" && c.Auth.Users != "catalog":
+		add("auth.unknownUsers", c.line("auth", 1), "claims is for users: catalog; with users: auth every user comes from the auth plugin already")
+	}
 	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
 		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
 	}

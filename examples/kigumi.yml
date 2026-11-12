@@ -24,6 +24,7 @@ server:
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
+  unknownUsers: claims                  # users: catalog only: "deny" (default), or "claims" to let in users without an entity as their auth plugin describes them
   sessions:                             # sign-ins core keeps, for auth plugins with auth.sessions: core
     idleTimeout: 8h                     # a session not used for this long ends. Default 8h
     maxAge: 168h                        # a session ends this long after sign-in, however busy. Default 168h (7 days)

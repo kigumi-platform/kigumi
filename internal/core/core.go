@@ -308,9 +308,13 @@ func (c *Core) boot(ctx context.Context) error {
 	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, Log: c.logger}
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = server.NewCatalogResolver(reg)
+		auth.UnknownUsersFromClaims = c.cfg.Auth.UnknownUsers == "claims"
+	}
+	if _, ok := g.Providers["catalog.v1"]; ok {
+		auth.GroupMap = server.NewGroupMap(reg, c.logger)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
-		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes}
+		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

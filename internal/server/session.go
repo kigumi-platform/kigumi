@@ -146,7 +146,7 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
 		return
 	}
-	id, err := sessionIdentity(in.Identity, s.identityPrefixes.lane(caller.Name))
+	id, err := sessionIdentity(r.Context(), in.Identity, s.identityPrefixes.lane(caller.Name), s.groupMap, caller.Name)
 	switch {
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "bad_identity", err.Error())
@@ -170,13 +170,15 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"redirect": loginCompletePath + "?ticket=" + url.QueryEscape(ticket)})
 }
 
-// sessionIdentity checks the identity a provider hands over in lane l, as
-// core checks one it answers authenticate with.
-func sessionIdentity(pid providerIdentity, l identityLane) (session.Identity, error) {
+// sessionIdentity checks the identity provider plugin hands over in lane
+// l, as core checks one it answers authenticate with, and adds the groups
+// m maps its group ids to.
+func sessionIdentity(ctx context.Context, pid providerIdentity, l identityLane, m *GroupMap, plugin string) (session.Identity, error) {
 	sub, groups, err := checkIdentity(pid, l)
 	if err != nil {
 		return session.Identity{}, err
 	}
+	groups = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups)
 	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email}, nil
 }
 

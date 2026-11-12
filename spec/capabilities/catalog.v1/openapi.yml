@@ -31,6 +31,10 @@ paths:
           in: query
           description: "Label selector, `key=value` (for example `tier=1`)."
           schema: { type: string }
+        - name: annotation
+          in: query
+          description: "`key=value` matches metadata.annotations exactly; `key` alone matches entities that have the annotation, with any value. Can repeat."
+          schema: { type: string, examples: ["kigumi.dev/idp-group.auth-oidc"] }
         - name: q
           in: query
           description: Case-insensitive match on name, title and description, and on a User's or Group's spec.profile displayName and email.

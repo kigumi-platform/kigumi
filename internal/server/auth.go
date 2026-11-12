@@ -77,6 +77,12 @@ type PluginAuth struct {
 	// IdentityPrefixes are the auth plugins' identity prefixes (see
 	// identityLane).
 	IdentityPrefixes IdentityPrefixes
+	// GroupMap, when set, maps the group ids providers hand over
+	// (idpGroups) to groups; nil drops them.
+	GroupMap *GroupMap
+	// UnknownUsersFromClaims, with Catalog, lets in a user without a User
+	// entity, with the identity the provider handed over.
+	UnknownUsersFromClaims bool
 	// Log is where lookups that fail are noted; nil is slog.Default.
 	Log     *slog.Logger
 	timeout time.Duration    // zero means authTimeout
@@ -209,6 +215,7 @@ func requestClient(r *http.Request) map[string]string {
 type providerIdentity struct {
 	Subject     string   `json:"sub"`
 	Groups      []string `json:"groups"`
+	IdPGroups   []string `json:"idpGroups"`
 	Name        string   `json:"name"`
 	Email       string   `json:"email"`
 	Credential  string   `json:"credential"`
@@ -275,6 +282,9 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if err != nil {
 		return fail("%v", err)
 	}
+	if !pid.Delegated {
+		groups = withIdPGroups(r.Context(), a.GroupMap, e.Name, groups, pid.IdPGroups)
+	}
 	id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
 	if err == nil {
 		if err = checkScope(pid); err != nil {
@@ -296,6 +306,9 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 func checkIdentity(pid providerIdentity, l identityLane) (sub entityref.Ref, groups []string, err error) {
 	if pid.Subject == "" {
 		return sub, nil, errors.New("identity has no sub")
+	}
+	if err := checkIdPGroups(pid.IdPGroups); err != nil {
+		return sub, nil, err
 	}
 	if pid.Delegated && l.prefix != "" {
 		return sub, nil, errors.New("an auth plugin with an identity prefix cannot hand over delegated credentials")
@@ -332,7 +345,9 @@ func (a PluginAuth) identityOf(ctx context.Context, sub entityref.Ref, groups []
 		if id != nil {
 			id.IdP = idp
 		}
-		return id, err
+		if id != nil || err != nil || !a.UnknownUsersFromClaims {
+			return id, err
+		}
 	}
 	return &identity.Identity{Subject: sub.String(), Groups: groups, Name: name, Email: email, IdP: idp}, nil
 }
@@ -416,7 +431,7 @@ func (a PluginAuth) revalidate(r *http.Request, e *registry.Entry, x *session.Se
 	if err := json.Unmarshal(rawID, &pid); err != nil {
 		return nil, false, fmt.Errorf("%w: provider %s: session check: %w", ErrAuthUnavailable, e.Name, err)
 	}
-	id, err := sessionIdentity(pid, lane)
+	id, err := sessionIdentity(r.Context(), pid, lane, a.GroupMap, e.Name)
 	if err == nil && id.Subject != x.Identity.Subject {
 		err = fmt.Errorf("answered for %s", id.Subject)
 	}

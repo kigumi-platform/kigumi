@@ -161,8 +161,12 @@ type PluginLog struct {
 
 // Auth holds authentication settings.
 type Auth struct {
-	Users    string   `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
-	Sessions Sessions `yaml:"sessions"`
+	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
+	// UnknownUsers is what users: catalog does with a user who has no User
+	// entity: "deny" (default) treats them as not signed in, "claims" lets
+	// them in as the auth plugin described them.
+	UnknownUsers string   `yaml:"unknownUsers"`
+	Sessions     Sessions `yaml:"sessions"`
 	// Credentials bound delegated credentials, such as API tokens, which
 	// act as a user who signed in earlier.
 	Credentials Credentials `yaml:"credentials"`
@@ -369,7 +373,7 @@ var (
 	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit"}
 	rateKeys   = []string{"user", "anonymous"}
 	limitKeys  = []string{"perMinute", "burst"}
-	authKeys   = []string{"users", "sessions", "credentials"}
+	authKeys   = []string{"users", "unknownUsers", "sessions", "credentials"}
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
 	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
 	permKeys   = []string{"pluginAccess", "required"}
@@ -532,6 +536,9 @@ func decodeErrors(err error) Errors {
 func (c *Config) applyDefaults() {
 	if c.Server.ContractCheck == "" {
 		c.Server.ContractCheck = ContractOff
+	}
+	if c.Auth.UnknownUsers == "" {
+		c.Auth.UnknownUsers = "deny"
 	}
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
