@@ -18,18 +18,21 @@ import (
 
 // Manifest describes a plugin: identity, capabilities, mount, UI and config schema.
 type Manifest struct {
-	APIVersion  string   `yaml:"apiVersion" json:"apiVersion"`
-	Name        string   `yaml:"name" json:"name"`
-	Version     string   `yaml:"version" json:"version"`
-	Description string   `yaml:"description" json:"description,omitempty"`
-	Provides    []string `yaml:"provides" json:"provides,omitempty"`
-	Requires    []string `yaml:"requires" json:"requires,omitempty"`
-	Optional    []string `yaml:"optional" json:"optional,omitempty"`
-	Mount       string   `yaml:"mount" json:"mount,omitempty"`
-	Runtime     Runtime  `yaml:"runtime" json:"runtime"`
-	UI          *UI      `yaml:"ui" json:"ui,omitempty"`
-	Auth        *Auth    `yaml:"auth" json:"auth,omitempty"`
-	API         *API     `yaml:"api" json:"api,omitempty"`
+	APIVersion  string `yaml:"apiVersion" json:"apiVersion"`
+	Name        string `yaml:"name" json:"name"`
+	Version     string `yaml:"version" json:"version"`
+	Description string `yaml:"description" json:"description,omitempty"`
+	// Title names the plugin for people where kigumi lists plugins, such as
+	// API docs and API token forms, when it has no nav label.
+	Title    string   `yaml:"title" json:"title,omitempty"`
+	Provides []string `yaml:"provides" json:"provides,omitempty"`
+	Requires []string `yaml:"requires" json:"requires,omitempty"`
+	Optional []string `yaml:"optional" json:"optional,omitempty"`
+	Mount    string   `yaml:"mount" json:"mount,omitempty"`
+	Runtime  Runtime  `yaml:"runtime" json:"runtime"`
+	UI       *UI      `yaml:"ui" json:"ui,omitempty"`
+	Auth     *Auth    `yaml:"auth" json:"auth,omitempty"`
+	API      *API     `yaml:"api" json:"api,omitempty"`
 	// Public paths under the mount are served to anyone, without a user and
 	// with only a few headers passed either way, like the ui.v1 assets. One
 	// ending in / covers everything below it. They are for static files that
@@ -120,6 +123,8 @@ const maxPublic = 8
 const (
 	maxPermissions     = 64
 	maxPermDescription = 200
+
+	maxTitle = 40
 )
 
 // IsPublic reports whether rel, a path below the mount, is one of the
@@ -266,6 +271,9 @@ func (m *Manifest) Validate() error {
 	}
 	if m.Version == "" {
 		add("version: is required")
+	}
+	if n := utf8.RuneCountInString(m.Title); n > maxTitle || strings.TrimSpace(m.Title) != m.Title {
+		add("title: must be at most %d characters, without leading or trailing space", maxTitle)
 	}
 
 	provided := map[string]bool{}

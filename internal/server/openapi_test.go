@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 func apiNames(t *testing.T, rec *httptest.ResponseRecorder) []string {
@@ -175,5 +176,25 @@ func TestAPIsListBrowserDocWhenProvided(t *testing.T) {
 	h2, _ := setup(t, staticAuth{}, basic...)
 	if rec := do(h2, "GET", "/_kigumi/openapi/catalog.v1.browser.yml", nil); rec.Code != 404 {
 		t.Errorf("unprovided: %d", rec.Code)
+	}
+}
+
+// A plugin is named by kigumi.yml's nav label, then its manifest's, then its
+// manifest title, then its name.
+func TestPluginTitle(t *testing.T) {
+	withNav := &manifest.Manifest{Title: "Runs", UI: &manifest.UI{Nav: &manifest.Nav{Label: "Workflows"}}}
+	tests := []struct {
+		e    registry.Entry
+		want string
+	}{
+		{registry.Entry{Name: "dagu"}, "dagu"},
+		{registry.Entry{Name: "dagu", Manifest: &manifest.Manifest{}}, "dagu"},
+		{registry.Entry{Name: "dagu", Manifest: &manifest.Manifest{Title: "Runs"}}, "Runs"},
+		{registry.Entry{Name: "dagu", Manifest: withNav}, "Workflows"},
+	}
+	for _, tt := range tests {
+		if got := pluginTitle(&tt.e); got != tt.want {
+			t.Errorf("pluginTitle(%+v) = %q, want %q", tt.e, got, tt.want)
+		}
 	}
 }

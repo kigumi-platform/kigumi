@@ -112,6 +112,10 @@ components:
         name: { type: string, examples: [catalog] }
         version: { type: string, examples: [0.1.0] }
         description: { type: string }
+        title:
+          type: string
+          maxLength: 40
+          description: The plugin's name for people where it has no nav label, such as in API docs and token forms.
         provides: { $ref: "#/components/schemas/Capabilities" }
         requires: { $ref: "#/components/schemas/Capabilities" }
         optional: { $ref: "#/components/schemas/Capabilities" }

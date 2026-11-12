@@ -99,6 +99,7 @@ apiVersion: kigumi/v1
 name: hello                 # must equal the name in kigumi.yml
 version: 0.1.0              # required
 description: Says hello
+title: Hello                # optional, at most 40 characters: the plugin's name for people where it has no nav label, such as in API docs and token forms
 provides: [greet.v1]        # capabilities this plugin implements (one provider each, except the many-provider ones)
 requires: []                # capabilities it needs; providers boot first
 optional: []                # capabilities used only when installed; never affects boot order
