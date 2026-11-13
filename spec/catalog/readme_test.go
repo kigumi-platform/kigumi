@@ -37,24 +37,29 @@ spec:
   owner: dev
 ` + "```" + `
 
-## Refs
-
 `)
 	entity := load(t, "entity.yml")
-	fmt.Fprintf(&b, "%s A field that holds refs says which kind a ref without one is, such as `ref (group)`.\n\n", oneLine(entity.Defs["ref"].Description))
-	b.WriteString("## metadata\n\nEvery kind has the same `metadata`.\n\n")
+	b.WriteString("## Every entity\n\nEvery entity, of any kind, has these.\n\n")
+	b.WriteString(table(t, "entity"))
+	b.WriteString("\n### metadata\n\n")
 	b.WriteString(table(t, "metadata"))
-	b.WriteString("\nEach of `links`:\n\n")
+	b.WriteString("\n### metadata.links\n\nEach link:\n\n")
 	b.WriteString(table(t, "link"))
-	b.WriteString("\n## Annotations\n\nAnnotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:\n\n")
+	b.WriteString("\n### metadata.annotations\n\nAnnotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:\n\n")
 	b.WriteString(table(t, "annotations"))
-	b.WriteString("\n## profile\n\nUsers and Groups have a `profile`:\n\n")
-	b.WriteString(table(t, "profile"))
+	b.WriteString("\n## Kinds\n\nWhat goes in `spec`, for each built-in kind.\n\n| Kind | What it is |\n|---|---|\n")
+	for _, k := range kinds {
+		fmt.Fprintf(&b, "| [%s](#%s-spec) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
+	}
 	for _, k := range kinds {
 		s := load(t, "kinds/"+strings.ToLower(k)+".yml")
-		fmt.Fprintf(&b, "\n## %s\n\n%s\n\n", k, oneLine(s.Description))
+		fmt.Fprintf(&b, "\n### %s spec\n\n%s\n\n", k, oneLine(s.Description))
 		b.WriteString(table(t, k))
 	}
+	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
+	fmt.Fprintf(&b, "%s A field that holds refs says which kind a ref without one is, such as `ref (group)`.\n\n", oneLine(entity.Defs["ref"].Description))
+	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
+	b.WriteString(table(t, "profile"))
 	got := b.String()
 	if *update {
 		if err := os.WriteFile("README.md", []byte(got), 0o644); err != nil {
@@ -97,3 +102,12 @@ func table(t *testing.T, name string) string {
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// firstSentence is a description's first sentence, for a summary.
+func firstSentence(s string) string {
+	s = oneLine(s)
+	if i := strings.Index(s, ". "); i >= 0 {
+		return s[:i+1]
+	}
+	return s
+}

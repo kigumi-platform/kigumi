@@ -15,13 +15,18 @@ spec:
   owner: dev
 ```
 
-## Refs
+## Every entity
 
-An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. Letter case does not matter. A field that holds refs says which kind a ref without one is, such as `ref (group)`.
+Every entity, of any kind, has these.
 
-## metadata
+| Field | Type | Description |
+|---|---|---|
+| `apiVersion` | one of `kigumi/v1`, `backstage.io/v1alpha1`, `backstage.io/v1beta1` | `kigumi/v1` for kigumi's own files; Backstage's are read as they are. Required. |
+| `kind` | text | A built-in kind, such as `Component` (see the kinds), or a kind the catalog is configured to load as well, such as `Role`. Required. |
+| `metadata` | mapping | Its name and what describes it, the same for every kind. Required. |
+| `spec` | mapping | What its kind says of it; each built-in kind's fields are in `kinds/<kind>.yml`. |
 
-Every kind has the same `metadata`.
+### metadata
 
 | Field | Type | Description |
 |---|---|---|
@@ -35,7 +40,9 @@ Every kind has the same `metadata`.
 | `links` | list of links | Links to what is outside the catalog, such as the repository or a dashboard, in order. |
 | `access` | any | Permissions the entity grants itself, kept as written for the `permission.v1` provider to read. permission-rbac reads a list of `{role, permissions}`. |
 
-Each of `links`:
+### metadata.links
+
+Each link:
 
 | Field | Type | Description |
 |---|---|---|
@@ -44,7 +51,7 @@ Each of `links`:
 | `icon` | text | A kigumi icon, such as `git-branch`; `link` when left out. |
 | `type` | text | What the link is, such as `repo` or `dashboard`, at most 64 characters. |
 
-## Annotations
+### metadata.annotations
 
 Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:
 
@@ -57,17 +64,23 @@ Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi'
 | `kigumi/synced-at.<plugin>` | time (RFC 3339) | When the plugin `<plugin>` last synced the entity. |
 | `kigumi/idp-subject.<plugin>` | text | The account's id at the identity provider of the auth plugin `<plugin>`. |
 
-## profile
+## Kinds
 
-Users and Groups have a `profile`:
+What goes in `spec`, for each built-in kind.
 
-| Field | Type | Description |
-|---|---|---|
-| `displayName` | text | The name to show. |
-| `email` | text | The email address. |
-| `picture` | text | An image URL. |
+| Kind | What it is |
+|---|---|
+| [Component](#component-spec) | Software that is built, deployed and owned, such as a service, a website or a library. |
+| [API](#api-spec) | A boundary between components, what one offers and others call. |
+| [Resource](#resource-spec) | Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster. |
+| [System](#system-spec) | Components, APIs and resources that together provide one capability. |
+| [Domain](#domain-spec) | A business area that groups systems. |
+| [Group](#group-spec) | A team, department or other set of people. |
+| [User](#user-spec) | A person. |
+| [Workflow](#workflow-spec) | Something people can start: a form, then a run in a workflow engine. |
+| [Documentation](#documentation-spec) | A set of documentation pages, such as a guide, a runbook or decision records. |
 
-## Component
+### Component spec
 
 Software that is built, deployed and owned, such as a service, a website or a library.
 
@@ -81,7 +94,7 @@ Software that is built, deployed and owned, such as a service, a website or a li
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
 
-## API
+### API spec
 
 A boundary between components, what one offers and others call. Components link it with `providesApis` and `consumesApis`.
 
@@ -93,7 +106,7 @@ A boundary between components, what one offers and others call. Components link 
 | `system` | ref (`system`) | The system it belongs to. |
 | `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
 
-## Resource
+### Resource spec
 
 Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster.
 
@@ -104,7 +117,7 @@ Something a component needs to run but nobody here builds, such as a database, a
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component`) | Components or resources it needs, such as the cluster a database runs on. |
 
-## System
+### System spec
 
 Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
 
@@ -113,7 +126,7 @@ Components, APIs and resources that together provide one capability. Members nam
 | `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `domain` | ref (`domain`) | The domain it belongs to. |
 
-## Domain
+### Domain spec
 
 A business area that groups systems. Systems name it with `domain`.
 
@@ -121,7 +134,7 @@ A business area that groups systems. Systems name it with `domain`.
 |---|---|---|
 | `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
 
-## Group
+### Group spec
 
 A team, department or other set of people. Groups nest with `parent`; membership is declared on the group (`members`), on the user (`memberOf`) or both. Backstage's `children` is not read: the child names its parent.
 
@@ -132,7 +145,7 @@ A team, department or other set of people. Groups nest with `parent`; membership
 | `parent` | ref (`group`) | The group it is part of. |
 | `members` | list of refs (`user`) | Its members. |
 
-## User
+### User spec
 
 A person. With `auth.users: catalog`, core takes a signed-in user's groups from their `memberOf` relations and their name and email from `profile`.
 
@@ -141,7 +154,7 @@ A person. With `auth.users: catalog`, core takes a signed-in user's groups from 
 | `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
 | `memberOf` | list of refs (`group`) | The groups the user is in. |
 
-## Workflow
+### Workflow spec
 
 Something people can start: a form, then a run in a workflow engine. The form's fields come from the engine; `steps` only arranges them into pages.
 
@@ -156,7 +169,7 @@ Something people can start: a form, then a run in a workflow engine. The form's 
 | `labels` | mapping of text | Labels for its runs, if the engine takes them, as templates with the fields of prefill and `{values.<field>}` for the form's values. |
 | `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
 
-## Documentation
+### Documentation spec
 
 A set of documentation pages, such as a guide, a runbook or decision records. The pages stay where they are written; the entity says where they are and what they document.
 
@@ -167,3 +180,21 @@ A set of documentation pages, such as a guide, a runbook or decision records. Th
 | `owner` | ref (`group`) | Who keeps it up to date, a group or a user (`user:<name>`). |
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
 | `documents` | list of refs (`component`) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
+
+## Shared shapes
+
+What several kinds' fields hold.
+
+### Refs
+
+An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. Letter case does not matter. A field that holds refs says which kind a ref without one is, such as `ref (group)`.
+
+### profile
+
+The `profile` of a User or Group:
+
+| Field | Type | Description |
+|---|---|---|
+| `displayName` | text | The name to show. |
+| `email` | text | The email address. |
+| `picture` | text | An image URL. |

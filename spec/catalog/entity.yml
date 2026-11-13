@@ -12,20 +12,22 @@ type: object
 required: [apiVersion, kind, metadata]
 properties:
   apiVersion:
-    description: kigumi/v1 for kigumi's own files; Backstage's are read as they are.
+    description: "`kigumi/v1` for kigumi's own files; Backstage's are read as they are."
     enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
   kind:
+    type: string
     description: >
-      Component, API, Resource, System, Domain, Group, User, Workflow or
-      Documentation, or a kind the catalog is configured to load as well,
-      such as Role.
+      A built-in kind, such as `Component` (see the kinds), or a kind the
+      catalog is configured to load as well, such as `Role`.
     anyOf:
       - enum: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
       - type: string
         pattern: "^[A-Z][A-Za-z0-9]*$"
-  metadata: { $ref: "#/$defs/metadata" }
+  metadata:
+    description: Its name and what describes it, the same for every kind.
+    $ref: "#/$defs/metadata"
   spec:
-    description: Kind specific; see kinds/<kind>.yml.
+    description: What its kind says of it; each built-in kind's fields are in `kinds/<kind>.yml`.
     type: object
 allOf:
   - if: { properties: { kind: { const: Component } }, required: [kind] }

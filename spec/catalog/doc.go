@@ -11,8 +11,9 @@ import (
 
 // FieldTable answers a Markdown table of the fields of one part of the
 // contract, in the order the schema lists them: a kind's spec, by the
-// kind's name (Component), or a mapping entity.yml names, such as
-// "metadata", "annotations", "link" or "profile". Docs that show the
+// kind's name (Component), "entity" for the fields every entity has, or a
+// mapping entity.yml names, such as "metadata", "annotations", "link" or
+// "profile". Docs that show the
 // fields are made from it, so they say what the schemas say.
 func FieldTable(name string) (string, error) {
 	entity, err := load("entity.yml")
@@ -24,7 +25,10 @@ func FieldTable(name string) (string, error) {
 		required        []string
 		file            = entity
 	)
-	if def := get(get(entity, "$defs"), name); def != nil {
+	if name == "entity" {
+		props = get(entity, "properties")
+		_ = get(entity, "required").Decode(&required)
+	} else if def := get(get(entity, "$defs"), name); def != nil {
 		props, patterns = get(def, "properties"), get(def, "patternProperties")
 		if r := get(def, "required"); r != nil {
 			_ = r.Decode(&required)
@@ -87,6 +91,8 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 			return "name"
 		case "annotations":
 			return "mapping of text"
+		case "metadata":
+			return "mapping"
 		}
 		return def // a mapping the contract names, such as profile, link or match
 	}
