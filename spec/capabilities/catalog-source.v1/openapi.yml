@@ -98,6 +98,25 @@ components:
             configuration. Left out when there is none. The catalog shows it
             as an entity's Edit link.
           examples: ["https://github.com/acme/catalog/edit/main/teams/org.yaml"]
+        createdAt:
+          type: string
+          format: date-time
+          description: >
+            When the document's location was created, such as the first
+            commit of a file. Left out when the source does not know; the
+            catalog shows it on the entity and in its history.
+        createdBy:
+          type: string
+          maxLength: 128
+          description: Who created it, for people to read, such as a git author's name (never an email address). No control characters.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the document's location last changed, such as the last commit of a file.
+        updatedBy:
+          type: string
+          maxLength: 128
+          description: Who changed it last, as createdBy.
         precedence:
           type: string
           enum: [curated, synced, observed]

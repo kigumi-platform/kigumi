@@ -178,6 +178,21 @@ components:
           description: Computed by the provider, in both directions.
           items:
             $ref: "#/components/schemas/Relation"
+        history:
+          $ref: "#/components/schemas/History"
+    History:
+      type: object
+      description: >
+        When the entity's definition was created and last changed, and by
+        whom, as its source knows it (catalog-source-git: the commits of
+        the file it is in). Set by the provider, never by the entity's own
+        YAML; left out when the source does not say. Each field may be
+        missing.
+      properties:
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string, description: "Who created it, as the source names people, such as a git author's name; for people to read, not a user ref." }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string, description: Who changed it last, as createdBy. }
     Relation:
       type: object
       required: [type, targetRef]
