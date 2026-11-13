@@ -47,13 +47,13 @@ spec:
 	b.WriteString(table(t, "link"))
 	b.WriteString("\n### metadata.annotations\n\nAnnotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:\n\n")
 	b.WriteString(table(t, "annotations"))
-	b.WriteString("\n## Kinds\n\nWhat goes in `spec`, for each built-in kind.\n\n| Kind | What it is |\n|---|---|\n")
+	b.WriteString("\n## Kinds\n\nEach built-in kind, with the fields its entities have under `spec`.\n\n| Kind | What it is |\n|---|---|\n")
 	for _, k := range kinds {
-		fmt.Fprintf(&b, "| [%s](#%s-spec) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
+		fmt.Fprintf(&b, "| [%s](#%s) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
 	}
 	for _, k := range kinds {
 		s := load(t, "kinds/"+strings.ToLower(k)+".yml")
-		fmt.Fprintf(&b, "\n### %s spec\n\n%s\n\n", k, oneLine(s.Description))
+		fmt.Fprintf(&b, "\n### %s\n\n%s\n\nIn `spec`:\n\n", k, oneLine(s.Description))
 		b.WriteString(table(t, k))
 	}
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")

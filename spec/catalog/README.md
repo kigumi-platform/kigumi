@@ -66,23 +66,25 @@ Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi'
 
 ## Kinds
 
-What goes in `spec`, for each built-in kind.
+Each built-in kind, with the fields its entities have under `spec`.
 
 | Kind | What it is |
 |---|---|
-| [Component](#component-spec) | Software that is built, deployed and owned, such as a service, a website or a library. |
-| [API](#api-spec) | A boundary between components, what one offers and others call. |
-| [Resource](#resource-spec) | Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster. |
-| [System](#system-spec) | Components, APIs and resources that together provide one capability. |
-| [Domain](#domain-spec) | A business area that groups systems. |
-| [Group](#group-spec) | A team, department or other set of people. |
-| [User](#user-spec) | A person. |
-| [Workflow](#workflow-spec) | Something people can start: a form, then a run in a workflow engine. |
-| [Documentation](#documentation-spec) | A set of documentation pages, such as a guide, a runbook or decision records. |
+| [Component](#component) | Software that is built, deployed and owned, such as a service, a website or a library. |
+| [API](#api) | A boundary between components, what one offers and others call. |
+| [Resource](#resource) | Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster. |
+| [System](#system) | Components, APIs and resources that together provide one capability. |
+| [Domain](#domain) | A business area that groups systems. |
+| [Group](#group) | A team, department or other set of people. |
+| [User](#user) | A person. |
+| [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
+| [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 
-### Component spec
+### Component
 
 Software that is built, deployed and owned, such as a service, a website or a library.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
@@ -94,9 +96,11 @@ Software that is built, deployed and owned, such as a service, a website or a li
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
 
-### API spec
+### API
 
 A boundary between components, what one offers and others call. Components link it with `providesApis` and `consumesApis`.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
@@ -106,9 +110,11 @@ A boundary between components, what one offers and others call. Components link 
 | `system` | ref (`system`) | The system it belongs to. |
 | `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
 
-### Resource spec
+### Resource
 
 Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
@@ -117,26 +123,32 @@ Something a component needs to run but nobody here builds, such as a database, a
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component`) | Components or resources it needs, such as the cluster a database runs on. |
 
-### System spec
+### System
 
 Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
 | `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `domain` | ref (`domain`) | The domain it belongs to. |
 
-### Domain spec
+### Domain
 
 A business area that groups systems. Systems name it with `domain`.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
 | `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
 
-### Group spec
+### Group
 
 A team, department or other set of people. Groups nest with `parent`; membership is declared on the group (`members`), on the user (`memberOf`) or both. Backstage's `children` is not read: the child names its parent.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
@@ -145,18 +157,22 @@ A team, department or other set of people. Groups nest with `parent`; membership
 | `parent` | ref (`group`) | The group it is part of. |
 | `members` | list of refs (`user`) | Its members. |
 
-### User spec
+### User
 
 A person. With `auth.users: catalog`, core takes a signed-in user's groups from their `memberOf` relations and their name and email from `profile`.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
 | `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
 | `memberOf` | list of refs (`group`) | The groups the user is in. |
 
-### Workflow spec
+### Workflow
 
 Something people can start: a form, then a run in a workflow engine. The form's fields come from the engine; `steps` only arranges them into pages.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
@@ -169,9 +185,11 @@ Something people can start: a form, then a run in a workflow engine. The form's 
 | `labels` | mapping of text | Labels for its runs, if the engine takes them, as templates with the fields of prefill and `{values.<field>}` for the form's values. |
 | `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
 
-### Documentation spec
+### Documentation
 
 A set of documentation pages, such as a guide, a runbook or decision records. The pages stay where they are written; the entity says where they are and what they document.
+
+In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
