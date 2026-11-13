@@ -15,20 +15,30 @@ properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
     x-default-kind: group
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   system:
     description: The system it belongs to.
     x-default-kind: system
+    x-relation: partOf
+    x-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
   dependsOn:
     description: Components or resources it needs; write `resource:<name>` for a resource.
     x-default-kind: component
+    x-relation: dependsOn
+    x-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs
   providesApis:
     description: APIs it serves.
     x-default-kind: api
+    x-relation: providesApi
+    x-inverse-relation: apiProvidedBy
     $ref: ../entity.yml#/$defs/refs
   consumesApis:
     description: APIs it calls.
     x-default-kind: api
+    x-relation: consumesApi
+    x-inverse-relation: apiConsumedBy
     $ref: ../entity.yml#/$defs/refs

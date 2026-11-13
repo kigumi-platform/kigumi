@@ -33,12 +33,13 @@ const (
 	usage = `usage: kigumi <command>
 
 commands:
-  run             start the core (-c kigumi.yml, -log-level debug)
-  validate        validate configuration (-strict: every plugin checked)
-  schema          print the JSON Schema of kigumi.yml, with each plugin's config
-  plugins list    list plugins
-  plugins health  show plugin health
-  version         print version
+  run               start the core (-c kigumi.yml, -log-level debug)
+  validate          validate configuration (-strict: every plugin checked)
+  schema            print the JSON Schema of kigumi.yml, with each plugin's config
+  catalog validate  check catalog entity files (kigumi catalog validate -h)
+  plugins list      list plugins
+  plugins health    show plugin health
+  version           print version
 `
 	defaultConfig = "kigumi.yml"
 	defaultAddr   = "http://127.0.0.1:8080"
@@ -67,6 +68,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return validate(args[1:], stdout, stderr)
 	case "schema":
 		return schema(args[1:], stdout, stderr)
+	case "catalog":
+		return catalogCmd(args[1:], stdout, stderr)
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
 			return plugins(args[1], args[2:], stdout, stderr)

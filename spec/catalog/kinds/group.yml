@@ -16,8 +16,12 @@ properties:
   parent:
     description: The group it is part of.
     x-default-kind: group
+    x-relation: childOf
+    x-inverse-relation: parentOf
     $ref: ../entity.yml#/$defs/ref
   members:
     description: Its members.
     x-default-kind: user
+    x-relation: hasMember
+    x-inverse-relation: memberOf
     $ref: ../entity.yml#/$defs/refs

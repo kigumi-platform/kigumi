@@ -13,6 +13,8 @@ properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
     x-default-kind: group
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   engine:
     description: The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`.

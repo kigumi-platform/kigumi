@@ -7,8 +7,12 @@ properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
     x-default-kind: group
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   domain:
     description: The domain it belongs to.
     x-default-kind: domain
+    x-relation: partOf
+    x-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref

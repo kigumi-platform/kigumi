@@ -11,4 +11,6 @@ properties:
   memberOf:
     description: The groups the user is in.
     x-default-kind: group
+    x-relation: memberOf
+    x-inverse-relation: hasMember
     $ref: ../entity.yml#/$defs/refs

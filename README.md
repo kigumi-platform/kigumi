@@ -189,6 +189,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 | `kigumi run [-c kigumi.yml] [-log-level debug]` | Start core and every plugin |
 | `kigumi validate [-c kigumi.yml]` | Check the config, plugin configs and dependencies, without starting anything |
 | `kigumi schema [-c kigumi.yml]` | Print the JSON Schema of `kigumi.yml`, with each plugin's config, for editors and CI |
+| `kigumi catalog validate <files or dirs>` | Check catalog entity files, such as `catalog-info.yaml`, as the catalog reads them and against the [entity contract](spec/catalog/README.md), for CI. `-catalog <dir>` also checks names and refs against the rest of the catalog |
 | `kigumi plugins list` | Plugins of a running core, with status |
 | `kigumi plugins health` | Exits non-zero if any plugin isn't ready |
 | `kigumi version` | Print the version |

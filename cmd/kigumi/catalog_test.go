@@ -1,0 +1,91 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	goodEntity = "apiVersion: kigumi/v1\nkind: Component\nmetadata:\n  name: payments\nspec:\n  owner: dev\n  system: billing\n"
+	devGroup   = "apiVersion: kigumi/v1\nkind: Group\nmetadata:\n  name: dev\n"
+)
+
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestCatalogValidate(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"good/catalog-info.yaml": goodEntity,
+		"good/.hidden/bad.yaml":  "kind: [",
+		"bad.yaml":               "apiVersion: kigumi/v1\nkind: Servce\nmetadata:\n  name: x\n---\napiVersion: kigumi/v1\nkind: Component\nmetadata:\n  name: y\n  links: [{url: 'ftp://x'}]\n",
+		"warn.yaml":              "apiVersion: kigumi/v1\nkind: Workflow\nmetadata:\n  name: wf\nspec:\n  engine: workflow-dagu\n",
+		"dup.yaml":               goodEntity + "---\n" + goodEntity,
+		"role.yaml":              "apiVersion: kigumi/v1\nkind: Role\nmetadata:\n  name: admin\n",
+		"rest/org.yaml":          devGroup,
+		"syntax.yaml":            "apiVersion: [\n",
+	})
+	at := func(name string) string { return filepath.Join(dir, name) }
+	tests := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStdout []string
+		wantStderr string
+	}{
+		{"clean dir, hidden skipped", []string{at("good")}, 0, nil, "1 entity in 1 file: 0 errors, 0 warnings"},
+		{"catalog errors", []string{at("bad.yaml")}, 1, []string{
+			at("bad.yaml") + `:1: error: unknown kind "Servce"`,
+			at("bad.yaml") + ":6: error: metadata.links[0].url must be an http or https URL"}, "2 errors"},
+		{"contract warning", []string{at("warn.yaml")}, 0, []string{at("warn.yaml") + ":1: warning: spec: missing property 'workflow'"}, "1 warning"},
+		{"warning with -strict", []string{"-strict", at("warn.yaml")}, 1, nil, "1 warning"},
+		{"duplicate", []string{at("dup.yaml")}, 1, []string{at("dup.yaml") + ":9: error: duplicate entity component:default/payments, already defined in " + at("dup.yaml") + ":1"}, ""},
+		{"extra kind", []string{"-extra-kinds", "Role, RoleBinding", at("role.yaml")}, 0, nil, "0 errors"},
+		{"unknown extra kind", []string{at("role.yaml")}, 1, []string{`unknown kind "Role"`}, ""},
+		{"missing target against the catalog", []string{"-catalog", at("rest"), at("good")}, 1, []string{
+			"error: spec.system of component:default/payments refers to missing entity system:default/billing"}, ""},
+		{"YAML error", []string{at("syntax.yaml")}, 1, []string{at("syntax.yaml") + ":0: error: "}, ""},
+		{"no files", nil, 2, nil, "usage: kigumi catalog validate"},
+		{"no such file", []string{at("nope.yaml")}, 1, nil, "no such file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"catalog", "validate"}, tt.args...), &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("code %d, want %d\nstdout: %s\nstderr: %s", code, tt.wantCode, stdout.String(), stderr.String())
+			}
+			for _, w := range tt.wantStdout {
+				if !strings.Contains(stdout.String(), w) {
+					t.Errorf("stdout lacks %q:\n%s", w, stdout.String())
+				}
+			}
+			if !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("stderr lacks %q:\n%s", tt.wantStderr, stderr.String())
+			}
+		})
+	}
+	// Owner dev is found in the rest of the catalog, so only system is missing.
+	var stdout, stderr bytes.Buffer
+	run([]string{"catalog", "validate", "-catalog", at("rest"), at("good")}, &stdout, &stderr)
+	if strings.Contains(stdout.String(), "group:default/dev") {
+		t.Errorf("dev reported missing:\n%s", stdout.String())
+	}
+	if code := run([]string{"catalog"}, &stdout, &stderr); code != 2 {
+		t.Errorf("catalog without a subcommand: %d", code)
+	}
+}
