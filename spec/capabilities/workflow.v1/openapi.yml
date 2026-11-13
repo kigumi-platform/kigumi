@@ -43,6 +43,15 @@ paths:
         Checks workflow.run.start on the Workflow and values against its
         fields, then starts the run. Starting the same id again starts
         nothing and answers as the first time, so a repeated submit is safe.
+
+        The engine hands the run the values, each as a parameter of its
+        field's name, and, where the workflow asks for them, these run
+        parameters, which are never fields of the form: KIGUMI_STARTED_BY,
+        the user's ref; KIGUMI_WORKFLOW, the Workflow's ref; KIGUMI_ENTITY,
+        the ref of the entity it is started for when the user may read it,
+        else ""; KIGUMI_VALUES, every field's value as one JSON object, with
+        the defaults of fields left out. Engines do not render templates: a
+        workflow's own steps run whatever tool renders them, from these.
       security:
         - pluginToken: []
       requestBody:
