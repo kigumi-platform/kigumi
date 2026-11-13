@@ -75,7 +75,7 @@ plugins:                                # at least one auth plugin (auth.v1)
     url: http://scaffolder:8080
     token: ${SCAFFOLDER_TOKEN}          # required with url. ${VAR} expands from core's environment; unset is an error
     sharedFs: false                     # true lets in a plugin whose manifest says runtime.localFs
-    manifest: ./manifests/scaffolder.yml # what scaffolder -manifest prints, so kigumi validate and schema check it
+    manifest: ./manifests/scaffolder.yml # what scaffolder --manifest prints, so kigumi validate and schema check it
 
 # Named pickers: pages ask for one by role (<kigumi-picker name="user">) and
 # get the picker.v1 picker named here, so the operator decides what answers.

@@ -16,14 +16,14 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
-// schema prints the JSON Schema of kigumi.yml. With a config (-c, or
+// schema prints the JSON Schema of kigumi.yml. With a config (--config, or
 // kigumi.yml when it exists), each plugin's config is checked against the
 // configSchema of its manifest (plugins[].manifest, or the plugin.yml next
 // to its binary), under the configured name. It reads the config's plugin names and paths only, so it
 // needs none of the ${VAR}s set.
 func schema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("schema", flag.ContinueOnError)
-	path := flags.String("c", "", "config file whose plugins' configSchemas to add (default kigumi.yml, when it exists)")
+	path := configFlag(flags, "", "config file whose plugins' configSchemas to add (default kigumi.yml, when it exists)")
 	if !parseFlags(flags, args, stderr) {
 		return 2
 	}

@@ -248,7 +248,7 @@ func (c *Core) boot(ctx context.Context) error {
 			if cp, err := manifest.LoadFile(ref.Manifest); err != nil {
 				c.logger.Warn("plugins[].manifest unreadable: kigumi validate cannot check this plugin", "plugin", ref.Name, "error", err)
 			} else if d := manifestDrift(b.m, cp); len(d) > 0 {
-				c.logger.Warn("plugins[].manifest is out of date: update it from the plugin's -manifest", "plugin", ref.Name, "differences", strings.Join(d, "; "))
+				c.logger.Warn("plugins[].manifest is out of date: update it from the plugin's --manifest", "plugin", ref.Name, "differences", strings.Join(d, "; "))
 			}
 		}
 		if ref.URL != "" && b.m.Runtime.LocalFS && !ref.SharedFS {

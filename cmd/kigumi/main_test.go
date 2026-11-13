@@ -32,6 +32,9 @@ func TestRun(t *testing.T) {
 		{"validate extra arg", []string{"validate", "x"}, 2, "", "usage:"},
 		{"run bad flag", []string{"run", "--nope"}, 2, "", "flag provided but not defined"},
 		{"run missing config", []string{"run", "-c", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
+		{"run missing config, long flag", []string{"run", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
+		{"validate help writes long flags with --", []string{"validate", "-h"}, 2, "", "  --strict\n"},
+		{"validate help keeps -c", []string{"validate", "-h"}, 2, "", "  -c string\n"},
 		{"plugins list bad flag", []string{"plugins", "list", "--nope"}, 2, "", "flag provided but not defined"},
 	}
 	for _, tt := range tests {

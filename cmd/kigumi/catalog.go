@@ -17,12 +17,12 @@ import (
 	catalogspec "kigumi.sadman.xyz/kigumi/spec/catalog"
 )
 
-const catalogUsage = `usage: kigumi catalog validate [-extra-kinds Role,...] [-catalog dir]... [-strict] <file or dir>...
+const catalogUsage = `usage: kigumi catalog validate [--extra-kinds Role,...] [--catalog dir]... [--strict] <file or dir>...
 
 Checks catalog entity files, such as catalog-info.yaml, as the catalog reads
 them (errors) and against the entity contract (warnings). A directory is
 read for *.yaml and *.yml files, hidden directories skipped. Exits 1 on an
-error, or on a warning with -strict.
+error, or on a warning with --strict.
 `
 
 // catalogCmd runs kigumi catalog <subcommand>.
@@ -58,11 +58,11 @@ type finding struct {
 func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog validate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprint(stderr, catalogUsage); flags.PrintDefaults() }
+	flags.Usage = func() { fmt.Fprint(stderr, catalogUsage); printFlags(flags, stderr) }
 	extra := flags.String("extra-kinds", "", "kinds to load as well as the built-in ones, comma-separated, as the catalog's extraKinds")
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
 	var context dirs
-	flags.Var(&context, "catalog", "a directory of the rest of the catalog, read for the entities refs may name and names may clash with; repeatable")
+	flags.Var(&context, "catalog", "read `dir`, the rest of the catalog, for the entities refs may name and names may clash with; repeatable")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}

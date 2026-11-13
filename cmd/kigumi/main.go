@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -33,8 +34,8 @@ const (
 	usage = `usage: kigumi <command>
 
 commands:
-  run               start the core (-c kigumi.yml, -log-level debug)
-  validate          validate configuration (-strict: every plugin checked)
+  run               start the core (-c kigumi.yml, --log-level debug)
+  validate          validate configuration (--strict: every plugin checked)
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
   catalog validate  check catalog entity files (kigumi catalog validate -h)
   plugins list      list plugins
@@ -82,6 +83,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 // parseFlags parses args into fs and reports whether the command may proceed.
 func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) bool {
 	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "usage of kigumi %s:\n", fs.Name())
+		printFlags(fs, stderr)
+	}
 	if err := fs.Parse(args); err != nil {
 		return false
 	}
@@ -92,16 +97,36 @@ func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) bool {
 	return true
 }
 
+// longFlag is a flag name of more than one letter in PrintDefaults' output.
+var longFlag = regexp.MustCompile(`(?m)^  -([^-\s]{2,})`)
+
+// printFlags prints fs's flags as PrintDefaults does, with long names
+// written --name; flag accepts either form.
+func printFlags(fs *flag.FlagSet, w io.Writer) {
+	var b strings.Builder
+	fs.SetOutput(&b)
+	fs.PrintDefaults()
+	fs.SetOutput(w)
+	fmt.Fprint(w, longFlag.ReplaceAllString(b.String(), "  --$1"))
+}
+
+// configFlag defines --config, and -c for short, on fs.
+func configFlag(fs *flag.FlagSet, value, help string) *string {
+	p := fs.String("config", value, help)
+	fs.StringVar(p, "c", value, "short for --config")
+	return p
+}
+
 // serve boots the core and serves HTTP until ctx is done.
 func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	path := fs.String("c", defaultConfig, "config file")
+	path := configFlag(fs, defaultConfig, "config file")
 	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: log.level)")
 	if !parseFlags(fs, args, stderr) {
 		return 2
 	}
 	if *logLevel != "" && !config.ValidLogLevel(*logLevel) {
-		fmt.Fprintf(stderr, "error: -log-level must be debug, info, warn or error, got %q\n", *logLevel)
+		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", *logLevel)
 		return 2
 	}
 	cfg, err := config.Load(*path)
@@ -170,11 +195,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 
 // validate checks the config and, where each plugin's manifest is available
 // (plugins[].manifest, or the plugin.yml next to a managed plugin's binary),
-// its config, the manifests and the dependency graph. With -strict a plugin
+// its config, the manifests and the dependency graph. With --strict a plugin
 // without one is an error. It never starts a process.
 func validate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	path := fs.String("c", defaultConfig, "config file")
+	path := configFlag(fs, defaultConfig, "config file")
 	strict := fs.Bool("strict", false, "fail when a plugin's manifest is unavailable, so nothing goes unchecked (for CI)")
 	if !parseFlags(fs, args, stderr) {
 		return 2
@@ -201,7 +226,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if err == nil {
-			// The file is what the plugin prints with -manifest, under its
+			// The file is what the plugin prints with --manifest, under its
 			// default name; core starts it under the configured one.
 			m.Name = ref.Name
 			err = m.Validate()
@@ -284,8 +309,8 @@ func resolveAddr(addr, configPath string) (string, error) {
 
 func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("plugins "+sub, flag.ContinueOnError)
-	addr := fs.String("addr", "", "core address (default derived from -c, else "+defaultAddr+")")
-	path := fs.String("c", "", "config file to derive the address from")
+	addr := fs.String("addr", "", "core address (default derived from --config, else "+defaultAddr+")")
+	path := configFlag(fs, "", "config file to derive the address from")
 	if !parseFlags(fs, args, stderr) {
 		return 2
 	}

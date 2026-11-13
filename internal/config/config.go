@@ -245,7 +245,7 @@ type PluginRef struct {
 	Requires []string `yaml:"requires"`
 	SharedFS bool     `yaml:"sharedFs"`
 	// Manifest is the path of a copy of the plugin's manifest, what it
-	// prints with -manifest, for kigumi validate and kigumi schema when no
+	// prints with --manifest, for kigumi validate and kigumi schema when no
 	// plugin.yml is next to a binary (external plugins). Core warns at boot
 	// when the running plugin's manifest differs from it.
 	Manifest string `yaml:"manifest"`
