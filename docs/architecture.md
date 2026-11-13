@@ -295,6 +295,7 @@ internal/server/        HTTP routing, reverse proxy, capability proxy, auth, met
 internal/core/          boot sequence tying the above together
 internal/testplugin/    echo plugin used as a test fixture
 spec/                   OpenAPI documents: core's endpoints and the shared capability contracts
+spec/catalog/           the entity contract: JSON Schemas of catalog entities, each built-in kind's spec
 e2e/                    end-to-end test with the real binary
 examples/               example kigumi.yml
 ```

@@ -1,0 +1,142 @@
+package catalog_test
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"kigumi.sadman.xyz/kigumi/spec/catalog"
+)
+
+func compile(t *testing.T) *catalog.Schema {
+	t.Helper()
+	s, err := catalog.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func decode(t *testing.T, src string) any {
+	t.Helper()
+	var v any
+	if err := yaml.Unmarshal([]byte(src), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// Every kind has a schema, and entity.yml uses each.
+func TestKinds(t *testing.T) {
+	names, err := fs.Glob(catalog.FS, "kinds/*.yml")
+	if err != nil || len(names) != 9 {
+		t.Fatalf("%v %v", names, err)
+	}
+	entity, _ := catalog.FS.ReadFile("entity.yml")
+	for _, n := range names {
+		if !strings.Contains(string(entity), "$ref: "+n+" }") {
+			t.Errorf("entity.yml does not use %s", n)
+		}
+	}
+}
+
+// Documents as the catalog's docs write them fit, Backstage's included.
+func TestValid(t *testing.T) {
+	s := compile(t)
+	for _, src := range []string{
+		`
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments
+  title: Payments Service
+  labels: {env: prod}
+  annotations:
+    kigumi/created-by: user:default/alice
+    kigumi/synced-at.auth-oidc: 2026-11-01T09:00:00Z
+  tags: [go]
+  links:
+    - {url: "https://github.com/acme/payments", title: Source, icon: git-branch, type: repo}
+  access:
+    - {role: owner-handle, permissions: [catalog.entity.update]}
+spec:
+  type: service
+  lifecycle: production
+  owner: dev
+  system: billing
+  dependsOn: [ledger, resource:payments-db]
+  providesApis: [payments-api]
+  consumesApis: [ledger-api]
+  custom: {kept: as written}`,
+		`
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata: {name: payments-api}
+spec:
+  type: openapi
+  owner: group:default/dev
+  definition: {openapi: 3.1.0}`,
+		`{apiVersion: kigumi/v1, kind: Resource, metadata: {name: payments-db}, spec: {type: database, owner: dev, dependsOn: [resource:pg-cluster]}}`,
+		`{apiVersion: kigumi/v1, kind: System, metadata: {name: billing}, spec: {owner: dev, domain: commerce}}`,
+		`{apiVersion: kigumi/v1, kind: Domain, metadata: {name: commerce}, spec: {owner: dev}}`,
+		`{apiVersion: kigumi/v1, kind: Group, metadata: {name: dev, annotations: {kigumi/idp-group.auth-oidc: "0a1b,2c3d"}}, spec: {type: team, profile: {displayName: Dev}, parent: engineering, members: [alice]}}`,
+		`{apiVersion: kigumi/v1, kind: User, metadata: {name: alice}, spec: {profile: {displayName: Alice, email: alice@example.com}, memberOf: [admins]}}`,
+		`
+apiVersion: kigumi/v1
+kind: Workflow
+metadata: {name: restart-service}
+spec:
+  type: cicd
+  owner: dev
+  engine: workflow-dagu
+  workflow: restart-service
+  targets:
+    - {kinds: [component], types: [service], not: [{annotations: {"kigumi/managed-by": "*"}}]}
+  prefill: {SERVICE: "{name}", ENV: "{labels.env}"}
+  labels: {service: "{values.SERVICE}"}
+  steps:
+    - {title: Service, fields: [SERVICE, ENV]}`,
+		`{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: receipts-runbook}, spec: {type: runbook, owner: dev, source: "fs:handbook/receipts", documents: [receipts, system:shop]}}`,
+		`{apiVersion: kigumi/v1, kind: Role, metadata: {name: admin}, spec: {anything: [goes]}}`,
+	} {
+		if probs := s.Validate(decode(t, src)); len(probs) > 0 {
+			t.Errorf("%s\n%v", src, probs)
+		}
+	}
+}
+
+// What does not fit is reported at its place.
+func TestInvalid(t *testing.T) {
+	s := compile(t)
+	for src, want := range map[string]string{
+		`{kind: Component, metadata: {name: a}}`:                                                                                               "missing property 'apiVersion'",
+		`{apiVersion: v2, kind: Component, metadata: {name: a}}`:                                                                               "apiVersion: value must be one of",
+		`{apiVersion: kigumi/v1, kind: component, metadata: {name: a}}`:                                                                        "kind: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: Payments}}`:                                                                 "metadata.name: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, namespace: "a b"}}`:                                                      "metadata.namespace: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, labels: {env: 1}}}`:                                                      "metadata.labels.env: got number, want string",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, links: [{url: "ftp://x"}]}}`:                                             "metadata.links[0].url: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, links: [{url: "https://u:p@x"}]}}`:                                       "metadata.links[0].url: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, links: [{url: "https://x", icon: rocket2}]}}`:                            "metadata.links[0].icon: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, annotations: {kigumi/synced-at.auth-oidc: yesterday}}}`:                  "kigumi/synced-at.auth-oidc: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a}, spec: {owner: "Dev Team!"}}`:                                            "spec.owner: ",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a}, spec: {dependsOn: ledger}}`:                                             "spec.dependsOn: got string, want array",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a}, spec: [x]}`:                                                             "spec: got array, want object",
+		`{apiVersion: kigumi/v1, kind: User, metadata: {name: a}, spec: {memberOf: [1]}}`:                                                      "spec.memberOf[0]: got number, want string",
+		`{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: a}, spec: {engine: workflow-dagu}}`:                                          "missing property 'workflow'",
+		`{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: a}, spec: {engine: x, workflow: y, steps: [{title: t}]}}`:                    "spec.steps[0]: missing property 'fields'",
+		`{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: a}, spec: {engine: x, workflow: y, targets: [{not: [{kinds: component}]}]}}`: "spec.targets[0].not[0].kinds: got string, want array",
+		`{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: a}, spec: {source: handbook}}`:                                          "spec.source: ",
+	} {
+		probs := s.Validate(decode(t, src))
+		var got []string
+		for _, p := range probs {
+			got = append(got, p.String())
+		}
+		if !strings.Contains(strings.Join(got, "\n"), want) {
+			t.Errorf("%s: want %q in\n%s", src, want, strings.Join(got, "\n"))
+		}
+	}
+}

@@ -1,0 +1,12 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/system.yml
+title: System spec
+description: Components, APIs and resources that together provide one capability. Members name it with system; it does not list them.
+type: object
+properties:
+  owner:
+    description: Who is responsible for it. A ref without a kind is a group.
+    $ref: ../entity.yml#/$defs/ref
+  domain:
+    description: The domain it belongs to. A ref without a kind is a domain.
+    $ref: ../entity.yml#/$defs/ref

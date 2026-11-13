@@ -1,0 +1,9 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/domain.yml
+title: Domain spec
+description: A business area that groups systems. Systems name it with domain.
+type: object
+properties:
+  owner:
+    description: Who is responsible for it. A ref without a kind is a group.
+    $ref: ../entity.yml#/$defs/ref

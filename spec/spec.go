@@ -1,7 +1,8 @@
 // Package spec holds kigumi's contracts as OpenAPI documents: core's own
 // endpoints, the plugin protocol every plugin serves and the shared
 // capabilities. It is a module of its own so plugins can depend on the
-// contracts, and test against them, without depending on core.
+// contracts, and test against them, without depending on core. The
+// catalog's entity contract, as JSON Schemas, is package catalog.
 package spec
 
 import "embed"

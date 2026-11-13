@@ -1,0 +1,19 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/resource.yml
+title: Resource spec
+description: Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster.
+type: object
+properties:
+  type:
+    description: A convention, not a fixed set.
+    type: string
+    examples: [database, s3-bucket, queue, cluster]
+  owner:
+    description: Who is responsible for it. A ref without a kind is a group.
+    $ref: ../entity.yml#/$defs/ref
+  system:
+    description: The system it belongs to. A ref without a kind is a system.
+    $ref: ../entity.yml#/$defs/ref
+  dependsOn:
+    description: Components or resources it needs, such as the cluster a database runs on. A ref without a kind is a component.
+    $ref: ../entity.yml#/$defs/refs

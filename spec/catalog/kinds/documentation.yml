@@ -1,0 +1,28 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/documentation.yml
+title: Documentation spec
+description: >
+  A set of documentation pages, such as a guide, a runbook or decision
+  records. The pages stay where they are written; the entity says where
+  they are and what they document.
+type: object
+required: [source]
+properties:
+  type:
+    description: A convention, not a fixed set.
+    type: string
+    examples: [guide, runbook, reference, adr]
+  lifecycle:
+    description: A convention, not a fixed set.
+    type: string
+    examples: [experimental, production, deprecated]
+  owner:
+    description: Who keeps it up to date. A ref without a kind is a group.
+    $ref: ../entity.yml#/$defs/ref
+  source:
+    description: Where the pages are, as <docs source scheme>:<location>, such as fs:handbook/payments or git:https://github.com/acme/payments#docs.
+    type: string
+    pattern: "^[a-z][a-z0-9+.-]*:.+$"
+  documents:
+    description: What it documents. A ref without a kind is a component. Without it, it is about no entity in particular.
+    $ref: ../entity.yml#/$defs/refs

@@ -4,8 +4,10 @@ info:
   version: 1.0.0
   description: >
     The software catalog: services, APIs, resources, systems, domains, and the
-    people and teams who own them. Entities use Backstage's shape. Accepted
-    apiVersions are kigumi/v1, backstage.io/v1alpha1 and backstage.io/v1beta1.
+    people and teams who own them. What an entity holds is the entity
+    contract, spec/catalog: entity.yml and a schema for each built-in kind.
+    Accepted apiVersions are kigumi/v1, and backstage.io/v1alpha1 and
+    backstage.io/v1beta1 so Backstage files are read as they are.
     Read-only in v1. Refs are always returned in full form, kind:namespace/name
     with a lowercase kind (user:default/alice). Core also calls the user lookup
     to resolve sign-ins when auth.users is catalog.
@@ -166,12 +168,10 @@ components:
         spec:
           type: object
           description: >
-            Kind specific. Component, API and others: type, lifecycle, owner (group ref),
-            system, dependsOn, providesApis, consumesApis. User: profile (displayName,
-            email, picture) and memberOf (group refs). Group: type, profile, parent
-            and members (user refs). Documentation: type, owner, lifecycle, source
-            (where its pages live, such as fs:handbook/payments) and documents
-            (refs of the entities it documents).
+            Kind specific, as the entity's file has it, except that refs are
+            full: each built-in kind's fields are in the entity contract,
+            `spec/catalog/kinds/<kind>.yml`. Fields the contract does not name
+            are kept as written.
           additionalProperties: true
         relations:
           type: array

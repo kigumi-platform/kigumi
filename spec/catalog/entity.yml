@@ -1,0 +1,143 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/entity.yml
+title: kigumi catalog entity
+description: >
+  One document of a catalog file, such as catalog-info.yaml: what any
+  catalog.v1 provider reads and every plugin that reads entities relies on.
+  Each built-in kind's spec is in kinds/<kind>.yml. A spec may hold fields
+  the schema does not name: they are kept as written. Kinds a catalog is
+  configured to load as well (the catalog plugin's extraKinds) get the
+  envelope only.
+type: object
+required: [apiVersion, kind, metadata]
+properties:
+  apiVersion:
+    description: kigumi/v1 for kigumi's own files; Backstage's are read as they are.
+    enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
+  kind:
+    description: >
+      Component, API, Resource, System, Domain, Group, User, Workflow or
+      Documentation, or a kind the catalog is configured to load as well,
+      such as Role.
+    anyOf:
+      - enum: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
+      - type: string
+        pattern: "^[A-Z][A-Za-z0-9]*$"
+  metadata: { $ref: "#/$defs/metadata" }
+  spec:
+    description: Kind specific; see kinds/<kind>.yml.
+    type: object
+allOf:
+  - if: { properties: { kind: { const: Component } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/component.yml } } }
+  - if: { properties: { kind: { const: API } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/api.yml } } }
+  - if: { properties: { kind: { const: Resource } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/resource.yml } } }
+  - if: { properties: { kind: { const: System } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/system.yml } } }
+  - if: { properties: { kind: { const: Domain } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/domain.yml } } }
+  - if: { properties: { kind: { const: Group } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/group.yml } } }
+  - if: { properties: { kind: { const: User } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/user.yml } } }
+  - if: { properties: { kind: { const: Workflow } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/workflow.yml } } }
+  - if: { properties: { kind: { const: Documentation } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/documentation.yml } } }
+$defs:
+  name:
+    description: Lowercase letters, digits, '.', '_' and '-', 1-64 characters, starting and ending with a letter or digit.
+    type: string
+    pattern: "^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$"
+  ref:
+    description: >
+      An entity ref, kind:namespace/name, or a short form the field
+      completes: name, namespace/name or kind:name. The field says which
+      kind a ref without one is. Letter case does not matter.
+    type: string
+    pattern: "^\\s*([A-Za-z]+:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
+    examples: [dev, "group:default/dev", "resource:payments-db"]
+  refs:
+    type: array
+    items: { $ref: "#/$defs/ref" }
+  profile:
+    description: How a User or Group is shown.
+    type: object
+    properties:
+      displayName: { type: string }
+      email: { type: string }
+      picture: { type: string, description: An image URL. }
+  metadata:
+    type: object
+    required: [name]
+    properties:
+      name: { $ref: "#/$defs/name" }
+      namespace:
+        description: Defaults to default.
+        $ref: "#/$defs/name"
+      title: { type: string, description: The name to show; pages add the name when the two differ by more than letter case. }
+      description: { type: string }
+      labels:
+        type: object
+        additionalProperties: { type: string }
+      annotations: { $ref: "#/$defs/annotations" }
+      tags:
+        type: array
+        items: { type: string }
+      links:
+        description: Links to what is outside the catalog, such as the repository or a dashboard, in order.
+        type: array
+        maxItems: 50
+        items: { $ref: "#/$defs/link" }
+      access:
+        description: >
+          Permissions the entity grants itself, kept as written for the
+          permission.v1 provider to read. permission-rbac reads a list of
+          {role, permissions}.
+  link:
+    type: object
+    required: [url]
+    properties:
+      url:
+        description: An http or https URL, with no user name or password.
+        type: string
+        pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/@\\s]+([/?#]\\S*)?$"
+        maxLength: 2048
+      title: { type: string, maxLength: 200, description: "The URL's host when left out." }
+      icon:
+        description: A kigumi icon; link when left out.
+        enum: [link, home, list, shield, users, user, settings, box, book, code, database, git-branch, rocket, chart, key, lock, search, server, cloud, file, layers]
+      type: { type: string, maxLength: 64, description: "What the link is, such as repo or dashboard." }
+  annotations:
+    description: >
+      Free-form string values. Keys starting kigumi/ are kigumi's; those
+      below have a meaning.
+    type: object
+    additionalProperties: { type: string }
+    properties:
+      kigumi/created-by:
+        description: The user who created the entity, as a user ref, such as user:default/alice; written by the workflow that created it.
+        type: string
+      kigumi/created-with:
+        description: The Workflow that created the entity, as a ref, such as workflow:default/new-service.
+        type: string
+      kigumi/managed-by:
+        description: >
+          Who keeps the entity. signin: catalog-source-signins lists the
+          user from their sign-ins, and core takes such a User as no entity.
+        type: string
+    patternProperties:
+      "^kigumi/idp-group\\.[a-z0-9-]+$":
+        description: >
+          On a Group: the group ids the auth plugin named after the dot hands
+          over for this group, comma-separated.
+        type: string
+      "^kigumi/synced-at\\.[a-z0-9-]+$":
+        description: When the entity was last synced from the plugin named after the dot.
+        type: string
+        format: date-time
+      "^kigumi/idp-subject\\.[a-z0-9-]+$":
+        description: The account's id at the identity provider of the auth plugin named after the dot.
+        type: string
