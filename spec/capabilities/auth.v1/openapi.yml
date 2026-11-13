@@ -304,7 +304,7 @@ components:
             The groups the identity provider puts the user in, as it names
             them, such as Entra object ids. Core makes them kigumi groups
             only where a catalog Group entity maps them with the annotation
-            `kigumi.dev/idp-group.<plugin>`, and drops the others. No comma
+            `kigumi/idp-group.<plugin>`, and drops the others. No comma
             in an id.
         name: { type: string }
         email: { type: string }

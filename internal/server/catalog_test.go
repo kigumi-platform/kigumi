@@ -162,7 +162,7 @@ func TestCatalogSignIn(t *testing.T) {
 	})
 
 	t.Run("an entity made from sign-ins is no entity", func(t *testing.T) {
-		observed := `{"kind":"User","metadata":{"name":"alice","annotations":{"kigumi.dev/managed-by":"signin"}},"relations":[{"type":"memberOf","targetRef":"group:default/admins"}]}`
+		observed := `{"kind":"User","metadata":{"name":"alice","annotations":{"kigumi/managed-by":"signin"}},"relations":[{"type":"memberOf","targetRef":"group:default/admins"}]}`
 		reg, _ := catalogSetup(t, idp, userCatalog(observed, 200, nil))
 		a, _ := catalogAuth(reg)
 		if id, err := authenticate(a); id != nil || err != nil {

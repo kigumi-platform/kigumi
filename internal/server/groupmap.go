@@ -19,7 +19,7 @@ import (
 // An auth plugin may hand over the groups its identity provider puts the
 // user in as the provider names them (idpGroups), such as Entra's object
 // ids. They become kigumi groups only where the catalog says so: a Group
-// entity with the annotation kigumi.dev/idp-group.<plugin>: <id>[,<id>...]
+// entity with the annotation kigumi/idp-group.<plugin>: <id>[,<id>...]
 // is the group of each id it lists, for that auth plugin only. Ids no Group
 // maps are dropped, so the operator decides which of the provider's groups
 // mean anything in kigumi, and one auth plugin's ids never map to groups
@@ -27,7 +27,7 @@ import (
 
 // IdPGroupAnnotation is the annotation prefix of the Group entities that
 // map an auth plugin's group ids; the plugin's name follows.
-const IdPGroupAnnotation = "kigumi.dev/idp-group."
+const IdPGroupAnnotation = "kigumi/idp-group."
 
 const (
 	groupMapTTL  = time.Minute

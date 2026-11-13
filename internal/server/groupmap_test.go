@@ -28,13 +28,13 @@ func (c *groupCatalog) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	if q.Get("kind") != "group" || q.Get("annotation") != "kigumi.dev/idp-group.idp" {
+	if q.Get("kind") != "group" || q.Get("annotation") != "kigumi/idp-group.idp" {
 		w.WriteHeader(400)
 		return
 	}
 	items := []map[string]any{
-		{"kind": "Group", "metadata": map[string]any{"name": "platform", "namespace": "default", "annotations": map[string]string{"kigumi.dev/idp-group.idp": "g-1, g-2"}}},
-		{"kind": "Group", "metadata": map[string]any{"name": "sre", "namespace": "ops", "annotations": map[string]string{"kigumi.dev/idp-group.idp": "g-2"}}},
+		{"kind": "Group", "metadata": map[string]any{"name": "platform", "namespace": "default", "annotations": map[string]string{"kigumi/idp-group.idp": "g-1, g-2"}}},
+		{"kind": "Group", "metadata": map[string]any{"name": "sre", "namespace": "ops", "annotations": map[string]string{"kigumi/idp-group.idp": "g-2"}}},
 	}
 	json.NewEncoder(w).Encode(map[string]any{"items": items, "total": len(items)})
 }

@@ -89,7 +89,7 @@ const maxPicture = 32 << 10
 // auth.unknownUsers: deny would not, nor keep one in once their own entity
 // is gone.
 const (
-	managedByAnnotation = "kigumi.dev/managed-by"
+	managedByAnnotation = "kigumi/managed-by"
 	managedBySignin     = "signin"
 )
 

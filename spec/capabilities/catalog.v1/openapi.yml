@@ -34,7 +34,7 @@ paths:
         - name: annotation
           in: query
           description: "`key=value` matches metadata.annotations exactly; `key` alone matches entities that have the annotation, with any value. Can repeat."
-          schema: { type: string, examples: ["kigumi.dev/idp-group.auth-oidc"] }
+          schema: { type: string, examples: ["kigumi/idp-group.auth-oidc"] }
         - name: q
           in: query
           description: Case-insensitive match on name, title and description, and on a User's or Group's spec.profile displayName and email.
