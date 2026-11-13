@@ -3,18 +3,19 @@ $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/workflow.yml
 title: Workflow spec
 description: >
   Something people can start: a form, then a run in a workflow engine. The
-  form's fields come from the engine; steps only arranges them into pages.
+  form's fields come from the engine; `steps` only arranges them into pages.
 type: object
 required: [engine, workflow]
 properties:
   type:
-    description: A short id the Workflows page groups by, such as cicd or scaffold.
+    description: A short id the Workflows page groups by, such as `cicd` or `scaffold`.
     type: string
   owner:
-    description: Who is responsible for it. A ref without a kind is a group.
+    description: Who is responsible for it, a group or a user (`user:<name>`).
+    x-default-kind: group
     $ref: ../entity.yml#/$defs/ref
   engine:
-    description: The plugin that runs it, a workflow.v1 provider, by its name in kigumi.yml.
+    description: The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`.
     type: string
     pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
   workflow:
@@ -22,24 +23,31 @@ properties:
     type: string
     minLength: 1
   targets:
-    description: The entities it can be started from, in their Workflows tab. Without it, it shows on the Workflows page only.
+    description: >
+      The entities it can be started from, in their Workflows tab, each a
+      match of `kinds`, `types` and `annotations` (`"*"` for any value),
+      with `not`, matches to leave out. Without it, it shows on the
+      Workflows page only.
     type: array
     items: { $ref: "#/$defs/match" }
   prefill:
     description: >
       Form fields filled from the entity it is started from, field name to
-      template, such as "{name}" or "{labels.env}"; fields are name,
-      namespace, kind, spec.<field>, labels.<key> and annotations.<key>.
+      template, such as `"{name}"` or `"{labels.env}"`; fields are `name`,
+      `namespace`, `kind`, `spec.<field>`, `labels.<key>` and
+      `annotations.<key>`.
     type: object
     additionalProperties: { type: string }
   labels:
     description: >
       Labels for its runs, if the engine takes them, as templates with the
-      fields of prefill and {values.<field>} for the form's values.
+      fields of prefill and `{values.<field>}` for the form's values.
     type: object
     additionalProperties: { type: string }
   steps:
-    description: The pages of the form. Without it, one page; fields in no step go on a last page.
+    description: >
+      The pages of the form, each with a `title` and its `fields`. Without
+      it, one page; fields in no step go on a last page.
     type: array
     items:
       type: object

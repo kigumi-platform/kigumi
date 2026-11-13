@@ -53,9 +53,9 @@ $defs:
     pattern: "^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$"
   ref:
     description: >
-      An entity ref, kind:namespace/name, or a short form the field
-      completes: name, namespace/name or kind:name. The field says which
-      kind a ref without one is. Letter case does not matter.
+      An entity ref, `kind:namespace/name`, or a short form the field
+      completes: `name`, `namespace/name` or `kind:name`. Letter case does
+      not matter.
     type: string
     pattern: "^\\s*([A-Za-z]+:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
     examples: [dev, "group:default/dev", "resource:payments-db"]
@@ -63,11 +63,11 @@ $defs:
     type: array
     items: { $ref: "#/$defs/ref" }
   profile:
-    description: How a User or Group is shown.
+    description: How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL.
     type: object
     properties:
-      displayName: { type: string }
-      email: { type: string }
+      displayName: { type: string, description: The name to show. }
+      email: { type: string, description: The email address. }
       picture: { type: string, description: An image URL. }
   metadata:
     type: object
@@ -75,15 +75,17 @@ $defs:
     properties:
       name: { $ref: "#/$defs/name" }
       namespace:
-        description: Defaults to default.
+        description: Its namespace; `default` when left out.
         $ref: "#/$defs/name"
       title: { type: string, description: The name to show; pages add the name when the two differ by more than letter case. }
-      description: { type: string }
+      description: { type: string, description: "What it is, in a sentence or two." }
       labels:
+        description: "Values to select and filter by, such as `env: prod`."
         type: object
         additionalProperties: { type: string }
       annotations: { $ref: "#/$defs/annotations" }
       tags:
+        description: Words to find it by.
         type: array
         items: { type: string }
       links:
@@ -94,8 +96,8 @@ $defs:
       access:
         description: >
           Permissions the entity grants itself, kept as written for the
-          permission.v1 provider to read. permission-rbac reads a list of
-          {role, permissions}.
+          `permission.v1` provider to read. permission-rbac reads a list of
+          `{role, permissions}`.
   link:
     type: object
     required: [url]
@@ -105,39 +107,40 @@ $defs:
         type: string
         pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/@\\s]+([/?#]\\S*)?$"
         maxLength: 2048
-      title: { type: string, maxLength: 200, description: "The URL's host when left out." }
+      title: { type: string, maxLength: 200, description: "What to show, at most 200 characters; the URL's host when left out." }
       icon:
-        description: A kigumi icon; link when left out.
+        description: A kigumi icon, such as `git-branch`; `link` when left out.
+        type: string
         enum: [link, home, list, shield, users, user, settings, box, book, code, database, git-branch, rocket, chart, key, lock, search, server, cloud, file, layers]
-      type: { type: string, maxLength: 64, description: "What the link is, such as repo or dashboard." }
+      type: { type: string, maxLength: 64, description: "What the link is, such as `repo` or `dashboard`, at most 64 characters." }
   annotations:
     description: >
-      Free-form string values. Keys starting kigumi/ are kigumi's; those
-      below have a meaning.
+      Text values. Keys starting with `kigumi/` are kigumi's own, each
+      with the meaning its schema gives it.
     type: object
     additionalProperties: { type: string }
     properties:
       kigumi/created-by:
-        description: The user who created the entity, as a user ref, such as user:default/alice; written by the workflow that created it.
+        description: The user who created the entity, as a user ref such as `user:default/alice`, written by the workflow that created it.
         type: string
       kigumi/created-with:
-        description: The Workflow that created the entity, as a ref, such as workflow:default/new-service.
+        description: The Workflow that created the entity, as a ref such as `workflow:default/new-service`.
         type: string
       kigumi/managed-by:
         description: >
-          Who keeps the entity. signin: catalog-source-signins lists the
+          Who keeps the entity. `signin`: catalog-source-signins lists the
           user from their sign-ins, and core takes such a User as no entity.
         type: string
     patternProperties:
       "^kigumi/idp-group\\.[a-z0-9-]+$":
         description: >
-          On a Group: the group ids the auth plugin named after the dot hands
-          over for this group, comma-separated.
+          On a Group: the ids of the provider's groups that are this group,
+          comma-separated, as the auth plugin `<plugin>` hands them over.
         type: string
       "^kigumi/synced-at\\.[a-z0-9-]+$":
-        description: When the entity was last synced from the plugin named after the dot.
+        description: When the plugin `<plugin>` last synced the entity.
         type: string
         format: date-time
       "^kigumi/idp-subject\\.[a-z0-9-]+$":
-        description: The account's id at the identity provider of the auth plugin named after the dot.
+        description: The account's id at the identity provider of the auth plugin `<plugin>`.
         type: string

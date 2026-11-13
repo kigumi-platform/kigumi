@@ -1,0 +1,223 @@
+package catalog
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// FieldTable answers a Markdown table of the fields of one part of the
+// contract, in the order the schema lists them: a kind's spec, by the
+// kind's name (Component), or a mapping entity.yml names, such as
+// "metadata", "annotations", "link" or "profile". Docs that show the
+// fields are made from it, so they say what the schemas say.
+func FieldTable(name string) (string, error) {
+	entity, err := load("entity.yml")
+	if err != nil {
+		return "", err
+	}
+	var (
+		props, patterns *yaml.Node
+		required        []string
+		file            = entity
+	)
+	if def := get(get(entity, "$defs"), name); def != nil {
+		props, patterns = get(def, "properties"), get(def, "patternProperties")
+		if r := get(def, "required"); r != nil {
+			_ = r.Decode(&required)
+		}
+	} else {
+		file, err = load("kinds/" + strings.ToLower(name) + ".yml")
+		if err != nil {
+			return "", fmt.Errorf("no kind %q: %w", name, err)
+		}
+		props = get(file, "properties")
+		if r := get(file, "required"); r != nil {
+			_ = r.Decode(&required)
+		}
+	}
+	if props == nil {
+		return "", fmt.Errorf("%s has no fields", name)
+	}
+	r := &renderer{entity: entity, file: file}
+	var b strings.Builder
+	b.WriteString("| Field | Type | Description |\n|---|---|---|\n")
+	row := func(field string, s *yaml.Node, req bool) {
+		desc := r.description(s)
+		if req {
+			desc = strings.TrimSpace(desc + " Required.")
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", field, cell(r.typeOf(s)), cell(desc))
+	}
+	for i := 0; i+1 < len(props.Content); i += 2 {
+		field := props.Content[i].Value
+		row(field, props.Content[i+1], slices.Contains(required, field))
+	}
+	if patterns != nil {
+		for i := 0; i+1 < len(patterns.Content); i += 2 {
+			row(keyOf(patterns.Content[i].Value), patterns.Content[i+1], false)
+		}
+	}
+	return b.String(), nil
+}
+
+type renderer struct{ entity, file *yaml.Node }
+
+// typeOf says what a field holds, in words: text, ref (group), list of
+// refs (component), mapping of text and so on.
+func (r *renderer) typeOf(s *yaml.Node) string {
+	if ref := str(get(s, "$ref")); ref != "" {
+		def := ref[strings.LastIndex(ref, "/")+1:]
+		k := str(get(s, "x-default-kind"))
+		switch def {
+		case "ref":
+			if k != "" {
+				return "ref (`" + k + "`)"
+			}
+			return "ref"
+		case "refs":
+			if k != "" {
+				return "list of refs (`" + k + "`)"
+			}
+			return "list of refs"
+		case "name":
+			return "name"
+		case "annotations":
+			return "mapping of text"
+		}
+		return def // a mapping the contract names, such as profile, link or match
+	}
+	if e := get(s, "enum"); e != nil && len(e.Content) <= 5 {
+		var vs []string
+		for _, v := range e.Content {
+			vs = append(vs, "`"+v.Value+"`")
+		}
+		return "one of " + strings.Join(vs, ", ")
+	}
+	var types []string
+	if t := get(s, "type"); t != nil {
+		if t.Kind == yaml.SequenceNode {
+			_ = t.Decode(&types)
+		} else {
+			types = []string{t.Value}
+		}
+	}
+	var words []string
+	for _, t := range types {
+		switch t {
+		case "string":
+			if str(get(s, "format")) == "date-time" {
+				words = append(words, "time (RFC 3339)")
+			} else {
+				words = append(words, "text")
+			}
+		case "object":
+			if str(get(get(s, "additionalProperties"), "type")) == "string" {
+				words = append(words, "mapping of text")
+			} else {
+				words = append(words, "mapping")
+			}
+		case "array":
+			words = append(words, "list of "+plural(r.typeOf(get(s, "items"))))
+		default:
+			words = append(words, t)
+		}
+	}
+	if len(words) == 0 {
+		return "any"
+	}
+	return strings.Join(words, " or ")
+}
+
+// description is the field's description, else that of the mapping it
+// refers to, with its examples.
+func (r *renderer) description(s *yaml.Node) string {
+	d := str(get(s, "description"))
+	if d == "" {
+		if def := r.def(str(get(s, "$ref"))); def != nil {
+			d = str(get(def, "description"))
+		}
+	}
+	d = strings.TrimSpace(d)
+	if ex := get(s, "examples"); ex != nil && len(ex.Content) > 0 {
+		var vs []string
+		for _, v := range ex.Content {
+			vs = append(vs, "`"+v.Value+"`")
+		}
+		d = strings.TrimSpace(d + " Such as " + strings.Join(vs, ", ") + ".")
+	}
+	return d
+}
+
+// def finds the schema a $ref names in entity.yml or the field's own file.
+func (r *renderer) def(ref string) *yaml.Node {
+	file, frag, _ := strings.Cut(ref, "#")
+	name, ok := strings.CutPrefix(frag, "/$defs/")
+	if !ok {
+		return nil
+	}
+	doc := r.file
+	if file == "../entity.yml" {
+		doc = r.entity
+	}
+	return get(get(doc, "$defs"), name)
+}
+
+// keyOf turns a key pattern into the key people write:
+// ^kigumi/synced-at\.[a-z0-9-]+$ is kigumi/synced-at.<plugin>.
+func keyOf(pattern string) string {
+	k := strings.TrimSuffix(strings.TrimPrefix(pattern, "^"), "$")
+	return strings.ReplaceAll(k, `\.[a-z0-9-]+`, ".<plugin>")
+}
+
+func plural(s string) string {
+	switch {
+	case s == "text", strings.HasPrefix(s, "mapping of"):
+		return s
+	case strings.HasSuffix(s, "ch"):
+		return s + "es"
+	}
+	return s + "s"
+}
+
+var spaces = regexp.MustCompile(`\s+`)
+
+// cell makes text one table cell: one line, no column breaks.
+func cell(s string) string {
+	return strings.ReplaceAll(spaces.ReplaceAllString(strings.TrimSpace(s), " "), "|", `\|`)
+}
+
+func load(name string) (*yaml.Node, error) {
+	b, err := FS.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	return doc.Content[0], nil
+}
+
+// get answers the value of key in a mapping, nil when there is none.
+func get(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func str(n *yaml.Node) string {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return n.Value
+}

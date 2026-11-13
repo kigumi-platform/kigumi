@@ -1,0 +1,169 @@
+<!-- Made from entity.yml and kinds/*.yml by `go test ./catalog -update` in spec/. Edit the schemas, not this file. -->
+
+# Catalog entities
+
+What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as `catalog-info.yaml`, and everything that reads entities from it. The schemas are [entity.yml](entity.yml), for what every kind shares, and [kinds/](kinds), one for each built-in kind's `spec`. A catalog may load other kinds as well, such as permission-rbac's `Role`; they get what every kind shares only.
+
+Fields the schemas do not name are allowed and kept as written. Backstage files (`apiVersion: backstage.io/v1alpha1` or `v1beta1`) are read as they are; kigumi's own is `kigumi/v1`.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments
+spec:
+  owner: dev
+```
+
+## Refs
+
+An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. Letter case does not matter. A field that holds refs says which kind a ref without one is, such as `ref (group)`.
+
+## metadata
+
+Every kind has the same `metadata`.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | name | Lowercase letters, digits, '.', '_' and '-', 1-64 characters, starting and ending with a letter or digit. Required. |
+| `namespace` | name | Its namespace; `default` when left out. |
+| `title` | text | The name to show; pages add the name when the two differ by more than letter case. |
+| `description` | text | What it is, in a sentence or two. |
+| `labels` | mapping of text | Values to select and filter by, such as `env: prod`. |
+| `annotations` | mapping of text | Text values. Keys starting with `kigumi/` are kigumi's own, each with the meaning its schema gives it. |
+| `tags` | list of text | Words to find it by. |
+| `links` | list of links | Links to what is outside the catalog, such as the repository or a dashboard, in order. |
+| `access` | any | Permissions the entity grants itself, kept as written for the `permission.v1` provider to read. permission-rbac reads a list of `{role, permissions}`. |
+
+Each of `links`:
+
+| Field | Type | Description |
+|---|---|---|
+| `url` | text | An http or https URL, with no user name or password. Required. |
+| `title` | text | What to show, at most 200 characters; the URL's host when left out. |
+| `icon` | text | A kigumi icon, such as `git-branch`; `link` when left out. |
+| `type` | text | What the link is, such as `repo` or `dashboard`, at most 64 characters. |
+
+## Annotations
+
+Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:
+
+| Field | Type | Description |
+|---|---|---|
+| `kigumi/created-by` | text | The user who created the entity, as a user ref such as `user:default/alice`, written by the workflow that created it. |
+| `kigumi/created-with` | text | The Workflow that created the entity, as a ref such as `workflow:default/new-service`. |
+| `kigumi/managed-by` | text | Who keeps the entity. `signin`: catalog-source-signins lists the user from their sign-ins, and core takes such a User as no entity. |
+| `kigumi/idp-group.<plugin>` | text | On a Group: the ids of the provider's groups that are this group, comma-separated, as the auth plugin `<plugin>` hands them over. |
+| `kigumi/synced-at.<plugin>` | time (RFC 3339) | When the plugin `<plugin>` last synced the entity. |
+| `kigumi/idp-subject.<plugin>` | text | The account's id at the identity provider of the auth plugin `<plugin>`. |
+
+## profile
+
+Users and Groups have a `profile`:
+
+| Field | Type | Description |
+|---|---|---|
+| `displayName` | text | The name to show. |
+| `email` | text | The email address. |
+| `picture` | text | An image URL. |
+
+## Component
+
+Software that is built, deployed and owned, such as a service, a website or a library.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `service`, `website`, `library`, `worker`, `cli`, `job`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `dependsOn` | list of refs (`component`) | Components or resources it needs; write `resource:<name>` for a resource. |
+| `providesApis` | list of refs (`api`) | APIs it serves. |
+| `consumesApis` | list of refs (`api`) | APIs it calls. |
+
+## API
+
+A boundary between components, what one offers and others call. Components link it with `providesApis` and `consumesApis`.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `openapi`, `asyncapi`, `graphql`, `grpc`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
+
+## Resource
+
+Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `database`, `s3-bucket`, `queue`, `cluster`. |
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `dependsOn` | list of refs (`component`) | Components or resources it needs, such as the cluster a database runs on. |
+
+## System
+
+Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `domain` | ref (`domain`) | The domain it belongs to. |
+
+## Domain
+
+A business area that groups systems. Systems name it with `domain`.
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+
+## Group
+
+A team, department or other set of people. Groups nest with `parent`; membership is declared on the group (`members`), on the user (`memberOf`) or both. Backstage's `children` is not read: the child names its parent.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `team`, `department`, `organization`. |
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `parent` | ref (`group`) | The group it is part of. |
+| `members` | list of refs (`user`) | Its members. |
+
+## User
+
+A person. With `auth.users: catalog`, core takes a signed-in user's groups from their `memberOf` relations and their name and email from `profile`.
+
+| Field | Type | Description |
+|---|---|---|
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `memberOf` | list of refs (`group`) | The groups the user is in. |
+
+## Workflow
+
+Something people can start: a form, then a run in a workflow engine. The form's fields come from the engine; `steps` only arranges them into pages.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | A short id the Workflows page groups by, such as `cicd` or `scaffold`. |
+| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `engine` | text | The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`. Required. |
+| `workflow` | text | Its name in the engine, such as a Dagu DAG. Required. |
+| `targets` | list of matches | The entities it can be started from, in their Workflows tab, each a match of `kinds`, `types` and `annotations` (`"*"` for any value), with `not`, matches to leave out. Without it, it shows on the Workflows page only. |
+| `prefill` | mapping of text | Form fields filled from the entity it is started from, field name to template, such as `"{name}"` or `"{labels.env}"`; fields are `name`, `namespace`, `kind`, `spec.<field>`, `labels.<key>` and `annotations.<key>`. |
+| `labels` | mapping of text | Labels for its runs, if the engine takes them, as templates with the fields of prefill and `{values.<field>}` for the form's values. |
+| `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
+
+## Documentation
+
+A set of documentation pages, such as a guide, a runbook or decision records. The pages stay where they are written; the entity says where they are and what they document.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `guide`, `runbook`, `reference`, `adr`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group`) | Who keeps it up to date, a group or a user (`user:<name>`). |
+| `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
+| `documents` | list of refs (`component`) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |

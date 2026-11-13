@@ -199,6 +199,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 - [Architecture](docs/architecture.md): requests, boot and capabilities
 - [Writing a plugin](docs/plugin-development.md): the plugin protocol, manifest and environment
 - [Contracts](spec): the OpenAPI documents for core, the plugin protocol and each capability
+- [Catalog entities](spec/catalog/README.md): what each entity kind holds, made from the entity contract's schemas
 
 ## Roadmap
 

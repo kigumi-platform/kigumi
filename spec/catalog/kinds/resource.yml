@@ -5,15 +5,18 @@ description: Something a component needs to run but nobody here builds, such as 
 type: object
 properties:
   type:
-    description: A convention, not a fixed set.
+    description: What it is, by convention, not from a fixed set.
     type: string
     examples: [database, s3-bucket, queue, cluster]
   owner:
-    description: Who is responsible for it. A ref without a kind is a group.
+    description: Who is responsible for it, a group or a user (`user:<name>`).
+    x-default-kind: group
     $ref: ../entity.yml#/$defs/ref
   system:
-    description: The system it belongs to. A ref without a kind is a system.
+    description: The system it belongs to.
+    x-default-kind: system
     $ref: ../entity.yml#/$defs/ref
   dependsOn:
-    description: Components or resources it needs, such as the cluster a database runs on. A ref without a kind is a component.
+    description: Components or resources it needs, such as the cluster a database runs on.
+    x-default-kind: component
     $ref: ../entity.yml#/$defs/refs

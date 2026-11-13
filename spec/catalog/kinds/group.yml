@@ -2,19 +2,22 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/group.yml
 title: Group spec
 description: >
-  A team, department or other set of people. Groups nest with parent;
-  membership is declared on the group (members), on the user (memberOf) or
-  both. Backstage's children is not read: the child names its parent.
+  A team, department or other set of people. Groups nest with `parent`;
+  membership is declared on the group (`members`), on the user
+  (`memberOf`) or both. Backstage's `children` is not read: the child names
+  its parent.
 type: object
 properties:
   type:
-    description: A convention, not a fixed set.
+    description: What it is, by convention, not from a fixed set.
     type: string
     examples: [team, department, organization]
   profile: { $ref: ../entity.yml#/$defs/profile }
   parent:
-    description: The group it is part of. A ref without a kind is a group.
+    description: The group it is part of.
+    x-default-kind: group
     $ref: ../entity.yml#/$defs/ref
   members:
-    description: Its members. A ref without a kind is a user.
+    description: Its members.
+    x-default-kind: user
     $ref: ../entity.yml#/$defs/refs
