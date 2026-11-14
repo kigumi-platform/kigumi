@@ -21,6 +21,7 @@ const catalogUsage = `usage: kigumi catalog validate [--extra-kind-schemas dir].
                                [--catalog dir]... [--strict] <file or dir>...
        kigumi catalog validate --server URL [--new] [--strict] <file or dir>...
        kigumi catalog schema [--extra-kind-schemas dir]... [--kind Component]
+       kigumi catalog schema --server URL [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings). A
@@ -36,7 +37,9 @@ catalog already has is a note, or with --new an error: the name is taken.
 schema prints the entity contract as one JSON Schema, for editors and any
 tool that wants it: save it and start an entity file with
   # yaml-language-server: $schema=./catalog.schema.json
-With --kind, it is the schema of that kind's entities only.
+With --kind, it is the schema of that kind's entities only. With
+--server, it is the contract as the running kigumi at URL applies it, the
+schemas of the extra kinds its catalog loads included (catalog.v1 schema).
 
 --extra-kind-schemas reads the schemas of kinds that are not built in, such as
 permission-rbac's Policy: files, or directories of *.yaml, *.yml and *.json
@@ -63,6 +66,7 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
 	kind := flags.String("kind", "", "a kind, such as Component: the schema of its entities only")
+	server := flags.String("server", "", "the contract as the kigumi at `URL` applies it, with the API token in KIGUMI_API_TOKEN")
 	var schemas dirs
 	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
@@ -71,6 +75,13 @@ func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() > 0 {
 		fmt.Fprint(stderr, catalogUsage)
 		return 2
+	}
+	if *server != "" {
+		if len(schemas) > 0 {
+			fmt.Fprintln(stderr, "error: with --server, the catalog's config decides the kinds; leave out --extra-kind-schemas")
+			return 2
+		}
+		return schemaOnServer(*server, *kind, stdout, stderr)
 	}
 	kinds, err := readKinds(schemas)
 	if err != nil {

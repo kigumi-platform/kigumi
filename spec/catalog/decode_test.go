@@ -205,6 +205,11 @@ func TestCheckKinds(t *testing.T) {
 			t.Errorf("%q: %v, want %q", src, err, want)
 		}
 	}
+	// A kind loaded by name only has what every kind shares.
+	b, err := catalog.Bundle("ticket", q, catalog.NamedKind("Ticket"))
+	if err != nil || !strings.Contains(string(b), `"const": "Ticket"`) || strings.Contains(string(b), `"Queue":`) || strings.Contains(string(b), `"Component":`) {
+		t.Errorf("%v: %.300s", err, b)
+	}
 	// A kind loaded by name only adds no schema; ref keywords compile.
 	if _, err := catalog.Compile(q, catalog.NamedKind("Ticket")); err != nil {
 		t.Error(err)

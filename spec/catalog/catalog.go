@@ -67,10 +67,17 @@ func Compile(extra ...Kind) (*Schema, error) {
 // extra are the schemas of kinds loaded besides the built-in ones, each
 // under $defs as well. With kind, one of these kinds in any letter case,
 // it is the schema of that kind's entities only: kind fixed to it and the
-// other kinds left out.
+// other kinds left out. An extra kind with no schema adds nothing, and its
+// schema is what every kind shares.
 func Bundle(kind string, extra ...Kind) ([]byte, error) {
 	names := slices.Clone(Kinds)
-	extra = slices.DeleteFunc(slices.Clone(extra), func(k Kind) bool { return k.src == nil }) // no schema to add
+	var bare []string // extra kinds with no schema
+	extra = slices.DeleteFunc(slices.Clone(extra), func(k Kind) bool {
+		if k.src == nil {
+			bare = append(bare, k.Name)
+		}
+		return k.src == nil
+	})
 	for _, x := range extra {
 		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, x.Name) }) {
 			return nil, fmt.Errorf("kind %s has two schemas", x.Name)
@@ -79,11 +86,12 @@ func Bundle(kind string, extra ...Kind) ([]byte, error) {
 	}
 	only := ""
 	if kind != "" {
-		i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, kind) })
+		all := append(slices.Clone(names), bare...)
+		i := slices.IndexFunc(all, func(n string) bool { return strings.EqualFold(n, kind) })
 		if i < 0 {
-			return nil, fmt.Errorf("unknown kind %q: want one of %s", kind, strings.Join(names, ", "))
+			return nil, fmt.Errorf("unknown kind %q: want one of %s", kind, strings.Join(all, ", "))
 		}
-		only = names[i]
+		only = all[i]
 	}
 	entity, err := schemaMap("entity.yml")
 	if err != nil {
@@ -161,7 +169,7 @@ func Bundle(kind string, extra ...Kind) ([]byte, error) {
 		return nil, fmt.Errorf("refs the bundle cannot resolve: %s", strings.Join(bad, ", "))
 	}
 	if only != "" {
-		if err := narrow(entity, only, names); err != nil {
+		if err := narrow(entity, only, names, !slices.Contains(bare, only)); err != nil {
 			return nil, err
 		}
 	}
@@ -169,8 +177,9 @@ func Bundle(kind string, extra ...Kind) ([]byte, error) {
 }
 
 // narrow makes the bundle entity the schema of one kind's entities: kind
-// is that kind, only its if/then is kept and the other kinds' $defs go.
-func narrow(entity map[string]any, kind string, kinds []string) error {
+// is that kind, only its if/then is kept, which it must have when
+// hasSchema, and the other kinds' $defs go.
+func narrow(entity map[string]any, kind string, kinds []string, hasSchema bool) error {
 	entity["title"] = fmt.Sprintf("%v: %s", entity["title"], kind)
 	props, _ := entity["properties"].(map[string]any)
 	if props["kind"] == nil {
@@ -193,7 +202,7 @@ func narrow(entity map[string]any, kind string, kinds []string) error {
 		}
 		keep = append(keep, c)
 	}
-	if !found {
+	if !found && hasSchema {
 		return fmt.Errorf("entity.yml has no if/then for %s", kind)
 	}
 	entity["allOf"] = keep
@@ -222,6 +231,9 @@ type Kind struct {
 
 // NamedKind is a kind loaded by name only: its spec is kept as written.
 func NamedKind(name string) Kind { return Kind{Name: name} }
+
+// HasSchema reports whether the kind has a schema of its spec.
+func (k Kind) HasSchema() bool { return k.src != nil }
 
 // CheckKinds checks that the kinds a set of extra kinds' ref fields name
 // are built in or among them, and that no kind is given twice.

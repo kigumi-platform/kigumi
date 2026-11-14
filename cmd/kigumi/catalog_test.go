@@ -268,3 +268,35 @@ func TestCatalogValidateServerLimits(t *testing.T) {
 		}
 	}
 }
+
+// schema --server prints the contract as the live catalog applies it.
+func TestCatalogSchemaServer(t *testing.T) {
+	var gotAuth, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/_cap/catalog.v1/schema" {
+			http.NotFound(w, r)
+			return
+		}
+		gotAuth, gotQuery = r.Header.Get("Authorization"), r.URL.RawQuery
+		if r.URL.Query().Get("kind") == "Widget" {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"error": {"code": "unknown_kind", "message": "the catalog loads no kind \"Widget\""}}`)
+			return
+		}
+		fmt.Fprint(w, `{"title": "live"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("KIGUMI_API_TOKEN", "kgm_test")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"catalog", "schema", "--server", srv.URL, "--kind", "Policy"}, &stdout, &stderr); code != 0 || stdout.String() != "{\"title\": \"live\"}\n" || gotAuth != "Bearer kgm_test" || gotQuery != "kind=Policy" {
+		t.Errorf("exit %d, auth %q, query %q: %q %s", code, gotAuth, gotQuery, stdout.String(), stderr.String())
+	}
+	stderr.Reset()
+	if code := run([]string{"catalog", "schema", "--server", srv.URL, "--kind", "Widget"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "404 Not Found: unknown_kind") {
+		t.Errorf("Widget: exit %d: %s", code, stderr.String())
+	}
+	stderr.Reset()
+	if code := run([]string{"catalog", "schema", "--server", srv.URL, "--extra-kind-schemas", "x"}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "leave out --extra-kind-schemas") {
+		t.Errorf("with schemas: exit %d: %s", code, stderr.String())
+	}
+}

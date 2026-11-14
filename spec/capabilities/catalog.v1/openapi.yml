@@ -176,6 +176,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/kinds:
+    get:
+      operationId: listKinds
+      summary: List the kinds the catalog loads
+      description: >
+        The built-in kinds and the extra kinds the catalog is configured to
+        load, with the ref fields of each: the fields that hold refs to
+        other entities and the relations they make. A tool may learn from
+        it what kinds exist and how they relate, without knowing the
+        catalog's config.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The kinds, built-in ones first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KindList"
+        "503":
+          description: Not ready yet (not_configured).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/schema:
+    get:
+      operationId: getSchema
+      summary: Get the entity contract as one JSON Schema
+      description: >
+        The entity contract as the catalog applies it, extra kinds' schemas
+        included: one JSON Schema (draft 2020-12) with every ref local, as
+        kigumi catalog schema prints it, for editors and tools. With kind,
+        the schema of that kind's entities only.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: kind
+          in: query
+          description: A kind, such as Component; letter case does not matter.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The schema.
+          content:
+            application/schema+json:
+              schema: { type: object }
+        "404":
+          description: The catalog loads no such kind (unknown_kind).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not ready yet (not_configured).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     pluginToken:
@@ -291,6 +350,35 @@ components:
         source: { type: string, description: File or entity that could not be loaded. }
         line: { type: integer }
         message: { type: string }
+    KindList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Kind"
+    Kind:
+      type: object
+      required: [name, builtIn, schema, refFields]
+      properties:
+        name: { type: string, description: "The kind as entities name it, such as `Component` or `Policy`." }
+        builtIn: { type: boolean, description: Whether the entity contract defines it; else the catalog loads it as an extra kind. }
+        schema: { type: boolean, description: Whether its spec has a schema; an extra kind loaded by name only has none and its spec is kept as written. }
+        refFields:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefField"
+    RefField:
+      type: object
+      required: [name, list, defaultKind, relation, inverseRelation]
+      properties:
+        name: { type: string, description: "The spec field, such as `owner`." }
+        list: { type: boolean, description: Whether it holds a list of refs, else one. }
+        defaultKind: { type: string, description: The kind of a ref that names none, lowercase. }
+        allowedKinds: { type: array, items: { type: string }, description: The kinds its refs may name, lowercase; left out when any. }
+        relation: { type: string, description: "The relation from the entity to the target, such as `ownedBy`." }
+        inverseRelation: { type: string, description: "The relation from the target back, such as `ownerOf`." }
     CheckResult:
       type: object
       required: [entities, problems]

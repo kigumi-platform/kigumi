@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -53,34 +54,9 @@ func checkOnServer(server string, isNew, strict bool, paths []string, stdout, st
 		return 1
 	}
 	body, _ := json.Marshal(req)
-	r, err := http.NewRequest(http.MethodPost, strings.TrimRight(server, "/")+"/api/_cap/catalog.v1/check", bytes.NewReader(body))
+	raw, err := callServer(http.MethodPost, server, "/check", body)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
-		return 1
-	}
-	r.Header.Set("Content-Type", "application/json")
-	if tok := os.Getenv("KIGUMI_API_TOKEN"); tok != "" {
-		r.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
-	if err != nil {
-		fmt.Fprintln(stderr, "error:", err)
-		return 1
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error struct{ Code, Message string }
-		}
-		msg := resp.Status
-		if json.Unmarshal(raw, &e) == nil && e.Error.Code != "" {
-			msg += ": " + e.Error.Code + ": " + e.Error.Message
-		}
-		if resp.StatusCode == http.StatusUnauthorized {
-			msg += " (set KIGUMI_API_TOKEN to an API token)"
-		}
-		fmt.Fprintln(stderr, "error: kigumi answered", msg)
 		return 1
 	}
 	var out struct {
@@ -120,4 +96,59 @@ func checkOnServer(server string, isNew, strict bool, paths []string, stdout, st
 		}
 	}
 	return report(found, len(out.Entities), len(files), strict, stdout, stderr)
+}
+
+// schemaOnServer prints the entity contract as the kigumi at server
+// applies it (catalog.v1 schema), or one kind's.
+func schemaOnServer(server, kind string, stdout, stderr io.Writer) int {
+	path := "/schema"
+	if kind != "" {
+		path += "?kind=" + url.QueryEscape(kind)
+	}
+	raw, err := callServer(http.MethodGet, server, path, nil)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	stdout.Write(append(bytes.TrimRight(raw, "\n"), '\n'))
+	return 0
+}
+
+// callServer calls the catalog.v1 operation at path of the kigumi at
+// server, with the API token in KIGUMI_API_TOKEN, and answers its body.
+func callServer(method, server, path string, body []byte) ([]byte, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	r, err := http.NewRequest(method, strings.TrimRight(server, "/")+"/api/_cap/catalog.v1"+path, rd)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if tok := os.Getenv("KIGUMI_API_TOKEN"); tok != "" {
+		r.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error struct{ Code, Message string }
+		}
+		msg := resp.Status
+		if json.Unmarshal(raw, &e) == nil && e.Error.Code != "" {
+			msg += ": " + e.Error.Code + ": " + e.Error.Message
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			msg += " (set KIGUMI_API_TOKEN to an API token)"
+		}
+		return nil, fmt.Errorf("kigumi answered %s", msg)
+	}
+	return raw, nil
 }
