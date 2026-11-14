@@ -41,8 +41,25 @@ type Manifest struct {
 	// Permissions are the permission.v1 permissions the plugin checks, so
 	// a permission provider can list what there is to grant. They grant
 	// nothing.
-	Permissions  []Permission   `yaml:"permissions" json:"permissions,omitempty"`
-	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
+	Permissions []Permission `yaml:"permissions" json:"permissions,omitempty"`
+	// Notifications are the topics the plugin sends notifications on
+	// (notify.v1), so a notifications provider can take them only on
+	// those and let users choose how they hear of each.
+	Notifications []NotificationTopic `yaml:"notifications" json:"notifications,omitempty"`
+	ConfigSchema  map[string]any      `yaml:"configSchema" json:"configSchema,omitempty"`
+}
+
+// NotificationTopic is one kind of notification a plugin sends, such as
+// auth-token's token-expiring.
+type NotificationTopic struct {
+	// ID names the topic within the plugin; the plugin's name and the ID
+	// name it everywhere.
+	ID          string `yaml:"id" json:"id"`
+	Title       string `yaml:"title" json:"title"`
+	Description string `yaml:"description" json:"description"`
+	// Required topics are ones users cannot turn off, such as a warning
+	// that their credentials leaked.
+	Required bool `yaml:"required" json:"required,omitempty"`
 }
 
 // Permission is one permission a plugin checks.
@@ -107,6 +124,9 @@ const (
 	maxMenuLabel = 40
 )
 
+// topicID is a notification topic's id within its plugin.
+var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
 // menuIcon is an icon's name, as the shell knows its icons.
 var menuIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
@@ -123,6 +143,10 @@ const maxPublic = 8
 const (
 	maxPermissions     = 64
 	maxPermDescription = 200
+
+	maxTopics      = 32
+	maxTopicTitle  = 60
+	maxTopicDetail = 200
 
 	maxTitle = 40
 )
@@ -396,6 +420,23 @@ func (m *Manifest) Validate() error {
 		}
 		if p.Resource != "" && !naming.ResourceType.MatchString(p.Resource) {
 			add("permissions[%d].resource: must match %s", i, naming.ResourceType)
+		}
+	}
+
+	if len(m.Notifications) > maxTopics {
+		add("notifications: at most %d", maxTopics)
+	}
+	for i, t := range m.Notifications {
+		if !topicID.MatchString(t.ID) {
+			add("notifications[%d].id: must match %s", i, topicID)
+		} else if slices.IndexFunc(m.Notifications, func(u NotificationTopic) bool { return u.ID == t.ID }) < i {
+			add("notifications[%d].id: duplicate topic %q", i, t.ID)
+		}
+		if n := utf8.RuneCountInString(t.Title); n < 1 || n > maxTopicTitle {
+			add("notifications[%d].title: must be 1 to %d characters", i, maxTopicTitle)
+		}
+		if n := utf8.RuneCountInString(t.Description); n < 1 || n > maxTopicDetail {
+			add("notifications[%d].description: must be 1 to %d characters", i, maxTopicDetail)
 		}
 	}
 

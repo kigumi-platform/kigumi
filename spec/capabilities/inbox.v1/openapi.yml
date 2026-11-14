@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info:
+  title: kigumi inbox.v1
+  version: 1.0.0
+  description: >
+    Capability provided by a notifications plugin, the one that provides
+    notify.v1, for the shell's notification bell: how many notifications
+    the user has not read, the latest of them, and marking them read. One
+    plugin provides it. Calls are made for a user (X-Kigumi-Identity),
+    browsers at /api/_cap/inbox.v1/...; the user sees only their own
+    notifications. The provider's own pages show the whole inbox.
+x-kigumi-browser: true
+paths:
+  /_kigumi/cap/inbox.v1/inbox:
+    get:
+      operationId: getInbox
+      summary: The user's latest notifications
+      description: >
+        How many of the user's notifications are unread, and the latest
+        limit of them, newest first. A caller that is no person, such as a
+        service account, has none.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 20, default: 10 } }
+      responses:
+        "200":
+          description: The inbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread, items, page]
+                properties:
+                  unread: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+                  page: { type: string, description: The path of the provider's page of the whole inbox. }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/inbox.v1/inbox/read:
+    post:
+      operationId: markRead
+      summary: Mark notifications read
+      description: Marks the user's notifications with the ids read, or all of them; ids that are not the user's are skipped.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ids:
+                  type: array
+                  maxItems: 100
+                  items: { type: string }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: Marked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread]
+                properties:
+                  unread: { type: integer, description: How many are unread now. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, unauthenticated, unavailable] }
+            message: { type: string }
+    Item:
+      type: object
+      required: [id, plugin, topic, title, severity, read, at]
+      properties:
+        id: { type: string }
+        plugin: { type: string, description: The plugin that sent it. }
+        topic: { type: string }
+        title: { type: string }
+        body: { type: string }
+        link: { type: string, description: A path on kigumi. }
+        severity: { type: string, enum: [info, warning, danger] }
+        read: { type: boolean }
+        at: { type: string, format: date-time, description: When it was sent, or last replaced. }

@@ -178,6 +178,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/jwks", handler: func(w http.ResponseWriter, r *http.Request) { s.jwksH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
+		{pattern: "GET /_kigumi/notification-topics", handler: s.handleTopics},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},

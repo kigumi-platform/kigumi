@@ -172,6 +172,17 @@ func TestValidate(t *testing.T) {
 			m.Permissions = []Permission{{Name: "a.b", Description: "x"}, {Name: "a.b", Description: "y"}}
 		}, `permissions[1].name: duplicate permission "a.b"`},
 		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b"}} }, "permissions[0].description: must be 1 to 200"},
+		{"topic ok", func(m *Manifest) {
+			m.Notifications = []NotificationTopic{{ID: "token-expiring", Title: "Token expiring", Description: "x", Required: true}}
+		}, ""},
+		{"topic bad id", func(m *Manifest) {
+			m.Notifications = []NotificationTopic{{ID: "Expiring", Title: "x", Description: "x"}}
+		}, "notifications[0].id: must match"},
+		{"topic duplicate", func(m *Manifest) {
+			m.Notifications = []NotificationTopic{{ID: "a", Title: "x", Description: "x"}, {ID: "a", Title: "y", Description: "y"}}
+		}, `notifications[1].id: duplicate topic "a"`},
+		{"topic no title", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Description: "x"}} }, "notifications[0].title: must be 1 to 60"},
+		{"topic no description", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Title: "x"}} }, "notifications[0].description: must be 1 to 200"},
 		{"permission bad resource", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b", Description: "x", Resource: "Entity"}} }, "permissions[0].resource: must match"},
 		{"too many permissions", func(m *Manifest) {
 			for i := range 65 {

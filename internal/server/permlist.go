@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
 // declaredPermission is a permission a plugin checks, as its manifest
@@ -48,9 +50,50 @@ func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 		}
 		return items[i].Plugin < items[j].Plugin
 	})
+	writeList(w, r, items, "cannot list permissions")
+}
+
+// declaredTopic is a notification topic a plugin sends on, as its manifest
+// declares it, with the plugin's name.
+type declaredTopic struct {
+	Plugin string `json:"plugin"`
+	manifest.NotificationTopic
+}
+
+// handleTopics serves GET /_kigumi/notification-topics to plugins: every
+// notification topic the plugins declare, so a notify.v1 provider takes
+// notifications only on a sender's own topics and lets users choose how
+// they hear of each.
+func (s *server) handleTopics(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.callerFromToken(r); !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	items := []declaredTopic{}
+	for _, st := range s.reg.States() {
+		e, ok := s.reg.Get(st.Name)
+		if !ok || e.Manifest == nil {
+			continue
+		}
+		for _, t := range e.Manifest.Notifications {
+			items = append(items, declaredTopic{Plugin: e.Name, NotificationTopic: t})
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Plugin != items[j].Plugin {
+			return items[i].Plugin < items[j].Plugin
+		}
+		return items[i].ID < items[j].ID
+	})
+	writeList(w, r, items, "cannot list notification topics")
+}
+
+// writeList answers {"items": items} with an ETag, or 304 when the caller
+// has it already.
+func writeList(w http.ResponseWriter, r *http.Request, items any, failed string) {
 	body, err := json.Marshal(map[string]any{"items": items})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "cannot list permissions")
+		writeError(w, http.StatusInternalServerError, "internal", failed)
 		return
 	}
 	sum := sha256.Sum256(body)
