@@ -17,8 +17,9 @@ import (
 	catalogspec "kigumi.sadman.xyz/kigumi/spec/catalog"
 )
 
-const catalogUsage = `usage: kigumi catalog validate [--schemas dir]... [--extra-kinds Role,...] [--catalog dir]... [--strict] <file or dir>...
-       kigumi catalog schema [--schemas dir]... [--kind Component]
+const catalogUsage = `usage: kigumi catalog validate [--extra-kind-schemas dir]... [--extra-kinds Role,...]
+                               [--catalog dir]... [--strict] <file or dir>...
+       kigumi catalog schema [--extra-kind-schemas dir]... [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings). A
@@ -30,7 +31,7 @@ tool that wants it: save it and start an entity file with
   # yaml-language-server: $schema=./catalog.schema.json
 With --kind, it is the schema of that kind's entities only.
 
---schemas reads the schemas of kinds that are not built in, such as
+--extra-kind-schemas reads the schemas of kinds that are not built in, such as
 permission-rbac's Policy: files, or directories of *.yaml, *.yml and *.json
 files, each a JSON Schema of a kind's spec naming the kind with x-kind.
 Those kinds load as extra kinds and their entities are checked against them.
@@ -56,7 +57,7 @@ func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
 	kind := flags.String("kind", "", "a kind, such as Component: the schema of its entities only")
 	var schemas dirs
-	flags.Var(&schemas, "schemas", "read the schemas of kinds that are not built in from `dir`, or a file; repeatable")
+	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
 		return code
 	}
@@ -104,7 +105,7 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	extra := flags.String("extra-kinds", "", "kinds to load as well as the built-in ones, comma-separated, as the catalog's extraKinds")
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
 	var context, schemas dirs
-	flags.Var(&schemas, "schemas", "read the schemas of kinds that are not built in from `dir`, or a file; those kinds load as extra kinds; repeatable")
+	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; those kinds load as extra kinds; repeatable")
 	flags.Var(&context, "catalog", "read `dir`, the rest of the catalog, for the entities refs may name and names may clash with; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
 		return code

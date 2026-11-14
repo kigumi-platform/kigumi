@@ -89,7 +89,7 @@ properties:
   owner: { $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref" }
 ` + "```" + `
 
-` + "`kigumi catalog validate --schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --schemas <dir>`" + ` adds them for editors (` + "`--kind Ticket`" + ` for one). The catalog itself checks such entities by what every entity has only.
+` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind Ticket`" + ` for one). The catalog itself checks such entities by what every entity has only.
 `
 
 type schema struct {
