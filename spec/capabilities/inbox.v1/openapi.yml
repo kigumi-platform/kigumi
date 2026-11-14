@@ -39,13 +39,17 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Item" }
                   page: { type: string, description: The path of the provider's page of the whole inbox. }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/inbox.v1/inbox/read:
     post:
       operationId: markRead
       summary: Mark notifications read
-      description: Marks the user's notifications with the ids read, or all of them; ids that are not the user's are skipped.
+      description: >
+        Marks the user's notifications with the ids read, or all of them;
+        ids that are not the user's are skipped. A browser's call must come
+        from kigumi's own pages (Sec-Fetch-Site or Origin), else 403.
       security:
         - pluginToken: []
       requestBody:
@@ -73,6 +77,7 @@ paths:
                   unread: { type: integer, description: How many are unread now. }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
