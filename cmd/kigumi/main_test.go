@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,9 @@ func TestRun(t *testing.T) {
 		wantStderr string
 	}{
 		{"version", []string{"version"}, 0, "kigumi dev\n", ""},
+		{"help", []string{"--help"}, 0, usage, ""},
+		{"help, short", []string{"-h"}, 0, usage, ""},
+		{"help command", []string{"help"}, 0, usage, ""},
 		{"no args", nil, 2, "", "usage:"},
 		{"unknown command", []string{"bogus"}, 2, "", "usage:"},
 		{"plugins no subcommand", []string{"plugins"}, 2, "", "usage:"},
@@ -33,8 +37,6 @@ func TestRun(t *testing.T) {
 		{"run bad flag", []string{"run", "--nope"}, 2, "", "flag provided but not defined"},
 		{"run missing config", []string{"run", "-c", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 		{"run missing config, long flag", []string{"run", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
-		{"validate help writes long flags with --", []string{"validate", "-h"}, 2, "", "  --strict\n"},
-		{"validate help keeps -c", []string{"validate", "-h"}, 2, "", "  -c string\n"},
 		{"plugins list bad flag", []string{"plugins", "list", "--nope"}, 2, "", "flag provided but not defined"},
 	}
 	for _, tt := range tests {
@@ -306,7 +308,7 @@ func TestServe(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	var stderr bytes.Buffer
-	go func() { done <- serve(ctx, []string{"-c", path}, &stderr) }()
+	go func() { done <- serve(ctx, []string{"-c", path}, io.Discard, &stderr) }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -347,7 +349,7 @@ func TestServeBootError(t *testing.T) {
 	free.Close()
 	path := writeProject(t, "server:\n  listen: "+addr+"\nplugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\n", nil)
 	var stderr bytes.Buffer
-	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
+	if code := serve(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if !strings.Contains(stderr.String(), "no auth plugin configured") {
@@ -374,7 +376,7 @@ func TestServeListenErrorBeforeBoot(t *testing.T) {
 	defer busy.Close()
 	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n", busy.Addr(), ext.URL), nil)
 	var stderr bytes.Buffer
-	if code := serve(context.Background(), []string{"-c", path}, &stderr); code != 1 {
+	if code := serve(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if manifestHits.Load() != 0 {
@@ -413,5 +415,31 @@ func TestValidateStrictAndManifest(t *testing.T) {
 				t.Errorf("exit %d, want %d; output %q, want %q", code, tt.code, out, tt.want)
 			}
 		})
+	}
+}
+
+// Help asked for goes to stdout and is no failure; a bad flag is.
+func TestHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"help", "validate"}, {"validate", "--help"}, {"run", "-h"}, {"schema", "--help"},
+		{"help", "plugins", "list"}, {"help", "catalog"}, {"catalog", "--help"}, {"catalog", "schema", "--help"},
+		{"help", "catalog", "validate"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "usage") || stderr.Len() > 0 {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+	// Long flags are written with --; -c stays short.
+	var stdout, stderr bytes.Buffer
+	run([]string{"validate", "-h"}, &stdout, &stderr)
+	for _, want := range []string{"  --strict\n", "  --config string\n", "  -c string\n"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("validate -h lacks %q: %s", want, stdout.String())
+		}
+	}
+	stdout.Reset()
+	if code := run([]string{"help", "bogus"}, &stdout, &stderr); code != 2 || stdout.Len() > 0 {
+		t.Errorf("help bogus: exit %d, stdout %q", code, stdout.String())
 	}
 }

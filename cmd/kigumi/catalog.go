@@ -39,17 +39,19 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 	case len(args) > 0 && args[0] == "schema":
 		return catalogSchema(args[1:], stdout, stderr)
 	}
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
+		fmt.Fprint(stdout, catalogUsage)
+		return 0
+	}
 	fmt.Fprint(stderr, catalogUsage)
 	return 2
 }
 
 func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprint(stderr, catalogUsage); printFlags(flags, stderr) }
 	kind := flags.String("kind", "", "a built-in kind, such as Component: the schema of its entities only")
-	if err := flags.Parse(args); err != nil {
-		return 2
+	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
+		return code
 	}
 	if flags.NArg() > 0 {
 		fmt.Fprint(stderr, catalogUsage)
@@ -87,14 +89,12 @@ type finding struct {
 
 func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog validate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprint(stderr, catalogUsage); printFlags(flags, stderr) }
 	extra := flags.String("extra-kinds", "", "kinds to load as well as the built-in ones, comma-separated, as the catalog's extraKinds")
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
 	var context dirs
 	flags.Var(&context, "catalog", "read `dir`, the rest of the catalog, for the entities refs may name and names may clash with; repeatable")
-	if err := flags.Parse(args); err != nil {
-		return 2
+	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
+		return code
 	}
 	if flags.NArg() == 0 {
 		fmt.Fprint(stderr, catalogUsage)

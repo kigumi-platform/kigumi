@@ -193,6 +193,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 | `kigumi catalog schema` | Print the [entity contract](spec/catalog/README.md) as one JSON Schema, for completion, descriptions on hover and errors as you type in editors, or for any tool; `--kind Component` gives one kind's |
 | `kigumi plugins list` | Plugins of a running core, with status |
 | `kigumi plugins health` | Exits non-zero if any plugin isn't ready |
+| `kigumi help [command]` | The commands, or a command's flags (the same as `kigumi <command> --help`) |
 | `kigumi version` | Print the version |
 
 ## Documentation

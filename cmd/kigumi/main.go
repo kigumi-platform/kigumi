@@ -37,11 +37,13 @@ commands:
   run               start the core (-c kigumi.yml, --log-level debug)
   validate          validate configuration (--strict: every plugin checked)
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
-  catalog validate  check catalog entity files (kigumi catalog validate -h)
+  catalog validate  check catalog entity files (kigumi catalog --help)
   catalog schema    print the JSON Schema of catalog entity files (--kind: one kind's)
   plugins list      list plugins
   plugins health    show plugin health
   version           print version
+
+kigumi help <command>, or kigumi <command> --help, shows a command's flags.
 `
 	defaultConfig = "kigumi.yml"
 	defaultAddr   = "http://127.0.0.1:8080"
@@ -59,13 +61,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "help":
+		// kigumi help <command> is kigumi <command> --help.
+		if len(args) > 1 && args[1] != "version" && args[1] != "help" {
+			return run(append(slices.Clone(args[1:]), "--help"), stdout, stderr)
+		}
+		fmt.Fprint(stdout, usage)
+		return 0
+	case "-h", "-help", "--help":
+		fmt.Fprint(stdout, usage)
+		return 0
 	case "version":
 		fmt.Fprintf(stdout, "kigumi %s\n", version)
 		return 0
 	case "run":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return serve(ctx, args[1:], stderr)
+		return serve(ctx, args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
 	case "schema":
@@ -81,21 +93,41 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// parseFlags parses args into fs and reports whether the command may proceed.
-func parseFlags(fs *flag.FlagSet, args []string, stderr io.Writer) bool {
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		fmt.Fprintf(stderr, "usage of kigumi %s:\n", fs.Name())
-		printFlags(fs, stderr)
-	}
-	if err := fs.Parse(args); err != nil {
-		return false
-	}
-	if fs.NArg() > 0 {
+// parseFlags parses args into fs, for a command that takes no arguments.
+// ok is whether the command may proceed; when not, it ends with code.
+func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {
+	if code, ok = parse(fs, args, "usage of kigumi "+fs.Name()+":\n", stdout, stderr); ok && fs.NArg() > 0 {
 		fmt.Fprint(stderr, usage)
-		return false
+		return 2, false
 	}
-	return true
+	return code, ok
+}
+
+// parse parses args into fs. Help asked for (-h or --help) is usage, then
+// fs's flags, on stdout and ends the command with 0; a bad flag ends it
+// with 2, the same on stderr.
+func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, ok bool) {
+	out := stderr
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "-help" || a == "--help" {
+			out = stdout
+		}
+	}
+	fs.SetOutput(out)
+	fs.Usage = func() {
+		fmt.Fprint(out, usage)
+		printFlags(fs, out)
+	}
+	switch err := fs.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		return 0, false
+	case err != nil:
+		return 2, false
+	}
+	return 0, true
 }
 
 // longFlag is a flag name of more than one letter in PrintDefaults' output.
@@ -119,12 +151,12 @@ func configFlag(fs *flag.FlagSet, value, help string) *string {
 }
 
 // serve boots the core and serves HTTP until ctx is done.
-func serve(ctx context.Context, args []string, stderr io.Writer) int {
+func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	path := configFlag(fs, defaultConfig, "config file")
 	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: log.level)")
-	if !parseFlags(fs, args, stderr) {
-		return 2
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
 	}
 	if *logLevel != "" && !config.ValidLogLevel(*logLevel) {
 		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", *logLevel)
@@ -202,8 +234,8 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	path := configFlag(fs, defaultConfig, "config file")
 	strict := fs.Bool("strict", false, "fail when a plugin's manifest is unavailable, so nothing goes unchecked (for CI)")
-	if !parseFlags(fs, args, stderr) {
-		return 2
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {
@@ -312,8 +344,8 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("plugins "+sub, flag.ContinueOnError)
 	addr := fs.String("addr", "", "core address (default derived from --config, else "+defaultAddr+")")
 	path := configFlag(fs, "", "config file to derive the address from")
-	if !parseFlags(fs, args, stderr) {
-		return 2
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
 	}
 	base, err := resolveAddr(*addr, *path)
 	if err != nil {

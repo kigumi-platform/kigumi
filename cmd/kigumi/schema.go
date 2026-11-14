@@ -24,8 +24,8 @@ import (
 func schema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("schema", flag.ContinueOnError)
 	path := configFlag(flags, "", "config file whose plugins' configSchemas to add (default kigumi.yml, when it exists)")
-	if !parseFlags(flags, args, stderr) {
-		return 2
+	if code, ok := parseFlags(flags, args, stdout, stderr); !ok {
+		return code
 	}
 	cfgPath := *path
 	if cfgPath == "" {
