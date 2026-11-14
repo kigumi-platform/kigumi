@@ -267,6 +267,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				pr.Out.Trailer = nil
 			} else {
 				pr.SetXForwarded()
+				// The client as core found it, past trusted proxies, not
+				// core's peer: plugins believe core, not the caller.
+				h.Set("X-Forwarded-For", clientIP(r))
 				stripCookies(h, s.foreignAuthCookies(e))
 			}
 			h.Del("Authorization")

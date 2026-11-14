@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -86,5 +87,34 @@ func TestAnonymousLimitBehindProxy(t *testing.T) {
 	}
 	if code := get(h, "203.0.113.5:4000", "2.2.2.2"); code != http.StatusTooManyRequests {
 		t.Errorf("forged header: %d", code)
+	}
+}
+
+// Plugins get the client core found as X-Forwarded-For, never what the
+// caller sent.
+func TestPluginsGetClient(t *testing.T) {
+	env := multiSetup(t, false, authProv{name: "g", auth: &manifest.Auth{Label: "G", Anonymous: true}, answer: guestID})
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: PluginAuth{Registry: env.reg},
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}})
+	for _, c := range []struct{ peer, xff, want string }{
+		{"10.1.1.1:4000", "198.51.100.7", "198.51.100.7"},
+		{"10.1.1.1:4000", "1.1.1.1, 198.51.100.7, 10.2.2.2", "198.51.100.7"},
+		{"203.0.113.5:4000", "1.1.1.1", "203.0.113.5"},
+		{"203.0.113.5:4000", "", "203.0.113.5"},
+	} {
+		r := httptest.NewRequest("GET", "/app/x", nil)
+		r.RemoteAddr = c.peer
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		var got echoed
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if xff := got.Headers["X-Forwarded-For"]; len(xff) != 1 || xff[0] != c.want {
+			t.Errorf("%s with %q: plugin got %q, want %s", c.peer, c.xff, xff, c.want)
+		}
 	}
 }
