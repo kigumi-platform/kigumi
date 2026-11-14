@@ -219,7 +219,7 @@ properties:
     x-inverse-relation: ownerOf
 ```
 
-A field with `x-default-kind` holds refs, as a built-in kind's `owner` does: one, or a list when it is an array or `$defs/refs`. It names the kind of a ref without one, `x-allowed-kinds` the kinds its refs may name (any when left out), and `x-relation` and `x-inverse-relation` the relations it makes, from the entity and back. The kinds it names must be built in or loaded as well, and any ref may name a loaded kind, such as a Documentation's `documents: [ticket:t]`.
+A field with `x-default-kind` holds refs, as a built-in kind's `owner` does: one, or a list when it is an array or `$defs/refs`. It names the kind of a ref without one, `x-allowed-kinds` the kinds its refs may name (any when left out), and `x-relation` and `x-inverse-relation` the relations it makes, from the entity and back. The kinds it names must be built in or loaded as well, and any ref may name a loaded kind, such as a Documentation's `documents: [ticket:t]`. A field may also hold reserved values that are not refs, declared with `x-ref-literals`, such as `["*"]` for everyone: kept as written, making no relation. A literal must not read as a ref.
 
 `kigumi catalog validate --extra-kind-schemas <dir>` loads the kinds of the schemas in `<dir>` and checks their entities against them, and `kigumi catalog schema --extra-kind-schemas <dir>` adds them for editors (`--kind Ticket` for one). The catalog plugin loads them with `extraKindSchemas`: their ref fields make relations and its check operation checks their entities against them; `kigumi catalog schema --server <url>` prints the schema a running kigumi applies.
 

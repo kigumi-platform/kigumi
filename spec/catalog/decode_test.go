@@ -180,6 +180,45 @@ spec:
 	}
 }
 
+// A ref field may hold literals, values that are not refs, kept as
+// written and making no relation, such as "*" for everyone.
+func TestRefLiterals(t *testing.T) {
+	k, err := catalog.ParseKind([]byte(`
+x-kind: Grant
+properties:
+  subjects:
+    type: array
+    x-default-kind: group
+    x-allowed-kinds: [group, user]
+    x-ref-literals: ["*"]
+    x-relation: grantsTo
+    x-inverse-relation: grantedBy
+`))
+	if err != nil || !slices.Equal(k.Fields[0].Literals, []string{"*"}) {
+		t.Fatalf("%+v %v", k, err)
+	}
+	e, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Grant, metadata: {name: g}, spec: {subjects: ["*", dev, "user:alice"]}}`), []catalog.Kind{k})
+	if e == nil || len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	if want := []any{"*", "group:default/dev", "user:default/alice"}; !reflect.DeepEqual(e.Spec["subjects"], want) {
+		t.Errorf("subjects %v, want %v", e.Spec["subjects"], want)
+	}
+	if len(e.Refs) != 2 {
+		t.Errorf("refs %+v, want dev and alice only", e.Refs)
+	}
+	// Elsewhere "*" is no ref.
+	if _, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {owner: "*"}}`), nil); len(probs) != 1 {
+		t.Errorf("owner *: %q", probs)
+	}
+	for _, lit := range []string{"everyone", "group:x", `""`} {
+		src := "x-kind: Q\nproperties: {s: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-ref-literals: [" + lit + "]}}"
+		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), "reads as a ref") {
+			t.Errorf("literal %s: %v", lit, err)
+		}
+	}
+}
+
 func TestCheckKinds(t *testing.T) {
 	q, err := catalog.ParseKind([]byte(queueKind))
 	if err != nil {

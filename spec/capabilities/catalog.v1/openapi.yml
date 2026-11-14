@@ -377,6 +377,7 @@ components:
         list: { type: boolean, description: Whether it holds a list of refs, else one. }
         defaultKind: { type: string, description: The kind of a ref that names none, lowercase. }
         allowedKinds: { type: array, items: { type: string }, description: The kinds its refs may name, lowercase; left out when any. }
+        literals: { type: array, items: { type: string }, description: "Reserved values it may hold that are not refs, such as `*` for everyone, kept as written and making no relation; left out when none." }
         relation: { type: string, description: "The relation from the entity to the target, such as `ownedBy`." }
         inverseRelation: { type: string, description: "The relation from the target back, such as `ownerOf`." }
     CheckResult:

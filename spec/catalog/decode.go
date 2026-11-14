@@ -62,6 +62,7 @@ type RefField struct {
 	List        bool     // a list of refs, else one ref
 	DefaultKind string   // the kind of a ref that names none, lowercase
 	Allowed     []string // the kinds its refs may name, lowercase; nil for any
+	Literals    []string // values it may hold that are not refs, such as "*", kept as written
 	Relation    string
 	Inverse     string
 }
@@ -144,6 +145,17 @@ func refFieldsOf(kind string, schema *yaml.Node) ([]RefField, error) {
 		if a := get(p, "x-allowed-kinds"); a != nil {
 			if err := a.Decode(&f.Allowed); err != nil {
 				return nil, fmt.Errorf("%s: x-allowed-kinds: %v", f.Name, err)
+			}
+		}
+		if l := get(p, "x-ref-literals"); l != nil {
+			if err := l.Decode(&f.Literals); err != nil {
+				return nil, fmt.Errorf("%s: x-ref-literals: %v", f.Name, err)
+			}
+			for _, s := range f.Literals {
+				// A literal that reads as a ref would be one or the other by accident.
+				if _, err := ParseRef(s, "group"); err == nil || s == "" || strings.Contains(s, ":") {
+					return nil, fmt.Errorf("%s: x-ref-literals: %q reads as a ref; a literal must not, such as \"*\"", f.Name, s)
+				}
 			}
 		}
 		if f.Relation == "" || f.Inverse == "" {
@@ -358,6 +370,10 @@ func (e *Entity) expandRefs(fields []RefField, extra []Kind) []string {
 			if !ok {
 				probs = append(probs, fmt.Sprintf("spec.%s: ref must be a string", f.Name))
 				bad = true
+				continue
+			}
+			if slices.Contains(f.Literals, s) {
+				out = append(out, s) // not a ref: no relation
 				continue
 			}
 			ref, err := parseRef(s, f.DefaultKind, extra)
