@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: kigumi notify-channel.v1
+  version: 1.0.0
+  description: >
+    Capability provided by channel plugins, such as email or webhooks: the
+    notify.v1 provider (the hub) hands each a delivery for one recipient,
+    after it chose who gets the notification on that channel, applied
+    people's and groups' choices and silences, and resolved the address.
+    Any number of plugins provide it, each one channel; the hub calls each
+    at `/_kigumi/cap/notify-channel.v1@<plugin>/...` with its plugin token.
+    Deliveries are tried again: a channel answers 202 once it has sent
+    one, a 4xx other than 408 and 429 when it never will (a bad address),
+    and 429, 503 or any other 5xx to be asked again later (Retry-After is
+    honoured). A delivery's id stays the same across tries, so a channel
+    that already sent it answers 202 again without sending twice.
+    Notifications are plain text: a channel never reads them as markup.
+x-kigumi-providers: many
+paths:
+  /_kigumi/cap/notify-channel.v1/channel:
+    get:
+      operationId: getChannel
+      summary: What the channel is
+      description: >
+        The channel's id and name, and what it delivers to: email
+        addresses, or named destinations (such as webhooks) that groups
+        pick from by name, the URLs and secrets staying in the channel's
+        configuration.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, title, address]
+                properties:
+                  id: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$", examples: [email, webhook] }
+                  title: { type: string, examples: [Email] }
+                  address:
+                    type: string
+                    enum: [email, destination]
+                    description: "email: people's and groups' email addresses; destination: a destination named below."
+                  destinations:
+                    type: array
+                    description: For destination channels, the destinations a group may pick.
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                        title: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/notify-channel.v1/deliveries:
+    post:
+      operationId: deliver
+      summary: Deliver a notification to one recipient
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Delivery" }
+      responses:
+        "202":
+          description: Sent, now or before under the same id.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, description: What the channel's far end said, such as an SMTP reply, for the delivery record. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_address, unknown_destination, unavailable, rate_limited] }
+            message: { type: string }
+    Delivery:
+      type: object
+      required: [id, attempt, to, notification]
+      properties:
+        id: { type: string, description: The same on every try of this delivery. }
+        attempt: { type: integer, minimum: 1, description: Which try this is. }
+        to:
+          type: object
+          required: [ref]
+          description: Who it is for, with the address the channel needs.
+          properties:
+            ref: { type: string, description: The user, or the group it is for as a whole, examples: [user:default/alice, group:default/dev] }
+            name: { type: string, description: Their name, for a greeting. }
+            email: { type: string, description: For email channels. }
+            destination: { type: string, description: For destination channels, the name the group picked. }
+        notification:
+          type: object
+          required: [id, plugin, topic, title, severity, at, reason]
+          properties:
+            id: { type: string, description: The notification's id at the hub, the same for every recipient. }
+            plugin: { type: string, description: The plugin that sent it. }
+            topic: { type: string }
+            topicTitle: { type: string }
+            title: { type: string }
+            body: { type: string }
+            url: { type: string, description: Its link as a full URL on kigumi, when it has one. }
+            severity: { type: string, enum: [info, warning, danger] }
+            at: { type: string, format: date-time }
+            reason:
+              type: object
+              required: [type]
+              description: Why it went to this recipient. More types may come; treat an unknown one as direct.
+              properties:
+                type: { type: string, examples: [direct, group] }
+                ref: { type: string }
+            labels: { type: object, additionalProperties: { type: string } }
+            required: { type: boolean, description: The topic is required; it reached the recipient whatever their choices. }

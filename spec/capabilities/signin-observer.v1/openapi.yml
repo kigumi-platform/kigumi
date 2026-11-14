@@ -16,6 +16,7 @@ info:
     already have for the user. Core tells only of sign-ins to sessions it
     keeps (auth plugins with auth.sessions: core), not of requests other
     providers authenticate one by one, such as API tokens.
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/signin-observer.v1/signins:
     post:

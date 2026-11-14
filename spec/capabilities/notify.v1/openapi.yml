@@ -30,7 +30,8 @@ paths:
         second. Each goes out on the channels the person's and their
         groups' choices leave for the topic; a topic the sender declares
         required still reaches everyone, on the inbox when they left it no
-        channel. Too many recipients is 413; sending too often, 429 with
+        channel. A silence that matches it holds it back from those it
+        covers. Too many recipients is 413; sending too often, 429 with
         Retry-After.
       security:
         - pluginToken: []
@@ -119,3 +120,13 @@ components:
           description: >
             What the notification is about, such as a token's id, so that
             reminders of the same thing replace each other.
+        labels:
+          type: object
+          maxProperties: 10
+          propertyNames: { pattern: "^[a-z][a-z0-9.-]{0,62}$" }
+          additionalProperties: { type: string, maxLength: 200 }
+          description: >
+            Facts about what it is about, such as the entity
+            (component:default/receipts) or the workflow, for people to
+            silence or filter by. Keys are the sender's own; plain text.
+          examples: [{ entity: "component:default/receipts", workflow: receipts-backup }]

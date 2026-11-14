@@ -1,9 +1,14 @@
 package graph
 
 import (
+	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 func TestResolveOrder(t *testing.T) {
@@ -320,6 +325,35 @@ func TestManyProviders(t *testing.T) {
 	for _, c := range []string{"catalog.v1", "permission.v1", "ui.v1"} {
 		if ManyProviders(c) {
 			t.Errorf("%s: want one provider", c)
+		}
+	}
+}
+
+// The docs list the many-provider capabilities as their contracts mark
+// them (x-kigumi-providers: many).
+func TestDocsListManyProviders(t *testing.T) {
+	want := apispec.ManyProviderCapabilities()
+	if len(want) == 0 {
+		t.Fatal("no contract is marked x-kigumi-providers: many")
+	}
+	for _, doc := range []string{"../../docs/plugin-development.md", "../../docs/architecture.md"} {
+		b, err := os.ReadFile(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := regexp.MustCompile(`(?i)many[- ]providers?\**[^\n(:]*?(?:: |\()((?:` + "`[a-z0-9.-]+`" + `(?:, )?)+)`).FindSubmatch(b)
+		if line == nil {
+			t.Errorf("%s: no list of many-provider capabilities", doc)
+			continue
+		}
+		got := regexp.MustCompile("`([a-z0-9.-]+)`").FindAllSubmatch(line[1], -1)
+		var names []string
+		for _, g := range got {
+			names = append(names, string(g[1]))
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, want) {
+			t.Errorf("%s lists %v; the contracts mark %v", doc, names, want)
 		}
 	}
 }

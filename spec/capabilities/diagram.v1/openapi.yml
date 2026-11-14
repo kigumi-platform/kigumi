@@ -15,6 +15,7 @@ info:
     SVG it answers is drawn as an image (no scripts, no outside requests);
     callers should still show it only as an image, or as a file with a
     sandboxing Content-Security-Policy.
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/diagram.v1/languages:
     get:

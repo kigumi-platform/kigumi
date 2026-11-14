@@ -175,6 +175,7 @@ info:
     sanitising.
 servers:
   - url: /
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/catalog-entity-ui.v1/extensions:
     parameters:

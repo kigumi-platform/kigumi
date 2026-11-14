@@ -11,6 +11,7 @@ info:
     Calls are made for a user (X-Kigumi-Identity). The provider reads the
     entity as that user, so one the user may not read is 404, and checks
     workflow.run.start itself.
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
     parameters:

@@ -111,7 +111,7 @@ flowchart LR
 **Contracts (capabilities).** A capability is a named, versioned interface such as `catalog.v1`, defined as an OpenAPI file in [`spec/capabilities/`](../spec/capabilities). A plugin declares in its manifest what it `provides`, `requires` and can use when present (`optional`). Core checks the graph at startup, starts providers first, and routes each call to the provider. Callers don't know or care which plugin answers, so any provider can be swapped for another that honours the contract.
 
 - **One provider** for most capabilities: `catalog.v1`, `permission.v1`, `ui.v1`.
-- **Many providers** where it makes sense: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`. Callers list the providers and address each one by name.
+- **Many providers** where it makes sense: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `notify-channel.v1`. Callers list the providers and address each one by name.
 - **Versioned names.** A breaking change is a new capability (`catalog.v2`), so old and new plugins can coexist.
 
 **Host APIs.** Core also serves a small set of endpoints that plugins and UIs call directly:
@@ -278,7 +278,7 @@ sequenceDiagram
     K-->>A: response
 ```
 
-A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
+A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `notify-channel.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
 
 ## Project layout
 

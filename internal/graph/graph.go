@@ -6,25 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
-// manyProviders lists the capabilities that may have any number of
-// providers. Every other capability has at most one.
-var manyProviders = map[string]bool{
-	"auth.v1":              true,
-	"catalog-source.v1":    true,
-	"catalog-entity-ui.v1": true,
-	"workflow.v1":          true,
-	"docs-source.v1":       true,
-	"picker.v1":            true,
-	"diagram.v1":           true,
-	"signin-observer.v1":   true,
-}
-
-// ManyProviders reports whether capability may have any number of providers.
-// Callers address one of them as <capability>@<plugin>.
+// ManyProviders reports whether capability may have any number of providers,
+// as its contract marks it (x-kigumi-providers: many). Callers address one
+// of them as <capability>@<plugin>.
 func ManyProviders(capability string) bool {
-	return manyProviders[capability]
+	return apispec.ManyProviders(capability)
 }
 
 // Node is one plugin's effective wiring.

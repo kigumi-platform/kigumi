@@ -12,6 +12,7 @@ info:
     without the @{plugin} suffix, as documented here. Browsers cannot call it
     (403 capability_reserved). Sources do not validate, filter or redact
     anything: the caller does, and calls as itself (no X-Kigumi-Identity).
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/catalog-source.v1/documents:
     parameters:

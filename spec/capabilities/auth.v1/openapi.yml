@@ -24,6 +24,7 @@ info:
     document): a request carrying a core session in force is that session's
     user and no provider is asked. Such a provider still answers
     authenticate, for requests with an Authorization header.
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/auth.v1/authenticate:
     post:

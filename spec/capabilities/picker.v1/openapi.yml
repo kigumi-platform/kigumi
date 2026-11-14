@@ -14,6 +14,7 @@ info:
     may see. A suggestion only helps the user choose: whoever receives the
     chosen value must check it again.
 x-kigumi-browser: true
+x-kigumi-providers: many
 paths:
   /_kigumi/cap/picker.v1/pickers:
     get:
