@@ -254,14 +254,18 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
+          description: >
+            kigumi/v1, backstage.io/v1alpha1 or backstage.io/v1beta1 for a
+            built-in kind; for any other kind, its group and version, such as
+            rbac.kigumi/v1.
+          pattern: '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?/v[1-9][0-9]*((alpha|beta)[1-9][0-9]*)?$'
+          examples: [kigumi/v1, backstage.io/v1alpha1, rbac.kigumi/v1]
         kind:
           type: string
           description: >
             Component, API, Resource, System, Domain, Group, User, Workflow or
-            Documentation,
-            or a kind the provider is configured to load as well (the catalog
-            plugin's extraKinds, such as Role).
+            Documentation, or a kind of a group the provider loads as well,
+            such as Policy (rbac.kigumi); the apiVersion says which.
           examples: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
         metadata:
           type: object

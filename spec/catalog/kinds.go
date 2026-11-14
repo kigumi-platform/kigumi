@@ -36,6 +36,9 @@ const CoreGroup = "kigumi"
 // coreAPIVersions are the apiVersions of the built-in kinds' documents.
 var coreAPIVersions = []string{"kigumi/v1", "backstage.io/v1alpha1", "backstage.io/v1beta1"}
 
+// CoreAPIVersions answers the apiVersions of the built-in kinds' documents.
+func CoreAPIVersions() []string { return slices.Clone(coreAPIVersions) }
+
 var (
 	kindRE    = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 	groupRE   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
@@ -52,9 +55,9 @@ func KindRef(group, kind string) string {
 }
 
 // KindRefOf answers the kind ref of the kind of documents with apiVersion
-// and kind, as a catalog loaded them.
+// and kind, as a catalog loaded them. No apiVersion is a built-in kind's.
 func KindRefOf(apiVersion, kind string) string {
-	if slices.Contains(coreAPIVersions, apiVersion) {
+	if apiVersion == "" || slices.Contains(coreAPIVersions, apiVersion) {
 		return KindRef(CoreGroup, kind)
 	}
 	group, _, _ := strings.Cut(apiVersion, "/")
