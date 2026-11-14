@@ -79,6 +79,7 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [Domain](#domain) | A business area that groups systems. |
 | [Group](#group) | A team, department or other set of people. |
 | [User](#user) | A person. |
+| [ServiceAccount](#serviceaccount) | A non-human identity, such as a CI pipeline or a bot, that a team owns. |
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 
@@ -169,6 +170,18 @@ In `spec`:
 |---|---|---|
 | `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
 | `memberOf` | list of refs (`group`) | The groups the user is in. |
+
+### ServiceAccount
+
+A non-human identity, such as a CI pipeline or a bot, that a team owns. It is never a person and never signs in: it acts with API tokens its team's members make for it, as `serviceaccount:<namespace>/<name>`. It may do what its groups (`memberOf`) may do, and what policies grant it by name. Declaring it in the catalog is what creates it: removing it, or its owner, stops every token it has.
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `ci`, `bot`, `integration`. |
+| `owner` | ref (`group`) | The team responsible for it, whose members manage its tokens. Required. |
+| `memberOf` | list of refs (`group`) | The groups it is in, whose access it gets. Its owner is not one unless listed. |
 
 ### Workflow
 

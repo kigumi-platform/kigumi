@@ -25,8 +25,13 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 19 {
+	if len(catalog.RefFields) != 21 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
+	}
+	// A service account is owned by a team, never a person.
+	owner := catalog.RefField{Kind: "serviceaccount", Name: "owner", DefaultKind: "group", Allowed: []string{"group"}, Relation: "ownedBy", Inverse: "ownerOf"}
+	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, owner) }) {
+		t.Errorf("no %+v in %+v", owner, catalog.RefFields)
 	}
 	want := catalog.RefField{Kind: "group", Name: "members", List: true, DefaultKind: "user", Allowed: []string{"user"}, Relation: "hasMember", Inverse: "memberOf"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, want) }) {

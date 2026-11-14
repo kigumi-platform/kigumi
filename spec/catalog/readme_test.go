@@ -14,7 +14,7 @@ import (
 
 var update = flag.Bool("update", false, "write README.md from the schemas")
 
-var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "Workflow", "Documentation"}
+var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation"}
 
 // README.md is made from the schemas: a schema change without it fails
 // here. go test ./catalog -update writes it.
