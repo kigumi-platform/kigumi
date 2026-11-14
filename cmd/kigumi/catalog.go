@@ -243,6 +243,9 @@ func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) 
 			continue // an empty document
 		}
 		doc := n.Content[0]
+		if doc.Kind == yaml.ScalarNode && doc.Tag == "!!null" {
+			continue // only comments, as catalog sources skip it
+		}
 		e, probs := catalogspec.Decode(doc, extraKinds)
 		for _, p := range probs {
 			found = append(found, finding{file, doc.Line, false, p})

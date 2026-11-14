@@ -39,6 +39,7 @@ func TestCatalogValidate(t *testing.T) {
 		"role.yaml":              "apiVersion: kigumi/v1\nkind: Role\nmetadata:\n  name: admin\n",
 		"rest/org.yaml":          devGroup,
 		"syntax.yaml":            "apiVersion: [\n",
+		"empty.yaml":             "---\n# nothing\n---\n" + goodEntity,
 	})
 	at := func(name string) string { return filepath.Join(dir, name) }
 	tests := []struct {
@@ -53,7 +54,12 @@ func TestCatalogValidate(t *testing.T) {
 			at("bad.yaml") + `:1: error: unknown kind "Servce"`,
 			at("bad.yaml") + ":6: error: metadata.links[0].url must be an http or https URL"}, "2 errors"},
 		{"contract warning", []string{at("warn.yaml")}, 0, []string{at("warn.yaml") + ":1: warning: spec: missing property 'workflow'"}, "1 warning"},
-		{"warning with -strict", []string{"-strict", at("warn.yaml")}, 1, nil, "1 warning"},
+		{"warning with --strict", []string{"--strict", at("warn.yaml")}, 1, nil, "1 warning"},
+		{"single-dash flags work too", []string{"-strict", at("warn.yaml")}, 1, nil, "1 warning"},
+		{"empty documents skipped", []string{at("empty.yaml")}, 0, nil, "1 entity in 1 file: 0 errors"},
+		{"several paths", []string{"--extra-kinds", "Role", at("good"), at("role.yaml")}, 0, nil, "2 entities in 2 files"},
+		{"no such --catalog dir", []string{"--catalog", at("nope"), at("good")}, 1, nil, "no such file"},
+		{"bad flag", []string{"--nope", at("good")}, 2, nil, "flag provided but not defined"},
 		{"duplicate", []string{at("dup.yaml")}, 1, []string{at("dup.yaml") + ":9: error: duplicate entity component:default/payments, already defined in " + at("dup.yaml") + ":1"}, ""},
 		{"extra kind", []string{"-extra-kinds", "Role, RoleBinding", at("role.yaml")}, 0, nil, "0 errors"},
 		{"unknown extra kind", []string{at("role.yaml")}, 1, []string{`unknown kind "Role"`}, ""},

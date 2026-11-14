@@ -38,6 +38,8 @@ func TestRun(t *testing.T) {
 		{"run missing config", []string{"run", "-c", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 		{"run missing config, long flag", []string{"run", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 		{"plugins list bad flag", []string{"plugins", "list", "--nope"}, 2, "", "flag provided but not defined"},
+		{"run bad log level", []string{"run", "--log-level", "loud"}, 2, "", `--log-level must be debug, info, warn or error, got "loud"`},
+		{"plugins list missing config", []string{"plugins", "list", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,6 +219,40 @@ func TestPluginsListUnreachable(t *testing.T) {
 	}
 	if stderr.Len() == 0 {
 		t.Error("want error on stderr")
+	}
+}
+
+// A core that answers something else than the plugin list is an error.
+func TestPluginsListBadAnswer(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"status", `{}`, http.StatusUnauthorized, "error: core answered 401 Unauthorized"},
+		{"not JSON", `<html>`, http.StatusOK, "error: decode response:"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tt.status)
+				fmt.Fprint(w, tt.body)
+			}))
+			defer srv.Close()
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"plugins", "list", "--addr", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.want) {
+				t.Errorf("exit %d, stderr %q, want %q", code, stderr.String(), tt.want)
+			}
+		})
+	}
+}
+
+// --config derives the address from server.listen.
+func TestPluginsAddrFromConfig(t *testing.T) {
+	srv := coreStub(t, "ready")
+	path := writeProject(t, "server:\n  listen: "+strings.TrimPrefix(srv.URL, "http://")+"\nplugins:\n  - name: a\n    run: ./a/a\n", nil)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"plugins", "list", "--config", path}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "catalog") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
 
