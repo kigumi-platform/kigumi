@@ -257,6 +257,32 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			}
 		}
 	})
+	// An operation the contract marks x-kigumi-read needs only read scope,
+	// whatever its method; others need write for anything but GET and HEAD.
+	t.Run("read operations need read scope only", func(t *testing.T) {
+		for _, tt := range []struct {
+			scopes         []string
+			method, target string
+			status         int
+		}{
+			{[]string{"catalog:read"}, "POST", "/api/_cap/catalog.v1/check", 200},
+			{[]string{"catalog:read"}, "GET", "/api/_cap/catalog.v1/problems", 200},
+			{[]string{"other:read"}, "POST", "/api/_cap/catalog.v1/check", 403},
+			{[]string{"catalog:write"}, "POST", "/api/_cap/catalog.v1/check", 200},
+		} {
+			h, _ := capSetup(t, scopedAuth{"alice", tt.scopes})
+			rec := do(h, tt.method, tt.target, nil)
+			if rec.Code != tt.status || tt.status == 403 && errCode(t, rec) != "insufficient_scope" {
+				t.Errorf("%v %s %s: %d %s", tt.scopes, tt.method, tt.target, rec.Code, rec.Body)
+			}
+		}
+		if ok, read, _ := browserAllows("catalog.v1", "POST", "/check"); !ok || !read {
+			t.Errorf("catalog.v1 check: allowed %v, read %v", ok, read)
+		}
+		if _, read, _ := browserAllows("picker.v1", "GET", "/pickers"); !read {
+			t.Error("a GET is not read")
+		}
+	})
 	t.Run("provider down", func(t *testing.T) {
 		h, env := capSetup(t, nil)
 		env.reg.SetHealth("catalog", false, nil)

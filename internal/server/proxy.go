@@ -117,7 +117,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if !ok {
 		return
 	}
-	if id != nil && !inScope(sw, r, id, e.Name) {
+	if id != nil && !inScope(sw, r.Method, id, e.Name) {
 		return
 	}
 	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {

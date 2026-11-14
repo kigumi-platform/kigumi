@@ -72,10 +72,10 @@ func scopeAllows(id *identity.Identity, plugin, method string) (ok bool, need st
 	return false, need
 }
 
-// inScope answers whether id's scopes let it call plugin with r's method,
+// inScope answers whether id's scopes let it call plugin with method,
 // writing 403 insufficient_scope when they do not.
-func inScope(w http.ResponseWriter, r *http.Request, id *identity.Identity, plugin string) bool {
-	ok, need := scopeAllows(id, plugin, r.Method)
+func inScope(w http.ResponseWriter, method string, id *identity.Identity, plugin string) bool {
+	ok, need := scopeAllows(id, plugin, method)
 	if !ok {
 		writeError(w, http.StatusForbidden, "insufficient_scope", "this credential does not have the scope "+need)
 	}

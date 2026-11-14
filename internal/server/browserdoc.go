@@ -134,6 +134,7 @@ func mapDel(m *yaml.Node, key string) {
 type browserOp struct {
 	method string
 	segs   []string
+	read   bool // x-kigumi-read: changes nothing, whatever its method
 }
 
 var browserMethods = []string{"get", "put", "post", "delete", "patch"}
@@ -156,8 +157,9 @@ var browserOps = sync.OnceValue(func() map[string][]browserOp {
 				panic(fmt.Sprintf("spec %s: path %s is not under %s", c, p, prefix))
 			}
 			for _, m := range browserMethods {
-				if _, ok := item[m]; ok {
-					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/")})
+				if op, ok := item[m].(map[string]any); ok {
+					read, _ := op["x-kigumi-read"].(bool)
+					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/"), read: read})
 				}
 			}
 		}
@@ -166,22 +168,22 @@ var browserOps = sync.OnceValue(func() map[string][]browserOp {
 })
 
 // browserAllows reports whether a browser may call method on path (below
-// /_kigumi/cap/<capability>) of capability, and else the methods the path
+// /_kigumi/cap/<capability>) of capability, and whether the operation only
+// reads (GET and HEAD, or x-kigumi-read), and else the methods the path
 // takes (none for a path the contract does not list). HEAD goes with GET.
-func browserAllows(capability, method, path string) (bool, []string) {
+func browserAllows(capability, method, path string) (ok, read bool, methods []string) {
 	segs := strings.Split(path, "/")
-	var methods []string
 	for _, op := range browserOps()[capability] {
 		if !matchSegs(op.segs, segs) {
 			continue
 		}
 		if op.method == method || op.method == http.MethodGet && method == http.MethodHead {
-			return true, nil
+			return true, op.read || op.method == http.MethodGet, nil
 		}
 		methods = append(methods, op.method)
 	}
 	slices.Sort(methods)
-	return false, methods
+	return false, false, methods
 }
 
 func matchSegs(tmpl, segs []string) bool {

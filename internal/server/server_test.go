@@ -452,6 +452,16 @@ func (f fixedAuth) Authenticate(*http.Request) (*identity.Identity, error) {
 	return &identity.Identity{Subject: f.sub}, nil
 }
 
+// scopedAuth authenticates every request as sub with scopes.
+type scopedAuth struct {
+	sub    string
+	scopes []string
+}
+
+func (f scopedAuth) Authenticate(*http.Request) (*identity.Identity, error) {
+	return &identity.Identity{Subject: f.sub, Scopes: f.scopes}, nil
+}
+
 type failAuth struct{}
 
 func (failAuth) Authenticate(*http.Request) (*identity.Identity, error) {

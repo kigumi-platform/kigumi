@@ -156,7 +156,8 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusForbidden, "capability_reserved", capability+" is for plugins: browsers call only capabilities whose contract is for browsers")
 		return
 	}
-	if ok, methods := browserAllows(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability)); !ok {
+	allowed, read, methods := browserAllows(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability))
+	if !allowed {
 		if len(methods) == 0 {
 			writeError(sw, http.StatusNotFound, "operation_not_found", capability+" has no such operation")
 			return
@@ -178,7 +179,13 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	if id != nil && !inScope(sw, r, id, p.Name) {
+	// An operation the contract marks as only reading needs only read scope,
+	// whatever its method, such as catalog.v1's check, which takes files.
+	method := r.Method
+	if read {
+		method = http.MethodGet
+	}
+	if id != nil && !inScope(sw, method, id, p.Name) {
 		return
 	}
 	if many && s.perms != nil && !s.pluginAllowed(sw, r, id, p) {
