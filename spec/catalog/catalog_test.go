@@ -191,6 +191,9 @@ func TestBundleKind(t *testing.T) {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(b), `"description": "Must be `+"`Workflow`"+`: this schema is for Workflow entities only."`) {
+		t.Error("kind's description does not say it must be Workflow")
+	}
 	if doc.Title != "kigumi catalog entity: Workflow" || doc.Defs["Workflow"] == nil || doc.Defs["Component"] != nil || doc.Defs["ref"] == nil {
 		t.Errorf("title %q, $defs %v", doc.Title, slices.Sorted(maps.Keys(doc.Defs)))
 	}

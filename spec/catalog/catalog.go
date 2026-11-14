@@ -139,7 +139,7 @@ func narrow(entity map[string]any, kind string) error {
 	if props["kind"] == nil {
 		return errors.New("entity.yml has no properties.kind")
 	}
-	props["kind"] = map[string]any{"description": "The entity's kind: this schema is for `" + kind + "` entities only.", "const": kind}
+	props["kind"] = map[string]any{"description": "Must be `" + kind + "`: this schema is for " + kind + " entities only.", "const": kind}
 	all, _ := entity["allOf"].([]any)
 	var keep []any
 	found := false
