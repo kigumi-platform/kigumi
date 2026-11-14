@@ -140,7 +140,7 @@ components:
             message: { type: string }
     Item:
       type: object
-      required: [id, plugin, topic, title, severity, read, at]
+      required: [id, plugin, topic, title, severity, reason, read, at]
       properties:
         id: { type: string }
         plugin: { type: string, description: The plugin that sent it. }
@@ -149,5 +149,14 @@ components:
         body: { type: string }
         link: { type: string, description: A path on kigumi. }
         severity: { type: string, enum: [info, warning, danger] }
+        reason:
+          type: object
+          description: >
+            Why it reached the user. More types may come; clients treat a
+            type they do not know as direct.
+          required: [type]
+          properties:
+            type: { type: string, examples: [direct, group], description: "direct: the sender named the user; group: the sender named a group the user is in (ref)." }
+            ref: { type: string, description: What caused it, such as the group's ref; left out for direct. }
         read: { type: boolean }
         at: { type: string, format: date-time, description: When it was sent, or last replaced. }
