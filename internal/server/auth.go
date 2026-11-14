@@ -65,6 +65,9 @@ type PluginAuth struct {
 	// Catalog, when set, replaces the groups and profile the provider returned
 	// with those of the user's catalog User entity.
 	Catalog *CatalogResolver
+	// Accounts, when set, looks up the ServiceAccount entities of the
+	// service accounts a provider hands over; without it, none is let in.
+	Accounts *CatalogResolver
 	// Sessions, when set, holds the sign-ins of providers with
 	// auth.sessions: core. A request with a session in force is that
 	// session's user, whoever else it carries, and no provider is asked.
@@ -112,6 +115,9 @@ func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 	}
 	if id.Delegated {
 		return a.owner(r, id)
+	}
+	if id.ServiceAccount() {
+		return id, nil // its entity says who it is now, not a sign-in
 	}
 	if err := a.Sessions.SeenUser(id.IdP, session.Identity{Subject: id.Subject, Groups: id.Groups, Name: id.Name, Email: id.Email}, a.clock()); err != nil {
 		a.log().Warn("cannot save what core knows of a user", "user", id.Subject, "error", err)
@@ -289,10 +295,14 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if err != nil {
 		return fail("%v", err)
 	}
-	if !pid.Delegated {
-		groups = withIdPGroups(r.Context(), a.GroupMap, e.Name, groups, pid.IdPGroups)
+	if sub.Kind == identity.ServiceAccountKind {
+		id, err = a.serviceAccount(r.Context(), e, sub)
+	} else {
+		if !pid.Delegated {
+			groups = withIdPGroups(r.Context(), a.GroupMap, e.Name, groups, pid.IdPGroups)
+		}
+		id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
 	}
-	id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
 	if err == nil {
 		if err = checkScope(pid); err != nil {
 			return fail("%v", err)
@@ -309,7 +319,9 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 
 // checkIdentity checks a provider's identity, handed over in lane l: sub a
 // user ref, groups group refs. It returns them in full form, mapped to
-// core's names, groups sorted, nil when none.
+// core's names, groups sorted, nil when none. sub may instead be a service
+// account's, which comes alone: its entity says the rest, and whether the
+// provider may hand it over is its caller's to check.
 func checkIdentity(pid providerIdentity, l identityLane) (sub entityref.Ref, groups []string, err error) {
 	if pid.Subject == "" {
 		return sub, nil, errors.New("identity has no sub")
@@ -324,6 +336,17 @@ func checkIdentity(pid providerIdentity, l identityLane) (sub entityref.Ref, gro
 		return sub, nil, errors.New("an auth plugin with an identity prefix cannot hand over delegated credentials")
 	}
 	sub, err = entityref.Parse(pid.Subject, "user")
+	if err == nil && sub.Kind == identity.ServiceAccountKind {
+		switch {
+		case pid.Delegated:
+			return sub, nil, errors.New("a service account is not delegated: it acts as itself")
+		case len(pid.Groups) > 0 || len(pid.IdPGroups) > 0 || pid.IdPSubject != "" || pid.Name != "" || pid.Email != "":
+			return sub, nil, errors.New("a service account comes alone: its ServiceAccount entity says its groups and name")
+		case sub.Namespace != "default":
+			return sub, nil, fmt.Errorf("service account %q is not in the default namespace", sub.String())
+		}
+		return sub, nil, nil
+	}
 	if err != nil || sub.Kind != "user" {
 		return sub, nil, fmt.Errorf("sub %q is not a user ref", pid.Subject)
 	}

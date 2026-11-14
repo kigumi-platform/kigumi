@@ -294,7 +294,16 @@ components:
       type: object
       required: [sub]
       properties:
-        sub: { type: string, minLength: 1 }
+        sub:
+          type: string
+          minLength: 1
+          description: >
+            A user, user:default/alice or alice. The plugin whose manifest
+            says auth.serviceAccounts may instead answer a service account,
+            serviceaccount:default/deploy-bot, alone: no groups, name, email
+            or idp fields, not delegated. Core takes its groups and name from
+            its ServiceAccount entity, and lets nobody in when the catalog
+            has none or its owner is gone.
         groups: { type: array, items: { type: string } }
         idpGroups:
           type: array

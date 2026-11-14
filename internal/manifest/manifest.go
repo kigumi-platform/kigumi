@@ -176,10 +176,22 @@ type Auth struct {
 	// OpenID Connect prompt=login), for actions that ask for a recent
 	// sign-in, and hands over when they did (authTime).
 	Reauth bool `yaml:"reauth" json:"reauth,omitempty"`
+	// ServiceAccounts says the provider may answer with service accounts
+	// (serviceaccount:<namespace>/<name>), such as for their API tokens.
+	// Core takes each account's groups and name from its ServiceAccount
+	// entity, never from the provider. At most one provider may, and not
+	// one that signs people in to sessions core keeps.
+	ServiceAccounts bool `yaml:"serviceAccounts" json:"serviceAccounts,omitempty"`
 	// Login, when false, says ui.entry is no sign-in page: the provider only
 	// authenticates requests, such as with API tokens, and its pages are
 	// for signed-in users. Unset means true.
 	Login *bool `yaml:"login" json:"login,omitempty"`
+}
+
+// ServiceAccounts reports whether the provider m describes may hand over
+// service accounts.
+func (m *Manifest) ServiceAccounts() bool {
+	return m != nil && m.Auth != nil && m.Auth.ServiceAccounts && !m.CoreSessions()
 }
 
 // Reauth reports whether the provider can ask a user to sign in again.
@@ -422,6 +434,9 @@ func (m *Manifest) Validate() error {
 		}
 		if m.Auth.Logout && m.Auth.Sessions != SessionsCore {
 			add("auth.logout: is only for auth.sessions: core")
+		}
+		if m.Auth.ServiceAccounts && m.Auth.Sessions == SessionsCore {
+			add("auth.serviceAccounts: a provider that signs people in to sessions core keeps cannot hand over service accounts")
 		}
 		for i, c := range m.Auth.Cookies {
 			if !cookieName.MatchString(c) {

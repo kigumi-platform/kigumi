@@ -184,6 +184,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},
 		{pattern: "GET " + loginPath, handler: s.handleLogin},
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
+		{pattern: "POST " + serviceIdentitiesPath, handler: s.handleServiceIdentity},
 		{pattern: "GET " + loginCompletePath, handler: s.handleLoginComplete},
 		{pattern: "GET " + reauthPath, handler: s.handleReauth},
 		{pattern: "POST " + logoutPath, handler: s.handleLogout},

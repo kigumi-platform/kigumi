@@ -460,6 +460,71 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/service-identities:
+    post:
+      operationId: getServiceIdentity
+      summary: A service account's identity
+      description: >
+        For the auth plugin whose manifest says auth.serviceAccounts (plugin
+        token): the service account sub names, as its ServiceAccount entity
+        declares it, and its identity signed for the calling plugin, valid
+        as long as a forwarded X-Kigumi-Identity. The plugin forwards it to
+        ask permission.v1, or any plugin, about the account as about any
+        caller, such as to offer only the permissions the account holds
+        when making it a token. Core reads the entity at most every 30
+        seconds.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sub]
+              additionalProperties: false
+              properties:
+                sub: { type: string, examples: ["serviceaccount:default/deploy-bot"] }
+      responses:
+        "200":
+          description: The account and its identity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity, expiresAt, account]
+                properties:
+                  identity: { type: string, description: The account's X-Kigumi-Identity, for the calling plugin. }
+                  expiresAt: { type: string, format: date-time }
+                  account:
+                    type: object
+                    required: [sub, owner, groups]
+                    properties:
+                      sub: { type: string, examples: ["serviceaccount:default/deploy-bot"] }
+                      name: { type: string, description: The entity's title, when it has one. }
+                      owner: { type: string, description: The team that owns it, whose members manage it., examples: ["group:default/dev"] }
+                      groups: { type: array, items: { type: string }, description: The groups it is in (memberOf). }
+        "400":
+          description: A malformed body, or sub is no service account in the default namespace (bad_request).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: The caller is not the auth plugin that hands over service accounts (forbidden).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: The catalog has no ServiceAccount entity for sub, or its owner is gone (not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: There is no catalog, or it cannot be asked now (catalog_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/login/complete:
     get:
       operationId: completeLogin
@@ -706,6 +771,7 @@ components:
                   type: array
                   items: { type: string, examples: [group:default/dev] }
                 guest: { type: boolean }
+                serviceAccount: { type: boolean, description: "The caller is a service account (sub `serviceaccount:<namespace>/<name>`), never a person; absent otherwise." }
                 scopes: { type: array, items: { type: string }, description: "The plugins the caller may read or write (`<plugin>:read` or `<plugin>:write`; * is every plugin, core is core's API), as with a scoped API token; absent when not limited." }
                 permissions: { type: array, items: { type: string }, description: "The only permissions any check may allow the caller, as with a scoped API token; absent when not limited." }
                 authTime: { type: string, format: date-time, description: "When the user last proved who they are, for a session core keeps; absent otherwise, such as for an API token." }

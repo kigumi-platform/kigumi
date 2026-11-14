@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -190,6 +191,9 @@ func sessionIdentity(ctx context.Context, pid providerIdentity, l identityLane, 
 	sub, groups, err := checkIdentity(pid, l)
 	if err != nil {
 		return session.Identity{}, err
+	}
+	if sub.Kind != "user" {
+		return session.Identity{}, fmt.Errorf("sub %q is not a user: only people sign in", pid.Subject)
 	}
 	groups = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups)
 	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email, IdPSubject: pid.IdPSubject}, nil

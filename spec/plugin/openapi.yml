@@ -218,6 +218,15 @@ components:
                 sign-in (GET /_kigumi/reauth). It asks the user to prove again
                 who they are (a password, OpenID Connect prompt=login), even
                 with a sign-in of theirs in force, and hands over authTime.
+            serviceAccounts:
+              type: boolean
+              description: >
+                The plugin may answer authenticate with a service account,
+                `serviceaccount:<namespace>/<name>`, such as for its API
+                tokens, and may call POST /_kigumi/service-identities. Core
+                takes the account's groups and name from its ServiceAccount
+                entity. At most one plugin may say so, not with sessions
+                core nor an identity prefix.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

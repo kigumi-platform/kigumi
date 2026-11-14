@@ -18,7 +18,8 @@ import (
 
 const (
 	catalogCapability = "catalog.v1"
-	catalogUserPath   = "/_kigumi/cap/catalog.v1/entities/user/"
+	catalogEntities   = "/_kigumi/cap/catalog.v1/entities/"
+	catalogUserPath   = catalogEntities + "user/"
 	catalogCacheTTL   = 30 * time.Second
 	coreCaller        = "kigumi" // X-Kigumi-Caller on calls core makes on its own behalf
 )
@@ -35,6 +36,7 @@ type CatalogResolver struct {
 
 	mu        sync.Mutex
 	cache     map[string]catalogEntry
+	accounts  map[string]accountEntry
 	nextSweep time.Time
 }
 
@@ -46,7 +48,7 @@ type catalogEntry struct {
 
 // NewCatalogResolver returns a resolver that reads from reg's catalog.v1 provider.
 func NewCatalogResolver(reg *registry.Registry) *CatalogResolver {
-	return &CatalogResolver{reg: reg, now: time.Now, ttl: catalogCacheTTL, cache: map[string]catalogEntry{}}
+	return &CatalogResolver{reg: reg, now: time.Now, ttl: catalogCacheTTL, cache: map[string]catalogEntry{}, accounts: map[string]accountEntry{}}
 }
 
 // Resolve returns the identity of user taken from its User entity, or nil when
@@ -67,17 +69,43 @@ func (c *CatalogResolver) Resolve(ctx context.Context, user entityref.Ref) (*ide
 		return nil, err
 	}
 	c.mu.Lock()
-	if !now.Before(c.nextSweep) {
-		for k, e := range c.cache {
-			if !now.Before(e.expires) {
-				delete(c.cache, k)
-			}
-		}
-		c.nextSweep = now.Add(c.ttl)
-	}
+	c.sweepLocked(now)
 	c.cache[key] = catalogEntry{id: id, expires: now.Add(c.ttl)}
 	c.mu.Unlock()
 	return cloneIdentity(id), nil
+}
+
+// sweepLocked drops expired entries, at most once per ttl; the caller
+// holds mu.
+func (c *CatalogResolver) sweepLocked(now time.Time) {
+	if now.Before(c.nextSweep) {
+		return
+	}
+	for k, e := range c.cache {
+		if !now.Before(e.expires) {
+			delete(c.cache, k)
+		}
+	}
+	for k, e := range c.accounts {
+		if !now.Before(e.expires) {
+			delete(c.accounts, k)
+		}
+	}
+	c.nextSweep = now.Add(c.ttl)
+}
+
+// provider is the catalog.v1 provider, when it can be asked.
+func (c *CatalogResolver) provider() (*registry.Entry, error) {
+	p, ok := c.reg.Provider(catalogCapability)
+	if !ok {
+		return nil, errors.New("no provider for " + catalogCapability)
+	}
+	switch c.reg.Status(p.Name) {
+	case registry.StatusReady, registry.StatusDegraded:
+	default:
+		return nil, fmt.Errorf("catalog provider %s is not available", p.Name)
+	}
+	return p, nil
 }
 
 // maxPicture is the longest picture kept: /_kigumi/me sends it on every page.
@@ -96,14 +124,9 @@ const (
 var pictureRE = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp|svg\+xml)[;,]`)
 
 func (c *CatalogResolver) fetch(ctx context.Context, user entityref.Ref) (*identity.Identity, error) {
-	p, ok := c.reg.Provider(catalogCapability)
-	if !ok {
-		return nil, errors.New("no provider for " + catalogCapability)
-	}
-	switch c.reg.Status(p.Name) {
-	case registry.StatusReady, registry.StatusDegraded:
-	default:
-		return nil, fmt.Errorf("catalog provider %s is not available", p.Name)
+	p, err := c.provider()
+	if err != nil {
+		return nil, err
 	}
 	var entity struct {
 		Metadata struct {

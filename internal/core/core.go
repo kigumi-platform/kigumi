@@ -306,12 +306,14 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	maxIdle, refresh := c.cfg.Auth.Credentials.Durations()
 	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, RecentSignIn: c.cfg.Auth.Sessions.Recent(), Log: c.logger}
+	resolver := server.NewCatalogResolver(reg)
 	if c.cfg.Auth.Users == "catalog" {
-		auth.Catalog = server.NewCatalogResolver(reg)
+		auth.Catalog = resolver
 		auth.UnknownUsersFromClaims = c.cfg.Auth.UnknownUsers == "claims"
 	}
 	if _, ok := g.Providers["catalog.v1"]; ok {
 		auth.GroupMap = server.NewGroupMap(reg, c.logger)
+		auth.Accounts = resolver // service accounts are ServiceAccount entities
 	}
 	if len(g.AllProviders["signin-observer.v1"]) > 0 {
 		auth.Observers = server.NewSigninObservers(reg, c.logger)

@@ -23,6 +23,8 @@ type meUser struct {
 	Picture string   `json:"picture,omitempty"`
 	Groups  []string `json:"groups"` // never null
 	Guest   bool     `json:"guest"`
+	// ServiceAccount is set for a service account, which is no person.
+	ServiceAccount bool `json:"serviceAccount,omitempty"`
 	// Scopes and Permissions narrow what the caller may do, as for a
 	// scoped API token; absent for no limit.
 	Scopes      []string `json:"scopes,omitempty"`
@@ -242,8 +244,15 @@ func (s *server) logoutPath(idp string) *string {
 // profilePath is the catalog page of id's User entity, or nil when users do
 // not come from the catalog, id is a guest or the catalog has no mount.
 func (s *server) profilePath(id identity.Identity) *string {
-	if id.Guest {
+	switch {
+	case id.Guest:
 		return nil
+	case id.ServiceAccount():
+		ref, err := entityref.Parse(id.Subject, identity.ServiceAccountKind)
+		if err != nil {
+			return nil
+		}
+		return s.catalogPage(ref) // its entity is always in the catalog
 	}
 	return s.userPage(id.Subject)
 }
@@ -278,7 +287,7 @@ func (s *server) catalogPage(ref entityref.Ref) *string {
 // shell or id is a guest.
 func (s *server) sessionsPage(id identity.Identity) *string {
 	p, ok := s.reg.Provider(uiCapability)
-	if s.sessions == nil || !ok || id.Guest {
+	if s.sessions == nil || !ok || id.Guest || id.ServiceAccount() {
 		return nil
 	}
 	l := strings.TrimRight(p.Mount, "/") + "/sessions"
@@ -296,7 +305,7 @@ func newMeUser(id identity.Identity) *meUser {
 		groups = []string{}
 	}
 	u := &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest, Scopes: id.Scopes, Permissions: id.Permissions,
-		RecentSignIn: id.RecentSignIn}
+		RecentSignIn: id.RecentSignIn, ServiceAccount: id.ServiceAccount()}
 	if !id.AuthTime.IsZero() {
 		t := id.AuthTime.UTC()
 		u.AuthTime = &t

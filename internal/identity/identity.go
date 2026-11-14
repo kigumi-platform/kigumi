@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -20,6 +21,9 @@ const (
 	issuer   = "kigumi"
 	tokenTTL = 5 * time.Minute
 )
+
+// TokenTTL is how long a signed identity is valid.
+const TokenTTL = tokenTTL
 
 // Identity is the authenticated user forwarded to plugins.
 type Identity struct {
@@ -55,6 +59,15 @@ type Identity struct {
 	// sign-in. Set by core only.
 	AuthTime     time.Time `json:"-"`
 	RecentSignIn bool      `json:"-"`
+}
+
+// ServiceAccountKind is the kind of a service account's sub,
+// serviceaccount:<namespace>/<name>: a non-human identity, never a person.
+const ServiceAccountKind = "serviceaccount"
+
+// ServiceAccount reports whether id is a service account's.
+func (id Identity) ServiceAccount() bool {
+	return strings.HasPrefix(id.Subject, ServiceAccountKind+":")
 }
 
 // Guest returns the canonical guest identity, which core signs when an auth
