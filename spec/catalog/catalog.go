@@ -38,7 +38,7 @@ type Schema struct{ s *jsonschema.Schema }
 // Compile compiles the Bundle, so what checks entities here is what an
 // editor given the bundle checks.
 func Compile() (*Schema, error) {
-	b, err := Bundle()
+	b, err := Bundle("")
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,17 @@ func Compile() (*Schema, error) {
 // Bundle is the entity schema as one JSON document, for editors and any
 // tool that wants a single file: entity.yml with each kind's schema under
 // $defs, as the kind is named (#/$defs/Component), and every $ref local.
-func Bundle() ([]byte, error) {
+// With kind, a built-in kind in any letter case, it is the schema of that
+// kind's entities only: kind fixed to it and the other kinds left out.
+func Bundle(kind string) ([]byte, error) {
+	only := ""
+	if kind != "" {
+		k, ok := KindOf(kind)
+		if !ok {
+			return nil, fmt.Errorf("unknown kind %q: want one of %s", kind, strings.Join(Kinds, ", "))
+		}
+		only = k
+	}
 	entity, err := schemaMap("entity.yml")
 	if err != nil {
 		return nil, err
@@ -113,7 +123,50 @@ func Bundle() ([]byte, error) {
 	if len(bad) > 0 {
 		return nil, fmt.Errorf("refs the bundle cannot resolve: %s", strings.Join(bad, ", "))
 	}
+	if only != "" {
+		if err := narrow(entity, only); err != nil {
+			return nil, err
+		}
+	}
 	return json.MarshalIndent(entity, "", "  ")
+}
+
+// narrow makes the bundle entity the schema of one kind's entities: kind
+// is that kind, only its if/then is kept and the other kinds' $defs go.
+func narrow(entity map[string]any, kind string) error {
+	entity["title"] = fmt.Sprintf("%v: %s", entity["title"], kind)
+	props, _ := entity["properties"].(map[string]any)
+	if props["kind"] == nil {
+		return errors.New("entity.yml has no properties.kind")
+	}
+	props["kind"] = map[string]any{"description": "Always `" + kind + "`.", "const": kind}
+	all, _ := entity["allOf"].([]any)
+	var keep []any
+	found := false
+	for _, c := range all {
+		cond, _ := c.(map[string]any)
+		if p, _ := cond["if"].(map[string]any); p != nil {
+			kp, _ := p["properties"].(map[string]any)
+			if kc, _ := kp["kind"].(map[string]any); kc != nil {
+				if kc["const"] != kind {
+					continue
+				}
+				found = true
+			}
+		}
+		keep = append(keep, c)
+	}
+	if !found {
+		return fmt.Errorf("entity.yml has no if/then for %s", kind)
+	}
+	entity["allOf"] = keep
+	defs, _ := entity["$defs"].(map[string]any)
+	for _, other := range Kinds {
+		if other != kind {
+			delete(defs, other)
+		}
+	}
+	return nil
 }
 
 // schemaMap reads one of the schemas as JSON values.

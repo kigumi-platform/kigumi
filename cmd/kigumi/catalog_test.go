@@ -106,4 +106,12 @@ func TestCatalogSchema(t *testing.T) {
 	if code := run([]string{"catalog", "schema", "x"}, &stdout, &stderr); code != 2 {
 		t.Errorf("schema with an argument: %d", code)
 	}
+	stdout.Reset()
+	if code := run([]string{"catalog", "schema", "--kind", "api"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"const": "API"`) {
+		t.Errorf("--kind api: exit %d: %.300s", code, stdout.String())
+	}
+	stderr.Reset()
+	if code := run([]string{"catalog", "schema", "--kind", "Role"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), `unknown kind "Role"`) {
+		t.Errorf("--kind Role: exit %d: %s", code, stderr.String())
+	}
 }

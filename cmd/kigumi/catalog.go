@@ -18,16 +18,17 @@ import (
 )
 
 const catalogUsage = `usage: kigumi catalog validate [--extra-kinds Role,...] [--catalog dir]... [--strict] <file or dir>...
-       kigumi catalog schema
+       kigumi catalog schema [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings). A
 directory is read for *.yaml and *.yml files, hidden directories skipped.
 Exits 1 on an error, or on a warning with --strict.
 
-schema prints the entity contract as one JSON Schema, for editors: save it
-and start an entity file with
+schema prints the entity contract as one JSON Schema, for editors and any
+tool that wants it: save it and start an entity file with
   # yaml-language-server: $schema=./catalog.schema.json
+With --kind, it is the schema of that kind's entities only.
 `
 
 // catalogCmd runs kigumi catalog <subcommand>.
@@ -35,17 +36,32 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) > 0 && args[0] == "validate":
 		return catalogValidate(args[1:], stdout, stderr)
-	case len(args) == 1 && args[0] == "schema":
-		b, err := catalogspec.Bundle()
-		if err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return 1
-		}
-		stdout.Write(append(b, '\n'))
-		return 0
+	case len(args) > 0 && args[0] == "schema":
+		return catalogSchema(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, catalogUsage)
 	return 2
+}
+
+func catalogSchema(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() { fmt.Fprint(stderr, catalogUsage); printFlags(flags, stderr) }
+	kind := flags.String("kind", "", "a built-in kind, such as Component: the schema of its entities only")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprint(stderr, catalogUsage)
+		return 2
+	}
+	b, err := catalogspec.Bundle(*kind)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	stdout.Write(append(b, '\n'))
+	return 0
 }
 
 // dirs is a flag that may be given more than once.

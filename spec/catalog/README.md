@@ -15,7 +15,7 @@ spec:
   owner: dev
 ```
 
-In an editor with the YAML language server, such as VS Code's or JetBrains' YAML support, `kigumi catalog schema > catalog.schema.json` and a first line of `# yaml-language-server: $schema=./catalog.schema.json` give completion, these descriptions on hover and errors as you type. `kigumi catalog validate` checks what a schema cannot, such as the kinds a ref names and names given twice.
+In an editor with the YAML language server, such as VS Code's or JetBrains' YAML support, `kigumi catalog schema > catalog.schema.json` and a first line of `# yaml-language-server: $schema=./catalog.schema.json` give completion, these descriptions on hover and errors as you type. `kigumi catalog schema --kind Component` gives the schema of one kind's entities, for tools that work with one kind. `kigumi catalog validate` checks what a schema cannot, such as the kinds a ref names and names given twice.
 
 ## Every entity
 

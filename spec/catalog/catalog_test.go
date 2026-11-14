@@ -1,12 +1,16 @@
 package catalog_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec/catalog"
@@ -145,7 +149,7 @@ func TestInvalid(t *testing.T) {
 
 // The bundle is one document: every kind under $defs and no $ref out of it.
 func TestBundle(t *testing.T) {
-	b, err := catalog.Bundle()
+	b, err := catalog.Bundle("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,5 +175,54 @@ func TestBundle(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"$ref": "#/$defs/Workflow/$defs/match"`) {
 		t.Error("Workflow's own $defs not reached at their place in the bundle")
+	}
+}
+
+// A kind's bundle checks that kind's entities and takes no other kind.
+func TestBundleKind(t *testing.T) {
+	b, err := catalog.Bundle("workflow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Title string
+		Defs  map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Title != "kigumi catalog entity: Workflow" || doc.Defs["Workflow"] == nil || doc.Defs["Component"] != nil || doc.Defs["ref"] == nil {
+		t.Errorf("title %q, $defs %v", doc.Title, slices.Sorted(maps.Keys(doc.Defs)))
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource("workflow.json", inst); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Compile("workflow.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(src string) error {
+		v, err := jsonschema.UnmarshalJSON(strings.NewReader(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Validate(v)
+	}
+	if err := check(`{"apiVersion": "kigumi/v1", "kind": "Workflow", "metadata": {"name": "w"}, "spec": {"engine": "dagu", "workflow": "x"}}`); err != nil {
+		t.Errorf("a Workflow: %v", err)
+	}
+	if check(`{"apiVersion": "kigumi/v1", "kind": "Workflow", "metadata": {"name": "w"}, "spec": {}}`) == nil {
+		t.Error("a Workflow without its spec's required fields fits")
+	}
+	if check(`{"apiVersion": "kigumi/v1", "kind": "Component", "metadata": {"name": "c"}}`) == nil {
+		t.Error("a Component fits the Workflow schema")
+	}
+	if _, err := catalog.Bundle("Role"); err == nil || !strings.Contains(err.Error(), `unknown kind "Role"`) {
+		t.Errorf("Role: %v", err)
 	}
 }
