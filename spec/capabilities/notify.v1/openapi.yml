@@ -5,9 +5,10 @@ info:
   description: >
     Capability provided by a notifications plugin: other plugins send
     people notifications, such as that an API token of theirs expires
-    soon, and the provider delivers them: to the people's inboxes, which
-    the shell shows when it provides inbox.v1 too, and to the channels each
-    chose, such as email. One plugin provides it.
+    soon, and the provider is the hub that routes them: to the channels
+    each person, and the groups that reach them, chose, such as kigumi's
+    own inbox (which the shell's bell shows when the provider gives
+    inbox.v1 too), email or a webhook. One plugin provides it.
     Senders call it with their plugin token; core sends their name as
     X-Kigumi-Caller, and a call without one is not a sender's and is
     refused (403). A sender sends only on the topics its manifest declares
@@ -26,9 +27,11 @@ paths:
         groups as their members are in the catalog when it is sent, each
         person once. A person who received one on the same topic with the
         same dedupeKey has that one replaced, unread again, rather than a
-        second. Those who turned the topic off for a channel do not get it
-        there; the inbox always has it. Too many recipients is 413; sending
-        too often, 429 with Retry-After.
+        second. Each goes out on the channels the person's and their
+        groups' choices leave for the topic; a topic the sender declares
+        required still reaches everyone, on the inbox when they left it no
+        channel. Too many recipients is 413; sending too often, 429 with
+        Retry-After.
       security:
         - pluginToken: []
       requestBody:
