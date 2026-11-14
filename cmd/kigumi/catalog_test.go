@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,5 +88,22 @@ func TestCatalogValidate(t *testing.T) {
 	}
 	if code := run([]string{"catalog"}, &stdout, &stderr); code != 2 {
 		t.Errorf("catalog without a subcommand: %d", code)
+	}
+}
+
+func TestCatalogSchema(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"catalog", "schema"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var doc struct {
+		Schema string         `json:"$schema"`
+		Defs   map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil || doc.Schema == "" || doc.Defs["Component"] == nil {
+		t.Errorf("%v: %.200s", err, stdout.String())
+	}
+	if code := run([]string{"catalog", "schema", "x"}, &stdout, &stderr); code != 2 {
+		t.Errorf("schema with an argument: %d", code)
 	}
 }

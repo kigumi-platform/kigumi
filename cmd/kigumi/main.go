@@ -38,6 +38,7 @@ commands:
   validate          validate configuration (--strict: every plugin checked)
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
   catalog validate  check catalog entity files (kigumi catalog validate -h)
+  catalog schema    print the JSON Schema of catalog entity files, for editors
   plugins list      list plugins
   plugins health    show plugin health
   version           print version

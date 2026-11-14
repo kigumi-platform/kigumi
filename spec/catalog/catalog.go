@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strconv"
 	"strings"
 
@@ -36,26 +35,21 @@ const EntityURL = base + "entity.yml"
 // Schema checks entity documents.
 type Schema struct{ s *jsonschema.Schema }
 
-// Compile compiles entity.yml with every kind's schema.
+// Compile compiles the Bundle, so what checks entities here is what an
+// editor given the bundle checks.
 func Compile() (*Schema, error) {
+	b, err := Bundle()
+	if err != nil {
+		return nil, err
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.AssertFormat()
-	err := fs.WalkDir(FS, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := FS.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		doc, err := fromYAML(b)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		return c.AddResource(base+name, doc)
-	})
-	if err != nil {
+	if err := c.AddResource(EntityURL, doc); err != nil {
 		return nil, err
 	}
 	s, err := c.Compile(EntityURL)
@@ -63,6 +57,98 @@ func Compile() (*Schema, error) {
 		return nil, err
 	}
 	return &Schema{s}, nil
+}
+
+// Bundle is the entity schema as one JSON document, for editors and any
+// tool that wants a single file: entity.yml with each kind's schema under
+// $defs, as the kind is named (#/$defs/Component), and every $ref local.
+func Bundle() ([]byte, error) {
+	entity, err := schemaMap("entity.yml")
+	if err != nil {
+		return nil, err
+	}
+	delete(entity, "$id")
+	// entity.yml names each kind's schema by its file.
+	var bad []string
+	refs(entity, func(ref string) string {
+		name, ok := strings.CutPrefix(ref, "kinds/")
+		if !ok {
+			return ref
+		}
+		kind, known := KindOf(strings.TrimSuffix(name, ".yml"))
+		if !known {
+			bad = append(bad, ref)
+		}
+		return "#/$defs/" + kind
+	})
+	defs, _ := entity["$defs"].(map[string]any)
+	for _, k := range Kinds {
+		s, err := schemaMap("kinds/" + strings.ToLower(k) + ".yml")
+		if err != nil {
+			return nil, err
+		}
+		delete(s, "$schema")
+		delete(s, "$id")
+		// A kind's refs are to entity.yml's $defs or to its own.
+		refs(s, func(ref string) string {
+			if after, ok := strings.CutPrefix(ref, "../entity.yml#"); ok {
+				return "#" + after
+			}
+			if after, ok := strings.CutPrefix(ref, "#/"); ok {
+				return "#/$defs/" + k + "/" + after
+			}
+			return ref
+		})
+		if _, taken := defs[k]; taken {
+			return nil, fmt.Errorf("entity.yml $defs has %s, the name of a kind", k)
+		}
+		defs[k] = s
+	}
+	refs(entity, func(ref string) string {
+		if !strings.HasPrefix(ref, "#/") {
+			bad = append(bad, ref)
+		}
+		return ref
+	})
+	if len(bad) > 0 {
+		return nil, fmt.Errorf("refs the bundle cannot resolve: %s", strings.Join(bad, ", "))
+	}
+	return json.MarshalIndent(entity, "", "  ")
+}
+
+// schemaMap reads one of the schemas as JSON values.
+func schemaMap(name string) (map[string]any, error) {
+	b, err := FS.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	var v any
+	if err := yaml.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	m, ok := normalize(v).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a mapping", name)
+	}
+	return m, nil
+}
+
+// refs rewrites every $ref in v with f.
+func refs(v any, f func(string) string) {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if s, ok := x.(string); ok && k == "$ref" {
+				v[k] = f(s)
+				continue
+			}
+			refs(x, f)
+		}
+	case []any:
+		for _, x := range v {
+			refs(x, f)
+		}
+	}
 }
 
 // Problem is one way a document does not fit: where in it, such as
@@ -130,18 +216,6 @@ func path(tokens []string) string {
 		b.WriteString(t)
 	}
 	return b.String()
-}
-
-func fromYAML(b []byte) (any, error) {
-	var v any
-	if err := yaml.Unmarshal(b, &v); err != nil {
-		return nil, err
-	}
-	js, err := json.Marshal(normalize(v))
-	if err != nil {
-		return nil, err
-	}
-	return jsonschema.UnmarshalJSON(bytes.NewReader(js))
 }
 
 // normalize turns what YAML decodes into what JSON encodes: maps with

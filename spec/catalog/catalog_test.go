@@ -1,7 +1,9 @@
 package catalog_test
 
 import (
+	"encoding/json"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -138,5 +140,36 @@ func TestInvalid(t *testing.T) {
 		if !strings.Contains(strings.Join(got, "\n"), want) {
 			t.Errorf("%s: want %q in\n%s", src, want, strings.Join(got, "\n"))
 		}
+	}
+}
+
+// The bundle is one document: every kind under $defs and no $ref out of it.
+func TestBundle(t *testing.T) {
+	b, err := catalog.Bundle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		ID   string         `json:"$id"`
+		Defs map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.ID != "" {
+		t.Errorf("$id %q: an editor reads the bundle from where it is", doc.ID)
+	}
+	for _, k := range catalog.Kinds {
+		if doc.Defs[k] == nil {
+			t.Errorf("no $defs.%s", k)
+		}
+	}
+	for _, m := range regexp.MustCompile(`"\$ref": "([^"]*)"`).FindAllStringSubmatch(string(b), -1) {
+		if !strings.HasPrefix(m[1], "#/$defs/") {
+			t.Errorf("$ref %q leaves the bundle", m[1])
+		}
+	}
+	if !strings.Contains(string(b), `"$ref": "#/$defs/Workflow/$defs/match"`) {
+		t.Error("Workflow's own $defs not reached at their place in the bundle")
 	}
 }
