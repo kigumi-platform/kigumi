@@ -283,10 +283,25 @@ plugins:
 		t.Errorf("metrics lack %s", want)
 	}
 
-	// browser capability call reaches the provider's capability path
-	e = get("/api/_cap/greet.v1/hello?x=1")
-	if e.Plugin != "alpha" || e.Path != "/_kigumi/cap/greet.v1/hello" || e.Query != "x=1" {
-		t.Errorf("capability call reached %q at %q?%s", e.Plugin, e.Path, e.Query)
+	// Browsers call capabilities whose contract is for browsers, reaching
+	// the provider's capability path; the rest are for plugins only.
+	resp, err = http.Get(base + "/api/_cap/catalog.v1/entities/user/default/alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"name":"alice"`) {
+		t.Errorf("browser catalog.v1 call = %d %s", resp.StatusCode, body)
+	}
+	resp, err = http.Get(base + "/api/_cap/greet.v1/hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 403 || !strings.Contains(string(body), `"capability_reserved"`) {
+		t.Errorf("browser greet.v1 call = %d %s, want 403 capability_reserved", resp.StatusCode, body)
 	}
 
 	// CLI
@@ -516,7 +531,8 @@ func TestUIShell(t *testing.T) {
 	goBuild(t, echo, "./internal/testplugin/echo")
 
 	// gate logs alice in by its session cookie; guest answers {"guest": true}
-	// to the bearer token "guest" (asked through the Authorization fallback).
+	// to its cookie, and to the bearer token "guest", which core must refuse:
+	// a request with credentials is never let in as a guest.
 	names := []string{"gate", "guest", "shell", "perm"} // perm: runCore turns pluginAccess on
 	base := runCore(t, work, kigumi, names, map[string]string{
 		"gate": writePlugin(t, work, echo, "gate", map[string]string{
@@ -524,8 +540,8 @@ func TestUIShell(t *testing.T) {
 				"mount: /auth\nui:\n  entry: /login\n  logout: /logout\nauth:\n  label: Sign in with Gate\n  cookies: [gate_s]\n"),
 			"ECHO_AUTH_SUB": "alice", "ECHO_AUTH_COOKIE": "gate_s"}),
 		"guest": writePlugin(t, work, echo, "guest", map[string]string{
-			"ECHO_MANIFEST":   manifest("guest", []string{"auth.v1"}, nil, "ui:\n  entry: /\nauth:\n  label: Continue as guest\n"),
-			"ECHO_AUTH_GUEST": "1", "ECHO_AUTH_BEARER": "guest"}),
+			"ECHO_MANIFEST":   manifest("guest", []string{"auth.v1"}, nil, "ui:\n  entry: /\nauth:\n  label: Continue as guest\n  cookies: [guest_s]\n"),
+			"ECHO_AUTH_GUEST": "1", "ECHO_AUTH_COOKIE": "guest_s", "ECHO_AUTH_BEARER": "guest"}),
 		"shell": writePlugin(t, work, echo, "shell", map[string]string{
 			"ECHO_MANIFEST": manifest("shell", []string{"ui.v1"}, nil, "mount: /home\nui:\n  entry: /\n"),
 			"ECHO_UI":       "1"}),
@@ -595,7 +611,7 @@ func TestUIShell(t *testing.T) {
 		return *p
 	}
 	alice := map[string]string{"Cookie": "gate_s=1; theme=dark"}
-	guest := map[string]string{"Authorization": "Bearer guest"}
+	guest := map[string]string{"Cookie": "guest_s=1"}
 
 	// Nobody logged in: two logins and a shell, so login is the chooser.
 	m, body := me(nil)
@@ -644,6 +660,9 @@ func TestUIShell(t *testing.T) {
 	}
 	if h := echoed("/home/x", guest); len(h["X-Kigumi-Identity"]) != 1 {
 		t.Errorf("guest not let in: %v", h)
+	}
+	if resp, body := get("/api/home/x", map[string]string{"Authorization": "Bearer guest"}); resp.StatusCode != 401 {
+		t.Errorf("credentials let in as a guest: /api/home/x = %d %s", resp.StatusCode, body)
 	}
 }
 
