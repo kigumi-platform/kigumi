@@ -49,6 +49,12 @@ type Identity struct {
 	// earlier, such as an API token, rather than a sign-in now. Core gives
 	// it the user's groups and profile as it knows them now.
 	Delegated bool `json:"-"`
+	// AuthTime is when the user last proved who they are, for a browser
+	// session core keeps; zero otherwise. RecentSignIn says it is within
+	// core's auth.sessions.recentSignIn, for actions that ask for a recent
+	// sign-in. Set by core only.
+	AuthTime     time.Time `json:"-"`
+	RecentSignIn bool      `json:"-"`
 }
 
 // Guest returns the canonical guest identity, which core signs when an auth
@@ -65,6 +71,10 @@ type claims struct {
 	IdP         string   `json:"idp,omitempty"`
 	Scopes      []string `json:"scopes,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	// AuthTime is OpenID Connect's auth_time: when the user last proved
+	// who they are.
+	AuthTime     *jwt.NumericDate `json:"auth_time,omitempty"`
+	RecentSignIn bool             `json:"recentSignIn,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -97,13 +107,15 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 		return "", errors.New("sign identity: empty subject")
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		Groups:      id.Groups,
-		Guest:       id.Guest,
-		Name:        id.Name,
-		Email:       id.Email,
-		IdP:         id.IdP,
-		Scopes:      id.Scopes,
-		Permissions: id.Permissions,
+		Groups:       id.Groups,
+		Guest:        id.Guest,
+		Name:         id.Name,
+		Email:        id.Email,
+		IdP:          id.IdP,
+		Scopes:       id.Scopes,
+		Permissions:  id.Permissions,
+		AuthTime:     authTime(id.AuthTime),
+		RecentSignIn: id.RecentSignIn,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   id.Subject,
@@ -118,6 +130,13 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 		return "", fmt.Errorf("sign identity: %w", err)
 	}
 	return out, nil
+}
+
+func authTime(t time.Time) *jwt.NumericDate {
+	if t.IsZero() {
+		return nil
+	}
+	return jwt.NewNumericDate(t)
 }
 
 // Verify checks signature, algorithm, issuer and expiry (not audience) and
@@ -150,7 +169,11 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	return Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions}, nil
+	id := Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions, RecentSignIn: c.RecentSignIn}
+	if c.AuthTime != nil {
+		id.AuthTime = c.AuthTime.Time
+	}
+	return id, nil
 }
 
 // JWKSHandler serves the public key as a JWK Set.

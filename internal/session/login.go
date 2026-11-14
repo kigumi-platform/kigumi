@@ -32,6 +32,10 @@ type Login struct {
 	Identity   Identity
 	ExternalID string
 	NotAfter   time.Time
+	AuthTime   time.Time // when the user proved who they are, as the provider says; zero for now
+	// Reauth is a sign-in started to prove again who the user is, for an
+	// action that asks for a recent one.
+	Reauth bool
 
 	secret  string // sha256 of the browser's login cookie, which must come back with the ticket
 	ticket  string // sha256 of the ticket, once the provider asked for it
@@ -65,7 +69,7 @@ func (l *Logins) expireLocked(now time.Time) {
 // Start begins a sign-in through provider for a browser, returning the
 // login id the provider is given and the secret the browser keeps in a
 // cookie.
-func (l *Logins) Start(provider, next string) (id, secret string, err error) {
+func (l *Logins) Start(provider, next string, reauth bool) (id, secret string, err error) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -76,14 +80,14 @@ func (l *Logins) Start(provider, next string) (id, secret string, err error) {
 		}
 	}
 	id, secret = random(16), random(32)
-	l.byID[id] = &Login{Provider: provider, Next: next, secret: Hash(secret), expires: now.Add(LoginTTL)}
+	l.byID[id] = &Login{Provider: provider, Next: next, Reauth: reauth, secret: Hash(secret), expires: now.Add(LoginTTL)}
 	return id, secret, nil
 }
 
 // Ticket records who signed in for login id, which provider must have been
 // started for, and returns the ticket the browser brings to core. A login
 // gets one ticket.
-func (l *Logins) Ticket(id, provider string, who Identity, externalID string, notAfter time.Time) (string, error) {
+func (l *Logins) Ticket(id, provider string, who Identity, externalID string, notAfter, authTime time.Time) (string, error) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -92,7 +96,7 @@ func (l *Logins) Ticket(id, provider string, who Identity, externalID string, no
 		return "", ErrNoLogin
 	}
 	ticket := random(32)
-	x.Identity, x.ExternalID, x.NotAfter = who, externalID, notAfter
+	x.Identity, x.ExternalID, x.NotAfter, x.AuthTime = who, externalID, notAfter, authTime
 	x.ticket = Hash(ticket)
 	x.expires = now.Add(TicketTTL)
 	l.byTicket[x.ticket] = id

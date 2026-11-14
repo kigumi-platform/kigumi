@@ -267,7 +267,7 @@ func TestCoreSessionEndsWithOthers(t *testing.T) {
 	}
 
 	// A session of a provider no longer in the graph ends.
-	token, _, err := e.store.Create("gone", session.Identity{Subject: "user:default/alice"}, "", time.Time{}, "", "", "")
+	token, _, err := e.store.Create("gone", session.Identity{Subject: "user:default/alice"}, "", time.Time{}, time.Time{}, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -356,11 +356,44 @@ paths:
           in: query
           description: Where to go once signed in, a path on this site; / when left out or not such a path.
           schema: { type: string, examples: [/catalog/] }
+        - name: reauth
+          in: query
+          description: 1 to ask the user to prove again who they are, for a plugin with manifest auth.reauth (see /_kigumi/reauth); ignored otherwise.
+          schema: { type: string, enum: ["1"] }
       responses:
         "302":
-          description: "To the plugin's sign-in page, with `login=<id>` added to its query."
+          description: "To the plugin's sign-in page, with `login=<id>` added to its query, and `reauth=1` when asked for."
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/reauth:
+    get:
+      operationId: reauthenticate
+      summary: Sign in again for an action that asks for a recent sign-in
+      description: >
+        Where a page sends the browser when an action answers 403
+        recent_sign_in_required: starts a sign-in (as /_kigumi/login) through
+        the auth plugin of the browser's session, with reauth=1, so it asks
+        the user to prove again who they are, and comes back to next. Needs
+        a session core keeps, of a plugin with manifest auth.reauth. When the
+        sign-in it completes is still not recent, as when the identity
+        provider did not ask the user again, /_kigumi/login/complete answers
+        403 recent_sign_in_failed instead of going to next, so a page does
+        not send the browser round again.
+      security: []
+      parameters:
+        - name: next
+          in: query
+          description: Where to go once signed in again, a path on this site; / when left out or not such a path.
+          schema: { type: string, examples: [/tokens/] }
+      responses:
+        "302":
+          description: To /_kigumi/login for the session's auth plugin, with reauth=1.
+        "401": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The session's auth plugin cannot ask the user to sign in again (reauth_unsupported).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/login/tickets:
     post:
       operationId: createLoginTicket
@@ -401,6 +434,14 @@ paths:
                   type: string
                   format: date-time
                   description: When the session must end at the latest, such as when the identity provider's sign-in does; sooner than auth.sessions.maxAge only.
+                authTime:
+                  type: string
+                  format: date-time
+                  description: >
+                    When the user last proved who they are, such as OpenID
+                    Connect's auth_time: a sign-in through the identity
+                    provider's own session may come long after it. Left out,
+                    now. At most a minute in the future.
       responses:
         "201":
           description: Where to send the browser.
@@ -440,6 +481,15 @@ paths:
           description: Signed in; to where the sign-in was started for.
         "400":
           description: The ticket is unknown, spent or expired, or the sign-in was started in another browser (login_failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: >
+            A sign-in started by /_kigumi/reauth that is not recent, as when
+            the identity provider did not ask the user to sign in again
+            (recent_sign_in_failed). The session stands; the browser is not
+            sent on to next.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -658,6 +708,8 @@ components:
                 guest: { type: boolean }
                 scopes: { type: array, items: { type: string }, description: "The plugins the caller may read or write (`<plugin>:read` or `<plugin>:write`; * is every plugin, core is core's API), as with a scoped API token; absent when not limited." }
                 permissions: { type: array, items: { type: string }, description: "The only permissions any check may allow the caller, as with a scoped API token; absent when not limited." }
+                authTime: { type: string, format: date-time, description: "When the user last proved who they are, for a session core keeps; absent otherwise, such as for an API token." }
+                recentSignIn: { type: boolean, description: "authTime is within auth.sessions.recentSignIn: actions that ask for a recent sign-in go ahead. Otherwise such actions answer recent_sign_in_required, and a page sends the browser to /_kigumi/reauth." }
         logins:
           type: array
           items:

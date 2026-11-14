@@ -101,7 +101,7 @@ func sessionsSetup(t *testing.T) *sessionsEnv {
 // header and id.
 func (e *sessionsEnv) signIn(t *testing.T, user, externalID string) (map[string]string, string) {
 	t.Helper()
-	tok, x, err := e.store.Create("sso", session.Identity{Subject: "user:default/" + user}, externalID, time.Time{}, "10.0.0.1", "Firefox", "")
+	tok, x, err := e.store.Create("sso", session.Identity{Subject: "user:default/" + user}, externalID, time.Time{}, time.Time{}, "10.0.0.1", "Firefox", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestSessionsList(t *testing.T) {
 func TestSessionsListNameAndProfile(t *testing.T) {
 	e := sessionsSetup(t)
 	admin, _ := e.signIn(t, "admin", "x")
-	if _, _, err := e.store.Create("sso", session.Identity{Subject: "user:default/carol", Name: "Carol Example"}, "c1", time.Time{}, "", "", ""); err != nil {
+	if _, _, err := e.store.Create("sso", session.Identity{Subject: "user:default/carol", Name: "Carol Example"}, "c1", time.Time{}, time.Time{}, "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	rec := e.call(t, "GET", sessionsPath+"?user=carol", admin)

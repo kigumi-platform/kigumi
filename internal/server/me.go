@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
@@ -26,6 +27,11 @@ type meUser struct {
 	// scoped API token; absent for no limit.
 	Scopes      []string `json:"scopes,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	// AuthTime is when the user last proved who they are, for a session
+	// core keeps; RecentSignIn says it is recent enough for actions that
+	// ask for a recent sign-in.
+	AuthTime     *time.Time `json:"authTime,omitempty"`
+	RecentSignIn bool       `json:"recentSignIn"`
 }
 
 // meLogin is one way to log in: an auth provider with a login page.
@@ -289,5 +295,11 @@ func newMeUser(id identity.Identity) *meUser {
 	if groups == nil {
 		groups = []string{}
 	}
-	return &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest, Scopes: id.Scopes, Permissions: id.Permissions}
+	u := &meUser{Sub: id.Subject, Name: id.Name, Email: id.Email, Picture: id.Picture, Groups: groups, Guest: id.Guest, Scopes: id.Scopes, Permissions: id.Permissions,
+		RecentSignIn: id.RecentSignIn}
+	if !id.AuthTime.IsZero() {
+		t := id.AuthTime.UTC()
+		u.AuthTime = &t
+	}
+	return u
 }

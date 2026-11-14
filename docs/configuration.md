@@ -33,6 +33,7 @@ auth:
     idleTimeout: 8h
     maxAge: 168h
     maxPerUser: 20
+    recentSignIn: 15m
   credentials:                   # delegated credentials, such as API tokens
     ownerMaxIdle: 720h
     ownerRefresh: 1h
@@ -97,6 +98,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `auth.sessions.idleTimeout` | `8h` | A session not used for this long ends. A Go duration of at least `1m`, no longer than `maxAge`. |
 | `auth.sessions.maxAge` | `168h` | A session ends this long after sign-in, however busy; sooner when the auth plugin says so (`notAfter`). |
 | `auth.sessions.maxPerUser` | `20` | A user's oldest sessions end beyond this many (1 to 1000). |
+| `auth.sessions.recentSignIn` | `15m` | How long after a user proved who they are their sign-in counts as recent (1m to 24h). Actions that can hurt most when a session is stolen ask for a recent sign-in: making an API token, finding a token's owner by its value, releasing a user name from its identity provider account. Otherwise they answer `403 recent_sign_in_required` and the page sends the user through `/_kigumi/reauth`, where their auth plugin asks them to prove again who they are (manifest `auth.reauth`). The time comes from the auth plugin (`authTime`, OpenID Connect's `auth_time`): a sign-in through the identity provider's own session, without a password, does not make it recent when the provider says so. Plugins get it as the identity's `auth_time` and `recentSignIn`. API tokens never count as a recent sign-in. |
 | `auth.credentials` | | Delegated credentials: those an auth plugin marks `delegated`, such as API tokens, which act as a user who signed in earlier. Core gives such a request its owner's groups and profile as it knows them now (with `auth.users: catalog`, from the catalog; otherwise from the owner's latest signed-in request, or their auth plugin's latest answer to `auth.v1 user`), not as they were when the credential was made. |
 | `auth.credentials.ownerMaxIdle` | `720h` | A credential stops working (`401 reauthentication_required`) when its owner was neither seen signed in nor confirmed by their auth plugin for this long, so the tokens of someone who left stop without anyone revoking them. A Go duration of at least `1h`, or `0` for never. |
 | `auth.credentials.ownerRefresh` | `1h` | When what core knows of the owner is older than this and their auth plugin answers `auth.v1 user` (manifest `auth.lookup`), core asks it who they are now: new groups apply, and a user it no longer knows has their credentials refused. At least `1m`, no longer than `ownerMaxIdle`. |

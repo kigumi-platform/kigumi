@@ -65,6 +65,9 @@ type Options struct {
 	// TrustedProxies are the proxies whose X-Forwarded-For core believes,
 	// to tell where a request came from.
 	TrustedProxies []netip.Prefix
+	// RecentSignIn is auth.sessions.recentSignIn: how long a sign-in
+	// counts as recent.
+	RecentSignIn time.Duration
 }
 
 type server struct {
@@ -76,6 +79,7 @@ type server struct {
 	// of requests through a proxy core does not trust.
 	trustedProxies []netip.Prefix
 	unknownProxy   sync.Once
+	recentSignIn   time.Duration
 	log            *slog.Logger
 	perms          *PermissionChecker
 	// sessions and pending are core's sessions and the sign-ins in progress.
@@ -103,6 +107,7 @@ func New(opts Options) http.Handler {
 		limits: newRateLimiter(opts.RateLimits, nil),
 
 		trustedProxies: opts.TrustedProxies,
+		recentSignIn:   opts.RecentSignIn,
 		log:            opts.Logger,
 		perms:          opts.Permissions,
 
@@ -180,6 +185,7 @@ func (s *server) routes() []route {
 		{pattern: "GET " + loginPath, handler: s.handleLogin},
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
 		{pattern: "GET " + loginCompletePath, handler: s.handleLoginComplete},
+		{pattern: "GET " + reauthPath, handler: s.handleReauth},
 		{pattern: "POST " + logoutPath, handler: s.handleLogout},
 		{pattern: "POST " + sessionsEndPath, handler: s.handleSessionsEnd},
 		{pattern: "GET " + sessionsPath, handler: s.handleSessionsList},

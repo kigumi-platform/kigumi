@@ -86,6 +86,9 @@ type PluginAuth struct {
 	// UnknownUsersFromClaims, with Catalog, lets in a user without a User
 	// entity, with the identity the provider handed over.
 	UnknownUsersFromClaims bool
+	// RecentSignIn is how long after a user proved who they are a session's
+	// identity says recentSignIn.
+	RecentSignIn time.Duration
 	// Log is where lookups that fail are noted; nil is slog.Default.
 	Log     *slog.Logger
 	timeout time.Duration    // zero means authTimeout
@@ -403,6 +406,10 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 		return nil, true, fmt.Errorf("%w: session of %q: %w", ErrAuthUnavailable, x.Identity.Subject, err)
 	}
 	id, err = a.identityOf(r.Context(), sub, x.Identity.Groups, x.Identity.Name, x.Identity.Email, x.Provider)
+	if id != nil {
+		id.AuthTime = x.AuthTime
+		id.RecentSignIn = isRecent(x.AuthTime, a.RecentSignIn, a.clock())
+	}
 	return id, true, err
 }
 

@@ -171,11 +171,19 @@ type Auth struct {
 	// is now, so delegated credentials such as API tokens follow their
 	// owner's groups and stop when the owner is gone.
 	Lookup bool `yaml:"lookup" json:"lookup,omitempty"`
+	// Reauth, with Sessions core, says the provider's sign-in page honours
+	// reauth=1: it asks the user to prove again who they are (a password,
+	// OpenID Connect prompt=login), for actions that ask for a recent
+	// sign-in, and hands over when they did (authTime).
+	Reauth bool `yaml:"reauth" json:"reauth,omitempty"`
 	// Login, when false, says ui.entry is no sign-in page: the provider only
 	// authenticates requests, such as with API tokens, and its pages are
 	// for signed-in users. Unset means true.
 	Login *bool `yaml:"login" json:"login,omitempty"`
 }
+
+// Reauth reports whether the provider can ask a user to sign in again.
+func (m *Manifest) Reauth() bool { return m.CoreSessions() && m.Auth.Reauth }
 
 // SignIn reports whether the auth provider's ui.entry is a sign-in page.
 func (m *Manifest) SignIn() bool {

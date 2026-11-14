@@ -59,11 +59,15 @@ type Session struct {
 	// sid, for the provider to end it by.
 	ExternalID string    `json:"externalId,omitempty"`
 	Created    time.Time `json:"created"`
-	LastSeen   time.Time `json:"lastSeen"`
-	Expires    time.Time `json:"expires"` // absolute: MaxAge after Created, or the provider's notAfter when sooner
-	Checked    time.Time `json:"checked"` // when the provider last said it stands: sign-in, or its last revalidation
-	IP         string    `json:"ip,omitempty"`
-	UserAgent  string    `json:"userAgent,omitempty"`
+	// AuthTime is when the user last proved who they are, as the provider
+	// said at sign-in: a sign-in through the identity provider's own
+	// session may come long after it.
+	AuthTime  time.Time `json:"authTime"`
+	LastSeen  time.Time `json:"lastSeen"`
+	Expires   time.Time `json:"expires"` // absolute: MaxAge after Created, or the provider's notAfter when sooner
+	Checked   time.Time `json:"checked"` // when the provider last said it stands: sign-in, or its last revalidation
+	IP        string    `json:"ip,omitempty"`
+	UserAgent string    `json:"userAgent,omitempty"`
 }
 
 // Store holds sessions in memory and in a file, written on every sign-in and
@@ -144,13 +148,17 @@ func (s *Store) expireLocked() {
 
 // Create starts a session for id, signed in through provider, and returns
 // the token the browser holds. notAfter, when not zero, ends it sooner than
-// MaxAge. replaces, a token the browser held before, is ended, so a sign-in
-// never keeps an older session's token.
-func (s *Store) Create(provider string, id Identity, externalID string, notAfter time.Time, ip, userAgent, replaces string) (string, *Session, error) {
+// MaxAge. authTime is when the user proved who they are; zero, or later
+// than now, is now. replaces, a token the browser held before, is ended, so
+// a sign-in never keeps an older session's token.
+func (s *Store) Create(provider string, id Identity, externalID string, notAfter, authTime time.Time, ip, userAgent, replaces string) (string, *Session, error) {
 	now := s.now()
+	if authTime.IsZero() || authTime.After(now) {
+		authTime = now
+	}
 	x := &Session{
 		ID: random(16), Provider: provider, Identity: id, ExternalID: externalID,
-		Created: now, LastSeen: now, Expires: now.Add(s.policy.MaxAge), Checked: now, IP: ip, UserAgent: userAgent,
+		Created: now, AuthTime: authTime, LastSeen: now, Expires: now.Add(s.policy.MaxAge), Checked: now, IP: ip, UserAgent: userAgent,
 	}
 	if !notAfter.IsZero() && notAfter.Before(x.Expires) {
 		x.Expires = notAfter

@@ -210,6 +210,14 @@ components:
                 The plugin answers auth.v1 user: who a user it signed in is
                 now, so delegated credentials, such as API tokens, follow
                 their owner's groups and stop when the owner is gone.
+            reauth:
+              type: boolean
+              description: >
+                With sessions core: the plugin's sign-in page honours
+                reauth=1, which core adds for actions that ask for a recent
+                sign-in (GET /_kigumi/reauth). It asks the user to prove again
+                who they are (a password, OpenID Connect prompt=login), even
+                with a sign-in of theirs in force, and hands over authTime.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

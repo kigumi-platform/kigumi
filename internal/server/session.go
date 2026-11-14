@@ -26,6 +26,7 @@ const (
 
 	loginPath         = "/_kigumi/login"
 	loginCompletePath = "/_kigumi/login/complete"
+	reauthPath        = "/_kigumi/reauth"
 	logoutPath        = "/_kigumi/logout"
 	sessionsEndPath   = "/_kigumi/sessions/end"
 	// providerLogoutPath is the auth.v1 operation core calls to tell a
@@ -100,7 +101,8 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.servable(w, e) {
 		return
 	}
-	id, secret, err := s.pending.Start(e.Name, localPath(r.URL.Query().Get("next")))
+	reauth := r.URL.Query().Get("reauth") == "1" && e.Manifest.Reauth()
+	id, secret, err := s.pending.Start(e.Name, localPath(r.URL.Query().Get("next")), reauth)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "too_many_logins", "too many sign-ins in progress; try again shortly")
 		return
@@ -115,7 +117,11 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		sep = "&"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, target+sep+"login="+url.QueryEscape(id), http.StatusFound)
+	target += sep + "login=" + url.QueryEscape(id)
+	if reauth {
+		target += "&reauth=1"
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // ticketRequest is what a provider sends once it has signed a user in.
@@ -124,6 +130,7 @@ type ticketRequest struct {
 	Identity   providerIdentity `json:"identity"`
 	ExternalID string           `json:"externalId"`
 	NotAfter   *time.Time       `json:"notAfter"`
+	AuthTime   *time.Time       `json:"authTime"`
 }
 
 // handleTicket serves POST /_kigumi/login/tickets, called by an auth provider
@@ -157,12 +164,18 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	case in.NotAfter != nil && !in.NotAfter.After(time.Now()):
 		writeError(w, http.StatusBadRequest, "bad_request", "notAfter is in the past")
 		return
+	case in.AuthTime != nil && in.AuthTime.After(time.Now().Add(authTimeSkew)):
+		writeError(w, http.StatusBadRequest, "bad_request", "authTime is in the future")
+		return
 	}
-	var notAfter time.Time
+	var notAfter, authTime time.Time
 	if in.NotAfter != nil {
 		notAfter = *in.NotAfter
 	}
-	ticket, err := s.pending.Ticket(in.Login, caller.Name, id, in.ExternalID, notAfter)
+	if in.AuthTime != nil {
+		authTime = *in.AuthTime
+	}
+	ticket, err := s.pending.Ticket(in.Login, caller.Name, id, in.ExternalID, notAfter, authTime)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "login_not_found", "no sign-in through this plugin with that login id is in progress; it may have expired")
 		return
@@ -207,7 +220,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "login_failed", "this sign-in has expired, was already used or was started in another browser; sign in again")
 		return
 	}
-	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, clientIP(r), truncateUA(r.UserAgent()), sessionToken(r))
+	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, x.AuthTime, clientIP(r), truncateUA(r.UserAgent()), sessionToken(r))
 	if err != nil {
 		s.log.Error("start session", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
@@ -221,9 +234,52 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		Name: sessionCookieName(r), Value: token, Path: "/", Expires: sess.Expires,
 		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
-	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP)
+	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP, "reauth", x.Reauth)
 	s.observers.tell("signin", sess.Provider, sess.Identity)
+	if x.Reauth && !s.recent(sess.AuthTime) {
+		// Going on would ask for a recent sign-in again, and again.
+		s.log.Warn("a sign-in to prove again who the user is was not recent: the identity provider did not ask them to sign in", "sub", sess.Identity.Subject, "provider", sess.Provider, "authTime", sess.AuthTime)
+		writeError(w, http.StatusForbidden, "recent_sign_in_failed", "your sign-in provider did not ask you to sign in again, so this action cannot go ahead; sign out, then sign in again")
+		return
+	}
 	http.Redirect(w, r, x.Next, http.StatusSeeOther)
+}
+
+// authTimeSkew is how far in the future a provider's authTime may be, for
+// clocks that differ.
+const authTimeSkew = time.Minute
+
+// recent reports whether a sign-in at authTime is recent, as
+// auth.sessions.recentSignIn says.
+func (s *server) recent(authTime time.Time) bool {
+	return isRecent(authTime, s.recentSignIn, time.Now())
+}
+
+func isRecent(authTime time.Time, within time.Duration, now time.Time) bool {
+	return !authTime.IsZero() && within > 0 && now.Sub(authTime) < within
+}
+
+// handleReauth serves GET /_kigumi/reauth, where a page sends the browser
+// when an action asks for a recent sign-in (recent_sign_in_required): it
+// starts a sign-in through the auth plugin of the browser's session, which
+// asks the user to prove again who they are, and comes back to next.
+func (s *server) handleReauth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var x *session.Session
+	if s.sessions != nil {
+		x, _ = s.sessions.Lookup(sessionToken(r))
+	}
+	if x == nil {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
+		return
+	}
+	e, ok := s.coreSessionProvider(x.Provider)
+	if !ok || !e.Manifest.Reauth() {
+		writeError(w, http.StatusConflict, "reauth_unsupported", "the auth plugin you signed in with cannot ask you to sign in again; sign out, then sign in again")
+		return
+	}
+	q := url.Values{"provider": {e.Name}, "next": {localPath(r.URL.Query().Get("next"))}, "reauth": {"1"}}
+	http.Redirect(w, r, loginPath+"?"+q.Encode(), http.StatusFound)
 }
 
 // handleLogout ends the browser's session, and the auth plugins' own, and

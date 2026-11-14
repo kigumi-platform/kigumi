@@ -224,6 +224,16 @@ type Sessions struct {
 	IdleTimeout string `yaml:"idleTimeout"` // default 8h: a session not used for this long ends
 	MaxAge      string `yaml:"maxAge"`      // default 168h: a session ends this long after sign-in
 	MaxPerUser  int    `yaml:"maxPerUser"`  // default 20: a user's oldest sessions end beyond this many
+	// RecentSignIn is how long after a user proved who they are at their
+	// sign-in it counts as recent, for actions that ask for a recent
+	// sign-in, such as making an API token; default 15m.
+	RecentSignIn string `yaml:"recentSignIn"`
+}
+
+// Recent is RecentSignIn, which validate has checked.
+func (s Sessions) Recent() time.Duration {
+	d, _ := time.ParseDuration(s.RecentSignIn)
+	return d
 }
 
 // Durations are IdleTimeout and MaxAge, which validate has checked.
@@ -406,7 +416,7 @@ var (
 	rateKeys   = []string{"user", "anonymous"}
 	limitKeys  = []string{"perMinute", "burst"}
 	authKeys   = []string{"users", "unknownUsers", "sessions", "credentials"}
-	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser"}
+	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser", "recentSignIn"}
 	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
 	permKeys   = []string{"pluginAccess", "required"}
 	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "identity", "log", "config"}
@@ -585,6 +595,7 @@ func (c *Config) applyDefaults() {
 	}
 	ss := &c.Auth.Sessions
 	ss.IdleTimeout = cmp.Or(ss.IdleTimeout, "8h")
+	ss.RecentSignIn = cmp.Or(ss.RecentSignIn, "15m")
 	ss.MaxAge = cmp.Or(ss.MaxAge, "168h")
 	ss.MaxPerUser = cmp.Or(ss.MaxPerUser, 20)
 	cr := &c.Auth.Credentials

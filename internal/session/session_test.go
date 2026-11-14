@@ -36,7 +36,7 @@ func TestStore(t *testing.T) {
 	c := newClock()
 	s.now = c.now
 
-	tok, x, err := s.Create("basic", alice(), "ext-1", time.Time{}, "10.0.0.1", "curl", "")
+	tok, x, err := s.Create("basic", alice(), "ext-1", time.Time{}, time.Time{}, "10.0.0.1", "curl", "")
 	if err != nil || len(tok) < 40 || x.ID == "" || x.Expires != c.t.Add(24*time.Hour) {
 		t.Fatalf("%q %+v %v", tok, x, err)
 	}
@@ -69,7 +69,7 @@ func TestStore(t *testing.T) {
 	}
 
 	// MaxAge ends it however busy, and notAfter sooner.
-	tok, _, _ = s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	tok, _, _ = s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	for range 25 {
 		c.add(59 * time.Minute)
 		s.Lookup(tok)
@@ -77,7 +77,7 @@ func TestStore(t *testing.T) {
 	if _, ok := s.Lookup(tok); ok {
 		t.Error("alive after MaxAge")
 	}
-	tok, x, _ = s.Create("oidc", alice(), "", c.t.Add(10*time.Minute), "", "", "")
+	tok, x, _ = s.Create("oidc", alice(), "", c.t.Add(10*time.Minute), time.Time{}, "", "", "")
 	if x.Expires != c.t.Add(10*time.Minute) {
 		t.Errorf("notAfter: %v", x.Expires)
 	}
@@ -91,19 +91,19 @@ func TestStoreReplaceAndLimit(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "s.json"))
 	c := newClock()
 	s.now = c.now
-	old, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	old, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	c.add(time.Second)
-	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", old)
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", old)
 	if _, ok := s.Lookup(old); ok {
 		t.Error("the replaced token still signs in")
 	}
 	// MaxPerUser 2: a third session ends the oldest.
 	c.add(time.Second)
-	second, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	second, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	c.add(time.Second)
-	bob, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	bob, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, time.Time{}, "", "", "")
 	c.add(time.Second)
-	third, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	third, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	for t2, want := range map[string]bool{tok: false, second: true, third: true, bob: true} {
 		if _, ok := s.Lookup(t2); ok != want {
 			t.Errorf("alive %v, want %v", ok, want)
@@ -123,8 +123,8 @@ func TestStoreReplaceAndLimit(t *testing.T) {
 func TestStorePersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.json")
 	s := open(t, path)
-	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
-	gone, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
+	gone, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, time.Time{}, "", "", "")
 	s.Delete(gone)
 	s2 := open(t, path)
 	if x, ok := s2.Lookup(tok); !ok || x.Identity.Groups[0] != "group:default/dev" {
@@ -161,21 +161,21 @@ func TestLogins(t *testing.T) {
 	l := NewLogins()
 	c := newClock()
 	l.now = c.now
-	id, secret, err := l.Start("basic", "/catalog/")
+	id, secret, err := l.Start("basic", "/catalog/", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.Ticket(id, "oidc", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+	if _, err := l.Ticket(id, "oidc", alice(), "", time.Time{}, time.Time{}); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("another provider's ticket: %v", err)
 	}
-	if _, err := l.Ticket("nope", "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+	if _, err := l.Ticket("nope", "basic", alice(), "", time.Time{}, time.Time{}); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("unknown login: %v", err)
 	}
-	ticket, err := l.Ticket(id, "basic", alice(), "sid", time.Time{})
+	ticket, err := l.Ticket(id, "basic", alice(), "sid", time.Time{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}, time.Time{}); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("second ticket: %v", err)
 	}
 	x, err := l.Redeem(ticket, secret)
@@ -187,23 +187,23 @@ func TestLogins(t *testing.T) {
 	}
 
 	// Another browser's ticket fails, and is spent by the try.
-	id, _, _ = l.Start("basic", "/")
-	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{})
-	_, mine, _ := l.Start("basic", "/")
+	id, _, _ = l.Start("basic", "/", false)
+	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{}, time.Time{})
+	_, mine, _ := l.Start("basic", "/", false)
 	if _, err := l.Redeem(ticket, mine); !errors.Is(err, ErrBadTicket) {
 		t.Errorf("another browser's ticket: %v", err)
 	}
 
 	// Tickets and sign-ins expire.
-	id, secret, _ = l.Start("basic", "/")
-	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{})
+	id, secret, _ = l.Start("basic", "/", false)
+	ticket, _ = l.Ticket(id, "basic", alice(), "", time.Time{}, time.Time{})
 	c.add(TicketTTL)
 	if _, err := l.Redeem(ticket, secret); !errors.Is(err, ErrBadTicket) {
 		t.Errorf("expired ticket: %v", err)
 	}
-	id, _, _ = l.Start("basic", "/")
+	id, _, _ = l.Start("basic", "/", false)
 	c.add(LoginTTL)
-	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}); !errors.Is(err, ErrNoLogin) {
+	if _, err := l.Ticket(id, "basic", alice(), "", time.Time{}, time.Time{}); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("expired login: %v", err)
 	}
 }
@@ -213,15 +213,15 @@ func TestLoginsBounded(t *testing.T) {
 	c := newClock()
 	l.now = c.now
 	for range maxLogins {
-		if _, _, err := l.Start("basic", "/"); err != nil {
+		if _, _, err := l.Start("basic", "/", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := l.Start("basic", "/"); !errors.Is(err, ErrTooManyLogins) {
+	if _, _, err := l.Start("basic", "/", false); !errors.Is(err, ErrTooManyLogins) {
 		t.Errorf("over the cap: %v", err)
 	}
 	c.add(LoginTTL)
-	if _, _, err := l.Start("basic", "/"); err != nil {
+	if _, _, err := l.Start("basic", "/", false); err != nil {
 		t.Errorf("after the others expired: %v", err)
 	}
 }
@@ -230,7 +230,7 @@ func TestStoreChecks(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "s.json"))
 	c := newClock()
 	s.now = c.now
-	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	if s.StartCheck(tok, time.Minute) {
 		t.Fatal("due right after sign-in")
 	}
@@ -261,9 +261,9 @@ func TestStoreChecks(t *testing.T) {
 
 func TestStoreEndExternal(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "s.json"))
-	a, _, _ := s.Create("oidc", alice(), "h1", time.Time{}, "", "", "")
-	b, _, _ := s.Create("oidc", alice(), "h2", time.Time{}, "", "", "")
-	other, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "h1", time.Time{}, "", "", "")
+	a, _, _ := s.Create("oidc", alice(), "h1", time.Time{}, time.Time{}, "", "", "")
+	b, _, _ := s.Create("oidc", alice(), "h2", time.Time{}, time.Time{}, "", "", "")
+	other, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "h1", time.Time{}, time.Time{}, "", "", "")
 	if x, err := s.EndExternal("oidc", "h1"); err != nil || len(x) != 1 || x[0].ExternalID != "h1" {
 		t.Fatal(x, err)
 	}
@@ -281,10 +281,10 @@ func TestStoreListAndDelete(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "s.json"))
 	c := newClock()
 	s.now = c.now
-	old, a, _ := s.Create("basic", alice(), "", time.Time{}, "", "", "")
+	old, a, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	c.add(2 * time.Minute)
-	_, b, _ := s.Create("oidc", alice(), "", time.Time{}, "", "", "")
-	_, bob, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, "", "", "")
+	_, b, _ := s.Create("oidc", alice(), "", time.Time{}, time.Time{}, "", "", "")
+	_, bob, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, time.Time{}, "", "", "")
 	if l := s.List("user:default/alice"); len(l) != 2 || l[0].ID != b.ID || l[1].ID != a.ID {
 		t.Fatalf("list %+v", l)
 	}

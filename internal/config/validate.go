@@ -111,6 +111,9 @@ func (c *Config) validate() Errors {
 	if idle, maxAge := c.Auth.Sessions.Durations(); idle > maxAge {
 		add("auth.sessions.idleTimeout", c.line("auth", 1), "must not be longer than maxAge")
 	}
+	if v, err := time.ParseDuration(c.Auth.Sessions.RecentSignIn); err != nil || v < time.Minute || v > 24*time.Hour {
+		add("auth.sessions.recentSignIn", c.line("auth", 1), "must be a Go duration of 1m to 24h, such as 15m, got %q", c.Auth.Sessions.RecentSignIn)
+	}
 	if n := c.Auth.Sessions.MaxPerUser; n < 1 || n > 1000 {
 		add("auth.sessions.maxPerUser", c.line("auth", 1), "must be 1 to 1000, got %d", n)
 	}
