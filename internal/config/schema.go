@@ -133,7 +133,7 @@ func Schema() map[string]any {
 			"plugins": map[string]any{"type": "array", "minItems": 1, "items": plugin,
 				"description": "The plugins, at least one of them an auth plugin (auth.v1); configured and started in dependency order"},
 			"pickers": map[string]any{"type": "object",
-				"description":          "Named pickers pages ask for by role, such as user; unset, user and group are the catalog's entity picker",
+				"description":          "Named pickers pages ask for by role, such as user; unset, user, group and serviceaccount are the catalog's entity picker",
 				"propertyNames":        map[string]any{"pattern": pickerID.String()},
 				"additionalProperties": picker},
 		},

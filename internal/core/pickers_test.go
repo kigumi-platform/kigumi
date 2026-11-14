@@ -29,7 +29,8 @@ func TestNamedPickers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["user"].Source != "gh/people" || got["group"].Source != "cat/entity" || got["group"].Params["kind"][0] != "Group" {
+	if got["user"].Source != "gh/people" || got["group"].Source != "cat/entity" || got["group"].Params["kind"][0] != "Group" ||
+		got["serviceaccount"].Source != "cat/entity" || got["serviceaccount"].Params["kind"][0] != "ServiceAccount" {
 		t.Errorf("defaults under a set user: %+v", got)
 	}
 

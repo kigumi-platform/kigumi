@@ -81,7 +81,7 @@ plugins:                                # at least one auth plugin (auth.v1)
 
 # Named pickers: pages ask for one by role (<kigumi-picker name="user">) and
 # get the picker.v1 picker named here, so the operator decides what answers.
-# Unset, user and group are the catalog.v1 provider's entity picker.
+# Unset, user, group and serviceaccount are the catalog.v1 provider's entity picker.
 pickers:
   user:
     source: catalog/entity              # <plugin>/<picker id>; the plugin must provide picker.v1
