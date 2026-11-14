@@ -3,10 +3,12 @@ info:
   title: kigumi inbox.v1
   version: 1.0.0
   description: >
-    Capability provided by a notifications plugin, the one that provides
-    notify.v1, for the shell's notification bell: how many notifications
+    Capability for the shell's notification bell: how many notifications
     the user has not read, the latest of them, and marking them read. One
-    plugin provides it. Calls are made for a user (X-Kigumi-Identity),
+    plugin provides it, usually the one that provides notify.v1 and keeps
+    the inboxes. A notify.v1 provider that keeps none, such as one that
+    hands notifications to another system, does not provide it, and the
+    shell shows no bell. Calls are made for a user (X-Kigumi-Identity),
     browsers at /api/_cap/inbox.v1/...; the user sees only their own
     notifications. The provider's own pages show the whole inbox.
 x-kigumi-browser: true
