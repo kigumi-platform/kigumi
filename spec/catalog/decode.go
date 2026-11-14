@@ -94,25 +94,67 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		props := get(file, "properties")
-		for i := 0; i+1 < len(props.Content); i += 2 {
-			p := props.Content[i+1]
-			def := str(get(p, "x-default-kind"))
-			if def == "" {
-				continue
+		fields, err := refFieldsOf(k, file)
+		if err != nil {
+			panic(fmt.Sprintf("kinds/%s.yml: %v", strings.ToLower(k), err))
+		}
+		RefFields = append(RefFields, fields...)
+	}
+}
+
+// FieldsOf answers the ref fields of a kind, as named: a built-in kind's or
+// one of extra's.
+func FieldsOf(kind string, extra []Kind) []RefField {
+	if _, ok := KindOf(kind); ok {
+		var out []RefField
+		for _, f := range RefFields {
+			if f.Kind == kind {
+				out = append(out, f)
 			}
-			f := RefField{
-				Kind: k, Name: props.Content[i].Value, List: strings.HasSuffix(str(get(p, "$ref")), "/refs"),
-				DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
-			}
-			if a := get(p, "x-allowed-kinds"); a != nil {
-				if err := a.Decode(&f.Allowed); err != nil {
-					panic(fmt.Sprintf("kinds/%s.yml: %s: x-allowed-kinds: %v", strings.ToLower(k), f.Name, err))
-				}
-			}
-			RefFields = append(RefFields, f)
+		}
+		return out
+	}
+	for _, k := range extra {
+		if k.Name == kind {
+			return k.Fields
 		}
 	}
+	return nil
+}
+
+// refFieldsOf reads the ref fields of kind from its schema: the properties
+// with x-default-kind, a list when they are an array or refs.
+func refFieldsOf(kind string, schema *yaml.Node) ([]RefField, error) {
+	var out []RefField
+	props := get(schema, "properties")
+	if props == nil {
+		return nil, nil
+	}
+	for i := 0; i+1 < len(props.Content); i += 2 {
+		p := props.Content[i+1]
+		def := str(get(p, "x-default-kind"))
+		if def == "" {
+			continue
+		}
+		f := RefField{
+			Kind: kind, Name: props.Content[i].Value,
+			List:        strings.HasSuffix(str(get(p, "$ref")), "/refs") || str(get(p, "type")) == "array",
+			DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
+		}
+		if a := get(p, "x-allowed-kinds"); a != nil {
+			if err := a.Decode(&f.Allowed); err != nil {
+				return nil, fmt.Errorf("%s: x-allowed-kinds: %v", f.Name, err)
+			}
+		}
+		if f.Relation == "" || f.Inverse == "" {
+			return nil, fmt.Errorf("%s: a ref field needs x-relation and x-inverse-relation as well as x-default-kind", f.Name)
+		}
+		if f.Allowed != nil && !slices.Contains(f.Allowed, f.DefaultKind) {
+			return nil, fmt.Errorf("%s: x-default-kind %s is not in x-allowed-kinds", f.Name, f.DefaultKind)
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 var (
@@ -143,8 +185,11 @@ func KindList(kinds []string) string {
 }
 
 // ParseRef expands a full or short entity ref to kind:namespace/name.
-// defKind is the kind of a ref that names none.
-func ParseRef(s, defKind string) (string, error) {
+// defKind is the kind of a ref that names none. The kind must be built in.
+func ParseRef(s, defKind string) (string, error) { return parseRef(s, defKind, nil) }
+
+// parseRef is ParseRef taking the kinds of extra as well.
+func parseRef(s, defKind string, extra []Kind) (string, error) {
 	orig := s
 	s = strings.ToLower(strings.TrimSpace(s))
 	kind, ns := defKind, "default"
@@ -154,7 +199,7 @@ func ParseRef(s, defKind string) (string, error) {
 	if i := strings.Index(s, "/"); i >= 0 {
 		ns, s = s[:i], s[i+1:]
 	}
-	if _, ok := KindOf(kind); !ok {
+	if _, ok := KindOf(kind); !ok && !slices.ContainsFunc(extra, func(k Kind) bool { return strings.EqualFold(k.Name, kind) }) {
 		return "", fmt.Errorf("invalid ref %q: unknown kind %q", orig, kind)
 	}
 	if !nameRE.MatchString(ns) || !nameRE.MatchString(s) {
@@ -165,9 +210,9 @@ func ParseRef(s, defKind string) (string, error) {
 
 // Decode turns one YAML document into an entity. It returns the entity
 // (nil when the document cannot be loaded) and the problems found. extra
-// are the kinds loaded as well as the built-in ones, with no kind-specific
-// rules.
-func Decode(doc *yaml.Node, extra []string) (*Entity, []string) {
+// are the kinds loaded as well as the built-in ones: their ref fields are
+// expanded as a built-in kind's, and refs may name them.
+func Decode(doc *yaml.Node, extra []Kind) (*Entity, []string) {
 	if doc.Kind != yaml.MappingNode {
 		return nil, []string{"document is not a mapping"}
 	}
@@ -199,8 +244,8 @@ func Decode(doc *yaml.Node, extra []string) (*Entity, []string) {
 	kind, knownKind := KindOf(raw.Kind)
 	if !knownKind {
 		for _, k := range extra {
-			if strings.EqualFold(k, raw.Kind) {
-				kind, knownKind = k, true
+			if strings.EqualFold(k.Name, raw.Kind) {
+				kind, knownKind = k.Name, true
 			}
 		}
 	}
@@ -266,7 +311,7 @@ func Decode(doc *yaml.Node, extra []string) (*Entity, []string) {
 	links, linkProbs := decodeLinks(sanitize(raw.Metadata.Links))
 	e.Metadata.Links = links
 	probs = append(probs, linkProbs...)
-	probs = append(probs, e.expandRefs()...)
+	probs = append(probs, e.expandRefs(FieldsOf(kind, extra), extra)...)
 	return e, probs
 }
 
@@ -281,14 +326,12 @@ func recoverable(probs []string) bool {
 	return true
 }
 
-// expandRefs rewrites the ref fields of the spec to full refs and records
-// the refs. A field with no usable ref is left as written.
-func (e *Entity) expandRefs() []string {
+// expandRefs rewrites the ref fields of the spec, its kind's fields, to
+// full refs and records the refs. A field with no usable ref is left as
+// written.
+func (e *Entity) expandRefs(fields []RefField, extra []Kind) []string {
 	var probs []string
-	for _, f := range RefFields {
-		if f.Kind != e.Kind {
-			continue
-		}
+	for _, f := range fields {
 		v, ok := e.Spec[f.Name]
 		if !ok || v == nil {
 			continue
@@ -317,7 +360,7 @@ func (e *Entity) expandRefs() []string {
 				bad = true
 				continue
 			}
-			ref, err := ParseRef(s, f.DefaultKind)
+			ref, err := parseRef(s, f.DefaultKind, extra)
 			if err != nil {
 				probs = append(probs, fmt.Sprintf("spec.%s: %v", f.Name, err))
 				bad = true

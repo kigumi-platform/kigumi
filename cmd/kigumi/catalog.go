@@ -139,14 +139,14 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	var extraKinds []string
-	for _, k := range kinds {
-		extraKinds = append(extraKinds, k.Name)
-	}
 	for k := range strings.SplitSeq(*extra, ",") {
-		if k = strings.TrimSpace(k); k != "" {
-			extraKinds = append(extraKinds, k)
+		if k = strings.TrimSpace(k); k != "" && !slices.ContainsFunc(kinds, func(x catalogspec.Kind) bool { return strings.EqualFold(x.Name, k) }) {
+			kinds = append(kinds, catalogspec.NamedKind(k)) // no schema: its spec as written
 		}
+	}
+	if err := catalogspec.CheckKinds(kinds); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
 	}
 	files, err := yamlFiles(flags.Args())
 	if err != nil {
@@ -167,13 +167,13 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	var found []finding
 	var checked, known []catalogDoc
 	for _, f := range files {
-		docs, fs := readEntities(f, extraKinds, schema)
+		docs, fs := readEntities(f, kinds, schema)
 		found = append(found, fs...)
 		checked = append(checked, docs...)
 	}
 	for _, f := range contextFiles {
 		if !slices.Contains(files, f) {
-			docs, _ := readEntities(f, extraKinds, nil) // their problems are not this check's
+			docs, _ := readEntities(f, kinds, nil) // their problems are not this check's
 			known = append(known, docs...)
 		}
 	}
@@ -293,7 +293,7 @@ func yamlFiles(paths []string, more ...string) ([]string, error) {
 // what is wrong with them: the catalog's problems as errors and, with a
 // schema, what the entity contract says of documents that have none, as
 // warnings.
-func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) ([]catalogDoc, []finding) {
+func readEntities(file string, extraKinds []catalogspec.Kind, schema *catalogspec.Schema) ([]catalogDoc, []finding) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, []finding{{file, 0, "error", err.Error()}}

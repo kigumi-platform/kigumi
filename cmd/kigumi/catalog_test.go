@@ -139,6 +139,8 @@ func TestCatalogSchemas(t *testing.T) {
 		"twice/b.yml":        "x-kind: Ticket\n",
 		"ok.yaml":            ticket + "ops\n",
 		"wrong.yaml":         ticket + "sales\n",
+		"queue/queue.yml":    "x-kind: Queue\nproperties:\n  feeds:\n    $ref: \"#/$defs/r\"\n    type: array\n    x-default-kind: ticket\n    x-relation: feeds\n    x-inverse-relation: fedBy\n$defs:\n  r: {}\n",
+		"queue.yaml":         "apiVersion: kigumi/v1\nkind: Queue\nmetadata:\n  name: q\nspec:\n  feeds: [t, gone]\n",
 	})
 	at := func(name string) string { return filepath.Join(dir, name) }
 	for _, tt := range []struct {
@@ -154,6 +156,8 @@ func TestCatalogSchemas(t *testing.T) {
 		{"a schema file", []string{"catalog", "validate", "--extra-kind-schemas", at("schemas/ticket.yml"), at("ok.yaml")}, 0, "", "0 warnings"},
 		{"no x-kind", []string{"catalog", "validate", "--extra-kind-schemas", at("bad-schema"), at("ok.yaml")}, 1, "", at("bad-schema/x.yml") + ": no x-kind"},
 		{"two schemas for a kind", []string{"catalog", "validate", "--extra-kind-schemas", at("twice"), at("ok.yaml")}, 1, "", "kind Ticket has two schemas"},
+		{"refs of an extra kind", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), "--extra-kinds", "Ticket", "--catalog", at("ok.yaml"), at("queue.yaml")}, 1, "spec.feeds of queue:default/q refers to missing entity ticket:default/gone", "1 error"},
+		{"refs to a kind not loaded", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), at("queue.yaml")}, 1, "", `kind Queue: spec.feeds names kind "ticket"`},
 		{"schema of the kind", []string{"catalog", "schema", "--extra-kind-schemas", at("schemas"), "--kind", "ticket"}, 0, `"const": "Ticket"`, ""},
 		{"JSON schema read", []string{"catalog", "schema", "--extra-kind-schemas", at("schemas"), "--kind", "Note"}, 0, `"const": "Note"`, ""},
 		{"no such schema dir", []string{"catalog", "schema", "--extra-kind-schemas", at("nope")}, 1, "", "no such file"},

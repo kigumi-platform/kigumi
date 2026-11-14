@@ -70,6 +70,7 @@ func Compile(extra ...Kind) (*Schema, error) {
 // other kinds left out.
 func Bundle(kind string, extra ...Kind) ([]byte, error) {
 	names := slices.Clone(Kinds)
+	extra = slices.DeleteFunc(slices.Clone(extra), func(k Kind) bool { return k.src == nil }) // no schema to add
 	for _, x := range extra {
 		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, x.Name) }) {
 			return nil, fmt.Errorf("kind %s has two schemas", x.Name)
@@ -205,15 +206,48 @@ func narrow(entity map[string]any, kind string, kinds []string) error {
 	return nil
 }
 
-// Kind is the schema of a kind a catalog loads besides the built-in ones,
-// such as permission-rbac's Policy: a JSON Schema of its spec, in YAML or
-// JSON, as kinds/<kind>.yml is for a built-in kind, naming the kind with
-// x-kind. It may use entity.yml's shared shapes by their URL, such as
+// Kind is a kind a catalog loads besides the built-in ones, such as
+// permission-rbac's Policy, by name only (NamedKind) or with a schema
+// (ParseKind): a JSON Schema of its spec, in YAML or JSON, as
+// kinds/<kind>.yml is for a built-in kind, naming the kind with x-kind. It
+// may use entity.yml's shared shapes by their URL, such as
 // https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref, and its
-// own $defs.
+// own $defs, and declare ref fields as a built-in kind does, with
+// x-default-kind, x-allowed-kinds, x-relation and x-inverse-relation.
 type Kind struct {
-	Name string
-	src  []byte
+	Name   string
+	Fields []RefField // its ref fields, from its schema
+	src    []byte     // its schema; nil for a kind loaded by name only
+}
+
+// NamedKind is a kind loaded by name only: its spec is kept as written.
+func NamedKind(name string) Kind { return Kind{Name: name} }
+
+// CheckKinds checks that the kinds a set of extra kinds' ref fields name
+// are built in or among them, and that no kind is given twice.
+func CheckKinds(kinds []Kind) error {
+	seen := map[string]bool{}
+	schemas := map[string]bool{}
+	for _, k := range kinds {
+		name := strings.ToLower(k.Name)
+		switch {
+		case schemas[name] && k.src != nil:
+			return fmt.Errorf("kind %s has two schemas", k.Name)
+		case seen[name]:
+			return fmt.Errorf("kind %s is given twice", k.Name)
+		}
+		seen[name], schemas[name] = true, k.src != nil
+	}
+	for _, k := range kinds {
+		for _, f := range k.Fields {
+			for _, ref := range append([]string{f.DefaultKind}, f.Allowed...) {
+				if _, ok := KindOf(ref); !ok && !seen[ref] || ref != strings.ToLower(ref) {
+					return fmt.Errorf("kind %s: spec.%s names kind %q: want a lowercase kind that is built in or loaded as well", k.Name, f.Name, ref)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 var kindRE = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -246,6 +280,13 @@ func ParseKind(b []byte) (Kind, error) {
 		return Kind{}, fmt.Errorf("x-kind %s: $ref %s: refer to the schema's own $defs (#/$defs/...) or to entity.yml's (%s#/$defs/...)", name, strings.Join(bad, ", "), EntityURL)
 	}
 	k.Name = name
+	var node yaml.Node
+	if err := yaml.Unmarshal(b, &node); err != nil || len(node.Content) == 0 {
+		return Kind{}, fmt.Errorf("x-kind %s: cannot read its schema", name)
+	}
+	if k.Fields, err = refFieldsOf(name, node.Content[0]); err != nil {
+		return Kind{}, fmt.Errorf("x-kind %s: %w", name, err)
+	}
 	return k, nil
 }
 
