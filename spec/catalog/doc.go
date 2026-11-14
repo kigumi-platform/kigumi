@@ -70,23 +70,37 @@ func FieldTable(name string) (string, error) {
 
 type renderer struct{ entity, file *yaml.Node }
 
-// typeOf says what a field holds, in words: text, ref (group), list of
-// refs (component), mapping of text and so on.
+// typeOf says what a field holds, in words: text, ref (group or user),
+// list of refs (component, or any kind), mapping of text and so on. Of the
+// kinds a ref field names, the first is the kind of a ref without one.
 func (r *renderer) typeOf(s *yaml.Node) string {
 	if ref := str(get(s, "$ref")); ref != "" {
 		def := ref[strings.LastIndex(ref, "/")+1:]
-		k := str(get(s, "x-default-kind"))
+		kinds := ""
+		if k := str(get(s, "x-default-kind")); k != "" {
+			var allowed []string
+			if a := get(s, "x-allowed-kinds"); a != nil {
+				_ = a.Decode(&allowed)
+			}
+			list := []string{k}
+			for _, a := range allowed {
+				if a != k {
+					list = append(list, a)
+				}
+			}
+			for i := range list {
+				list[i] = "`" + list[i] + "`"
+			}
+			if allowed == nil {
+				list = append(list, "any kind")
+			}
+			kinds = " (" + KindList(list) + ")"
+		}
 		switch def {
 		case "ref":
-			if k != "" {
-				return "ref (`" + k + "`)"
-			}
-			return "ref"
+			return "ref" + kinds
 		case "refs":
-			if k != "" {
-				return "list of refs (`" + k + "`)"
-			}
-			return "list of refs"
+			return "list of refs" + kinds
 		case "name":
 			return "name"
 		case "annotations":

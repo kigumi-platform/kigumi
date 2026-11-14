@@ -7,6 +7,7 @@ properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
     x-default-kind: group
+    x-allowed-kinds: [group, user]
     x-relation: ownedBy
     x-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref

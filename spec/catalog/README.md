@@ -90,9 +90,9 @@ In `spec`:
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `service`, `website`, `library`, `worker`, `cli`, `job`. |
 | `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `system` | ref (`system`) | The system it belongs to. |
-| `dependsOn` | list of refs (`component`) | Components or resources it needs; write `resource:<name>` for a resource. |
+| `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
 
@@ -106,7 +106,7 @@ In `spec`:
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `openapi`, `asyncapi`, `graphql`, `grpc`. |
 | `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `system` | ref (`system`) | The system it belongs to. |
 | `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
 
@@ -119,9 +119,9 @@ In `spec`:
 | Field | Type | Description |
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `database`, `s3-bucket`, `queue`, `cluster`. |
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `system` | ref (`system`) | The system it belongs to. |
-| `dependsOn` | list of refs (`component`) | Components or resources it needs, such as the cluster a database runs on. |
+| `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs, such as the cluster a database runs on. |
 
 ### System
 
@@ -131,7 +131,7 @@ In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `domain` | ref (`domain`) | The domain it belongs to. |
 
 ### Domain
@@ -142,7 +142,7 @@ In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 
 ### Group
 
@@ -177,7 +177,7 @@ In `spec`:
 | Field | Type | Description |
 |---|---|---|
 | `type` | text | A short id the Workflows page groups by, such as `cicd` or `scaffold`. |
-| `owner` | ref (`group`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `engine` | text | The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`. Required. |
 | `workflow` | text | Its name in the engine, such as a Dagu DAG. Required. |
 | `targets` | list of matches | The entities it can be started from, in their Workflows tab, each a match of `kinds`, `types` and `annotations` (`"*"` for any value), with `not`, matches to leave out. Without it, it shows on the Workflows page only. |
@@ -195,9 +195,9 @@ In `spec`:
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `guide`, `runbook`, `reference`, `adr`. |
 | `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
-| `owner` | ref (`group`) | Who keeps it up to date, a group or a user (`user:<name>`). |
+| `owner` | ref (`group` or `user`) | Who keeps it up to date, a group or a user (`user:<name>`). |
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
-| `documents` | list of refs (`component`) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
+| `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
 
 ## Shared shapes
 
@@ -205,7 +205,7 @@ What several kinds' fields hold.
 
 ### Refs
 
-An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. Letter case does not matter. A field that holds refs says which kind a ref without one is, such as `ref (group)`.
+An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. Letter case does not matter. A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.
 
 ### profile
 

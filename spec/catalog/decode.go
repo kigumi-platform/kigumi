@@ -59,8 +59,9 @@ func RefOf(kind, namespace, name string) string {
 type RefField struct {
 	Kind        string // the kind whose spec has it, such as Component
 	Name        string
-	List        bool   // a list of refs, else one ref
-	DefaultKind string // the kind of a ref that names none, lowercase
+	List        bool     // a list of refs, else one ref
+	DefaultKind string   // the kind of a ref that names none, lowercase
+	Allowed     []string // the kinds its refs may name, lowercase; nil for any
 	Relation    string
 	Inverse     string
 }
@@ -69,8 +70,8 @@ type RefField struct {
 var Kinds []string
 
 // RefFields are the ref fields of every built-in kind, from the kinds'
-// schemas (x-default-kind, x-relation and x-inverse-relation), in Kinds order, then
-// as each schema lists them.
+// schemas (x-default-kind, x-allowed-kinds, x-relation and
+// x-inverse-relation), in Kinds order, then as each schema lists them.
 var RefFields []RefField
 
 func init() {
@@ -100,10 +101,16 @@ func init() {
 			if def == "" {
 				continue
 			}
-			RefFields = append(RefFields, RefField{
+			f := RefField{
 				Kind: k, Name: props.Content[i].Value, List: strings.HasSuffix(str(get(p, "$ref")), "/refs"),
 				DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
-			})
+			}
+			if a := get(p, "x-allowed-kinds"); a != nil {
+				if err := a.Decode(&f.Allowed); err != nil {
+					panic(fmt.Sprintf("kinds/%s.yml: %s: x-allowed-kinds: %v", strings.ToLower(k), f.Name, err))
+				}
+			}
+			RefFields = append(RefFields, f)
 		}
 	}
 }
@@ -125,6 +132,14 @@ func KindOf(s string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// KindList says kinds in words: "group", "group or user", "a, b or c".
+func KindList(kinds []string) string {
+	if len(kinds) < 2 {
+		return strings.Join(kinds, "")
+	}
+	return strings.Join(kinds[:len(kinds)-1], ", ") + " or " + kinds[len(kinds)-1]
 }
 
 // ParseRef expands a full or short entity ref to kind:namespace/name.
@@ -305,6 +320,11 @@ func (e *Entity) expandRefs() []string {
 			ref, err := ParseRef(s, f.DefaultKind)
 			if err != nil {
 				probs = append(probs, fmt.Sprintf("spec.%s: %v", f.Name, err))
+				bad = true
+				continue
+			}
+			if kind, _, _ := strings.Cut(ref, ":"); f.Allowed != nil && !slices.Contains(f.Allowed, kind) {
+				probs = append(probs, fmt.Sprintf("spec.%s: %q refers to a kind %s; want %s", f.Name, s, kind, KindList(f.Allowed)))
 				bad = true
 				continue
 			}

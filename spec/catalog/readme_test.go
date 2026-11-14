@@ -57,7 +57,7 @@ spec:
 		b.WriteString(table(t, k))
 	}
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
-	fmt.Fprintf(&b, "%s A field that holds refs says which kind a ref without one is, such as `ref (group)`.\n\n", oneLine(entity.Defs["ref"].Description))
+	fmt.Fprintf(&b, "%s A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.\n\n", oneLine(entity.Defs["ref"].Description))
 	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
 	b.WriteString(table(t, "profile"))
 	got := b.String()
