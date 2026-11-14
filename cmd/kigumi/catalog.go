@@ -19,12 +19,19 @@ import (
 
 const catalogUsage = `usage: kigumi catalog validate [--extra-kind-schemas dir]... [--extra-kinds Role,...]
                                [--catalog dir]... [--strict] <file or dir>...
+       kigumi catalog validate --server URL [--new] [--strict] <file or dir>...
        kigumi catalog schema [--extra-kind-schemas dir]... [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings). A
 directory is read for *.yaml and *.yml files, hidden directories skipped.
 Exits 1 on an error, or on a warning with --strict.
+
+With --server, the running kigumi at URL checks the files against its
+live catalog instead (catalog.v1 check), storing nothing: by its own
+config, every source's entities and the refs among them. The API token
+is KIGUMI_API_TOKEN (read scope on the catalog is enough). An entity the
+catalog already has is a note, or with --new an error: the name is taken.
 
 schema prints the entity contract as one JSON Schema, for editors and any
 tool that wants it: save it and start an entity file with
@@ -94,16 +101,18 @@ type catalogDoc struct {
 
 // finding is an error or a warning at a place in a file.
 type finding struct {
-	file    string
-	line    int
-	warning bool
-	msg     string
+	file     string
+	line     int
+	severity string // error, warning or note; a note is not counted
+	msg      string
 }
 
 func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog validate", flag.ContinueOnError)
 	extra := flags.String("extra-kinds", "", "kinds to load as well as the built-in ones, comma-separated, as the catalog's extraKinds")
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
+	server := flags.String("server", "", "check against the live catalog of the kigumi at `URL`, with the API token in KIGUMI_API_TOKEN")
+	isNew := flags.Bool("new", false, "with --server: an entity the catalog already has is an error, as for files that create entities")
 	var context, schemas dirs
 	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; those kinds load as extra kinds; repeatable")
 	flags.Var(&context, "catalog", "read `dir`, the rest of the catalog, for the entities refs may name and names may clash with; repeatable")
@@ -112,6 +121,17 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	}
 	if flags.NArg() == 0 {
 		fmt.Fprint(stderr, catalogUsage)
+		return 2
+	}
+	if *server != "" {
+		if *extra != "" || len(context) > 0 || len(schemas) > 0 {
+			fmt.Fprintln(stderr, "error: with --server, the catalog's config decides the kinds and the catalog is the rest; leave out --extra-kinds, --extra-kind-schemas and --catalog")
+			return 2
+		}
+		return checkOnServer(*server, *isNew, *strict, flags.Args(), stdout, stderr)
+	}
+	if *isNew {
+		fmt.Fprintln(stderr, "error: --new needs --server: only the live catalog knows what exists")
 		return 2
 	}
 	kinds, err := readKinds(schemas)
@@ -163,7 +183,7 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	for _, d := range append(slices.Clone(known), checked...) {
 		ref := catalogspec.RefOf(d.e.Kind, d.e.Metadata.Namespace, d.e.Metadata.Name)
 		if first, dup := at[ref]; dup {
-			found = append(found, finding{d.file, d.line, false, fmt.Sprintf("duplicate entity %s, already defined in %s:%d", ref, first.file, first.line)})
+			found = append(found, finding{d.file, d.line, "error", fmt.Sprintf("duplicate entity %s, already defined in %s:%d", ref, first.file, first.line)})
 			continue
 		}
 		at[ref] = d
@@ -175,12 +195,18 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 			for _, r := range d.e.Refs {
 				if _, ok := at[r.Target]; !ok {
 					ref := catalogspec.RefOf(d.e.Kind, d.e.Metadata.Namespace, d.e.Metadata.Name)
-					found = append(found, finding{d.file, d.line, false, "spec." + r.Field + " of " + ref + " refers to missing entity " + r.Target})
+					found = append(found, finding{d.file, d.line, "error", "spec." + r.Field + " of " + ref + " refers to missing entity " + r.Target})
 				}
 			}
 		}
 	}
 
+	return report(found, len(checked), len(files), *strict, stdout, stderr)
+}
+
+// report prints the findings in file and line order and a summary, and
+// answers the exit code: 1 on an error, or a warning when strict.
+func report(found []finding, entities, files int, strict bool, stdout, stderr io.Writer) int {
 	slices.SortStableFunc(found, func(a, b finding) int {
 		if c := strings.Compare(a.file, b.file); c != 0 {
 			return c
@@ -189,17 +215,17 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	})
 	var errs, warns int
 	for _, f := range found {
-		kind := "error"
-		if f.warning {
-			kind, warns = "warning", warns+1
-		} else {
+		switch f.severity {
+		case "error":
 			errs++
+		case "warning":
+			warns++
 		}
-		fmt.Fprintf(stdout, "%s:%d: %s: %s\n", f.file, f.line, kind, f.msg)
+		fmt.Fprintf(stdout, "%s:%d: %s: %s\n", f.file, f.line, f.severity, f.msg)
 	}
-	fmt.Fprintf(stderr, "%s in %s: %s, %s\n", count(len(checked), "entity", "entities"), count(len(files), "file", "files"),
+	fmt.Fprintf(stderr, "%s in %s: %s, %s\n", count(entities, "entity", "entities"), count(files, "file", "files"),
 		count(errs, "error", "errors"), count(warns, "warning", "warnings"))
-	if errs > 0 || *strict && warns > 0 {
+	if errs > 0 || strict && warns > 0 {
 		return 1
 	}
 	return 0
@@ -270,7 +296,7 @@ func yamlFiles(paths []string, more ...string) ([]string, error) {
 func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) ([]catalogDoc, []finding) {
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return nil, []finding{{file, 0, false, err.Error()}}
+		return nil, []finding{{file, 0, "error", err.Error()}}
 	}
 	var docs []catalogDoc
 	var found []finding
@@ -282,7 +308,7 @@ func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) 
 			break
 		}
 		if err != nil {
-			return docs, append(found, finding{file, 0, false, strings.TrimPrefix(err.Error(), "yaml: ")})
+			return docs, append(found, finding{file, 0, "error", strings.TrimPrefix(err.Error(), "yaml: ")})
 		}
 		if len(n.Content) == 0 {
 			continue // an empty document
@@ -293,7 +319,7 @@ func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) 
 		}
 		e, probs := catalogspec.Decode(doc, extraKinds)
 		for _, p := range probs {
-			found = append(found, finding{file, doc.Line, false, p})
+			found = append(found, finding{file, doc.Line, "error", p})
 		}
 		if e != nil {
 			docs = append(docs, catalogDoc{file, doc.Line, e})
@@ -306,7 +332,7 @@ func readEntities(file string, extraKinds []string, schema *catalogspec.Schema) 
 			continue
 		}
 		for _, p := range schema.Validate(v) {
-			found = append(found, finding{file, doc.Line, true, p.String()})
+			found = append(found, finding{file, doc.Line, "warning", p.String()})
 		}
 	}
 	return docs, found

@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -160,5 +165,102 @@ func TestCatalogSchemas(t *testing.T) {
 				t.Errorf("exit %d, want %d\nstdout: %.300s\nstderr: %s", code, tt.code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+// --server has the live catalog check the files and reports its answer.
+func TestCatalogValidateServer(t *testing.T) {
+	var gotAuth, gotBody string
+	answer := `{"entities": [
+		{"ref": "component:default/payments", "file": "F", "line": 1, "existing": {"source": "git:svc/catalog-info.yaml", "line": 3}},
+		{"ref": "component:default/hidden", "file": "F", "line": 6, "existing": {}},
+		{"ref": "component:default/ledger", "file": "F", "line": 11}],
+		"problems": [{"file": "F", "line": 11, "severity": "error", "message": "spec.dependsOn of component:default/ledger refers to missing entity component:default/ghost"},
+		{"file": "F", "line": 6, "severity": "warning", "message": "spec.type: want string"}]}`
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/api/_cap/catalog.v1/check" {
+			http.NotFound(w, r)
+			return
+		}
+		gotAuth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(status)
+		if status != 200 {
+			fmt.Fprint(w, `{"error": {"code": "unauthorized", "message": "sign in"}}`)
+			return
+		}
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	dir := writeFiles(t, map[string]string{"catalog-info.yaml": goodEntity, "more/x.yaml": devGroup})
+	f := filepath.Join(dir, "catalog-info.yaml")
+	answer = strings.ReplaceAll(answer, `"F"`, strconv.Quote(f))
+	t.Setenv("KIGUMI_API_TOKEN", "kgm_test")
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"catalog", "validate", "--server", srv.URL + "/", f}, &stdout, &stderr)
+	if code != 1 || gotAuth != "Bearer kgm_test" || !strings.Contains(gotBody, `"name":`+strconv.Quote(f)) || !strings.Contains(gotBody, "payments") {
+		t.Fatalf("exit %d, auth %q, body %s\n%s", code, gotAuth, gotBody, stderr.String())
+	}
+	for _, want := range []string{
+		f + ":1: note: component:default/payments is already defined in git:svc/catalog-info.yaml:3:",
+		f + ":6: note: component:default/hidden is already defined in the catalog:",
+		f + ":6: warning: spec.type: want string",
+		f + ":11: error: spec.dependsOn of component:default/ledger refers to missing entity component:default/ghost",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), "3 entities in 1 file: 1 error, 1 warning") {
+		t.Errorf("summary: %s", stderr.String())
+	}
+
+	stdout.Reset()
+	run([]string{"catalog", "validate", "--server", srv.URL, "--new", f}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), f+":1: error: component:default/payments is taken: already defined in git:svc/catalog-info.yaml:3") ||
+		!strings.Contains(stdout.String(), "component:default/hidden is taken: already defined in the catalog") {
+		t.Errorf("--new:\n%s", stdout.String())
+	}
+
+	stderr.Reset()
+	if code := run([]string{"catalog", "validate", "--server", srv.URL, dir}, &stdout, &stderr); code != 1 || !strings.Contains(gotBody, "x.yaml") {
+		t.Errorf("a directory: exit %d, body %s", code, gotBody)
+	}
+
+	status = 401
+	stderr.Reset()
+	if code := run([]string{"catalog", "validate", "--server", srv.URL, f}, &stdout, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "401 Unauthorized: unauthorized: sign in (set KIGUMI_API_TOKEN") {
+		t.Errorf("401: exit %d: %s", code, stderr.String())
+	}
+
+	for _, args := range [][]string{
+		{"--server", srv.URL, "--catalog", dir, f},
+		{"--server", srv.URL, "--extra-kinds", "Role", f},
+		{"--server", srv.URL, "--extra-kind-schemas", dir, f},
+		{"--new", f},
+	} {
+		stderr.Reset()
+		if code := run(append([]string{"catalog", "validate"}, args...), &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "error:") {
+			t.Errorf("%v: exit %d: %s", args, code, stderr.String())
+		}
+	}
+}
+
+func TestCatalogValidateServerLimits(t *testing.T) {
+	files := map[string]string{}
+	for i := range 101 {
+		files[fmt.Sprintf("many/%03d.yaml", i)] = goodEntity
+	}
+	files["big/a.yaml"] = strings.Repeat("# x\n", 300_000)
+	dir := writeFiles(t, files)
+	for name, want := range map[string]string{"many": "101 files; the server checks at most 100", "big": "larger than 1 MiB"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"catalog", "validate", "--server", "http://127.0.0.1:1", filepath.Join(dir, name)}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%s: exit %d: %s", name, code, stderr.String())
+		}
 	}
 }
