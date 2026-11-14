@@ -22,8 +22,9 @@ server:
       perMinute: 1200
       burst: 300
     anonymous:                   # callers nobody signed in, by address
-      perMinute: 0               # off
-      burst: 1
+      perMinute: 300
+      burst: 75
+  trustedProxies: []             # proxies whose X-Forwarded-For core believes, such as [10.0.0.0/8]
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -86,9 +87,10 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.rateLimit.user` | | Each signed-in user on their own, browser sessions together; each credential an auth plugin names apart (`credential` in its answer, such as each API token) on its own, so a busy tool does not lock its owner out. |
 | `server.rateLimit.user.perMinute` | `1200` | Requests a minute on average, 0 to 1000000; `0` is no limit. A page load is a few dozen requests. |
 | `server.rateLimit.user.burst` | a quarter of `perMinute` | Requests at once, 1 to 100000. |
-| `server.rateLimit.anonymous` | | Callers nobody signed in, guests included, by the address core sees. Core trusts no proxy header, so behind a proxy every caller has the proxy's address: leave it off there and limit at the proxy. |
-| `server.rateLimit.anonymous.perMinute` | `0` (off) | As for `user`. |
+| `server.rateLimit.anonymous` | | Callers nobody signed in, guests included, by their address (see `server.trustedProxies`): sign-in pages, public API calls such as revoking a leaked API token, and guests. A request that names a proxy (`X-Forwarded-For`) while `trustedProxies` is empty is not limited, since core cannot tell the callers behind the proxy apart and would limit them all as one; core logs a warning once. Guests behind one NAT share a limit: raise it for many guests from one address. |
+| `server.rateLimit.anonymous.perMinute` | `300` | As for `user`. |
 | `server.rateLimit.anonymous.burst` | a quarter of `perMinute` | As for `user`. |
+| `server.trustedProxies` | none | Addresses or CIDR ranges (`10.0.0.0/8`, `192.168.1.7`, `fd00::/64`) of the proxies in front of core, such as an ingress or load balancer. A request from one of them comes from the address its `X-Forwarded-For` names, read from the right past every trusted proxy, so a caller cannot choose their address by sending the header. That address is the session's on the devices page, the API token's last use, and the anonymous rate limit's. Behind a proxy, set it: otherwise every caller has the proxy's address there. List only proxies that set `X-Forwarded-For` themselves. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |
 | `auth.sessions` | | The sign-in sessions core keeps for auth plugins that hand their sign-ins to core (manifest `auth.sessions: core`). Plugins that keep their own sessions are not affected. |

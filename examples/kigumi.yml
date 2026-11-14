@@ -19,8 +19,9 @@ server:
       perMinute: 1200                   # requests a minute on average; 0 is no limit. Default 1200
       burst: 300                        # requests at once. Default a quarter of perMinute
     anonymous:                          # callers nobody signed in, guests included, by address
-      perMinute: 0                      # default 0 (off): behind a proxy every caller has the proxy's address
-      burst: 1                          # requests at once. Default a quarter of perMinute
+      perMinute: 300                    # default 300; 0 is no limit
+      burst: 75                         # requests at once. Default a quarter of perMinute
+  trustedProxies: [10.0.0.0/8]          # proxies in front of core whose X-Forwarded-For it believes. Default none
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity

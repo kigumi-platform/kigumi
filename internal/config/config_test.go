@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -509,9 +510,9 @@ func TestRateLimit(t *testing.T) {
 		name, server, wantErr string
 		user, anon            [2]int // perMinute, burst
 	}{
-		{name: "default", user: [2]int{1200, 300}},
+		{name: "default", user: [2]int{1200, 300}, anon: [2]int{300, 75}},
 		{name: "set", server: "server:\n  rateLimit:\n    user: {perMinute: 60, burst: 5}\n    anonymous: {perMinute: 30}\n", user: [2]int{60, 5}, anon: [2]int{30, 8}},
-		{name: "user off", server: "server:\n  rateLimit:\n    user: {perMinute: 0}\n"},
+		{name: "off", server: "server:\n  rateLimit:\n    user: {perMinute: 0}\n    anonymous: {perMinute: 0}\n"},
 		{name: "negative", server: "server:\n  rateLimit:\n    user: {perMinute: -1}\n", wantErr: "server.rateLimit.user.perMinute: must be 0 (no limit) to 1000000"},
 		{name: "burst", server: "server:\n  rateLimit:\n    anonymous: {perMinute: 10, burst: 100001}\n", wantErr: "server.rateLimit.anonymous.burst: must be 1 to 100000"},
 		{name: "unknown key", server: "server:\n  rateLimit:\n    user: {perSecond: 1}\n", wantErr: "server.rateLimit.user.perSecond"},
@@ -533,6 +534,18 @@ func TestRateLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	cfg, err := Parse([]byte("apiVersion: kigumi/v1\nserver:\n  trustedProxies: [10.0.0.0/8, 192.168.1.7, '::ffff:172.16.0.0/108', 'fd00::1/64']\n"+okPlugin), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(cfg.Server.Proxies()); got != "[10.0.0.0/8 192.168.1.7/32 172.16.0.0/12 fd00::/64]" {
+		t.Errorf("proxies %s", got)
+	}
+	_, err = Parse([]byte("apiVersion: kigumi/v1\nserver:\n  trustedProxies: [10.0.0.0/8, proxy.local]\n"+okPlugin), "/d", env(nil))
+	assertErrContains(t, err, `server.trustedProxies[1]: want an address or CIDR range, such as 10.0.0.0/8, got "proxy.local"`)
 }
 
 func TestPermissionsPluginAccess(t *testing.T) {

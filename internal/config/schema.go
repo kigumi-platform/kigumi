@@ -102,8 +102,11 @@ func Schema() map[string]any {
 				"contractCheck": enum("Hold plugins' answers to their contracts: off, warn (log and count) or enforce (also replace the answer with 502)", ContractOff, ContractOff, ContractWarn, ContractEnforce),
 				"rateLimit": object("How often users and browsers may call core; over a limit core answers 429 rate_limited with Retry-After", map[string]any{
 					"user":      limit("Each signed-in user, and each API token, on its own", 1200),
-					"anonymous": limit("Callers nobody signed in, guests included, by address; behind a proxy every caller has the proxy's address, so leave it off there", 0),
+					"anonymous": limit("Callers nobody signed in, guests included, by address; behind a proxy, set trustedProxies, or core cannot tell callers apart and leaves them unlimited", 300),
 				}),
+				"trustedProxies": map[string]any{"type": "array", "maxItems": 100, "default": []string{},
+					"description": "Addresses or CIDR ranges of the proxies in front of core, such as an ingress or load balancer: core believes their X-Forwarded-For to tell where a request came from, for sessions, API tokens' last use and the anonymous rate limit",
+					"items":       map[string]any{"type": "string", "minLength": 1}},
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),

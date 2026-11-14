@@ -317,7 +317,7 @@ func (c *Core) boot(ctx context.Context) error {
 		auth.Observers = server.NewSigninObservers(reg, c.logger)
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
-		RateLimits: rateLimits(c.cfg.Server.RateLimit), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
+		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())

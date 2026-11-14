@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,6 +45,37 @@ type Server struct {
 	ContractCheck string `yaml:"contractCheck"`
 	// RateLimit bounds how often users and browsers may call core.
 	RateLimit RateLimit `yaml:"rateLimit"`
+	// TrustedProxies are the addresses or CIDR ranges of the proxies in
+	// front of core whose X-Forwarded-For it believes, to tell where a
+	// request came from; none by default.
+	TrustedProxies []string `yaml:"trustedProxies"`
+}
+
+// Proxies answers TrustedProxies as prefixes; an address is a prefix of
+// one. Entries Validate rejects are left out.
+func (s Server) Proxies() []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range s.TrustedProxies {
+		if pre, err := parseProxy(p); err == nil {
+			out = append(out, pre)
+		}
+	}
+	return out
+}
+
+func parseProxy(s string) (netip.Prefix, error) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		a = a.Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	if p.Addr().Is4In6() {
+		return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96), nil
+	}
+	return p.Masked(), nil
 }
 
 // RateLimit holds core's rate limits.
@@ -52,7 +84,7 @@ type RateLimit struct {
 	// default 1200 a minute.
 	User Limit `yaml:"user"`
 	// Anonymous limits callers nobody signed in, guests included, by
-	// address; default off, as behind a proxy every caller has its address.
+	// address (see Server.TrustedProxies); default 300 a minute.
 	Anonymous Limit `yaml:"anonymous"`
 }
 
@@ -370,7 +402,7 @@ type Nav struct {
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins", "pickers"}
 	logKeys    = []string{"level", "format"}
-	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit"}
+	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit", "trustedProxies"}
 	rateKeys   = []string{"user", "anonymous"}
 	limitKeys  = []string{"perMinute", "burst"}
 	authKeys   = []string{"users", "unknownUsers", "sessions", "credentials"}
@@ -543,7 +575,7 @@ func (c *Config) applyDefaults() {
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
 	}
-	for l, def := range map[*Limit]int{&c.Server.RateLimit.User: 1200, &c.Server.RateLimit.Anonymous: 0} {
+	for l, def := range map[*Limit]int{&c.Server.RateLimit.User: 1200, &c.Server.RateLimit.Anonymous: 300} {
 		if l.PerMinute == nil {
 			l.PerMinute = &def
 		}

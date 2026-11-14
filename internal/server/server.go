@@ -9,9 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -60,6 +62,9 @@ type Options struct {
 	GroupMap *GroupMap
 	// Observers is Auth's, told of each sign-in to a session core keeps.
 	Observers *SigninObservers
+	// TrustedProxies are the proxies whose X-Forwarded-For core believes,
+	// to tell where a request came from.
+	TrustedProxies []netip.Prefix
 }
 
 type server struct {
@@ -67,8 +72,12 @@ type server struct {
 	signer *identity.Signer
 	auth   Authenticator
 	limits *rateLimiter
-	log    *slog.Logger
-	perms  *PermissionChecker
+	// trustedProxies are Options.TrustedProxies; unknownProxy warns, once,
+	// of requests through a proxy core does not trust.
+	trustedProxies []netip.Prefix
+	unknownProxy   sync.Once
+	log            *slog.Logger
+	perms          *PermissionChecker
 	// sessions and pending are core's sessions and the sign-ins in progress.
 	sessions *session.Store
 	pending  *session.Logins
@@ -92,8 +101,10 @@ func New(opts Options) http.Handler {
 		signer: opts.Signer,
 		auth:   opts.Auth,
 		limits: newRateLimiter(opts.RateLimits, nil),
-		log:    opts.Logger,
-		perms:  opts.Permissions,
+
+		trustedProxies: opts.TrustedProxies,
+		log:            opts.Logger,
+		perms:          opts.Permissions,
 
 		sessions: opts.Sessions,
 		pending:  session.NewLogins(),
@@ -205,7 +216,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, withClient(r, s.trustedProxies))
 }
 
 var errNoIdentity = errors.New("no identity")

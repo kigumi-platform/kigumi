@@ -130,7 +130,16 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 	if err != nil || s.limits == nil {
 		return id, err
 	}
-	l, kind, key := s.limits.anonymous, "anonymous", "ip:"+clientIP(r)
+	c := clientFrom(r)
+	l, kind, key := s.limits.anonymous, "anonymous", "ip:"+c.ip
+	if c.unknownProxy {
+		// Every caller behind the proxy has its address: limiting it would
+		// limit them all as one.
+		l = nil
+		s.unknownProxy.Do(func() {
+			s.log.Warn("requests come through a proxy core does not trust (X-Forwarded-For), so they are not limited by address; set server.trustedProxies to the proxy's addresses")
+		})
+	}
 	if id != nil && !id.Guest {
 		l, kind, key = s.limits.user, "user", "user:"+id.Subject
 		if id.Credential != "" {

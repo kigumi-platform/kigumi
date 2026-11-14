@@ -384,16 +384,6 @@ func truncateUA(ua string) string {
 	return ua
 }
 
-// clientIP is the address the request came from, for the session's record
-// and auth providers.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 // authProviderCookies are Set-Cookies that remove the session cookies of
 // every auth provider but those keep reports, at "/" and at the provider's
 // mount, where providers set them.

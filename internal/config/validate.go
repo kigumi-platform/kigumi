@@ -83,6 +83,11 @@ func (c *Config) validate() Errors {
 			add(path+".burst", c.line("server", 1), "must be 1 to %d, got %d", maxBurst, burst)
 		}
 	}
+	for i, p := range c.Server.TrustedProxies {
+		if _, err := parseProxy(p); err != nil {
+			add(fmt.Sprintf("server.trustedProxies[%d]", i), c.line("server", 1), "want an address or CIDR range, such as 10.0.0.0/8, got %q", p)
+		}
+	}
 	if !ValidLogLevel(c.Log.Level) {
 		add("log.level", c.line("log", 1), "must be debug, info, warn or error, got %q", c.Log.Level)
 	}
