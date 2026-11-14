@@ -221,6 +221,19 @@ spec:
 	}
 }
 
+func TestKindRefOf(t *testing.T) {
+	for in, want := range map[[2]string]string{
+		{"kigumi/v1", "Component"}:             "component",
+		{"backstage.io/v1alpha1", "API"}:       "api",
+		{"rbac.kigumi/v1", "Policy"}:           "policy.rbac.kigumi",
+		{"tickets.acme.com/v2beta1", "Ticket"}: "ticket.tickets.acme.com",
+	} {
+		if got := catalog.KindRefOf(in[0], in[1]); got != want {
+			t.Errorf("%v: %s, want %s", in, got, want)
+		}
+	}
+}
+
 // Two groups may have a kind of the same name: both load, and a ref names
 // one of them with its group, or without while only one is loaded. A
 // built-in kind's name always means the built-in kind.

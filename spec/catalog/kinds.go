@@ -51,6 +51,16 @@ func KindRef(group, kind string) string {
 	return strings.ToLower(kind) + "." + group
 }
 
+// KindRefOf answers the kind ref of the kind of documents with apiVersion
+// and kind, as a catalog loaded them.
+func KindRefOf(apiVersion, kind string) string {
+	if slices.Contains(coreAPIVersions, apiVersion) {
+		return KindRef(CoreGroup, kind)
+	}
+	group, _, _ := strings.Cut(apiVersion, "/")
+	return KindRef(group, kind)
+}
+
 // RefOf answers the full ref of an entity: kindref:namespace/name.
 func RefOf(group, kind, namespace, name string) string {
 	return KindRef(group, kind) + ":" + namespace + "/" + name
