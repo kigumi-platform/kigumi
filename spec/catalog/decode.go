@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"kigumi.sadman.xyz/kigumi/spec"
 )
 
 // Decode reads entities as a catalog does: each document is decoded,
@@ -372,10 +374,9 @@ const (
 	maxLinkURL   = 2048
 )
 
-// LinkIcons are the icons a link may name: kigumi's nav icons and link,
-// the default.
-var LinkIcons = []string{"link", "home", "list", "shield", "users", "user", "settings", "box", "book", "code",
-	"database", "git-branch", "rocket", "chart", "key", "lock", "search", "server", "cloud", "file", "layers"}
+// LinkIcons are the icons a link may name: link, the default, and
+// kigumi's icons (spec.Icons).
+var LinkIcons = append([]string{"link"}, spec.Icons...)
 
 // decodeLinks reads metadata.links. A link that cannot be used is left out,
 // and a field that cannot be is left empty; each with a problem, while the

@@ -135,8 +135,20 @@ func (d *Doc) Covers(path string) bool {
 
 // CheckResponse returns an error unless the response is documented: the
 // operation, its status (exact, NXX or default), its content type and, for
-// JSON, its body against the schema. It marks the operation tested.
+// JSON, its body against the schema, every object field in it named by the
+// schema. It marks the operation tested.
 func (d *Doc) CheckResponse(method, path string, status int, contentType string, body []byte) error {
+	return d.check(method, path, status, contentType, body, false)
+}
+
+// CheckResponseOpen is CheckResponse letting through object fields the
+// schema does not name, as a live answer from a plugin newer than the
+// document may have.
+func (d *Doc) CheckResponseOpen(method, path string, status int, contentType string, body []byte) error {
+	return d.check(method, path, status, contentType, body, true)
+}
+
+func (d *Doc) check(method, path string, status int, contentType string, body []byte, open bool) error {
 	op, ok := d.Find(method, path)
 	if !ok {
 		return fmt.Errorf("%s %s: no documented operation", method, path)
@@ -197,6 +209,100 @@ func (d *Doc) CheckResponse(method, path string, status int, contentType string,
 	}
 	if err := sch.Validate(inst); err != nil {
 		return fmt.Errorf("%s %s: status %d: body does not match %s: %s", method, path, status, ptr, mismatch(err))
+	}
+	// A field the document does not name is one clients cannot know is
+	// there to stay: document it, or stop sending it.
+	if open {
+		return nil
+	}
+	var extra []string
+	d.undocumented(d.at(ptr), inst, "", &extra, 0)
+	if len(extra) > 0 {
+		return fmt.Errorf("%s %s: status %d: body has fields %s does not document: %s", method, path, status, ptr, strings.Join(extra, ", "))
+	}
+	return nil
+}
+
+// undocumented adds to out the place of every object property in v, a
+// JSON body, that the schema node does not name. An object schema that
+// names no properties, or allows others (additionalProperties,
+// patternProperties), is free-form: its keys are not checked, though
+// values of an additionalProperties schema are. Under allOf, anyOf and
+// oneOf a property any branch names is documented; its value is checked
+// further only when exactly one schema describes it.
+func (d *Doc) undocumented(node any, v any, at string, out *[]string, depth int) {
+	n := d.resolve(node)
+	if n == nil || depth > 32 {
+		return
+	}
+	branches := []map[string]any{n}
+	for _, k := range []string{"allOf", "anyOf", "oneOf"} {
+		alts, _ := n[k].([]any)
+		for _, a := range alts {
+			if b := d.resolve(a); b != nil {
+				branches = append(branches, b)
+			}
+		}
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		props := map[string][]any{}
+		named, open := false, false
+		var values any
+		for _, b := range branches {
+			if p, ok := b["properties"].(map[string]any); ok {
+				named = true
+				for k, s := range p {
+					props[k] = append(props[k], s)
+				}
+			}
+			if _, ok := b["patternProperties"]; ok {
+				open = true
+			}
+			switch ap := b["additionalProperties"].(type) {
+			case bool:
+				open = open || ap
+			case map[string]any:
+				open, values = true, ap
+			}
+		}
+		for _, k := range sortedKeys(v) {
+			s, ok := props[k]
+			switch {
+			case ok && len(s) == 1:
+				d.undocumented(s[0], v[k], at+"/"+escape(k), out, depth+1)
+			case ok:
+			case values != nil:
+				d.undocumented(values, v[k], at+"/"+escape(k), out, depth+1)
+			case named && !open:
+				*out = append(*out, "'"+at+"/"+escape(k)+"'")
+			}
+		}
+	case []any:
+		var items []any
+		for _, b := range branches {
+			if it, ok := b["items"]; ok {
+				items = append(items, it)
+			}
+		}
+		if len(items) != 1 {
+			return
+		}
+		for i, e := range v {
+			d.undocumented(items[0], e, at+"/"+strconv.Itoa(i), out, depth+1)
+		}
+	}
+}
+
+// resolve follows a schema node's local $refs.
+func (d *Doc) resolve(node any) map[string]any {
+	for range 8 {
+		n, _ := node.(map[string]any)
+		ref, ok := n["$ref"].(string)
+		if !ok || !strings.HasPrefix(ref, "#") {
+			return n
+		}
+		node = d.at(strings.TrimPrefix(ref, "#"))
 	}
 	return nil
 }

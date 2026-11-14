@@ -79,6 +79,10 @@ type Exchange struct {
 	Status      int
 	ContentType string
 	Body        []byte
+	// Open lets through object fields the document does not name: live
+	// answers, where a plugin may be newer than core's documents, set it;
+	// tests do not, so a field is documented before it ships.
+	Open bool
 }
 
 // Check reports which document covers the exchange ("" when none does, and
@@ -104,6 +108,9 @@ func (c *Checker) Check(x Exchange) (document string, err error) {
 			return name, nil
 		}
 		return name, fmt.Errorf("%s %s answered %d but is not documented", x.Method, rel, x.Status)
+	}
+	if x.Open {
+		return name, doc.CheckResponseOpen(x.Method, rel, x.Status, x.ContentType, x.Body)
 	}
 	return name, doc.CheckResponse(x.Method, rel, x.Status, x.ContentType, x.Body)
 }

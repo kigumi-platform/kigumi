@@ -108,6 +108,8 @@ func (k *Checker) check(t *transport, req *http.Request, resp *http.Response) *h
 	x := contract.Exchange{
 		Method: req.Method, Path: req.URL.Path,
 		Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"),
+		// A plugin newer than core may add fields; tests catch undocumented ones.
+		Open: true,
 	}
 	if p, ok := k.lookup(t.name); ok {
 		x.Provides = p.Provides

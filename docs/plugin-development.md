@@ -236,7 +236,9 @@ func TestMain(m *testing.M) { os.Exit(contracts.Main(m)) }
 contracts.Handler(srv).ServeHTTP(rec, req)
 ```
 
-Core can hold plugins in any language to the same documents at run time: run it with `server.contractCheck: enforce` in your end-to-end tests (see [Configuration](configuration.md)).
+In tests, an answer may hold only the fields its document names: a field a plugin sends but the capability contract or its own API document leaves out fails, so it is documented before it ships. Add it to the document, or stop sending it.
+
+Core can hold plugins in any language to the same documents at run time: run it with `server.contractCheck: enforce` in your end-to-end tests (see [Configuration](configuration.md)). At run time a field the document does not name passes, since a plugin may be newer than core's documents; the rest is checked as in tests.
 
 Add `.Config("README.md")` to also hold your README to your configSchema: its `## Configuration` section must name every option to two levels, in backticks (`refresh`, `entityPage.layouts`, or `kinds` in the row for `match`), and each of its table rows must name an option the schema has.
 

@@ -278,6 +278,11 @@ components:
             labels: { type: object, additionalProperties: { type: string } }
             annotations: { type: object, additionalProperties: { type: string } }
             tags: { type: array, items: { type: string } }
+            access:
+              description: >
+                Permissions the entity grants itself, as its file has them,
+                for the permission.v1 provider to read (see the entity
+                contract). Left out when it has none.
             links:
               type: array
               description: >

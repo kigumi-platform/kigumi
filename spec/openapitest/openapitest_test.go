@@ -108,3 +108,68 @@ paths:
 		t.Errorf("after: %v", got)
 	}
 }
+
+func TestUndocumentedFields(t *testing.T) {
+	d := MustParse([]byte(`openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /list:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Item"}}
+                  labels: {type: object, additionalProperties: {type: string}}
+                  meta: {type: object}
+                  either: {anyOf: [{type: object, properties: {a: {type: string}}}, {type: object, properties: {b: {type: string}}}]}
+components:
+  schemas:
+    Item:
+      allOf:
+        - type: object
+          properties: {id: {type: string}}
+        - type: object
+          properties: {reason: {type: object, properties: {type: {type: string}}}}
+`))
+	check := func(body string) error {
+		return d.CheckResponse("GET", "/list", 200, "application/json", []byte(body))
+	}
+	for _, ok := range []string{
+		`{}`,
+		`{"items":[{"id":"1","reason":{"type":"direct"}}]}`,
+		`{"labels":{"anything":"goes"},"meta":{"free":"form"}}`,
+		`{"either":{"a":"x"}}`, `{"either":{"b":"y"}}`,
+	} {
+		if err := check(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	err := check(`{"items":[{"id":"1","reason":{"type":"group","ref":"g"}},{"id":"2","via":"g"}],"extra":true,"either":{"c":1}}`)
+	if err == nil {
+		t.Fatal("undocumented fields accepted")
+	}
+	for _, want := range []string{"'/extra'", "'/items/0/reason/ref'", "'/items/1/via'", "'/either/c'"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%v lacks %s", err, want)
+		}
+	}
+}
+
+func TestCheckResponseOpen(t *testing.T) {
+	d := MustParse([]byte(doc))
+	body := []byte(`{"name":"a","added":true}`)
+	if err := d.CheckResponse("GET", "/things/a", 200, "application/json", body); err == nil || !strings.Contains(err.Error(), "'/added'") {
+		t.Errorf("strict: %v", err)
+	}
+	if err := d.CheckResponseOpen("GET", "/things/a", 200, "application/json", body); err != nil {
+		t.Errorf("open: %v", err)
+	}
+	if err := d.CheckResponseOpen("GET", "/things/a", 200, "application/json", []byte(`{"added":true}`)); err == nil {
+		t.Error("open let a missing required field through")
+	}
+}

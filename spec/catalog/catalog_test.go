@@ -297,3 +297,26 @@ func TestParseKind(t *testing.T) {
 		}
 	}
 }
+
+// The entity contract lists the link icons LinkIcons allows, so editors
+// and the decoder agree.
+func TestLinkIconsMatchContract(t *testing.T) {
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Enum []string `yaml:"enum"`
+			} `yaml:"properties"`
+		} `yaml:"$defs"`
+	}
+	b, err := catalog.FS.ReadFile("entity.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Defs["link"].Properties["icon"].Enum
+	if !slices.Equal(got, catalog.LinkIcons) {
+		t.Errorf("entity.yml link icons %v, LinkIcons %v", got, catalog.LinkIcons)
+	}
+}
