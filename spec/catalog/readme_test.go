@@ -24,7 +24,7 @@ func TestReadme(t *testing.T) {
 
 # Catalog entities
 
-What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as ` + "`catalog-info.yaml`" + `, and everything that reads entities from it. The schemas are [entity.yml](entity.yml), for what every kind shares, and [kinds/](kinds), one for each built-in kind's ` + "`spec`" + `. A catalog may load other kinds as well, such as permission-rbac's ` + "`Role`" + `; they get what every kind shares only.
+What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as ` + "`catalog-info.yaml`" + `, and everything that reads entities from it. The schemas are [entity.yml](entity.yml), for what every kind shares, and [kinds/](kinds), one for each built-in kind's ` + "`spec`" + `. A catalog may load other kinds as well, each a group's, such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + ` (see [other kinds](#other-kinds)).
 
 Fields the schemas do not name are allowed and kept as written. Backstage files (` + "`apiVersion: backstage.io/v1alpha1`" + ` or ` + "`v1beta1`" + `) are read as they are; kigumi's own is ` + "`kigumi/v1`" + `.
 
@@ -78,10 +78,20 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 const otherKinds = `
 ### Other kinds
 
-A kind a catalog loads as well as these (the catalog plugin's ` + "`extraKinds`" + `), such as permission-rbac's ` + "`Policy`" + `, has what every entity has, and its ` + "`spec`" + ` is free-form unless the kind brings a schema: a JSON Schema of its ` + "`spec`" + `, in YAML or JSON, naming the kind with ` + "`x-kind`" + `. It may use the shared shapes below by their URL, such as ` + "`https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`" + `, and its own ` + "`$defs`" + `. The plugin that reads the kind ships it; permission-rbac's are in its ` + "`schemas/`" + `.
+A kind that is not built in is a group's, as in Kubernetes: the plugin or organization that owns it names it with a group, a DNS name it owns (` + "`acme.com`" + `; ` + "`*.kigumi`" + ` for kigumi's own plugins), such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + `. Two groups may each have a ` + "`Policy`" + `; a catalog loads both. Its documents say the group and version in ` + "`apiVersion`" + `:
+
+` + "```yaml" + `
+apiVersion: rbac.kigumi/v1
+kind: Policy
+metadata: {name: guard, namespace: kigumi-system}
+spec: {}
+` + "```" + `
+
+The kind brings a schema: a JSON Schema of its ` + "`spec`" + `, in YAML or JSON, naming the kind with ` + "`x-kind`" + ` and its group and version with ` + "`x-api-version`" + `, one schema for each version. It may use the shared shapes below by their URL, such as ` + "`https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`" + `, and its own ` + "`$defs`" + `. The plugin that reads the kind ships it; permission-rbac's are in its ` + "`schemas/`" + `.
 
 ` + "```yaml" + `
 x-kind: Ticket
+x-api-version: tickets.acme.com/v1
 type: object
 required: [queue]
 properties:
@@ -94,9 +104,11 @@ properties:
     x-inverse-relation: ownerOf
 ` + "```" + `
 
-A field with ` + "`x-default-kind`" + ` holds refs, as a built-in kind's ` + "`owner`" + ` does: one, or a list when it is an array or ` + "`$defs/refs`" + `. It names the kind of a ref without one, ` + "`x-allowed-kinds`" + ` the kinds its refs may name (any when left out), and ` + "`x-relation`" + ` and ` + "`x-inverse-relation`" + ` the relations it makes, from the entity and back. The kinds it names must be built in or loaded as well, and any ref may name a loaded kind, such as a Documentation's ` + "`documents: [ticket:t]`" + `. A field may also hold reserved values that are not refs, declared with ` + "`x-ref-literals`" + `, such as ` + "`[\"*\"]`" + ` for everyone: kept as written, making no relation. A literal must not read as a ref.
+A field with ` + "`x-default-kind`" + ` holds refs, as a built-in kind's ` + "`owner`" + ` does: one, or a list when it is an array or ` + "`$defs/refs`" + `. It names the kind of a ref without one, ` + "`x-allowed-kinds`" + ` the kinds its refs may name (any when left out), and ` + "`x-relation`" + ` and ` + "`x-inverse-relation`" + ` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with ` + "`x-ref-literals`" + `, such as ` + "`[\"*\"]`" + ` for everyone: kept as written, making no relation. A literal must not read as a ref.
 
-` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind Ticket`" + ` for one). The catalog plugin loads them with ` + "`extraKindSchemas`" + `: their ref fields make relations and its check operation checks their entities against them; ` + "`kigumi catalog schema --server <url>`" + ` prints the schema a running kigumi applies.
+A ref names such a kind with its group: ` + "`ticket.tickets.acme.com:default/t-1`" + `, and that is how a catalog answers it, whatever else is installed. A file may leave the group out, ` + "`ticket:t-1`" + `: a built-in kind's name means the built-in kind, then a kind of the group of the schema or document it is written in, then the kind of the one loaded group that has it; when several do, the ref is a problem that names the choices. So installing another group's kind never changes what a group's own files mean.
+
+` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind ticket`" + ` for one). The catalog plugin loads them with ` + "`extraKindSchemas`" + `: their ref fields make relations and its check operation checks their entities against them; ` + "`kigumi catalog schema --server <url>`" + ` prints the schema a running kigumi applies.
 `
 
 type schema struct {

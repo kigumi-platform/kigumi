@@ -28,7 +28,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if len(catalog.RefFields) != 19 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
-	want := catalog.RefField{Kind: "Group", Name: "members", List: true, DefaultKind: "user", Allowed: []string{"user"}, Relation: "hasMember", Inverse: "memberOf"}
+	want := catalog.RefField{Kind: "group", Name: "members", List: true, DefaultKind: "user", Allowed: []string{"user"}, Relation: "hasMember", Inverse: "memberOf"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, want) }) {
 		t.Errorf("no %+v in %+v", want, catalog.RefFields)
 	}
@@ -50,7 +50,7 @@ func TestKindsAndRefFields(t *testing.T) {
 }
 
 func TestDecode(t *testing.T) {
-	e, probs := catalog.Decode(node(t, `
+	e, probs := core.Decode(node(t, `
 apiVersion: kigumi/v1
 kind: component
 metadata:
@@ -58,7 +58,7 @@ metadata:
   links: [{url: "ftp://x"}, {url: "https://x", icon: nope}]
 spec:
   owner: Dev
-  dependsOn: [ledger, resource:db, 7]`), nil)
+  dependsOn: [ledger, resource:db, 7]`))
 	if e == nil {
 		t.Fatal(probs)
 	}
@@ -73,14 +73,11 @@ spec:
 			t.Errorf("no %q in %q", want, probs)
 		}
 	}
-	if e, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Role, metadata: {name: a}}`), nil); e != nil || !slices.Contains(probs, `unknown kind "Role"`) {
+	if e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Role, metadata: {name: a}}`)); e != nil || !slices.Contains(probs, `unknown kind "Role"`) {
 		t.Errorf("%v %q", e, probs)
 	}
-	if e, _ := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: role, metadata: {name: a}}`), []catalog.Kind{catalog.NamedKind("Role")}); e == nil || e.Kind != "Role" {
-		t.Errorf("%+v", e)
-	}
 	// A ref to a kind the field does not allow is left out.
-	e, probs = catalog.Decode(node(t, `
+	e, probs = core.Decode(node(t, `
 apiVersion: kigumi/v1
 kind: Component
 metadata: {name: a}
@@ -88,7 +85,7 @@ spec:
   owner: user:alice
   system: component:b
   dependsOn: [resource:db, api:x]
-  providesApis: [b]`), nil)
+  providesApis: [b]`))
 	if e == nil {
 		t.Fatal(probs)
 	}
@@ -106,7 +103,7 @@ spec:
 		t.Errorf("spec.system = %v, want it as written", e.Spec["system"])
 	}
 	// Documentation documents any kind.
-	if e, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: a}, spec: {documents: [system:s, b]}}`), nil); e == nil || len(probs) > 0 || len(e.Refs) != 2 {
+	if e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: a}, spec: {documents: [system:s, b]}}`)); e == nil || len(probs) > 0 || len(e.Refs) != 2 {
 		t.Errorf("%+v %q", e, probs)
 	}
 	if _, err := catalog.ParseRef("Nope:x", "group"); err == nil {
@@ -114,8 +111,30 @@ spec:
 	}
 }
 
+// core is the set of the built-in kinds only.
+var core *catalog.KindSet
+
+// kindSet makes a set of the built-in kinds and the kinds of the schemas.
+func kindSet(t *testing.T, schemas ...string) *catalog.KindSet {
+	t.Helper()
+	var kinds []catalog.Kind
+	for _, src := range schemas {
+		k, err := catalog.ParseKind([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kinds = append(kinds, k)
+	}
+	s, err := catalog.NewKindSet(kinds...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 const queueKind = `
 x-kind: Queue
+x-api-version: queues.acme.com/v1
 type: object
 properties:
   owner:
@@ -132,59 +151,148 @@ properties:
     x-inverse-relation: fedBy
 `
 
-// An extra kind declares ref fields as a built-in kind does, and refs may
-// name extra kinds.
-func TestDecodeExtraKindRefs(t *testing.T) {
+const ticketKind2 = "x-kind: Ticket\nx-api-version: tickets.acme.com/v1\ntype: object\n"
+
+// An extra kind is its group's: its documents say so in their apiVersion,
+// its refs name it with the group, and its ref fields work as a built-in
+// kind's.
+func TestDecodeExtraKind(t *testing.T) {
 	q, err := catalog.ParseKind([]byte(queueKind))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if q.Name != "Queue" || q.Group != "queues.acme.com" || q.Version != "v1" || q.Ref() != "queue.queues.acme.com" {
+		t.Errorf("%+v", q)
+	}
+	s := kindSet(t, queueKind, ticketKind2)
 	if want := []catalog.RefField{
-		{Kind: "Queue", Name: "owner", DefaultKind: "group", Allowed: []string{"group", "user"}, Relation: "ownedBy", Inverse: "ownerOf"},
-		{Kind: "Queue", Name: "feeds", List: true, DefaultKind: "queue", Allowed: []string{"queue", "ticket"}, Relation: "feeds", Inverse: "fedBy"},
-	}; !reflect.DeepEqual(q.Fields, want) {
-		t.Errorf("fields %+v, want %+v", q.Fields, want)
+		{Kind: "queue.queues.acme.com", Name: "owner", DefaultKind: "group", Allowed: []string{"group", "user"}, Relation: "ownedBy", Inverse: "ownerOf"},
+		{Kind: "queue.queues.acme.com", Name: "feeds", List: true, DefaultKind: "queue.queues.acme.com", Allowed: []string{"queue.queues.acme.com", "ticket.tickets.acme.com"}, Relation: "feeds", Inverse: "fedBy"},
+	}; !reflect.DeepEqual(s.Fields("queues.acme.com/v1", "Queue"), want) {
+		t.Errorf("fields %+v, want %+v", s.Fields("queues.acme.com/v1", "Queue"), want)
 	}
-	kinds := []catalog.Kind{q, catalog.NamedKind("Ticket")}
-	if err := catalog.CheckKinds(kinds); err != nil {
-		t.Fatal(err)
-	}
-	e, probs := catalog.Decode(node(t, `
-apiVersion: kigumi/v1
-kind: Queue
+	e, probs := s.Decode(node(t, `
+apiVersion: queues.acme.com/v1
+kind: queue
 metadata: {name: a}
 spec:
   owner: dev
-  feeds: [b, ticket:ops/t, component:c]`), kinds)
+  feeds: [b, ticket:ops/t, component:c, ticket.tickets.acme.com:u]`))
 	if e == nil {
 		t.Fatal(probs)
+	}
+	if e.Group != "queues.acme.com" || e.Kind != "Queue" || e.Ref() != "queue.queues.acme.com:default/a" {
+		t.Errorf("%s %s %s", e.Group, e.Kind, e.Ref())
 	}
 	var got []string
 	for _, r := range e.Refs {
 		got = append(got, r.Relation+"="+r.Target)
 	}
-	if want := []string{"ownedBy=group:default/dev", "feeds=queue:default/b", "feeds=ticket:ops/t"}; !slices.Equal(got, want) {
+	if want := []string{"ownedBy=group:default/dev", "feeds=queue.queues.acme.com:default/b", "feeds=ticket.tickets.acme.com:ops/t", "feeds=ticket.tickets.acme.com:default/u"}; !slices.Equal(got, want) {
 		t.Errorf("refs %v, want %v", got, want)
 	}
-	if want := []string{`spec.feeds: "component:c" refers to a kind component; want queue or ticket`}; !slices.Equal(probs, want) {
+	if want := []string{`spec.feeds: "component:c" refers to a kind component; want queue.queues.acme.com or ticket.tickets.acme.com`}; !slices.Equal(probs, want) {
 		t.Errorf("problems %q, want %q", probs, want)
 	}
 	// A built-in kind's refs may name an extra kind where the field allows any.
-	e, probs = catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: d}, spec: {documents: [queue:a]}}`), kinds)
-	if e == nil || len(probs) > 0 || len(e.Refs) != 1 || e.Refs[0].Target != "queue:default/a" {
+	e, probs = s.Decode(node(t, `{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: d}, spec: {documents: [queue:a]}}`))
+	if e == nil || len(probs) > 0 || len(e.Refs) != 1 || e.Refs[0].Target != "queue.queues.acme.com:default/a" {
 		t.Errorf("%+v %q", e, probs)
 	}
-	// Without the kind loaded, the ref is not one.
-	if _, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: d}, spec: {documents: [queue:a]}}`), nil); len(probs) != 1 {
-		t.Errorf("queue not loaded: %q", probs)
+	for doc, want := range map[string]string{
+		// Without the kind loaded, the ref is not one.
+		`{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: d}, spec: {documents: [queue:a]}}`: `unknown kind "queue"`,
+		`{apiVersion: kigumi/v1, kind: Queue, metadata: {name: a}}`:                                       `unknown kind "Queue"`,
+		`{apiVersion: queues.acme.com/v1, kind: Queue, metadata: {name: a}}`:                              `unsupported apiVersion "queues.acme.com/v1"`,
+	} {
+		if _, probs := core.Decode(node(t, doc)); len(probs) != 1 || !strings.Contains(probs[0], want) {
+			t.Errorf("core %s: %q, want %q", doc, probs, want)
+		}
+	}
+	for doc, want := range map[string]string{
+		`{apiVersion: kigumi/v1, kind: Queue, metadata: {name: a}}`:          `unknown kind "Queue" in kigumi/v1: Queue is queues.acme.com's, so its documents say apiVersion: queues.acme.com/v1`,
+		`{apiVersion: queues.acme.com/v2, kind: Queue, metadata: {name: a}}`: `unsupported apiVersion "queues.acme.com/v2" for Queue: want queues.acme.com/v1`,
+		`{apiVersion: queues.acme.com/v1, kind: Tap, metadata: {name: a}}`:   `unknown kind "Tap" in queues.acme.com`,
+		`{apiVersion: other.acme.com/v1, kind: Queue, metadata: {name: a}}`:  `unsupported apiVersion "other.acme.com/v1"`,
+	} {
+		if _, probs := s.Decode(node(t, doc)); len(probs) != 1 || probs[0] != want {
+			t.Errorf("%s: %q, want %q", doc, probs, want)
+		}
+	}
+}
+
+// Two groups may have a kind of the same name: both load, and a ref names
+// one of them with its group, or without while only one is loaded. A
+// built-in kind's name always means the built-in kind.
+func TestKindGroups(t *testing.T) {
+	other := "x-kind: Queue\nx-api-version: queues.example.org/v1\ntype: object\n"
+	comp := "x-kind: Component\nx-api-version: acme.com/v1\ntype: object\n"
+	s := kindSet(t, queueKind, other, ticketKind2, comp)
+	for doc, ref := range map[string]string{
+		`{apiVersion: queues.acme.com/v1, kind: Queue, metadata: {name: a}}`:    "queue.queues.acme.com:default/a",
+		`{apiVersion: queues.example.org/v1, kind: Queue, metadata: {name: a}}`: "queue.queues.example.org:default/a",
+		`{apiVersion: acme.com/v1, kind: Component, metadata: {name: a}}`:       "component.acme.com:default/a",
+		`{apiVersion: kigumi/v1, kind: Component, metadata: {name: a}}`:         "component:default/a",
+	} {
+		if e, probs := s.Decode(node(t, doc)); e == nil || len(probs) > 0 || e.Ref() != ref {
+			t.Errorf("%s: %v %q, want %s", doc, e, probs, ref)
+		}
+	}
+	for in, want := range map[string]string{
+		"queue.queues.example.org:x": "queue.queues.example.org:default/x",
+		"Queue.Queues.Acme.Com:x":    "queue.queues.acme.com:default/x",
+		"component:x":                "component:default/x",
+		"component.kigumi:x":         "component:default/x",
+		"component.acme.com:x":       "component.acme.com:default/x",
+		"ticket:x":                   "ticket.tickets.acme.com:default/x",
+	} {
+		if got, err := s.ParseRef(in, "group"); err != nil || got != want {
+			t.Errorf("%s: %s %v, want %s", in, got, err, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"queue:x":          `invalid ref "queue:x": kind "queue" is in 2 groups: write queue.queues.acme.com or queue.queues.example.org`,
+		"queue.nope.com:x": `invalid ref "queue.nope.com:x": unknown kind "queue.nope.com"`,
+		"policy.kigumi:x":  `invalid ref "policy.kigumi:x": unknown kind "policy.kigumi": kigumi has no kind policy`,
+	} {
+		if _, err := s.ParseRef(in, "group"); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %s", in, err, want)
+		}
+	}
+	// Within a group, its own kind comes first: acme's Queue documents
+	// mean acme's queues.
+	e, probs := s.Decode(node(t, `{apiVersion: queues.acme.com/v1, kind: Queue, metadata: {name: a}, spec: {feeds: [b, "queue:c"]}}`))
+	if e == nil || len(probs) > 0 || e.Refs[0].Target != "queue.queues.acme.com:default/b" || e.Refs[1].Target != "queue.queues.acme.com:default/c" {
+		t.Errorf("%+v %q", e, probs)
+	}
+	// The bundle checks each group's Queue by its own schema.
+	strict := "x-kind: Queue\nx-api-version: queues.example.org/v1\ntype: object\nrequired: [size]\n"
+	sch, err := kindSet(t, queueKind, strict, ticketKind2).Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := sch.Validate(decode(t, `{apiVersion: queues.acme.com/v1, kind: Queue, metadata: {name: a}, spec: {}}`)); len(p) > 0 {
+		t.Errorf("acme's queue: %v", p)
+	}
+	if p := sch.Validate(decode(t, `{apiVersion: queues.example.org/v1, kind: Queue, metadata: {name: a}, spec: {}}`)); len(p) != 1 {
+		t.Errorf("example.org's queue: %v", p)
+	}
+	// An extra kind named as a built-in one does not get its schema.
+	sch, err = kindSet(t, comp).Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := sch.Validate(decode(t, `{apiVersion: acme.com/v1, kind: Component, metadata: {name: a}, spec: {type: 5}}`)); len(p) > 0 {
+		t.Errorf("acme's Component: %v", p)
 	}
 }
 
 // A ref field may hold literals, values that are not refs, kept as
 // written and making no relation, such as "*" for everyone.
 func TestRefLiterals(t *testing.T) {
-	k, err := catalog.ParseKind([]byte(`
+	s := kindSet(t, `
 x-kind: Grant
+x-api-version: grants.acme.com/v1
 properties:
   subjects:
     type: array
@@ -193,11 +301,11 @@ properties:
     x-ref-literals: ["*"]
     x-relation: grantsTo
     x-inverse-relation: grantedBy
-`))
-	if err != nil || !slices.Equal(k.Fields[0].Literals, []string{"*"}) {
-		t.Fatalf("%+v %v", k, err)
+`)
+	if f := s.Fields("grants.acme.com/v1", "Grant"); len(f) != 1 || !slices.Equal(f[0].Literals, []string{"*"}) {
+		t.Fatalf("%+v", f)
 	}
-	e, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Grant, metadata: {name: g}, spec: {subjects: ["*", dev, "user:alice"]}}`), []catalog.Kind{k})
+	e, probs := s.Decode(node(t, `{apiVersion: grants.acme.com/v1, kind: Grant, metadata: {name: g}, spec: {subjects: ["*", dev, "user:alice"]}}`))
 	if e == nil || len(probs) > 0 {
 		t.Fatal(probs)
 	}
@@ -208,49 +316,73 @@ properties:
 		t.Errorf("refs %+v, want dev and alice only", e.Refs)
 	}
 	// Elsewhere "*" is no ref.
-	if _, probs := catalog.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {owner: "*"}}`), nil); len(probs) != 1 {
+	if _, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {owner: "*"}}`)); len(probs) != 1 {
 		t.Errorf("owner *: %q", probs)
 	}
 	for _, lit := range []string{"everyone", "group:x", `""`} {
-		src := "x-kind: Q\nproperties: {s: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-ref-literals: [" + lit + "]}}"
+		src := "x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {s: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-ref-literals: [" + lit + "]}}"
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), "reads as a ref") {
 			t.Errorf("literal %s: %v", lit, err)
 		}
 	}
 }
 
-func TestCheckKinds(t *testing.T) {
+func TestNewKindSet(t *testing.T) {
 	q, err := catalog.ParseKind([]byte(queueKind))
 	if err != nil {
 		t.Fatal(err)
+	}
+	q.Source = "queue.yml"
+	ticketA := "x-kind: Ticket\nx-api-version: a.acme.com/v1\n"
+	ticketB := "x-kind: Ticket\nx-api-version: b.acme.com/v1\n"
+	parse := func(src string) catalog.Kind {
+		k, err := catalog.ParseKind([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
 	}
 	for name, c := range map[string]struct {
 		kinds []catalog.Kind
 		want  string
 	}{
-		"missing kind": {[]catalog.Kind{q}, `spec.feeds names kind "ticket"`},
-		"twice":        {[]catalog.Kind{q, catalog.NamedKind("queue")}, "kind queue is given twice"},
+		"missing kind":   {[]catalog.Kind{q}, `Queue (queues.acme.com/v1) from queue.yml: spec.feeds: x-allowed-kinds: unknown kind "ticket"`},
+		"two schemas":    {[]catalog.Kind{q, parse(ticketKind2), q}, "two schemas for Queue queues.acme.com/v1: queue.yml and queue.yml"},
+		"ambiguous kind": {[]catalog.Kind{q, parse(ticketA), parse(ticketB)}, `x-allowed-kinds: kind "ticket" is in 2 groups: write ticket.a.acme.com or ticket.b.acme.com`},
 	} {
-		if err := catalog.CheckKinds(c.kinds); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := catalog.NewKindSet(c.kinds...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
+	// Two versions of a kind load side by side.
+	v2 := strings.Replace(queueKind, "/v1", "/v2", 1)
+	s := kindSet(t, queueKind, v2, ticketKind2)
+	for _, av := range []string{"queues.acme.com/v1", "queues.acme.com/v2"} {
+		if e, probs := s.Decode(node(t, `{apiVersion: `+av+`, kind: Queue, metadata: {name: a}, spec: {feeds: [b]}}`)); e == nil || len(probs) > 0 || e.Refs[0].Target != "queue.queues.acme.com:default/b" {
+			t.Errorf("%s: %+v %q", av, e, probs)
+		}
+	}
+	b, err := s.Bundle("queue")
+	if err != nil || !strings.Contains(string(b), `"queues.acme.com/v2"`) || !strings.Contains(string(b), `Queue (queues.acme.com) entities only`) || strings.Contains(string(b), `"Ticket.tickets.acme.com.v1"`) {
+		t.Errorf("%v: %.400s", err, b)
+	}
 	for src, want := range map[string]string{
-		"x-kind: Q\nproperties: {o: {x-default-kind: group}}":                                                                "o: a ref field needs x-relation",
-		"x-kind: Q\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: [user]}}": "x-default-kind group is not in x-allowed-kinds",
-		"x-kind: Q\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: user}}":   "x-allowed-kinds:",
+		"x-kind: Q\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i}}": "no x-api-version",
+		"x-kind: Q\nx-api-version: kigumi/v1":                                                       "is the built-in kinds'",
+		"x-kind: Q\nx-api-version: kigumi/v2":                                                       "is the built-in kinds'",
+		"x-kind: Q\nx-api-version: backstage.io/v1alpha1":                                           "is the built-in kinds'",
+		"x-kind: Q\nx-api-version: acme/v1":                                                         "want a group as a lowercase DNS name",
+		"x-kind: Q\nx-api-version: Acme.com/v1":                                                     "want a group as a lowercase DNS name",
+		"x-kind: Q\nx-api-version: acme.com/1":                                                      "want a version such as v1",
+		"x-kind: Q\nx-api-version: acme.com":                                                        "want a version such as v1",
+		"x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group}}":         "o: a ref field needs x-relation",
+		"x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: user}}": "x-allowed-kinds:",
 	} {
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", src, err, want)
 		}
 	}
-	// A kind loaded by name only has what every kind shares.
-	b, err := catalog.Bundle("ticket", q, catalog.NamedKind("Ticket"))
-	if err != nil || !strings.Contains(string(b), `"const": "Ticket"`) || strings.Contains(string(b), `"Queue":`) || strings.Contains(string(b), `"Component":`) {
-		t.Errorf("%v: %.300s", err, b)
-	}
-	// A kind loaded by name only adds no schema; ref keywords compile.
-	if _, err := catalog.Compile(q, catalog.NamedKind("Ticket")); err != nil {
-		t.Error(err)
+	if _, err := catalog.NewKindSet(parse("x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: [user]}}")); err == nil || !strings.Contains(err.Error(), "x-default-kind group is not in x-allowed-kinds") {
+		t.Errorf("default not allowed: %v", err)
 	}
 }

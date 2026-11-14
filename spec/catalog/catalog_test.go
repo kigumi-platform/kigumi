@@ -18,7 +18,7 @@ import (
 
 func compile(t *testing.T) *catalog.Schema {
 	t.Helper()
-	s, err := catalog.Compile()
+	s, err := core.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestInvalid(t *testing.T) {
 
 // The bundle is one document: every kind under $defs and no $ref out of it.
 func TestBundle(t *testing.T) {
-	b, err := catalog.Bundle("")
+	b, err := core.Bundle("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestBundle(t *testing.T) {
 
 // A kind's bundle checks that kind's entities and takes no other kind.
 func TestBundleKind(t *testing.T) {
-	b, err := catalog.Bundle("workflow")
+	b, err := core.Bundle("workflow")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +225,14 @@ func TestBundleKind(t *testing.T) {
 	if check(`{"apiVersion": "kigumi/v1", "kind": "Component", "metadata": {"name": "c"}}`) == nil {
 		t.Error("a Component fits the Workflow schema")
 	}
-	if _, err := catalog.Bundle("Role"); err == nil || !strings.Contains(err.Error(), `unknown kind "Role"`) {
+	if _, err := core.Bundle("Role"); err == nil || !strings.Contains(err.Error(), `unknown kind "Role"`) {
 		t.Errorf("Role: %v", err)
 	}
 }
 
 const ticketKind = `
 x-kind: Ticket
+x-api-version: tickets.acme.com/v1
 type: object
 required: [queue]
 properties:
@@ -249,12 +250,13 @@ func TestExtraKind(t *testing.T) {
 	if err != nil || k.Name != "Ticket" {
 		t.Fatalf("%+v %v", k, err)
 	}
-	s, err := catalog.Compile(k)
+	set := kindSet(t, ticketKind)
+	s, err := set.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ticket := func(spec string) any {
-		return decode(t, "apiVersion: kigumi/v1\nkind: Ticket\nmetadata: {name: t}\nspec: "+spec)
+		return decode(t, "apiVersion: tickets.acme.com/v1\nkind: Ticket\nmetadata: {name: t}\nspec: "+spec)
 	}
 	if p := s.Validate(ticket(`{queue: ops, owner: "group:default/dev", priority: high}`)); len(p) > 0 {
 		t.Errorf("a ticket: %v", p)
@@ -268,29 +270,25 @@ func TestExtraKind(t *testing.T) {
 			t.Errorf("%s: %v, want %s", spec, p, want)
 		}
 	}
-	// Without its schema, the kind gets what every kind shares only.
-	if p := compile(t).Validate(ticket(`{priority: soon}`)); len(p) > 0 {
+	// Without its schema, its documents are not entities.
+	if p := compile(t).Validate(ticket(`{queue: ops}`)); len(p) != 1 || !strings.HasPrefix(p[0].String(), "apiVersion:") {
 		t.Errorf("no schema: %v", p)
 	}
 
-	b, err := catalog.Bundle("ticket", k)
+	b, err := set.Bundle("ticket")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"const": "Ticket"`) || strings.Contains(string(b), `"Component":`) || !strings.Contains(string(b), `"$ref": "#/$defs/Ticket/$defs/priority"`) {
+	if !strings.Contains(string(b), `"const": "Ticket"`) || strings.Contains(string(b), `"Component":`) || !strings.Contains(string(b), `"$ref": "#/$defs/Ticket.tickets.acme.com.v1/$defs/priority"`) {
 		t.Errorf("Ticket's bundle: %.400s", b)
-	}
-	if _, err := catalog.Bundle("", k, k); err == nil || !strings.Contains(err.Error(), "two schemas") {
-		t.Errorf("twice: %v", err)
 	}
 }
 
 func TestParseKind(t *testing.T) {
 	for src, want := range map[string]string{
-		"type: object":      "no x-kind",
-		"x-kind: ticket":    `x-kind "ticket": want a name such as Policy`,
-		"x-kind: Component": "Component is a built-in kind",
-		"x-kind: Group2\nitems: {$ref: other.yml}": "$ref other.yml",
+		"type: object":   "no x-kind",
+		"x-kind: ticket": `x-kind "ticket": want a name such as Policy`,
+		"x-kind: Group2\nx-api-version: g.acme.com/v1\nitems: {$ref: other.yml}": "$ref other.yml",
 		"[":   "did not find expected node content",
 		"- a": "not a mapping",
 	} {

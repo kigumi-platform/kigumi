@@ -5,20 +5,24 @@ description: >
   One document of a catalog file, such as catalog-info.yaml: what any
   catalog.v1 provider reads and every plugin that reads entities relies on.
   Each built-in kind's spec is in kinds/<kind>.yml. A spec may hold fields
-  the schema does not name: they are kept as written. Kinds a catalog is
-  configured to load as well (the catalog plugin's extraKinds) get the
-  envelope only.
+  the schema does not name: they are kept as written. A kind that is not
+  built in is a group's, such as permission-rbac's Policy in rbac.kigumi,
+  and brings a schema of its spec that a catalog loads as well.
 type: object
 required: [apiVersion, kind, metadata]
 properties:
   apiVersion:
-    description: "`kigumi/v1` for kigumi's own files; Backstage's are read as they are."
+    description: >
+      The kind's group and version: `kigumi/v1` for a built-in kind
+      (Backstage's `backstage.io/v1alpha1` and `v1beta1` are read as they
+      are), or the group/version of another kind's schema, such as
+      `rbac.kigumi/v1`.
     enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
   kind:
     type: string
     description: >
-      A built-in kind, such as `Component` (see the kinds), or a kind the
-      catalog is configured to load as well, such as `Role`.
+      A built-in kind, such as `Component` (see the kinds), or a kind of the
+      group apiVersion names, such as `Policy`.
     anyOf:
       - enum: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
       - type: string
@@ -56,11 +60,13 @@ $defs:
   ref:
     description: >
       An entity ref, `kind:namespace/name`, or a short form the field
-      completes: `name`, `namespace/name` or `kind:name`. Letter case does
-      not matter.
+      completes: `name`, `namespace/name` or `kind:name`. A kind that is not
+      built in is named with its group, `policy.rbac.kigumi:name`, or
+      without while no other loaded group has a kind of its name. Letter
+      case does not matter.
     type: string
-    pattern: "^\\s*([A-Za-z]+:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
-    examples: [dev, "group:default/dev", "resource:payments-db"]
+    pattern: "^\\s*([A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
+    examples: [dev, "group:default/dev", "resource:payments-db", "policy.rbac.kigumi:kigumi-system/guard"]
   refs:
     type: array
     items: { $ref: "#/$defs/ref" }

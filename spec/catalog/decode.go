@@ -21,7 +21,8 @@ import (
 // Entity is one entity as a catalog loads it from a document.
 type Entity struct {
 	APIVersion string
-	Kind       string // as Kinds names it, or as extraKinds does
+	Group      string // the kind's group: CoreGroup for a built-in kind
+	Kind       string // as the kind names itself, such as Component or Policy
 	Metadata   Metadata
 	Spec       map[string]any // with the refs of RefFields in full
 	Refs       []Ref          // the refs its spec makes, in field order
@@ -49,19 +50,16 @@ type Ref struct {
 	Target   string // full ref
 }
 
-// RefOf answers the full ref of an entity: kind:namespace/name, with the
-// kind lowercased.
-func RefOf(kind, namespace, name string) string {
-	return strings.ToLower(kind) + ":" + namespace + "/" + name
-}
+// Ref answers the entity's full ref, as RefOf.
+func (e *Entity) Ref() string { return RefOf(e.Group, e.Kind, e.Metadata.Namespace, e.Metadata.Name) }
 
 // RefField is a spec field that holds refs, as a kind's schema says.
 type RefField struct {
-	Kind        string // the kind whose spec has it, such as Component
+	Kind        string // the kind ref of the kind whose spec has it, such as component
 	Name        string
 	List        bool     // a list of refs, else one ref
-	DefaultKind string   // the kind of a ref that names none, lowercase
-	Allowed     []string // the kinds its refs may name, lowercase; nil for any
+	DefaultKind string   // the kind ref of a ref that names none
+	Allowed     []string // the kind refs its refs may name; nil for any
 	Literals    []string // values it may hold that are not refs, such as "*", kept as written
 	Relation    string
 	Inverse     string
@@ -95,37 +93,31 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		fields, err := refFieldsOf(k, file)
+		fields, err := refFieldsOf(strings.ToLower(k), file)
 		if err != nil {
 			panic(fmt.Sprintf("kinds/%s.yml: %v", strings.ToLower(k), err))
 		}
 		RefFields = append(RefFields, fields...)
 	}
+	for _, f := range RefFields {
+		if err := f.check(); err != nil {
+			panic(err)
+		}
+	}
 }
 
-// FieldsOf answers the ref fields of a kind, as named: a built-in kind's or
-// one of extra's.
-func FieldsOf(kind string, extra []Kind) []RefField {
-	if _, ok := KindOf(kind); ok {
-		var out []RefField
-		for _, f := range RefFields {
-			if f.Kind == kind {
-				out = append(out, f)
-			}
-		}
-		return out
-	}
-	for _, k := range extra {
-		if k.Name == kind {
-			return k.Fields
-		}
+// check checks that the field's default kind is one it allows, once its
+// kinds are kind refs.
+func (f RefField) check() error {
+	if f.Allowed != nil && !slices.Contains(f.Allowed, f.DefaultKind) {
+		return fmt.Errorf("spec.%s: x-default-kind %s is not in x-allowed-kinds", f.Name, f.DefaultKind)
 	}
 	return nil
 }
 
-// refFieldsOf reads the ref fields of kind from its schema: the properties
+// refFieldsOf reads the ref fields of a kind, kref, from its schema: the properties
 // with x-default-kind, a list when they are an array or refs.
-func refFieldsOf(kind string, schema *yaml.Node) ([]RefField, error) {
+func refFieldsOf(kref string, schema *yaml.Node) ([]RefField, error) {
 	var out []RefField
 	props := get(schema, "properties")
 	if props == nil {
@@ -138,7 +130,7 @@ func refFieldsOf(kind string, schema *yaml.Node) ([]RefField, error) {
 			continue
 		}
 		f := RefField{
-			Kind: kind, Name: props.Content[i].Value,
+			Kind: kref, Name: props.Content[i].Value,
 			List:        strings.HasSuffix(str(get(p, "$ref")), "/refs") || str(get(p, "type")) == "array",
 			DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
 		}
@@ -161,17 +153,13 @@ func refFieldsOf(kind string, schema *yaml.Node) ([]RefField, error) {
 		if f.Relation == "" || f.Inverse == "" {
 			return nil, fmt.Errorf("%s: a ref field needs x-relation and x-inverse-relation as well as x-default-kind", f.Name)
 		}
-		if f.Allowed != nil && !slices.Contains(f.Allowed, f.DefaultKind) {
-			return nil, fmt.Errorf("%s: x-default-kind %s is not in x-allowed-kinds", f.Name, f.DefaultKind)
-		}
 		out = append(out, f)
 	}
 	return out, nil
 }
 
 var (
-	nameRE      = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
-	apiVersions = map[string]bool{"kigumi/v1": true, "backstage.io/v1alpha1": true, "backstage.io/v1beta1": true}
+	nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 )
 
 // ValidName reports whether s is a valid entity name or namespace.
@@ -196,35 +184,14 @@ func KindList(kinds []string) string {
 	return strings.Join(kinds[:len(kinds)-1], ", ") + " or " + kinds[len(kinds)-1]
 }
 
-// ParseRef expands a full or short entity ref to kind:namespace/name.
-// defKind is the kind of a ref that names none. The kind must be built in.
-func ParseRef(s, defKind string) (string, error) { return parseRef(s, defKind, nil) }
-
-// parseRef is ParseRef taking the kinds of extra as well.
-func parseRef(s, defKind string, extra []Kind) (string, error) {
-	orig := s
-	s = strings.ToLower(strings.TrimSpace(s))
-	kind, ns := defKind, "default"
-	if i := strings.Index(s, ":"); i >= 0 {
-		kind, s = s[:i], s[i+1:]
-	}
-	if i := strings.Index(s, "/"); i >= 0 {
-		ns, s = s[:i], s[i+1:]
-	}
-	if _, ok := KindOf(kind); !ok && !slices.ContainsFunc(extra, func(k Kind) bool { return strings.EqualFold(k.Name, kind) }) {
-		return "", fmt.Errorf("invalid ref %q: unknown kind %q", orig, kind)
-	}
-	if !nameRE.MatchString(ns) || !nameRE.MatchString(s) {
-		return "", fmt.Errorf("invalid ref %q: want [kind:][namespace/]name", orig)
-	}
-	return kind + ":" + ns + "/" + s, nil
-}
+// ParseRef expands a full or short ref to a built-in kind's entity, as
+// KindSet.ParseRef does for a set with the built-in kinds only.
+func ParseRef(s, defKind string) (string, error) { return (*KindSet)(nil).ParseRef(s, defKind) }
 
 // Decode turns one YAML document into an entity. It returns the entity
-// (nil when the document cannot be loaded) and the problems found. extra
-// are the kinds loaded as well as the built-in ones: their ref fields are
-// expanded as a built-in kind's, and refs may name them.
-func Decode(doc *yaml.Node, extra []Kind) (*Entity, []string) {
+// (nil when the document cannot be loaded) and the problems found, by the
+// kinds of the set: refs may name any of them.
+func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 	if doc.Kind != yaml.MappingNode {
 		return nil, []string{"document is not a mapping"}
 	}
@@ -248,24 +215,19 @@ func Decode(doc *yaml.Node, extra []Kind) (*Entity, []string) {
 		return nil, []string{"invalid entity: " + strings.TrimPrefix(err.Error(), "yaml: ")}
 	}
 	var probs []string
-	if raw.APIVersion == "" {
+	var group, kind string
+	switch {
+	case raw.APIVersion == "":
 		probs = append(probs, "missing apiVersion")
-	} else if !apiVersions[raw.APIVersion] {
-		probs = append(probs, fmt.Sprintf("unsupported apiVersion %q", raw.APIVersion))
-	}
-	kind, knownKind := KindOf(raw.Kind)
-	if !knownKind {
-		for _, k := range extra {
-			if strings.EqualFold(k.Name, raw.Kind) {
-				kind, knownKind = k.Name, true
-			}
+	case raw.Kind == "":
+		probs = append(probs, "missing kind")
+	default:
+		var problem string
+		if group, kind, _, problem = s.kindOf(raw.APIVersion, raw.Kind); problem != "" {
+			probs = append(probs, problem)
 		}
 	}
-	if raw.Kind == "" {
-		probs = append(probs, "missing kind")
-	} else if !knownKind {
-		probs = append(probs, fmt.Sprintf("unknown kind %q", raw.Kind))
-	}
+	knownKind := kind != ""
 	name, ns := raw.Metadata.Name, raw.Metadata.Namespace
 	if name == "" {
 		probs = append(probs, "missing metadata.name")
@@ -298,11 +260,12 @@ func Decode(doc *yaml.Node, extra []Kind) (*Entity, []string) {
 		probs = append(probs, "spec must be a mapping")
 	}
 	// Anything that stops the entity from being identified or stored drops it.
-	if raw.APIVersion == "" || !apiVersions[raw.APIVersion] || !knownKind || !nameRE.MatchString(name) || !nameRE.MatchString(ns) || len(probs) > 0 && !recoverable(probs) {
+	if !knownKind || !nameRE.MatchString(name) || !nameRE.MatchString(ns) || len(probs) > 0 && !recoverable(probs) {
 		return nil, probs
 	}
 	e := &Entity{
 		APIVersion: raw.APIVersion,
+		Group:      group,
 		Kind:       kind,
 		Metadata: Metadata{
 			Name: name, Namespace: ns, Title: raw.Metadata.Title, Description: raw.Metadata.Description,
@@ -323,7 +286,7 @@ func Decode(doc *yaml.Node, extra []Kind) (*Entity, []string) {
 	links, linkProbs := decodeLinks(sanitize(raw.Metadata.Links))
 	e.Metadata.Links = links
 	probs = append(probs, linkProbs...)
-	probs = append(probs, e.expandRefs(FieldsOf(kind, extra), extra)...)
+	probs = append(probs, s.expandRefs(e, s.Fields(raw.APIVersion, raw.Kind))...)
 	return e, probs
 }
 
@@ -341,7 +304,7 @@ func recoverable(probs []string) bool {
 // expandRefs rewrites the ref fields of the spec, its kind's fields, to
 // full refs and records the refs. A field with no usable ref is left as
 // written.
-func (e *Entity) expandRefs(fields []RefField, extra []Kind) []string {
+func (s *KindSet) expandRefs(e *Entity, fields []RefField) []string {
 	var probs []string
 	for _, f := range fields {
 		v, ok := e.Spec[f.Name]
@@ -366,24 +329,24 @@ func (e *Entity) expandRefs(fields []RefField, extra []Kind) []string {
 		out := make([]any, 0, len(in))
 		bad := false
 		for _, item := range in {
-			s, ok := item.(string)
+			str, ok := item.(string)
 			if !ok {
 				probs = append(probs, fmt.Sprintf("spec.%s: ref must be a string", f.Name))
 				bad = true
 				continue
 			}
-			if slices.Contains(f.Literals, s) {
-				out = append(out, s) // not a ref: no relation
+			if slices.Contains(f.Literals, str) {
+				out = append(out, str) // not a ref: no relation
 				continue
 			}
-			ref, err := parseRef(s, f.DefaultKind, extra)
+			ref, err := s.parseRef(str, f.DefaultKind, e.Group)
 			if err != nil {
 				probs = append(probs, fmt.Sprintf("spec.%s: %v", f.Name, err))
 				bad = true
 				continue
 			}
 			if kind, _, _ := strings.Cut(ref, ":"); f.Allowed != nil && !slices.Contains(f.Allowed, kind) {
-				probs = append(probs, fmt.Sprintf("spec.%s: %q refers to a kind %s; want %s", f.Name, s, kind, KindList(f.Allowed)))
+				probs = append(probs, fmt.Sprintf("spec.%s: %q refers to a kind %s; want %s", f.Name, str, kind, KindList(f.Allowed)))
 				bad = true
 				continue
 			}

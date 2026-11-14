@@ -42,6 +42,7 @@ func TestCatalogValidate(t *testing.T) {
 		"warn.yaml":              "apiVersion: kigumi/v1\nkind: Workflow\nmetadata:\n  name: wf\nspec:\n  engine: workflow-dagu\n",
 		"dup.yaml":               goodEntity + "---\n" + goodEntity,
 		"role.yaml":              "apiVersion: kigumi/v1\nkind: Role\nmetadata:\n  name: admin\n",
+		"more/org.yaml":          devGroup,
 		"rest/org.yaml":          devGroup,
 		"syntax.yaml":            "apiVersion: [\n",
 		"empty.yaml":             "---\n# nothing\n---\n" + goodEntity,
@@ -62,11 +63,10 @@ func TestCatalogValidate(t *testing.T) {
 		{"warning with --strict", []string{"--strict", at("warn.yaml")}, 1, nil, "1 warning"},
 		{"single-dash flags work too", []string{"-strict", at("warn.yaml")}, 1, nil, "1 warning"},
 		{"empty documents skipped", []string{at("empty.yaml")}, 0, nil, "1 entity in 1 file: 0 errors"},
-		{"several paths", []string{"--extra-kinds", "Role", at("good"), at("role.yaml")}, 0, nil, "2 entities in 2 files"},
+		{"several paths", []string{at("good"), at("more/org.yaml")}, 0, nil, "2 entities in 2 files"},
 		{"no such --catalog dir", []string{"--catalog", at("nope"), at("good")}, 1, nil, "no such file"},
 		{"bad flag", []string{"--nope", at("good")}, 2, nil, "flag provided but not defined"},
 		{"duplicate", []string{at("dup.yaml")}, 1, []string{at("dup.yaml") + ":9: error: duplicate entity component:default/payments, already defined in " + at("dup.yaml") + ":1"}, ""},
-		{"extra kind", []string{"-extra-kinds", "Role, RoleBinding", at("role.yaml")}, 0, nil, "0 errors"},
 		{"unknown extra kind", []string{at("role.yaml")}, 1, []string{`unknown kind "Role"`}, ""},
 		{"missing target against the catalog", []string{"-catalog", at("rest"), at("good")}, 1, []string{
 			"error: spec.system of component:default/payments refers to missing entity system:default/billing"}, ""},
@@ -129,18 +129,18 @@ func TestCatalogSchema(t *testing.T) {
 
 // --extra-kind-schemas brings kinds that are not built in, checked against their schema.
 func TestCatalogSchemas(t *testing.T) {
-	ticket := "apiVersion: kigumi/v1\nkind: Ticket\nmetadata:\n  name: t\nspec:\n  queue: "
+	ticket := "apiVersion: tickets.acme.com/v1\nkind: Ticket\nmetadata:\n  name: t\nspec:\n  queue: "
 	dir := writeFiles(t, map[string]string{
-		"schemas/ticket.yml": "x-kind: Ticket\ntype: object\nproperties:\n  queue: {enum: [ops, dev]}\n",
-		"schemas/notes.json": `{"x-kind": "Note", "type": "object"}`,
+		"schemas/ticket.yml": "x-kind: Ticket\nx-api-version: tickets.acme.com/v1\ntype: object\nproperties:\n  queue: {enum: [ops, dev]}\n",
+		"schemas/notes.json": `{"x-kind": "Note", "x-api-version": "notes.acme.com/v1", "type": "object"}`,
 		"schemas/README.md":  "not a schema",
 		"bad-schema/x.yml":   "type: object\n",
-		"twice/a.yml":        "x-kind: Ticket\n",
-		"twice/b.yml":        "x-kind: Ticket\n",
+		"twice/a.yml":        "x-kind: Ticket\nx-api-version: tickets.acme.com/v1\n",
+		"twice/b.yml":        "x-kind: Ticket\nx-api-version: tickets.acme.com/v1\n",
 		"ok.yaml":            ticket + "ops\n",
 		"wrong.yaml":         ticket + "sales\n",
-		"queue/queue.yml":    "x-kind: Queue\nproperties:\n  feeds:\n    $ref: \"#/$defs/r\"\n    type: array\n    x-default-kind: ticket\n    x-relation: feeds\n    x-inverse-relation: fedBy\n$defs:\n  r: {}\n",
-		"queue.yaml":         "apiVersion: kigumi/v1\nkind: Queue\nmetadata:\n  name: q\nspec:\n  feeds: [t, gone]\n",
+		"queue/queue.yml":    "x-kind: Queue\nx-api-version: queues.acme.com/v1\nproperties:\n  feeds:\n    $ref: \"#/$defs/r\"\n    type: array\n    x-default-kind: ticket\n    x-relation: feeds\n    x-inverse-relation: fedBy\n$defs:\n  r: {}\n",
+		"queue.yaml":         "apiVersion: queues.acme.com/v1\nkind: Queue\nmetadata:\n  name: q\nspec:\n  feeds: [t, gone]\n",
 	})
 	at := func(name string) string { return filepath.Join(dir, name) }
 	for _, tt := range []struct {
@@ -152,12 +152,12 @@ func TestCatalogSchemas(t *testing.T) {
 	}{
 		{"fits", []string{"catalog", "validate", "--extra-kind-schemas", at("schemas"), at("ok.yaml")}, 0, "", "1 entity in 1 file: 0 errors, 0 warnings"},
 		{"does not fit", []string{"catalog", "validate", "--extra-kind-schemas", at("schemas"), at("wrong.yaml")}, 0, at("wrong.yaml") + ":1: warning: spec.queue:", "1 warning"},
-		{"without the schema the kind is unknown", []string{"catalog", "validate", at("ok.yaml")}, 1, `unknown kind "Ticket"`, ""},
+		{"without the schema the kind is unknown", []string{"catalog", "validate", at("ok.yaml")}, 1, `unsupported apiVersion "tickets.acme.com/v1"`, ""},
 		{"a schema file", []string{"catalog", "validate", "--extra-kind-schemas", at("schemas/ticket.yml"), at("ok.yaml")}, 0, "", "0 warnings"},
 		{"no x-kind", []string{"catalog", "validate", "--extra-kind-schemas", at("bad-schema"), at("ok.yaml")}, 1, "", at("bad-schema/x.yml") + ": no x-kind"},
-		{"two schemas for a kind", []string{"catalog", "validate", "--extra-kind-schemas", at("twice"), at("ok.yaml")}, 1, "", "kind Ticket has two schemas"},
-		{"refs of an extra kind", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), "--extra-kinds", "Ticket", "--catalog", at("ok.yaml"), at("queue.yaml")}, 1, "spec.feeds of queue:default/q refers to missing entity ticket:default/gone", "1 error"},
-		{"refs to a kind not loaded", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), at("queue.yaml")}, 1, "", `kind Queue: spec.feeds names kind "ticket"`},
+		{"two schemas for a kind", []string{"catalog", "validate", "--extra-kind-schemas", at("twice"), at("ok.yaml")}, 1, "", "two schemas for Ticket tickets.acme.com/v1: " + at("twice/a.yml") + " and " + at("twice/b.yml")},
+		{"refs of an extra kind", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), "--extra-kind-schemas", at("schemas/ticket.yml"), "--catalog", at("ok.yaml"), at("queue.yaml")}, 1, "spec.feeds of queue.queues.acme.com:default/q refers to missing entity ticket.tickets.acme.com:default/gone", "1 error"},
+		{"refs to a kind not loaded", []string{"catalog", "validate", "--extra-kind-schemas", at("queue"), at("queue.yaml")}, 1, "", `Queue (queues.acme.com/v1) from ` + at("queue/queue.yml") + `: spec.feeds: x-default-kind: unknown kind "ticket"`},
 		{"schema of the kind", []string{"catalog", "schema", "--extra-kind-schemas", at("schemas"), "--kind", "ticket"}, 0, `"const": "Ticket"`, ""},
 		{"JSON schema read", []string{"catalog", "schema", "--extra-kind-schemas", at("schemas"), "--kind", "Note"}, 0, `"const": "Note"`, ""},
 		{"no such schema dir", []string{"catalog", "schema", "--extra-kind-schemas", at("nope")}, 1, "", "no such file"},

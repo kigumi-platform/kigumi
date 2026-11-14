@@ -6,11 +6,17 @@ info:
     The software catalog: services, APIs, resources, systems, domains, and the
     people and teams who own them. What an entity holds is the entity
     contract, spec/catalog: entity.yml and a schema for each built-in kind.
-    Accepted apiVersions are kigumi/v1, and backstage.io/v1alpha1 and
-    backstage.io/v1beta1 so Backstage files are read as they are.
+    The built-in kinds' apiVersion is kigumi/v1, and backstage.io/v1alpha1 and
+    backstage.io/v1beta1 so Backstage files are read as they are; every other
+    kind is a group's, with the apiVersions of its schemas (rbac.kigumi/v1).
     Read-only in v1: checkFiles tells what files would load as, without
-    storing them. Refs are always returned in full form, kind:namespace/name
-    with a lowercase kind (user:default/alice). Core also calls the user lookup
+    storing them. Refs are always returned in full form, kindref:namespace/name,
+    where the kind ref is the lowercase kind for a built-in kind
+    (user:default/alice) and the lowercase kind and its group for any other
+    (policy.rbac.kigumi:kigumi-system/guard). They never change with what else
+    is installed. Wherever a kind is given, such as the kind filter, a kind
+    that is not built in may leave out its group while one loaded group has a
+    kind of its name. Core also calls the user lookup
     to resolve sign-ins when auth.users is catalog.
 # Browsers may call this capability at /api/_cap/catalog.v1 with their
 # session; core derives that document from this one (see /_kigumi/apis).
@@ -70,7 +76,7 @@ paths:
       security:
         - pluginToken: []
       parameters:
-        - { name: kind, in: path, required: true, description: Lowercase entity kind., schema: { type: string, examples: [user] } }
+        - { name: kind, in: path, required: true, description: The kind ref, such as user or policy.rbac.kigumi., schema: { type: string, examples: [user] } }
         - { name: namespace, in: path, required: true, schema: { type: string, examples: [default] } }
         - { name: name, in: path, required: true, schema: { type: string, examples: [alice] } }
       responses:
@@ -215,7 +221,7 @@ paths:
       parameters:
         - name: kind
           in: query
-          description: A kind, such as Component; letter case does not matter.
+          description: A kind, such as Component or policy.rbac.kigumi; letter case does not matter.
           schema: { type: string }
       responses:
         "200":
@@ -360,23 +366,32 @@ components:
             $ref: "#/components/schemas/Kind"
     Kind:
       type: object
-      required: [name, builtIn, schema, refFields]
+      required: [ref, name, group, builtIn, versions]
       properties:
+        ref: { type: string, description: "Its kind ref, as refs and the kind filter name it: `component`, or `policy.rbac.kigumi`." }
         name: { type: string, description: "The kind as entities name it, such as `Component` or `Policy`." }
-        builtIn: { type: boolean, description: Whether the entity contract defines it; else the catalog loads it as an extra kind. }
-        schema: { type: boolean, description: Whether its spec has a schema; an extra kind loaded by name only has none and its spec is kept as written. }
-        refFields:
+        group: { type: string, description: "Its group: `kigumi` for a built-in kind, else the group of the plugin or organization that owns it, such as `rbac.kigumi`." }
+        builtIn: { type: boolean, description: Whether the entity contract defines it; else the catalog loads it from its schemas. }
+        versions:
+          description: Each apiVersion its documents may say, with its ref fields.
           type: array
           items:
-            $ref: "#/components/schemas/RefField"
+            type: object
+            required: [apiVersion, refFields]
+            properties:
+              apiVersion: { type: string, description: "Such as `rbac.kigumi/v1`." }
+              refFields:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefField"
     RefField:
       type: object
       required: [name, list, defaultKind, relation, inverseRelation]
       properties:
         name: { type: string, description: "The spec field, such as `owner`." }
         list: { type: boolean, description: Whether it holds a list of refs, else one. }
-        defaultKind: { type: string, description: The kind of a ref that names none, lowercase. }
-        allowedKinds: { type: array, items: { type: string }, description: The kinds its refs may name, lowercase; left out when any. }
+        defaultKind: { type: string, description: The kind ref of a ref that names none. }
+        allowedKinds: { type: array, items: { type: string }, description: The kind refs its refs may name; left out when any. }
         literals: { type: array, items: { type: string }, description: "Reserved values it may hold that are not refs, such as `*` for everyone, kept as written and making no relation; left out when none." }
         relation: { type: string, description: "The relation from the entity to the target, such as `ownedBy`." }
         inverseRelation: { type: string, description: "The relation from the target back, such as `ownerOf`." }
