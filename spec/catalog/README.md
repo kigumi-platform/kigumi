@@ -201,6 +201,21 @@ In `spec`:
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
 | `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
 
+### Other kinds
+
+A kind a catalog loads as well as these (the catalog plugin's `extraKinds`), such as permission-rbac's `Policy`, has what every entity has, and its `spec` is free-form unless the kind brings a schema: a JSON Schema of its `spec`, in YAML or JSON, naming the kind with `x-kind`. It may use the shared shapes below by their URL, such as `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`, and its own `$defs`. The plugin that reads the kind ships it; permission-rbac's are in its `schemas/`.
+
+```yaml
+x-kind: Ticket
+type: object
+required: [queue]
+properties:
+  queue: { type: string, description: Where the tickets go. }
+  owner: { $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref" }
+```
+
+`kigumi catalog validate --schemas <dir>` loads the kinds of the schemas in `<dir>` and checks their entities against them, and `kigumi catalog schema --schemas <dir>` adds them for editors (`--kind Ticket` for one). The catalog itself checks such entities by what every entity has only.
+
 ## Shared shapes
 
 What several kinds' fields hold.

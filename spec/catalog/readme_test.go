@@ -58,6 +58,7 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 		fmt.Fprintf(&b, "\n### %s\n\n%s\n\nIn `spec`:\n\n", k, oneLine(s.Description))
 		b.WriteString(table(t, k))
 	}
+	b.WriteString(otherKinds)
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
 	fmt.Fprintf(&b, "%s A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.\n\n", oneLine(entity.Defs["ref"].Description))
 	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
@@ -73,6 +74,23 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 		t.Errorf("README.md is not what the schemas say: run go test ./catalog -update in spec/ (%v)", err)
 	}
 }
+
+const otherKinds = `
+### Other kinds
+
+A kind a catalog loads as well as these (the catalog plugin's ` + "`extraKinds`" + `), such as permission-rbac's ` + "`Policy`" + `, has what every entity has, and its ` + "`spec`" + ` is free-form unless the kind brings a schema: a JSON Schema of its ` + "`spec`" + `, in YAML or JSON, naming the kind with ` + "`x-kind`" + `. It may use the shared shapes below by their URL, such as ` + "`https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`" + `, and its own ` + "`$defs`" + `. The plugin that reads the kind ships it; permission-rbac's are in its ` + "`schemas/`" + `.
+
+` + "```yaml" + `
+x-kind: Ticket
+type: object
+required: [queue]
+properties:
+  queue: { type: string, description: Where the tickets go. }
+  owner: { $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref" }
+` + "```" + `
+
+` + "`kigumi catalog validate --schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --schemas <dir>`" + ` adds them for editors (` + "`--kind Ticket`" + ` for one). The catalog itself checks such entities by what every entity has only.
+`
 
 type schema struct {
 	Description string `yaml:"description"`

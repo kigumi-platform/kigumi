@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,10 +37,10 @@ const EntityURL = base + "entity.yml"
 // Schema checks entity documents.
 type Schema struct{ s *jsonschema.Schema }
 
-// Compile compiles the Bundle, so what checks entities here is what an
-// editor given the bundle checks.
-func Compile() (*Schema, error) {
-	b, err := Bundle("")
+// Compile compiles the Bundle, with the extra kinds' schemas, so what
+// checks entities here is what an editor given the bundle checks.
+func Compile(extra ...Kind) (*Schema, error) {
+	b, err := Bundle("", extra...)
 	if err != nil {
 		return nil, err
 	}
@@ -62,16 +64,25 @@ func Compile() (*Schema, error) {
 // Bundle is the entity schema as one JSON document, for editors and any
 // tool that wants a single file: entity.yml with each kind's schema under
 // $defs, as the kind is named (#/$defs/Component), and every $ref local.
-// With kind, a built-in kind in any letter case, it is the schema of that
-// kind's entities only: kind fixed to it and the other kinds left out.
-func Bundle(kind string) ([]byte, error) {
+// extra are the schemas of kinds loaded besides the built-in ones, each
+// under $defs as well. With kind, one of these kinds in any letter case,
+// it is the schema of that kind's entities only: kind fixed to it and the
+// other kinds left out.
+func Bundle(kind string, extra ...Kind) ([]byte, error) {
+	names := slices.Clone(Kinds)
+	for _, x := range extra {
+		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, x.Name) }) {
+			return nil, fmt.Errorf("kind %s has two schemas", x.Name)
+		}
+		names = append(names, x.Name)
+	}
 	only := ""
 	if kind != "" {
-		k, ok := KindOf(kind)
-		if !ok {
-			return nil, fmt.Errorf("unknown kind %q: want one of %s", kind, strings.Join(Kinds, ", "))
+		i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, kind) })
+		if i < 0 {
+			return nil, fmt.Errorf("unknown kind %q: want one of %s", kind, strings.Join(names, ", "))
 		}
-		only = k
+		only = names[i]
 	}
 	entity, err := schemaMap("entity.yml")
 	if err != nil {
@@ -114,6 +125,31 @@ func Bundle(kind string) ([]byte, error) {
 		}
 		defs[k] = s
 	}
+	for _, x := range extra {
+		s, err := x.schema()
+		if err != nil {
+			return nil, err
+		}
+		// An extra kind's refs are to entity.yml's $defs, by URL, or to its own.
+		refs(s, func(ref string) string {
+			if after, ok := strings.CutPrefix(ref, EntityURL+"#"); ok {
+				return "#" + after
+			}
+			if after, ok := strings.CutPrefix(ref, "#/"); ok {
+				return "#/$defs/" + x.Name + "/" + after
+			}
+			return ref
+		})
+		if _, taken := defs[x.Name]; taken {
+			return nil, fmt.Errorf("entity.yml $defs has %s, the name of a kind", x.Name)
+		}
+		defs[x.Name] = s
+		all, _ := entity["allOf"].([]any)
+		entity["allOf"] = append(all, map[string]any{
+			"if":   map[string]any{"properties": map[string]any{"kind": map[string]any{"const": x.Name}}, "required": []any{"kind"}},
+			"then": map[string]any{"properties": map[string]any{"spec": map[string]any{"$ref": "#/$defs/" + x.Name}}},
+		})
+	}
 	refs(entity, func(ref string) string {
 		if !strings.HasPrefix(ref, "#/") {
 			bad = append(bad, ref)
@@ -124,7 +160,7 @@ func Bundle(kind string) ([]byte, error) {
 		return nil, fmt.Errorf("refs the bundle cannot resolve: %s", strings.Join(bad, ", "))
 	}
 	if only != "" {
-		if err := narrow(entity, only); err != nil {
+		if err := narrow(entity, only, names); err != nil {
 			return nil, err
 		}
 	}
@@ -133,7 +169,7 @@ func Bundle(kind string) ([]byte, error) {
 
 // narrow makes the bundle entity the schema of one kind's entities: kind
 // is that kind, only its if/then is kept and the other kinds' $defs go.
-func narrow(entity map[string]any, kind string) error {
+func narrow(entity map[string]any, kind string, kinds []string) error {
 	entity["title"] = fmt.Sprintf("%v: %s", entity["title"], kind)
 	props, _ := entity["properties"].(map[string]any)
 	if props["kind"] == nil {
@@ -161,12 +197,71 @@ func narrow(entity map[string]any, kind string) error {
 	}
 	entity["allOf"] = keep
 	defs, _ := entity["$defs"].(map[string]any)
-	for _, other := range Kinds {
+	for _, other := range kinds {
 		if other != kind {
 			delete(defs, other)
 		}
 	}
 	return nil
+}
+
+// Kind is the schema of a kind a catalog loads besides the built-in ones,
+// such as permission-rbac's Policy: a JSON Schema of its spec, in YAML or
+// JSON, as kinds/<kind>.yml is for a built-in kind, naming the kind with
+// x-kind. It may use entity.yml's shared shapes by their URL, such as
+// https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref, and its
+// own $defs.
+type Kind struct {
+	Name string
+	src  []byte
+}
+
+var kindRE = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
+
+// ParseKind reads the schema of a kind that is not built in.
+func ParseKind(b []byte) (Kind, error) {
+	k := Kind{src: b}
+	s, err := k.schema()
+	if err != nil {
+		return Kind{}, err
+	}
+	name, _ := s["x-kind"].(string)
+	switch {
+	case name == "":
+		return Kind{}, errors.New("no x-kind: name the kind the schema is for, such as x-kind: Policy")
+	case !kindRE.MatchString(name):
+		return Kind{}, fmt.Errorf("x-kind %q: want a name such as Policy (letters and digits, starting with a capital)", name)
+	}
+	if b, ok := KindOf(name); ok {
+		return Kind{}, fmt.Errorf("x-kind %s: %s is a built-in kind, with its own schema", name, b)
+	}
+	var bad []string
+	refs(s, func(ref string) string {
+		if !strings.HasPrefix(ref, EntityURL+"#/") && !strings.HasPrefix(ref, "#/") {
+			bad = append(bad, ref)
+		}
+		return ref
+	})
+	if len(bad) > 0 {
+		return Kind{}, fmt.Errorf("x-kind %s: $ref %s: refer to the schema's own $defs (#/$defs/...) or to entity.yml's (%s#/$defs/...)", name, strings.Join(bad, ", "), EntityURL)
+	}
+	k.Name = name
+	return k, nil
+}
+
+// schema reads the kind's schema afresh, for Bundle to change.
+func (k Kind) schema() (map[string]any, error) {
+	var v any
+	if err := yaml.Unmarshal(k.src, &v); err != nil {
+		return nil, err
+	}
+	m, ok := normalize(v).(map[string]any)
+	if !ok {
+		return nil, errors.New("not a mapping")
+	}
+	delete(m, "$schema")
+	delete(m, "$id")
+	return m, nil
 }
 
 // schemaMap reads one of the schemas as JSON values.

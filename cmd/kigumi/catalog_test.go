@@ -121,3 +121,44 @@ func TestCatalogSchema(t *testing.T) {
 		t.Errorf("--kind Role: exit %d: %s", code, stderr.String())
 	}
 }
+
+// --schemas brings kinds that are not built in, checked against their schema.
+func TestCatalogSchemas(t *testing.T) {
+	ticket := "apiVersion: kigumi/v1\nkind: Ticket\nmetadata:\n  name: t\nspec:\n  queue: "
+	dir := writeFiles(t, map[string]string{
+		"schemas/ticket.yml": "x-kind: Ticket\ntype: object\nproperties:\n  queue: {enum: [ops, dev]}\n",
+		"schemas/notes.json": `{"x-kind": "Note", "type": "object"}`,
+		"schemas/README.md":  "not a schema",
+		"bad-schema/x.yml":   "type: object\n",
+		"twice/a.yml":        "x-kind: Ticket\n",
+		"twice/b.yml":        "x-kind: Ticket\n",
+		"ok.yaml":            ticket + "ops\n",
+		"wrong.yaml":         ticket + "sales\n",
+	})
+	at := func(name string) string { return filepath.Join(dir, name) }
+	for _, tt := range []struct {
+		name       string
+		args       []string
+		code       int
+		wantStdout string
+		wantStderr string
+	}{
+		{"fits", []string{"catalog", "validate", "--schemas", at("schemas"), at("ok.yaml")}, 0, "", "1 entity in 1 file: 0 errors, 0 warnings"},
+		{"does not fit", []string{"catalog", "validate", "--schemas", at("schemas"), at("wrong.yaml")}, 0, at("wrong.yaml") + ":1: warning: spec.queue:", "1 warning"},
+		{"without the schema the kind is unknown", []string{"catalog", "validate", at("ok.yaml")}, 1, `unknown kind "Ticket"`, ""},
+		{"a schema file", []string{"catalog", "validate", "--schemas", at("schemas/ticket.yml"), at("ok.yaml")}, 0, "", "0 warnings"},
+		{"no x-kind", []string{"catalog", "validate", "--schemas", at("bad-schema"), at("ok.yaml")}, 1, "", at("bad-schema/x.yml") + ": no x-kind"},
+		{"two schemas for a kind", []string{"catalog", "validate", "--schemas", at("twice"), at("ok.yaml")}, 1, "", "kind Ticket has two schemas"},
+		{"schema of the kind", []string{"catalog", "schema", "--schemas", at("schemas"), "--kind", "ticket"}, 0, `"const": "Ticket"`, ""},
+		{"JSON schema read", []string{"catalog", "schema", "--schemas", at("schemas"), "--kind", "Note"}, 0, `"const": "Note"`, ""},
+		{"no such schema dir", []string{"catalog", "schema", "--schemas", at("nope")}, 1, "", "no such file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr)
+			if code != tt.code || !strings.Contains(stdout.String(), tt.wantStdout) || !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("exit %d, want %d\nstdout: %.300s\nstderr: %s", code, tt.code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

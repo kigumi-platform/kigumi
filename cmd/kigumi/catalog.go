@@ -17,8 +17,8 @@ import (
 	catalogspec "kigumi.sadman.xyz/kigumi/spec/catalog"
 )
 
-const catalogUsage = `usage: kigumi catalog validate [--extra-kinds Role,...] [--catalog dir]... [--strict] <file or dir>...
-       kigumi catalog schema [--kind Component]
+const catalogUsage = `usage: kigumi catalog validate [--schemas dir]... [--extra-kinds Role,...] [--catalog dir]... [--strict] <file or dir>...
+       kigumi catalog schema [--schemas dir]... [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings). A
@@ -29,6 +29,11 @@ schema prints the entity contract as one JSON Schema, for editors and any
 tool that wants it: save it and start an entity file with
   # yaml-language-server: $schema=./catalog.schema.json
 With --kind, it is the schema of that kind's entities only.
+
+--schemas reads the schemas of kinds that are not built in, such as
+permission-rbac's Policy: files, or directories of *.yaml, *.yml and *.json
+files, each a JSON Schema of a kind's spec naming the kind with x-kind.
+Those kinds load as extra kinds and their entities are checked against them.
 `
 
 // catalogCmd runs kigumi catalog <subcommand>.
@@ -49,7 +54,9 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 
 func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
-	kind := flags.String("kind", "", "a built-in kind, such as Component: the schema of its entities only")
+	kind := flags.String("kind", "", "a kind, such as Component: the schema of its entities only")
+	var schemas dirs
+	flags.Var(&schemas, "schemas", "read the schemas of kinds that are not built in from `dir`, or a file; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
 		return code
 	}
@@ -57,7 +64,12 @@ func catalogSchema(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, catalogUsage)
 		return 2
 	}
-	b, err := catalogspec.Bundle(*kind)
+	kinds, err := readKinds(schemas)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	b, err := catalogspec.Bundle(*kind, kinds...)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -91,7 +103,8 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog validate", flag.ContinueOnError)
 	extra := flags.String("extra-kinds", "", "kinds to load as well as the built-in ones, comma-separated, as the catalog's extraKinds")
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
-	var context dirs
+	var context, schemas dirs
+	flags.Var(&schemas, "schemas", "read the schemas of kinds that are not built in from `dir`, or a file; those kinds load as extra kinds; repeatable")
 	flags.Var(&context, "catalog", "read `dir`, the rest of the catalog, for the entities refs may name and names may clash with; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
 		return code
@@ -100,7 +113,15 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, catalogUsage)
 		return 2
 	}
+	kinds, err := readKinds(schemas)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
 	var extraKinds []string
+	for _, k := range kinds {
+		extraKinds = append(extraKinds, k.Name)
+	}
 	for k := range strings.SplitSeq(*extra, ",") {
 		if k = strings.TrimSpace(k); k != "" {
 			extraKinds = append(extraKinds, k)
@@ -116,7 +137,7 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	schema, err := catalogspec.Compile()
+	schema, err := catalogspec.Compile(kinds...)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -183,9 +204,32 @@ func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// readKinds reads the schemas of kinds that are not built in from the
+// files paths name, as yamlFiles lists them, and *.json files as well.
+func readKinds(paths []string) ([]catalogspec.Kind, error) {
+	files, err := yamlFiles(paths, ".json")
+	if err != nil {
+		return nil, err
+	}
+	var kinds []catalogspec.Kind
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		k, err := catalogspec.ParseKind(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		kinds = append(kinds, k)
+	}
+	return kinds, nil
+}
+
 // yamlFiles lists the files paths name: a file as it is, a directory's
-// *.yaml and *.yml files, hidden directories skipped, in order.
-func yamlFiles(paths []string) ([]string, error) {
+// *.yaml and *.yml files, and files with the extensions in more, hidden
+// directories skipped, in order.
+func yamlFiles(paths []string, more ...string) ([]string, error) {
 	var out []string
 	for _, p := range paths {
 		fi, err := os.Stat(p)
@@ -206,7 +250,7 @@ func yamlFiles(paths []string) ([]string, error) {
 				}
 				return nil
 			}
-			if ext := filepath.Ext(path); ext == ".yaml" || ext == ".yml" {
+			if ext := filepath.Ext(path); ext == ".yaml" || ext == ".yml" || slices.Contains(more, ext) {
 				out = append(out, path)
 			}
 			return nil

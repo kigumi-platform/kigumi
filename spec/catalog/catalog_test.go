@@ -229,3 +229,73 @@ func TestBundleKind(t *testing.T) {
 		t.Errorf("Role: %v", err)
 	}
 }
+
+const ticketKind = `
+x-kind: Ticket
+type: object
+required: [queue]
+properties:
+  queue: { type: string, description: Where tickets go. }
+  owner: { $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref" }
+  priority: { $ref: "#/$defs/priority" }
+$defs:
+  priority: { enum: [low, high] }
+`
+
+// A kind that is not built in brings its schema: its entities are checked
+// against it, by its own $defs and entity.yml's.
+func TestExtraKind(t *testing.T) {
+	k, err := catalog.ParseKind([]byte(ticketKind))
+	if err != nil || k.Name != "Ticket" {
+		t.Fatalf("%+v %v", k, err)
+	}
+	s, err := catalog.Compile(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := func(spec string) any {
+		return decode(t, "apiVersion: kigumi/v1\nkind: Ticket\nmetadata: {name: t}\nspec: "+spec)
+	}
+	if p := s.Validate(ticket(`{queue: ops, owner: "group:default/dev", priority: high}`)); len(p) > 0 {
+		t.Errorf("a ticket: %v", p)
+	}
+	for spec, want := range map[string]string{
+		`{owner: dev}`:                 "spec: missing property 'queue'",
+		`{queue: ops, priority: soon}`: "spec.priority:",
+		`{queue: ops, owner: "a b"}`:   "spec.owner:",
+	} {
+		if p := s.Validate(ticket(spec)); len(p) != 1 || !strings.HasPrefix(p[0].String(), want) {
+			t.Errorf("%s: %v, want %s", spec, p, want)
+		}
+	}
+	// Without its schema, the kind gets what every kind shares only.
+	if p := compile(t).Validate(ticket(`{priority: soon}`)); len(p) > 0 {
+		t.Errorf("no schema: %v", p)
+	}
+
+	b, err := catalog.Bundle("ticket", k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"const": "Ticket"`) || strings.Contains(string(b), `"Component":`) || !strings.Contains(string(b), `"$ref": "#/$defs/Ticket/$defs/priority"`) {
+		t.Errorf("Ticket's bundle: %.400s", b)
+	}
+	if _, err := catalog.Bundle("", k, k); err == nil || !strings.Contains(err.Error(), "two schemas") {
+		t.Errorf("twice: %v", err)
+	}
+}
+
+func TestParseKind(t *testing.T) {
+	for src, want := range map[string]string{
+		"type: object":      "no x-kind",
+		"x-kind: ticket":    `x-kind "ticket": want a name such as Policy`,
+		"x-kind: Component": "Component is a built-in kind",
+		"x-kind: Group2\nitems: {$ref: other.yml}": "$ref other.yml",
+		"[":   "did not find expected node content",
+		"- a": "not a mapping",
+	} {
+		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", src, err, want)
+		}
+	}
+}
