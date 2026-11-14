@@ -58,6 +58,19 @@ type meResponse struct {
 	// Menu are the links plugins add to the user menu that the user may
 	// see.
 	Menu []meMenuItem `json:"menu"` // never null
+	// Header are the items plugins add to the top bar that the user may
+	// see.
+	Header []meHeaderItem `json:"header"` // never null
+}
+
+type meHeaderItem struct {
+	Plugin string `json:"plugin"`
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Href   string `json:"href"`
+	Icon   string `json:"icon"`
+	Panel  string `json:"panel,omitempty"`
+	order  int
 }
 
 type meMenuItem struct {
@@ -78,7 +91,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(w, err)
 		return
 	}
-	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}}
+	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}, Header: []meHeaderItem{}}
 	resp.Login = s.loginTarget(resp.Logins)
 	if id != nil {
 		resp.User = newMeUser(*id)
@@ -86,6 +99,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		resp.Profile = s.profilePath(*id)
 		resp.Sessions = s.sessionsPage(*id)
 		resp.Menu = s.menuItems(r.Context(), *id)
+		resp.Header = s.headerItems(r.Context(), *id)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
@@ -96,21 +110,9 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 // help links only. Permissions it cannot check leave links out: the menu is
 // a convenience, and each page checks again.
 func (s *server) menuItems(ctx context.Context, id identity.Identity) []meMenuItem {
-	type candidate struct {
-		item       meMenuItem
-		permission string
-	}
-	var found []candidate
-	for _, st := range s.reg.States() {
-		switch st.Status {
-		case registry.StatusReady, registry.StatusDegraded:
-		default:
-			continue
-		}
-		e, ok := s.reg.Get(st.Name)
-		if !ok || e.Manifest == nil || e.Manifest.UI == nil {
-			continue
-		}
+	var items []meMenuItem
+	var gates []gate
+	for _, e := range s.uiPlugins() {
 		for _, m := range e.Manifest.UI.Menu {
 			section := m.Section
 			if section == "" {
@@ -119,55 +121,15 @@ func (s *server) menuItems(ctx context.Context, id identity.Identity) []meMenuIt
 			if id.Guest && section != manifest.MenuHelp {
 				continue
 			}
-			found = append(found, candidate{meMenuItem{
-				Plugin: e.Name, Label: m.Label, Href: mountJoin(e, m.Path), Section: section, Icon: m.Icon, order: m.Order,
-			}, m.Permission})
+			items = append(items, meMenuItem{Plugin: e.Name, Label: m.Label, Href: mountJoin(e, m.Path), Section: section, Icon: m.Icon, order: m.Order})
+			gates = append(gates, gate{e.Name, m.Permission})
 		}
 	}
-	if len(found) == 0 {
-		return []meMenuItem{}
-	}
-
-	var access map[string]bool
-	if s.perms != nil {
-		var plugins []string
-		for _, c := range found {
-			if !s.isAuthProvider(c.item.Plugin) && !slices.Contains(plugins, c.item.Plugin) {
-				plugins = append(plugins, c.item.Plugin)
-			}
-		}
-		if len(plugins) > 0 {
-			var err error
-			if access, err = s.perms.Allowed(ctx, id, plugins); err != nil {
-				slog.WarnContext(ctx, "user menu: plugin access could not be checked", "err", err)
-				access = map[string]bool{}
-			}
-		}
-	}
-	granted := map[string]bool{}
 	out := []meMenuItem{}
-	for _, c := range found {
-		if s.perms != nil && !s.isAuthProvider(c.item.Plugin) && !access[c.item.Plugin] {
-			continue
+	for i, ok := range s.mayUse(ctx, id, "user menu", gates) {
+		if ok {
+			out = append(out, items[i])
 		}
-		if c.permission != "" {
-			if s.perms == nil {
-				continue // nobody holds a permission without a provider
-			}
-			allow, done := granted[c.permission]
-			if !done {
-				var err error
-				if allow, err = s.perms.Granted(ctx, id, c.permission); err != nil {
-					slog.WarnContext(ctx, "user menu: permission could not be checked", "permission", c.permission, "err", err)
-					allow = false
-				}
-				granted[c.permission] = allow
-			}
-			if !allow {
-				continue
-			}
-		}
-		out = append(out, c.item)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -179,6 +141,103 @@ func (s *server) menuItems(ctx context.Context, id identity.Identity) []meMenuIt
 		}
 		return a.Label < b.Label
 	})
+	return out
+}
+
+// headerItems lists the top bar items (manifest ui.header) id may see, as
+// menuItems decides for menu links, by order then label. Guests see none.
+func (s *server) headerItems(ctx context.Context, id identity.Identity) []meHeaderItem {
+	out := []meHeaderItem{}
+	if id.Guest {
+		return out
+	}
+	var items []meHeaderItem
+	var gates []gate
+	for _, e := range s.uiPlugins() {
+		for _, h := range e.Manifest.UI.Header {
+			items = append(items, meHeaderItem{Plugin: e.Name, ID: h.ID, Label: h.Label, Href: mountJoin(e, h.Path), Icon: h.Icon, Panel: h.Panel, order: h.Order})
+			gates = append(gates, gate{e.Name, h.Permission})
+		}
+	}
+	for i, ok := range s.mayUse(ctx, id, "top bar", gates) {
+		if ok {
+			out = append(out, items[i])
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].order != out[j].order {
+			return out[i].order < out[j].order
+		}
+		return out[i].Label < out[j].Label
+	})
+	return out
+}
+
+// uiPlugins are the ready plugins with a UI, in kigumi.yml order.
+func (s *server) uiPlugins() []*registry.Entry {
+	var out []*registry.Entry
+	for _, st := range s.reg.States() {
+		switch st.Status {
+		case registry.StatusReady, registry.StatusDegraded:
+		default:
+			continue
+		}
+		if e, ok := s.reg.Get(st.Name); ok && e.Manifest != nil && e.Manifest.UI != nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// gate is what a link needs: access to its plugin and, when set, a global
+// permission.
+type gate struct{ plugin, permission string }
+
+// mayUse answers, for each gate, whether id passes it: the plugin is one id
+// may access (auth providers always are) and id holds the permission. What
+// it cannot check fails, logged under what.
+func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, gates []gate) []bool {
+	out := make([]bool, len(gates))
+	var access map[string]bool
+	if s.perms != nil {
+		var plugins []string
+		for _, g := range gates {
+			if !s.isAuthProvider(g.plugin) && !slices.Contains(plugins, g.plugin) {
+				plugins = append(plugins, g.plugin)
+			}
+		}
+		if len(plugins) > 0 {
+			var err error
+			if access, err = s.perms.Allowed(ctx, id, plugins); err != nil {
+				slog.WarnContext(ctx, what+": plugin access could not be checked", "err", err)
+				access = map[string]bool{}
+			}
+		}
+	}
+	granted := map[string]bool{}
+	for i, g := range gates {
+		if s.perms != nil && !s.isAuthProvider(g.plugin) && !access[g.plugin] {
+			continue
+		}
+		if g.permission != "" {
+			if s.perms == nil {
+				continue // nobody holds a permission without a provider
+			}
+			allow, done := granted[g.permission]
+			if !done {
+				var err error
+				if allow, err = s.perms.Granted(ctx, id, g.permission); err != nil {
+					slog.WarnContext(ctx, what+": permission could not be checked", "permission", g.permission, "err", err)
+					allow = false
+				}
+				granted[g.permission] = allow
+			}
+			if !allow {
+				continue
+			}
+		}
+		out[i] = true
+	}
 	return out
 }
 

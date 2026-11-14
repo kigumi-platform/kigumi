@@ -86,6 +86,29 @@ type UI struct {
 	// Menu are links the plugin adds to the user menu, such as a page of
 	// the user's own settings. /_kigumi/me lists those the user may see.
 	Menu []MenuItem `yaml:"menu" json:"menu,omitempty"`
+	// Header are items the plugin adds to the shell's top bar, such as a
+	// bell. /_kigumi/me lists those the user may see; the shell's operator
+	// chooses which show.
+	Header []HeaderItem `yaml:"header" json:"header,omitempty"`
+}
+
+// HeaderItem is an icon in the top bar that links to a page of the plugin.
+type HeaderItem struct {
+	// ID names the item within the plugin, for the shell's config.
+	ID    string `yaml:"id" json:"id"`
+	Label string `yaml:"label" json:"label"`
+	// Path is the page, under the plugin's mount.
+	Path string `yaml:"path" json:"path"`
+	// Icon names one of the shell's icons; the label is its tooltip.
+	Icon  string `yaml:"icon" json:"icon"`
+	Order int    `yaml:"order" json:"order,omitempty"`
+	// Permission, when set, is a global permission of the plugin's own a
+	// user must hold to see the item, as for a menu link.
+	Permission string `yaml:"permission" json:"permission,omitempty"`
+	// Panel names a capability the plugin provides that a shell may draw
+	// as a dropdown under the item, such as inbox.v1. Core passes it on
+	// and gives it no meaning; a shell that does not know it shows a link.
+	Panel string `yaml:"panel" json:"panel,omitempty"`
 }
 
 // MenuItem is a link in the user menu to a page of the plugin.
@@ -120,9 +143,13 @@ const (
 var MenuSections = []string{MenuAccount, MenuAdmin, MenuHelp}
 
 const (
-	maxMenuItems = 8
-	maxMenuLabel = 40
+	maxMenuItems   = 8
+	maxMenuLabel   = 40
+	maxHeaderItems = 2
 )
+
+// headerID is a header item's id within its plugin.
+var headerID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // topicID is a notification topic's id within its plugin.
 var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
@@ -393,6 +420,33 @@ func (m *Manifest) Validate() error {
 				return p.Name == it.Permission && p.Resource == ""
 			}) {
 				add("ui.menu[%d].permission: must be a global permission listed in permissions", i)
+			}
+		}
+		if len(m.UI.Header) > maxHeaderItems {
+			add("ui.header: at most %d items", maxHeaderItems)
+		}
+		for i, it := range m.UI.Header {
+			if !headerID.MatchString(it.ID) {
+				add("ui.header[%d].id: must match %s", i, headerID)
+			} else if slices.IndexFunc(m.UI.Header, func(o HeaderItem) bool { return o.ID == it.ID }) < i {
+				add("ui.header[%d].id: duplicate item %q", i, it.ID)
+			}
+			if n := utf8.RuneCountInString(it.Label); n == 0 || n > maxMenuLabel || strings.TrimSpace(it.Label) != it.Label {
+				add("ui.header[%d].label: must be 1 to %d characters, without leading or trailing space", i, maxMenuLabel)
+			}
+			if msg := checkSubpath(it.Path); msg != "" {
+				add("ui.header[%d].path: %s", i, msg)
+			}
+			if !menuIcon.MatchString(it.Icon) {
+				add("ui.header[%d].icon: is required and must match %s", i, menuIcon)
+			}
+			if it.Permission != "" && !slices.ContainsFunc(m.Permissions, func(p Permission) bool {
+				return p.Name == it.Permission && p.Resource == ""
+			}) {
+				add("ui.header[%d].permission: must be a global permission listed in permissions", i)
+			}
+			if it.Panel != "" && !slices.Contains(m.Provides, it.Panel) {
+				add("ui.header[%d].panel: must be a capability the plugin provides", i)
 			}
 		}
 	}

@@ -786,7 +786,7 @@ components:
         optional: { type: [array, "null"], items: { type: string } }
     Me:
       type: object
-      required: [user, logins, login, logout, profile, menu]
+      required: [user, logins, login, logout, profile, menu, header]
       properties:
         user:
           oneOf:
@@ -854,6 +854,28 @@ components:
               href: { type: string, examples: [/auth-token/] }
               section: { type: string, enum: [account, admin, help] }
               icon: { type: string, description: One of the shell's icons. }
+        header:
+          type: array
+          description: >
+            The items plugins add to the shell's top bar (manifest
+            `ui.header`) that this user may see, as for menu links; guests
+            and nobody logged in see none. Sorted by order, then label. The
+            shell's operator chooses which of them show.
+          items:
+            type: object
+            required: [plugin, id, label, href, icon]
+            properties:
+              plugin: { type: string }
+              id: { type: string, examples: [inbox] }
+              label: { type: string, examples: [Notifications] }
+              href: { type: string, examples: [/notifications/] }
+              icon: { type: string, description: One of the shell's icons. }
+              panel:
+                type: string
+                description: >
+                  A capability the plugin provides that the shell may draw as
+                  a dropdown under the item, such as inbox.v1. Core gives it
+                  no meaning.
     NamedPicker:
       type: object
       required: [name, source, params]

@@ -172,6 +172,30 @@ func TestValidate(t *testing.T) {
 			m.Permissions = []Permission{{Name: "a.b", Description: "x"}, {Name: "a.b", Description: "y"}}
 		}, `permissions[1].name: duplicate permission "a.b"`},
 		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b"}} }, "permissions[0].description: must be 1 to 200"},
+		{"header ok", func(m *Manifest) {
+			m.Provides = []string{"inbox.v1"}
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "inbox", Label: "Notifications", Path: "/", Icon: "bell", Panel: "inbox.v1"}}}
+		}, ""},
+		{"header too many", func(m *Manifest) {
+			it := HeaderItem{ID: "a", Label: "A", Path: "/", Icon: "bell"}
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{it, it, it}}
+		}, "ui.header: at most 2 items"},
+		{"header duplicate", func(m *Manifest) {
+			it := HeaderItem{ID: "a", Label: "A", Path: "/", Icon: "bell"}
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{it, it}}
+		}, `ui.header[1].id: duplicate item "a"`},
+		{"header no icon", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/"}}}
+		}, "ui.header[0].icon: is required"},
+		{"header bad path", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "x", Icon: "bell"}}}
+		}, "ui.header[0].path:"},
+		{"header panel not provided", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/", Icon: "bell", Panel: "inbox.v1"}}}
+		}, "ui.header[0].panel: must be a capability the plugin provides"},
+		{"header unknown permission", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/", Icon: "bell", Permission: "x.y"}}}
+		}, "ui.header[0].permission: must be a global permission"},
 		{"topic ok", func(m *Manifest) {
 			m.Notifications = []NotificationTopic{{ID: "token-expiring", Title: "Token expiring", Description: "x", Required: true}}
 		}, ""},

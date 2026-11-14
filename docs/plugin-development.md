@@ -119,6 +119,12 @@ ui:
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
       permission: hello.admin # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
+  header:                   # optional, at most 2: icons in the shell's top bar
+    - id: inbox             # the item's name, for the shell's config
+      label: Notifications  # its tooltip
+      path: /               # under the mount
+      icon: bell            # required, one of the shell's icons
+      panel: inbox.v1       # optional: a capability you provide that the shell may draw as a dropdown; core gives it no meaning
 public: [/assets/]          # optional: paths under the mount served without a user (files sandboxed frames load)
 notifications:              # optional: topics you send notifications on (notify.v1)
   - id: report-ready        # lower-case; named <plugin>.<id> elsewhere

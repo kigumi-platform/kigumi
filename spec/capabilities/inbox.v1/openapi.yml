@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: >
     Capability for the shell's notification bell: how many notifications
-    the user has not read, the latest of them, and marking them read. One
+    the user has not read, the latest of them, marking them read and
+    dismissing them. One
     plugin provides it, usually the one that provides notify.v1 and keeps
     the inboxes. A notify.v1 provider that keeps none, such as one that
     hands notifications to another system, does not provide it, and the
@@ -68,6 +69,44 @@ paths:
       responses:
         "200":
           description: Marked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread]
+                properties:
+                  unread: { type: integer, description: How many are unread now. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/inbox.v1/inbox/dismiss:
+    post:
+      operationId: dismiss
+      summary: Dismiss notifications
+      description: >
+        Removes the user's notifications with the ids from their inbox;
+        ids that are not the user's are skipped. A browser's call must come
+        from kigumi's own pages (Sec-Fetch-Site or Origin), else 403.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string }
+      responses:
+        "200":
+          description: Dismissed.
           content:
             application/json:
               schema:

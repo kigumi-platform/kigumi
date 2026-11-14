@@ -145,6 +145,32 @@ components:
                   permission:
                     type: string
                     description: A global permission of the plugin's own (listed in permissions) a user must hold to see the link.
+            header:
+              type: array
+              maxItems: 2
+              description: >
+                Icons in the shell's top bar that link to pages of the
+                plugin, such as a bell. The shell's operator chooses which
+                show.
+              items:
+                type: object
+                required: [id, label, path, icon]
+                properties:
+                  id: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$", description: The item's name within the plugin, for the shell's config. }
+                  label: { type: string, minLength: 1, maxLength: 40, description: Its tooltip and accessible name. }
+                  path: { type: string, description: The page, under the plugin's mount. }
+                  icon: { type: string, description: One of the shell's icons. }
+                  order: { type: integer }
+                  permission:
+                    type: string
+                    description: A global permission of the plugin's own (listed in permissions) a user must hold to see the item.
+                  panel:
+                    type: string
+                    description: >
+                      A capability the plugin provides that a shell may draw
+                      as a dropdown under the item, such as inbox.v1; core
+                      gives it no meaning, and a shell that does not know it
+                      shows a link.
             nav:
               type: object
               required: [label]
