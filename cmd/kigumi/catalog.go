@@ -30,7 +30,9 @@ Exits 1 on an error, or on a warning with --strict.
 
 With --server, the running kigumi at URL checks the files against its
 live catalog instead (catalog.v1 check), storing nothing: by its own
-config, every source's entities and the refs among them. The API token
+config, every source's entities and the refs among them, and the rules of
+the plugins that own a kind (entity-validator.v1), such as a notification
+policy routing to another group's webhook. The API token
 is KIGUMI_API_TOKEN (read scope on the catalog is enough). An entity the
 catalog already has is a note, or with --new an error: the name is taken.
 

@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: kigumi entity-validator.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that own catalog kinds and check what
+    their schema cannot: rules that span entities or depend on the
+    plugin's own state, such as a notification policy routing to a webhook
+    another group owns. Like a Kubernetes validating admission webhook, but
+    it never blocks: the catalog.v1 provider loads every entity the entity
+    contract allows, calls each validator with the entities of the kinds it
+    names, and shows the problems against those entities, with its own.
+    catalog.v1 check calls the validators too, so a pipeline that checks
+    entity files before they merge (kigumi catalog validate --server)
+    fails on them. Any number of plugins may provide it, so the catalog
+    lists the providers with GET /_kigumi/providers/entity-validator.v1
+    and addresses each one as /_kigumi/cap/entity-validator.v1@{plugin}/...;
+    the provider receives the path without the @{plugin} suffix, as
+    documented here. Only the catalog calls it, as itself, without
+    X-Kigumi-Identity. A validator checks with the same code it applies
+    the entities with, so the problems it reports are exactly why it
+    would not use an entity, or would use it differently than written.
+x-kigumi-providers: many
+paths:
+  /_kigumi/cap/entity-validator.v1/kinds:
+    get:
+      operationId: listValidatedKinds
+      summary: List the kinds the validator checks
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The kinds, as kind refs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items: { type: string, examples: ["notificationpolicy.notify.kigumi", "webhook.notify.kigumi"] }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/entity-validator.v1/validate:
+    post:
+      operationId: validateEntities
+      summary: Check entities
+      description: >
+        Checks each entity and answers its problems, an entity without any
+        left out. Entities are as catalog.v1 answers them: refs full,
+        relations included. With mode check they are not in the catalog
+        yet but proposed, other entities of the same proposal possibly
+        among them, so a rule that needs an entity the validator cannot
+        see yet is a warning there rather than an error. Validating changes
+        nothing.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, entities]
+              properties:
+                mode:
+                  type: string
+                  enum: [load, check]
+                  description: load for the catalog's entities, check for proposed ones (catalog.v1 check).
+                entities:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { $ref: "#/components/schemas/Entity" }
+      responses:
+        "200":
+          description: The problems, by entity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [ref, problems]
+                      properties:
+                        ref: { type: string, description: "The entity's full ref, as sent." }
+                        problems:
+                          type: array
+                          minItems: 1
+                          maxItems: 50
+                          items: { $ref: "#/components/schemas/Problem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Entity:
+      type: object
+      description: A catalog entity, as catalog.v1 answers it.
+      required: [apiVersion, kind, metadata, spec]
+      properties:
+        apiVersion: { type: string }
+        kind: { type: string }
+        metadata:
+          type: object
+          required: [name, namespace]
+          properties:
+            name: { type: string }
+            namespace: { type: string }
+        spec: { type: object }
+    Problem:
+      type: object
+      required: [severity, message]
+      properties:
+        severity:
+          type: string
+          enum: [error, warning]
+          description: error when the plugin will not use the entity as written; warning when it will, but likely not as meant.
+        message: { type: string, minLength: 1, maxLength: 500, description: "What is wrong and how to fix it, naming the field, such as `spec.routes[2].to`." }
+        field: { type: string, description: "The field it is about, as a dotted path such as `spec.routes[2].to`, when there is one." }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
