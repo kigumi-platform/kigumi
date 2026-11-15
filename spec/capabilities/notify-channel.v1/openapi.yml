@@ -35,7 +35,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, title, address]
+                required: [id, title, address, complete]
                 properties:
                   id: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$", examples: [email, webhook] }
                   title: { type: string, examples: [Email] }
@@ -67,6 +67,15 @@ paths:
                           minItems: 1
                           description: The groups that may pick it, as refs, or `*` for any group.
                           items: { type: string, examples: ["group:default/dev", "*"] }
+                  complete:
+                    type: boolean
+                    description: >
+                      Whether destinations lists every one the channel has: false
+                      while it has not read them all, such as from a catalog that
+                      has not read every source, so a destination not listed may
+                      yet exist. The hub routes by a channel only once it is
+                      complete; until then it holds sends back, for a while after
+                      it starts. A channel without destinations is always complete.
         "401": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/notify-channel.v1/deliveries:
     post:
@@ -133,6 +142,8 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
