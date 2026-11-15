@@ -342,7 +342,7 @@ components:
           examples: ["group:default/dev"]
     EntityList:
       type: object
-      required: [items, total]
+      required: [items, total, complete]
       properties:
         items:
           type: array
@@ -351,6 +351,16 @@ components:
         total:
           type: integer
           description: Number of matching entities before limit and offset.
+        complete:
+          type: boolean
+          description: >
+            Whether every catalog source has answered since the catalog
+            started. While false, such as while a git source still clones,
+            the entities of a source that has not answered are missing, so
+            an entity not listed may yet exist: a caller that acts on one
+            being absent, such as falling back to defaults, waits or asks
+            again. Once true it stays true while sources keep their last
+            answers; a source added later makes it false until it answers.
     ProblemList:
       type: object
       required: [items]
