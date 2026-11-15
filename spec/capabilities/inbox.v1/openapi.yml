@@ -19,9 +19,11 @@ paths:
       operationId: getInbox
       summary: The user's latest notifications
       description: >
-        How many of the user's notifications are unread, and the latest
-        limit of them, newest first. A caller that is no person, such as a
-        service account, has none.
+        How many of the user's notifications are unread, and the first
+        limit of them in the provider's order, which a shell keeps: such
+        as the unread first, the most severe of them first, then the
+        newest. A caller that is no person, such as a service account, has
+        none.
       security:
         - pluginToken: []
       parameters:
