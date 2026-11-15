@@ -339,6 +339,25 @@ func TestValidate(t *testing.T) {
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Section: "nav"}}}
 		}, "ui.menu[0].section: must be one of account, admin, help"},
 		{"menu icon", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Icon: "Key"}}} }, "ui.menu[0].icon:"},
+		{"menu any permission ok", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.a", Description: "d"}, {Name: "x.b", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.b"}}}}
+		}, ""},
+		{"menu any permission and permission", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.a", AnyPermission: []string{"x.a"}}}}
+		}, "ui.menu[0]: set permission or anyPermission, not both"},
+		{"menu any permission empty", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{}}}}
+		}, "ui.menu[0].anyPermission: must have 1 to 8 permissions"},
+		{"menu any permission unlisted", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.b"}}}}
+		}, "ui.menu[0].anyPermission[1]: must be a global permission listed in permissions"},
+		{"menu any permission duplicate", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.a"}}}}
+		}, `ui.menu[0].anyPermission[1]: duplicate permission "x.a"`},
 		{"menu permission unlisted", func(m *Manifest) {
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.admin"}}}
 		}, "ui.menu[0].permission: must be a global permission listed in permissions"},

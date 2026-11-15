@@ -129,6 +129,19 @@ type MenuItem struct {
 	// (listed in permissions) a user must hold to see the link. Without a
 	// permission.v1 provider nobody holds it.
 	Permission string `yaml:"permission" json:"permission,omitempty"`
+	// AnyPermission, instead of Permission, shows the link to holders of
+	// any of these global permissions of the plugin's own, such as the
+	// read permissions of an administration page's tabs.
+	AnyPermission []string `yaml:"anyPermission" json:"anyPermission,omitempty"`
+}
+
+// Permissions answers the permissions any of which shows the link; none
+// when it is for everyone.
+func (it MenuItem) Permissions() []string {
+	if it.Permission != "" {
+		return []string{it.Permission}
+	}
+	return it.AnyPermission
 }
 
 // User menu sections.
@@ -169,6 +182,7 @@ const maxPublic = 8
 
 const (
 	maxPermissions     = 64
+	maxAnyPermission   = 8
 	maxPermDescription = 200
 
 	maxTopics      = 32
@@ -416,10 +430,26 @@ func (m *Manifest) Validate() error {
 			if it.Icon != "" && !menuIcon.MatchString(it.Icon) {
 				add("ui.menu[%d].icon: must match %s", i, menuIcon)
 			}
-			if it.Permission != "" && !slices.ContainsFunc(m.Permissions, func(p Permission) bool {
-				return p.Name == it.Permission && p.Resource == ""
-			}) {
+			global := func(name string) bool {
+				return slices.ContainsFunc(m.Permissions, func(p Permission) bool { return p.Name == name && p.Resource == "" })
+			}
+			if it.Permission != "" && !global(it.Permission) {
 				add("ui.menu[%d].permission: must be a global permission listed in permissions", i)
+			}
+			switch {
+			case it.AnyPermission == nil:
+			case it.Permission != "":
+				add("ui.menu[%d]: set permission or anyPermission, not both", i)
+			case len(it.AnyPermission) == 0 || len(it.AnyPermission) > maxAnyPermission:
+				add("ui.menu[%d].anyPermission: must have 1 to %d permissions", i, maxAnyPermission)
+			default:
+				for j, p := range it.AnyPermission {
+					if !global(p) {
+						add("ui.menu[%d].anyPermission[%d]: must be a global permission listed in permissions", i, j)
+					} else if slices.Index(it.AnyPermission, p) < j {
+						add("ui.menu[%d].anyPermission[%d]: duplicate permission %q", i, j, p)
+					}
+				}
 			}
 		}
 		if len(m.UI.Header) > maxHeaderItems {

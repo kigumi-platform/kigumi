@@ -122,7 +122,7 @@ func (s *server) menuItems(ctx context.Context, id identity.Identity) []meMenuIt
 				continue
 			}
 			items = append(items, meMenuItem{Plugin: e.Name, Label: m.Label, Href: mountJoin(e, m.Path), Section: section, Icon: m.Icon, order: m.Order})
-			gates = append(gates, gate{e.Name, m.Permission})
+			gates = append(gates, gate{e.Name, m.Permissions()})
 		}
 	}
 	out := []meMenuItem{}
@@ -156,7 +156,11 @@ func (s *server) headerItems(ctx context.Context, id identity.Identity) []meHead
 	for _, e := range s.uiPlugins() {
 		for _, h := range e.Manifest.UI.Header {
 			items = append(items, meHeaderItem{Plugin: e.Name, ID: h.ID, Label: h.Label, Href: mountJoin(e, h.Path), Icon: h.Icon, Panel: h.Panel, order: h.Order})
-			gates = append(gates, gate{e.Name, h.Permission})
+			var perms []string
+			if h.Permission != "" {
+				perms = []string{h.Permission}
+			}
+			gates = append(gates, gate{e.Name, perms})
 		}
 	}
 	for i, ok := range s.mayUse(ctx, id, "top bar", gates) {
@@ -189,9 +193,12 @@ func (s *server) uiPlugins() []*registry.Entry {
 	return out
 }
 
-// gate is what a link needs: access to its plugin and, when set, a global
-// permission.
-type gate struct{ plugin, permission string }
+// gate is what a link needs: access to its plugin and, when set, any of
+// these global permissions.
+type gate struct {
+	plugin      string
+	permissions []string
+}
 
 // mayUse answers, for each gate, whether id passes it: the plugin is one id
 // may access (auth providers always are) and id holds the permission. What
@@ -219,20 +226,22 @@ func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, 
 		if s.perms != nil && !s.isAuthProvider(g.plugin) && !access[g.plugin] {
 			continue
 		}
-		if g.permission != "" {
+		if len(g.permissions) > 0 {
 			if s.perms == nil {
 				continue // nobody holds a permission without a provider
 			}
-			allow, done := granted[g.permission]
-			if !done {
-				var err error
-				if allow, err = s.perms.Granted(ctx, id, g.permission); err != nil {
-					slog.WarnContext(ctx, what+": permission could not be checked", "permission", g.permission, "err", err)
-					allow = false
+			if !slices.ContainsFunc(g.permissions, func(p string) bool {
+				allow, done := granted[p]
+				if !done {
+					var err error
+					if allow, err = s.perms.Granted(ctx, id, p); err != nil {
+						slog.WarnContext(ctx, what+": permission could not be checked", "permission", p, "err", err)
+						allow = false
+					}
+					granted[p] = allow
 				}
-				granted[g.permission] = allow
-			}
-			if !allow {
+				return allow
+			}) {
 				continue
 			}
 		}

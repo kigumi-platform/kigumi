@@ -119,6 +119,7 @@ ui:
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
       permission: hello.admin # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
+      # anyPermission: [hello.reports.read, hello.users.read] # instead of permission: shown to holders of any (1 to 8)
   header:                   # optional, at most 2: icons in the shell's top bar
     - id: inbox             # the item's name, for the shell's config
       label: Notifications  # its tooltip

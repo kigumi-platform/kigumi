@@ -145,6 +145,17 @@ components:
                   permission:
                     type: string
                     description: A global permission of the plugin's own (listed in permissions) a user must hold to see the link.
+                  anyPermission:
+                    type: array
+                    minItems: 1
+                    maxItems: 8
+                    uniqueItems: true
+                    items: { type: string }
+                    description: >
+                      Global permissions of the plugin's own (listed in
+                      permissions), any of which shows the link, such as
+                      the read permissions of an administration page's
+                      tabs. Set this or permission, not both.
             header:
               type: array
               maxItems: 2

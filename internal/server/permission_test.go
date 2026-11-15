@@ -513,6 +513,22 @@ func TestMeMenu(t *testing.T) {
 			t.Errorf("menu = %s", got)
 		}
 	})
+	t.Run("any permission", func(t *testing.T) {
+		any := manifest.MenuItem{Label: "Admin", Path: "/any", Section: manifest.MenuAdmin, AnyPermission: []string{"app.a.read", "app.b.read"}}
+		for deny, want := range map[string]bool{"perm:app.a.read": true, "perm:app.b.read": true, "": true, "both": false} {
+			d := map[string]bool{deny: true}
+			if deny == "both" {
+				d = map[string]bool{"perm:app.a.read": true, "perm:app.b.read": true}
+			}
+			e := permSetup(t, &fakePerm{deny: d}, false, nil)
+			setMenus(e.reg)
+			a, _ := e.reg.Get("app")
+			a.Manifest.UI.Menu = append(slices.Clone(menus["app"]), any)
+			if got := strings.Contains(hrefs(t, e.h), "admin:/app/any"); got != want {
+				t.Errorf("denied %s: shown %v, want %v", deny, got, want)
+			}
+		}
+	})
 	t.Run("plugin access denied", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{deny: map[string]bool{"plugin:app": true, "plugin:idp": true}}, false, nil)
 		setMenus(e.reg)
