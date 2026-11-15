@@ -48,7 +48,7 @@ type Link struct {
 
 // Ref is a ref an entity's spec makes, as a relation each way.
 type Ref struct {
-	Field    string // spec field, such as owner
+	Field    string // where in the spec, such as owner or routes[1].activeDuring
 	Relation string // from the entity to Target, such as ownedBy
 	Inverse  string // from Target back, such as ownerOf
 	Target   string // full ref
@@ -59,7 +59,9 @@ func (e *Entity) Ref() string { return RefOf(e.Group, e.Kind, e.Metadata.Namespa
 
 // RefField is a spec field that holds refs, as a kind's schema says.
 type RefField struct {
-	Kind        string // the kind ref of the kind whose spec has it, such as component
+	Kind string // the kind ref of the kind whose spec has it, such as component
+	// Name is its path in the spec: owner; a.b for a field of a mapping;
+	// routes[].activeDuring for a field of each item of a list of mappings.
 	Name        string
 	List        bool     // a list of refs, else one ref
 	DefaultKind string   // the kind ref of a ref that names none
@@ -119,22 +121,46 @@ func (f RefField) check() error {
 	return nil
 }
 
-// refFieldsOf reads the ref fields of a kind, kref, from its schema: the properties
-// with x-default-kind, a list when they are an array or refs.
+// refFieldsOf reads the ref fields of a kind, kref, from its schema: the
+// properties with x-default-kind, a list when they are an array or refs,
+// at any depth: in mappings and in the items of lists of mappings, the
+// schema's own $defs followed.
 func refFieldsOf(kref string, schema *yaml.Node) ([]RefField, error) {
+	return refFieldsIn(kref, schema, schema, "", nil)
+}
+
+// refFieldsIn reads the ref fields under obj, the schema of a mapping at
+// prefix in the spec; seen are the $defs being read, so a schema that
+// refers to itself, as a match with not does, ends.
+func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string) ([]RefField, error) {
+	obj, seen, ok := localDef(root, obj, seen)
+	if !ok {
+		return nil, nil
+	}
 	var out []RefField
-	props := get(schema, "properties")
+	props := get(obj, "properties")
 	if props == nil {
 		return nil, nil
 	}
 	for i := 0; i+1 < len(props.Content); i += 2 {
 		p := props.Content[i+1]
+		name := prefix + props.Content[i].Value
 		def := str(get(p, "x-default-kind"))
 		if def == "" {
+			// A mapping, or a list of mappings, may hold ref fields.
+			inner, deeper := p, name+"."
+			if items := get(p, "items"); items != nil {
+				inner, deeper = items, name+"[]."
+			}
+			fields, err := refFieldsIn(kref, root, inner, deeper, seen)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, fields...)
 			continue
 		}
 		f := RefField{
-			Kind: kref, Name: props.Content[i].Value,
+			Kind: kref, Name: name,
 			List:        strings.HasSuffix(str(get(p, "$ref")), "/refs") || str(get(p, "type")) == "array",
 			DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
 		}
@@ -165,6 +191,146 @@ func refFieldsOf(kref string, schema *yaml.Node) ([]RefField, error) {
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 )
+
+// localDef follows obj's $ref when it is to the schema's own $defs
+// (#/$defs/<name>), once on any path: ok is false for one being read
+// already. A $ref elsewhere, such as to entity.yml, is not followed.
+func localDef(root, obj *yaml.Node, seen []string) (*yaml.Node, []string, bool) {
+	name, ok := strings.CutPrefix(str(get(obj, "$ref")), "#/$defs/")
+	if !ok {
+		return obj, seen, true
+	}
+	if slices.Contains(seen, name) {
+		return nil, seen, false
+	}
+	def := get(get(root, "$defs"), name)
+	if def == nil {
+		return nil, seen, false
+	}
+	return def, append(slices.Clip(seen), name), true
+}
+
+// refSite is one place in a spec that a ref field's path reaches: where,
+// as people write it (routes[1].activeDuring), what it holds, and how to
+// change it (nil removes it).
+type refSite struct {
+	at  string
+	v   any
+	set func(any)
+}
+
+// sitesOf answers the places in spec that path reaches, in order. Where
+// the spec does not have the shape the path says, such as a list where a
+// mapping should be, there is none: the schema says what is wrong.
+func sitesOf(spec map[string]any, path string) []refSite {
+	var out []refSite
+	var walk func(m map[string]any, segs []string, at string)
+	walk = func(m map[string]any, segs []string, at string) {
+		name, each := strings.CutSuffix(segs[0], "[]")
+		v, ok := m[name]
+		if !ok || v == nil {
+			return
+		}
+		if at != "" {
+			at += "."
+		}
+		at += name
+		switch {
+		case len(segs) == 1:
+			out = append(out, refSite{at, v, func(x any) {
+				if x == nil {
+					delete(m, name)
+				} else {
+					m[name] = x
+				}
+			}})
+		case each:
+			l, _ := v.([]any)
+			for i, item := range l {
+				if mm, ok := item.(map[string]any); ok {
+					walk(mm, segs[1:], fmt.Sprintf("%s[%d]", at, i))
+				}
+			}
+		default:
+			if mm, ok := v.(map[string]any); ok {
+				walk(mm, segs[1:], at)
+			}
+		}
+	}
+	walk(spec, strings.Split(path, "."), "")
+	return out
+}
+
+// RedactRefs answers a copy of spec without the refs hidden reports in
+// fields, the ref fields of its kind, at any depth, or nil when there are
+// none: a single ref is removed, a list keeps the rest. Ref fields hold
+// full refs once loaded; anything else in them is left alone.
+func RedactRefs(spec map[string]any, fields []RefField, hidden func(ref string) bool) map[string]any {
+	changes := false
+	for _, f := range fields {
+		for _, site := range sitesOf(spec, f.Name) {
+			if redactValue(site.v, hidden) != nil {
+				changes = true
+			}
+		}
+	}
+	if !changes {
+		return nil
+	}
+	out := deepCopy(spec).(map[string]any)
+	for _, f := range fields {
+		for _, site := range sitesOf(out, f.Name) {
+			if v := redactValue(site.v, hidden); v != nil {
+				site.set(*v)
+			}
+		}
+	}
+	return out
+}
+
+// redactValue answers what a ref field's value becomes without the refs
+// hidden reports, nil when it does not change; *nil removes it.
+func redactValue(v any, hidden func(string) bool) *any {
+	switch v := v.(type) {
+	case string:
+		if hidden(v) {
+			var none any
+			return &none
+		}
+	case []any:
+		keep := []any{}
+		for _, item := range v {
+			if s, ok := item.(string); ok && hidden(s) {
+				continue
+			}
+			keep = append(keep, item)
+		}
+		if len(keep) < len(v) {
+			var out any = keep
+			return &out
+		}
+	}
+	return nil
+}
+
+// deepCopy copies what JSON decodes: maps and lists anew, the rest as is.
+func deepCopy(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			out[k] = deepCopy(x)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, x := range v {
+			out[i] = deepCopy(x)
+		}
+		return out
+	}
+	return v
+}
 
 // ValidName reports whether s is a valid entity name or namespace.
 func ValidName(s string) bool { return nameRE.MatchString(s) }
@@ -348,60 +514,64 @@ func recoverable(probs []string) bool {
 func (s *KindSet) expandRefs(e *Entity, fields []RefField) []string {
 	var probs []string
 	for _, f := range fields {
-		v, ok := e.Spec[f.Name]
-		if !ok || v == nil {
+		for _, site := range sitesOf(e.Spec, f.Name) {
+			probs = append(probs, s.expandSite(e, f, site)...)
+		}
+	}
+	return probs
+}
+
+// expandSite rewrites one place of a ref field to full refs and records
+// them.
+func (s *KindSet) expandSite(e *Entity, f RefField, site refSite) []string {
+	var probs []string
+	var in []any
+	if f.List {
+		l, ok := site.v.([]any)
+		if !ok {
+			return []string{fmt.Sprintf("spec.%s must be a list of refs", site.at)}
+		}
+		in = l
+	} else {
+		if _, ok := site.v.(string); !ok {
+			return []string{fmt.Sprintf("spec.%s must be a string ref", site.at)}
+		}
+		in = []any{site.v}
+	}
+	out := make([]any, 0, len(in))
+	bad := false
+	for _, item := range in {
+		str, ok := item.(string)
+		if !ok {
+			probs = append(probs, fmt.Sprintf("spec.%s: ref must be a string", site.at))
+			bad = true
 			continue
 		}
-		var in []any
-		if f.List {
-			l, ok := v.([]any)
-			if !ok {
-				probs = append(probs, fmt.Sprintf("spec.%s must be a list of refs", f.Name))
-				continue
-			}
-			in = l
-		} else {
-			if _, ok := v.(string); !ok {
-				probs = append(probs, fmt.Sprintf("spec.%s must be a string ref", f.Name))
-				continue
-			}
-			in = []any{v}
+		if slices.Contains(f.Literals, str) {
+			out = append(out, str) // not a ref: no relation
+			continue
 		}
-		out := make([]any, 0, len(in))
-		bad := false
-		for _, item := range in {
-			str, ok := item.(string)
-			if !ok {
-				probs = append(probs, fmt.Sprintf("spec.%s: ref must be a string", f.Name))
-				bad = true
-				continue
-			}
-			if slices.Contains(f.Literals, str) {
-				out = append(out, str) // not a ref: no relation
-				continue
-			}
-			ref, err := s.parseRef(str, f.DefaultKind, e.Group)
-			if err != nil {
-				probs = append(probs, fmt.Sprintf("spec.%s: %v", f.Name, err))
-				bad = true
-				continue
-			}
-			if kind, _, _ := strings.Cut(ref, ":"); f.Allowed != nil && !slices.Contains(f.Allowed, kind) {
-				probs = append(probs, fmt.Sprintf("spec.%s: %q refers to a kind %s; want %s", f.Name, str, kind, KindList(f.Allowed)))
-				bad = true
-				continue
-			}
-			out = append(out, ref)
-			e.Refs = append(e.Refs, Ref{f.Name, f.Relation, f.Inverse, ref})
+		ref, err := s.parseRef(str, f.DefaultKind, e.Group)
+		if err != nil {
+			probs = append(probs, fmt.Sprintf("spec.%s: %v", site.at, err))
+			bad = true
+			continue
 		}
-		if bad && len(out) == 0 {
-			continue // leave the field as written
+		if kind, _, _ := strings.Cut(ref, ":"); f.Allowed != nil && !slices.Contains(f.Allowed, kind) {
+			probs = append(probs, fmt.Sprintf("spec.%s: %q refers to a kind %s; want %s", site.at, str, kind, KindList(f.Allowed)))
+			bad = true
+			continue
 		}
-		if f.List {
-			e.Spec[f.Name] = out
-		} else {
-			e.Spec[f.Name] = out[0]
-		}
+		out = append(out, ref)
+		e.Refs = append(e.Refs, Ref{site.at, f.Relation, f.Inverse, ref})
+	}
+	if bad && len(out) == 0 {
+		return probs // leave the field as written
+	}
+	if f.List {
+		site.set(out)
+	} else {
+		site.set(out[0])
 	}
 	return probs
 }

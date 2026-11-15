@@ -398,7 +398,7 @@ components:
       type: object
       required: [name, list, defaultKind, relation, inverseRelation]
       properties:
-        name: { type: string, description: "The spec field, such as `owner`." }
+        name: { type: string, description: "Its path in the spec: `owner`; `a.b` for a field of a mapping; `routes[].activeDuring` for a field of each item of a list of mappings." }
         list: { type: boolean, description: Whether it holds a list of refs, else one. }
         defaultKind: { type: string, description: The kind ref of a ref that names none. }
         allowedKinds: { type: array, items: { type: string }, description: The kind refs its refs may name; left out when any. }

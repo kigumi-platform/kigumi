@@ -458,3 +458,137 @@ func TestDecodeSchedule(t *testing.T) {
 		t.Errorf("another group's Schedule: %v", probs)
 	}
 }
+
+// pagerKind has ref fields at depth: in each item of a list of mappings,
+// in a mapping, through its own $defs, one of which refers to itself.
+const pagerKind = `x-kind: Pager
+x-api-version: pagers.acme.com/v1
+type: object
+properties:
+  owner:
+    $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
+    x-default-kind: group
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
+  rotations:
+    type: array
+    items:
+      type: object
+      properties:
+        during:
+          $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/refs"
+          x-default-kind: schedule
+          x-allowed-kinds: [schedule]
+          x-relation: usesSchedule
+          x-inverse-relation: scheduleOf
+        escalate: { $ref: "#/$defs/step" }
+  backup:
+    type: object
+    properties:
+      who:
+        $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
+        x-default-kind: user
+        x-relation: backedUpBy
+        x-inverse-relation: backsUp
+  rule: { $ref: "#/$defs/rule" }
+$defs:
+  step:
+    type: object
+    properties:
+      to:
+        $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
+        x-default-kind: group
+        x-relation: escalatesTo
+        x-inverse-relation: escalatedFrom
+  rule:
+    type: object
+    properties:
+      group:
+        $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
+        x-default-kind: group
+        x-relation: ruledBy
+        x-inverse-relation: rules
+      not:
+        type: array
+        items: { $ref: "#/$defs/rule" }
+`
+
+// TestNestedRefFields checks ref fields at any depth: read from the
+// schema with their paths, expanded where each item has them, with the
+// place in problems and refs, and redacted where they are.
+func TestNestedRefFields(t *testing.T) {
+	s := kindSet(t, pagerKind)
+	var names []string
+	for _, f := range s.Fields("pagers.acme.com/v1", "Pager") {
+		names = append(names, f.Name)
+	}
+	if want := []string{"owner", "rotations[].during", "rotations[].escalate.to", "backup.who", "rule.group"}; !slices.Equal(names, want) {
+		t.Errorf("fields %v, want %v", names, want)
+	}
+	e, probs := s.Decode(node(t, `
+apiVersion: pagers.acme.com/v1
+kind: Pager
+metadata: {name: p}
+spec:
+  owner: dev
+  rotations:
+    - {during: [business-hours, ops/nights], escalate: {to: leads}}
+    - {during: [group:dev]}
+    - not a mapping
+    - {during: holidays}
+  backup: {who: bob}
+  rule: {group: qa, not: [{group: x}]}`))
+	if e == nil {
+		t.Fatal(probs)
+	}
+	var got []string
+	for _, r := range e.Refs {
+		got = append(got, r.Field+" "+r.Relation+"="+r.Target)
+	}
+	if want := []string{
+		"owner ownedBy=group:default/dev",
+		"rotations[0].during usesSchedule=schedule:default/business-hours",
+		"rotations[0].during usesSchedule=schedule:ops/nights",
+		"rotations[0].escalate.to escalatesTo=group:default/leads",
+		"backup.who backedUpBy=user:default/bob",
+		"rule.group ruledBy=group:default/qa",
+	}; !slices.Equal(got, want) {
+		t.Errorf("refs\n%q\nwant\n%q", got, want)
+	}
+	if want := []string{
+		`spec.rotations[1].during: "group:dev" refers to a kind group; want schedule`,
+		"spec.rotations[3].during must be a list of refs",
+	}; !slices.Equal(probs, want) {
+		t.Errorf("problems %q, want %q", probs, want)
+	}
+	rot := e.Spec["rotations"].([]any)
+	if d := rot[0].(map[string]any)["during"].([]any); d[1] != "schedule:ops/nights" {
+		t.Errorf("not expanded in place: %v", d)
+	}
+	if d := rot[1].(map[string]any)["during"].([]any); d[0] != "group:dev" {
+		t.Errorf("a field with no usable ref is left as written: %v", d)
+	}
+	// Redacted at depth, in a copy.
+	hidden := func(ref string) bool { return ref == "schedule:ops/nights" || ref == "user:default/bob" }
+	red := catalog.RedactRefs(e.Spec, s.Fields("pagers.acme.com/v1", "Pager"), hidden)
+	if red == nil {
+		t.Fatal("nothing redacted")
+	}
+	if d := red["rotations"].([]any)[0].(map[string]any)["during"].([]any); !slices.Equal(d, []any{"schedule:default/business-hours"}) {
+		t.Errorf("redacted list %v", d)
+	}
+	if b := red["backup"].(map[string]any); len(b) != 0 {
+		t.Errorf("redacted ref %v", b)
+	}
+	if e.Spec["backup"].(map[string]any)["who"] != "user:default/bob" || len(rot[0].(map[string]any)["during"].([]any)) != 2 {
+		t.Error("RedactRefs changed the spec it was given")
+	}
+	if catalog.RedactRefs(e.Spec, s.Fields("pagers.acme.com/v1", "Pager"), func(string) bool { return false }) != nil {
+		t.Error("a copy when nothing is hidden")
+	}
+	// A list emptied stays a list.
+	red = catalog.RedactRefs(map[string]any{"rotations": []any{map[string]any{"during": []any{"schedule:ops/nights"}}}}, s.Fields("pagers.acme.com/v1", "Pager"), hidden)
+	if d, ok := red["rotations"].([]any)[0].(map[string]any)["during"].([]any); !ok || d == nil || len(d) != 0 {
+		t.Errorf("emptied list %#v", red)
+	}
+}
