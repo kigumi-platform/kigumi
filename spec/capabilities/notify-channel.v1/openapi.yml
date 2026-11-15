@@ -45,13 +45,28 @@ paths:
                     description: "email: people's and groups' email addresses; destination: a destination named below."
                   destinations:
                     type: array
-                    description: For destination channels, the destinations a group may pick.
+                    description: >
+                      For destination channels, the destinations groups may
+                      route to. Each says which groups, as its owner decided,
+                      so a group cannot send its notifications to another
+                      team's endpoint: the hub routes a group only to those
+                      that allow it, and records a delivery to one that does
+                      not as failed.
                     items:
                       type: object
-                      required: [name]
+                      required: [name, groups]
                       properties:
-                        name: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+                        name:
+                          type: string
+                          pattern: "^([A-Za-z0-9][A-Za-z0-9._-]{0,62}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+                          description: What routes name it by, such as `ops`, or `default/dev-pager` for one declared in the catalog.
                         title: { type: string }
+                        source: { type: string, description: "Where it is declared, such as the catalog entity `webhook.notify.kigumi:default/dev-pager`, to link to." }
+                        groups:
+                          type: array
+                          minItems: 1
+                          description: The groups that may pick it, as refs, or `*` for any group.
+                          items: { type: string, examples: ["group:default/dev", "*"] }
         "401": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/notify-channel.v1/deliveries:
     post:
@@ -136,7 +151,7 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, examples: [bad_request, bad_address, unknown_destination, unavailable, rate_limited] }
+            code: { type: string, examples: [bad_request, bad_address, unknown_destination, not_allowed, unavailable, rate_limited] }
             message: { type: string }
     Delivery:
       type: object
@@ -152,7 +167,7 @@ components:
             ref: { type: string, description: The user, or the group it is for as a whole, examples: [user:default/alice, group:default/dev] }
             name: { type: string, description: Their name, for a greeting. }
             email: { type: string, description: For email channels. }
-            destination: { type: string, description: For destination channels, the name the group picked. }
+            destination: { type: string, description: For destination channels, the destination's name, as the channel lists it. }
         notification:
           type: object
           required: [id, plugin, topic, title, severity, at, reason]
