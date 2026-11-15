@@ -299,7 +299,9 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 		id, err = a.serviceAccount(r.Context(), e, sub)
 	} else {
 		if !pid.Delegated {
-			groups = withIdPGroups(r.Context(), a.GroupMap, e.Name, groups, pid.IdPGroups)
+			if groups, err = withIdPGroups(r.Context(), a.GroupMap, e.Name, groups, pid.IdPGroups); err != nil {
+				return nil, false, err
+			}
 		}
 		id, err = a.identityOf(r.Context(), sub, groups, pid.Name, pid.Email, e.Name)
 	}

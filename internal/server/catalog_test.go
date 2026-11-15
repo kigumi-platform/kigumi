@@ -89,6 +89,10 @@ func userCatalog(body string, status int, hits *atomic.Int32) http.HandlerFunc {
 
 const entityNotFound = `{"error":{"code":"entity_not_found","message":"not found"}}`
 
+// entityNotComplete is a catalog's answer for an entity it does not have
+// while it has not read every source: the entity may yet exist.
+const entityNotComplete = `{"error":{"code":"not_complete","message":"not every catalog source has answered yet"}}`
+
 func catalogAuth(reg *registry.Registry) (PluginAuth, *CatalogResolver) {
 	cr := NewCatalogResolver(reg)
 	return PluginAuth{Registry: reg, Catalog: cr}, cr
@@ -195,6 +199,7 @@ func TestCatalogSignIn(t *testing.T) {
 	t.Run("fail closed", func(t *testing.T) {
 		tests := map[string]http.HandlerFunc{
 			"500":                  userCatalog(`oops`, 500, nil),
+			"not complete":         userCatalog(entityNotComplete, 503, nil),
 			"401":                  userCatalog(`{}`, 401, nil),
 			"malformed":            userCatalog(`not json`, 200, nil),
 			"entity not an object": userCatalog(`[]`, 200, nil),

@@ -156,6 +156,10 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := sessionIdentity(r.Context(), in.Identity, s.identityPrefixes.lane(caller.Name), s.groupMap, caller.Name)
 	switch {
+	case errors.Is(err, ErrAuthUnavailable):
+		s.log.Warn("sign-in handed over but not taken", "plugin", caller.Name, "error", err)
+		writeError(w, http.StatusServiceUnavailable, "catalog_unavailable", "cannot map the identity provider's groups now; try again shortly")
+		return
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "bad_identity", err.Error())
 		return
@@ -195,7 +199,9 @@ func sessionIdentity(ctx context.Context, pid providerIdentity, l identityLane, 
 	if sub.Kind != "user" {
 		return session.Identity{}, fmt.Errorf("sub %q is not a user: only people sign in", pid.Subject)
 	}
-	groups = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups)
+	if groups, err = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups); err != nil {
+		return session.Identity{}, err
+	}
 	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email, IdPSubject: pid.IdPSubject}, nil
 }
 

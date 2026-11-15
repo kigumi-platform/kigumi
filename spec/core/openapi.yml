@@ -495,6 +495,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: >
+            The identity has idpGroups and core cannot tell yet which groups
+            they map to: the catalog cannot be asked, or has not read every
+            source, and has not answered completely since core started
+            (catalog_unavailable). Try again shortly, such as by
+            asking the user to sign in again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/service-identities:
     post:
       operationId: getServiceIdentity

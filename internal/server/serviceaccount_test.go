@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,6 +29,7 @@ type accountEnv struct {
 	answer   map[string]string // authenticate answer by plugin
 	entities map[string]string // catalog entity bodies by kind/ns/name; missing is 404
 	down     bool              // the catalog answers 500
+	partial  bool              // missing is 503 not_complete: the catalog has not read every source
 }
 
 func (e *accountEnv) set(f func(*accountEnv)) {
@@ -82,6 +84,9 @@ func accountSetup(t *testing.T, tokens *manifest.Auth) *accountEnv {
 		switch {
 		case env.down:
 			w.WriteHeader(500)
+		case !ok && env.partial:
+			w.WriteHeader(503)
+			_, _ = w.Write([]byte(entityNotComplete))
 		case !ok:
 			w.WriteHeader(404)
 			_, _ = w.Write([]byte(entityNotFound))
@@ -136,6 +141,27 @@ func TestServiceAccountAuthenticate(t *testing.T) {
 			env.set(f)
 			if id, err := env.auth().Authenticate(withToken(httptest.NewRequest("GET", "/app/x", nil))); id != nil || err != nil {
 				t.Errorf("%+v %v", id, err)
+			}
+		})
+	}
+	// A catalog that has not read every source cannot say an entity is
+	// gone: the account is unavailable, not unknown, and that is not kept.
+	for name, f := range map[string]func(*accountEnv){
+		"no entity yet": func(e *accountEnv) { delete(e.entities, "serviceaccount/default/deploy-bot") },
+		"no owner yet":  func(e *accountEnv) { delete(e.entities, "group/default/dev") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := accountSetup(t, accountsOn)
+			env.set(func(e *accountEnv) { e.partial = true; f(e) })
+			a := env.auth()
+			if id, err := a.Authenticate(withToken(httptest.NewRequest("GET", "/app/x", nil))); id != nil || !errors.Is(err, ErrAuthUnavailable) {
+				t.Errorf("%+v %v", id, err)
+			}
+			env.set(func(e *accountEnv) {
+				e.entities["serviceaccount/default/deploy-bot"], e.entities["group/default/dev"] = deployBot, `{"kind":"Group"}`
+			})
+			if id, err := a.Authenticate(withToken(httptest.NewRequest("GET", "/app/x", nil))); id == nil || err != nil {
+				t.Errorf("once read: %+v %v", id, err)
 			}
 		})
 	}
