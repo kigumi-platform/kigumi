@@ -78,6 +78,46 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/notify-channel.v1/preview:
+    post:
+      operationId: previewDelivery
+      summary: Show a delivery as the channel sends it
+      description: >
+        Optional: the message the channel sends, or sent, for this delivery,
+        without sending anything, so the hub can show administrators
+        exactly what went out. Channels without it answer 404; the hub then
+        shows the notification's fields. Plain text, as the channel writes
+        it: an email's headers and text, a webhook's request.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Delivery" }
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, headers, body]
+                properties:
+                  kind: { type: string, examples: [email, http], description: "What the message is: email shows as an email, http as a request; others as text." }
+                  headers:
+                    type: array
+                    description: In order, such as From, To, Subject and Date for an email.
+                    items:
+                      type: object
+                      required: [name, value]
+                      properties:
+                        name: { type: string }
+                        value: { type: string, description: Decoded, as a person reads it. }
+                  body: { type: string, description: "The text, decoded: an email's plain text, a request's body." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
