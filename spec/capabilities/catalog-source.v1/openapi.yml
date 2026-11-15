@@ -134,7 +134,10 @@ components:
         document:
           description: >
             The document parsed to JSON, whatever its shape: the caller
-            validates it.
+            validates it. What YAML would read as a timestamp, such as an
+            unquoted 2027-01-01, is the text written, never a time: JSON
+            has none, and a date must stay a date (Go: catalog.KeepTimestamps
+            in spec/catalog).
           examples:
             - { apiVersion: kigumi/v1, kind: Group, metadata: { name: dev }, spec: {} }
     Problem:

@@ -263,10 +263,11 @@ components:
         kind:
           type: string
           description: >
-            Component, API, Resource, System, Domain, Group, User, Workflow or
-            Documentation, or a kind of a group the provider loads as well,
-            such as Policy (rbac.kigumi); the apiVersion says which.
-          examples: [Component, API, Resource, System, Domain, Group, User, Workflow, Documentation]
+            A built-in kind, such as Component (the entity contract,
+            spec/catalog, lists them), or a kind of a group the provider
+            loads as well, such as Policy (rbac.kigumi); the apiVersion says
+            which.
+          examples: [Component, Group, Schedule, Policy]
         metadata:
           type: object
           required: [name]

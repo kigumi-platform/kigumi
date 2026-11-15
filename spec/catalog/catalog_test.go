@@ -37,7 +37,7 @@ func decode(t *testing.T, src string) any {
 // Every kind has a schema, and entity.yml uses each.
 func TestKinds(t *testing.T) {
 	names, err := fs.Glob(catalog.FS, "kinds/*.yml")
-	if err != nil || len(names) != 10 {
+	if err != nil || len(names) != 11 {
 		t.Fatalf("%v %v", names, err)
 	}
 	entity, _ := catalog.FS.ReadFile("entity.yml")
@@ -105,6 +105,7 @@ spec:
   steps:
     - {title: Service, fields: [SERVICE, ENV]}`,
 		`{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: receipts-runbook}, spec: {type: runbook, owner: dev, source: "fs:handbook/receipts", documents: [receipts, system:shop]}}`,
+		`{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: business-hours}, spec: {owner: dev, timezone: Asia/Tokyo, intervals: [{weekdays: ["monday:friday"], times: [{start: "09:00", end: "18:00"}]}], periods: [{start: 2027-01-01, title: "New Year's Day"}]}}`,
 		`{apiVersion: kigumi/v1, kind: Role, metadata: {name: admin}, spec: {anything: [goes]}}`,
 	} {
 		if probs := s.Validate(decode(t, src)); len(probs) > 0 {
@@ -135,6 +136,9 @@ func TestInvalid(t *testing.T) {
 		`{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: a}, spec: {engine: x, workflow: y, steps: [{title: t}]}}`:                    "spec.steps[0]: missing property 'fields'",
 		`{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: a}, spec: {engine: x, workflow: y, targets: [{not: [{kinds: component}]}]}}`: "spec.targets[0].not[0].kinds: got string, want array",
 		`{apiVersion: kigumi/v1, kind: Documentation, metadata: {name: a}, spec: {source: handbook}}`:                                          "spec.source: ",
+		`{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: a}, spec: {owner: dev}}`:                                                     "missing property 'timezone'",
+		`{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: a}, spec: {timezone: UTC}}`:                                                  "missing property 'owner'",
+		`{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: a}, spec: {owner: dev, timezone: UTC, intervals: [{weekday: [monday]}]}}`:    "spec.intervals[0]: additional properties 'weekday' not allowed",
 	} {
 		probs := s.Validate(decode(t, src))
 		var got []string

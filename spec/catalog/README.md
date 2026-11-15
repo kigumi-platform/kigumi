@@ -82,6 +82,7 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [ServiceAccount](#serviceaccount) | A non-human identity, such as a CI pipeline or a bot, that a team owns. |
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
+| [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. |
 
 ### Component
 
@@ -200,6 +201,15 @@ In `spec`:
 | `labels` | mapping of text | Labels for its runs, if the engine takes them, as templates with the fields of prefill and `{values.<field>}` for the form's values. |
 | `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
 
+#### Workflow: steps
+
+Each item of `spec.steps`:
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | text | The page's title. |
+| `fields` | list of text | The form's fields on the page, by their names in the engine. Required. |
+
 ### Documentation
 
 A set of documentation pages, such as a guide, a runbook or decision records. The pages stay where they are written; the entity says where they are and what they document.
@@ -213,6 +223,50 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who keeps it up to date, a group or a user (`user:<name>`). |
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
 | `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
+
+### Schedule
+
+When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. It is active when any interval or period is. Plugins read it by ref, such as a notification policy that mutes during it; kigumi ships no holiday data, so holidays are periods, written by hand or loaded from a calendar feed.
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
+| `timezone` | text | The IANA time zone its times and dates are in. Such as `Asia/Tokyo`, `Europe/Stockholm`, `UTC`. Required. |
+| `intervals` | list of mappings | Recurring times, as Alertmanager's time intervals: each matches when all the fields it has match, a field it leaves out matching always. A range is `start:end`, both included, or one value. |
+| `periods` | list of mappings | One-off times, such as holidays or a maintenance window. `start` and `end` are each a date, `2027-01-01`, or a time, `2027-01-01T22:00`, in `timezone` unless it says its offset. A date as `end` is included to the end of its day; a time is not. Without `end`, a date `start` is that one day. |
+
+#### Schedule: intervals
+
+Each item of `spec.intervals`:
+
+| Field | Type | Description |
+|---|---|---|
+| `times` | list of mappings | Times of day, each from `start` (included) to `end` (not), as `HH:MM`, `end` up to `24:00`. A range never crosses midnight: `22:00`-`06:00` is two, `22:00`-`24:00` and `00:00`-`06:00`. |
+| `weekdays` | list of text | Days of the week, such as `monday:friday` or `saturday`. |
+| `daysOfMonth` | list of text or integers | Days of the month, 1 to 31, or counted back from its last day, -1 to -31, such as `1:5`, `15` or `-3:-1`. |
+| `months` | list of text or integers | Months, by name or 1 to 12, such as `january:march` or `12`. |
+| `years` | list of text or integers | Years, such as `2027` or `2027:2030`. |
+
+#### Schedule: intervals.times
+
+Each item of `spec.intervals.times`:
+
+| Field | Type | Description |
+|---|---|---|
+| `start` | text | A time of day, `HH:MM`. Required. |
+| `end` | text | A time of day, `HH:MM`. Required. |
+
+#### Schedule: periods
+
+Each item of `spec.periods`:
+
+| Field | Type | Description |
+|---|---|---|
+| `start` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. Required. |
+| `end` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. |
+| `title` | text | What it is, such as `New Year's Day`. |
 
 ### Other kinds
 

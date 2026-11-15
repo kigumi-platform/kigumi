@@ -1,0 +1,285 @@
+package schedule_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"kigumi.sadman.xyz/kigumi/spec/catalog"
+	"kigumi.sadman.xyz/kigumi/spec/schedule"
+)
+
+var kinds = func() *catalog.KindSet {
+	s, err := catalog.NewKindSet()
+	if err != nil {
+		panic(err)
+	}
+	return s
+}()
+
+// specOf reads a spec written in YAML as catalog.v1 answers it, JSON.
+func specOf(t *testing.T, src string) map[string]any {
+	t.Helper()
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
+		t.Fatal(err)
+	}
+	e, probs := kinds.Decode(&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Value: "apiVersion"}, {Kind: yaml.ScalarNode, Value: "kigumi/v1"},
+		{Kind: yaml.ScalarNode, Value: "kind"}, {Kind: yaml.ScalarNode, Value: "Group"},
+		{Kind: yaml.ScalarNode, Value: "metadata"}, {Kind: yaml.MappingNode, Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: "x"}}},
+		{Kind: yaml.ScalarNode, Value: "spec"}, n.Content[0],
+	}})
+	if e == nil {
+		t.Fatalf("%s: %v", src, probs)
+	}
+	return e.Spec
+}
+
+func parse(t *testing.T, src string) *schedule.Schedule {
+	t.Helper()
+	s, err := schedule.Parse(specOf(t, src))
+	if err != nil {
+		t.Fatalf("%s: %v", src, err)
+	}
+	return s
+}
+
+func at(t *testing.T, s string) time.Time {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// TestActive checks when schedules are active, in their time zones.
+func TestActive(t *testing.T) {
+	for _, c := range []struct {
+		spec   string
+		active []string
+		not    []string
+	}{
+		{ // business hours in Tokyo
+			`{timezone: Asia/Tokyo, intervals: [{weekdays: ["monday:friday"], times: [{start: "09:00", end: "18:00"}]}]}`,
+			[]string{"2027-01-04T09:00:00+09:00", "2027-01-04T00:00:00Z", "2027-01-08T17:59:00+09:00"},
+			[]string{"2027-01-04T08:59:00+09:00", "2027-01-04T18:00:00+09:00", "2027-01-09T12:00:00+09:00", "2027-01-04T12:00:00Z"},
+		},
+		{ // an interval of fields left out is always
+			`{timezone: UTC, intervals: [{}]}`, []string{"2027-06-01T00:00:00Z"}, nil,
+		},
+		{ // no intervals and no periods is never
+			`{timezone: UTC}`, nil, []string{"2027-06-01T00:00:00Z"},
+		},
+		{ // the last three days of each month, February in a leap year
+			`{timezone: UTC, intervals: [{daysOfMonth: ["-3:-1"]}]}`,
+			[]string{"2028-02-27T00:00:00Z", "2028-02-29T23:59:00Z", "2027-04-28T00:00:00Z"},
+			[]string{"2028-02-26T23:59:00Z", "2027-04-27T12:00:00Z", "2027-05-01T00:00:00Z"},
+		},
+		{ // 31 is no day of April; -31 counts back past its first
+			`{timezone: UTC, intervals: [{daysOfMonth: ["31"]}, {months: [february], daysOfMonth: ["-31:1"]}]}`,
+			[]string{"2027-01-31T00:00:00Z", "2027-02-01T00:00:00Z"},
+			[]string{"2027-04-30T00:00:00Z", "2027-02-02T00:00:00Z"},
+		},
+		{ // numbers as numbers, months by name and number, years
+			`{timezone: UTC, intervals: [{daysOfMonth: [1, "15"], months: [december, "1:2"], years: [2027]}]}`,
+			[]string{"2027-12-01T00:00:00Z", "2027-01-15T10:00:00Z", "2027-02-01T00:00:00Z"},
+			[]string{"2027-03-01T00:00:00Z", "2028-12-01T00:00:00Z", "2027-12-02T00:00:00Z"},
+		},
+		{ // to midnight
+			`{timezone: Europe/Stockholm, intervals: [{times: [{start: "22:00", end: "24:00"}, {start: "00:00", end: "06:00"}]}]}`,
+			[]string{"2027-01-04T23:59:00+01:00", "2027-01-04T21:00:00Z", "2027-01-05T05:59:00+01:00"},
+			[]string{"2027-01-04T21:59:00+01:00", "2027-01-05T06:00:00+01:00"},
+		},
+		{ // summer time: 09:00 local is 07:00 UTC in July and 08:00 in January
+			`{timezone: Europe/Stockholm, intervals: [{times: [{start: "09:00", end: "10:00"}]}]}`,
+			[]string{"2027-07-01T07:00:00Z", "2027-01-01T08:00:00Z"},
+			[]string{"2027-07-01T08:00:00Z", "2027-01-01T07:00:00Z"},
+		},
+		{ // a date is its whole day in the zone; a date as end is included
+			`{timezone: Asia/Tokyo, periods: [{start: 2027-01-01, title: "New Year's Day"}, {start: 2027-05-03, end: 2027-05-05}]}`,
+			[]string{"2027-01-01T00:00:00+09:00", "2026-12-31T15:00:00Z", "2027-01-01T23:59:59+09:00", "2027-05-05T23:00:00+09:00"},
+			[]string{"2026-12-31T23:59:59+09:00", "2027-01-02T00:00:00+09:00", "2027-05-06T00:00:00+09:00", "2027-05-02T23:59:00+09:00"},
+		},
+		{ // a time as end is not included; an offset is its own
+			`{timezone: Asia/Tokyo, periods: [{start: "2027-02-03T22:00", end: "2027-02-04T02:00"}, {start: "2027-03-01T00:00:00Z", end: "2027-03-01T01:00Z"}]}`,
+			[]string{"2027-02-03T22:00:00+09:00", "2027-02-04T01:59:00+09:00", "2027-03-01T00:30:00Z"},
+			[]string{"2027-02-04T02:00:00+09:00", "2027-02-03T21:59:00+09:00", "2027-03-01T00:30:00+09:00"},
+		},
+	} {
+		s := parse(t, c.spec)
+		for _, v := range c.active {
+			if !s.Active(at(t, v)) {
+				t.Errorf("%s: not active at %s", c.spec, v)
+			}
+		}
+		for _, v := range c.not {
+			if s.Active(at(t, v)) {
+				t.Errorf("%s: active at %s", c.spec, v)
+			}
+		}
+	}
+	if s := parse(t, `{timezone: Asia/Tokyo}`); s.Location().String() != "Asia/Tokyo" {
+		t.Errorf("location %s", s.Location())
+	}
+}
+
+// TestProblems checks that a spec that cannot be used as written says
+// where and why, and is not used at all.
+func TestProblems(t *testing.T) {
+	for spec, want := range map[string]string{
+		`{}`:                       "timezone: is missing",
+		`{timezone: Local}`:        "timezone: Local depends on the host",
+		`{timezone: Mars/Olympus}`: `timezone: "Mars/Olympus" is not an IANA time zone`,
+		`{timezone: UTC, intervals: [{weekday: [monday]}]}`:                                "intervals[0].weekday: is not a field; want times, weekdays, daysOfMonth, months, years",
+		`{timezone: UTC, intervals: [{times: [{start: "09:00", stop: "10:00"}]}]}`:         "intervals[0].times[0].stop: is not a field",
+		`{timezone: UTC, periods: [{start: 2027-01-01, name: x}]}`:                         "periods[0].name: is not a field",
+		`{timezone: UTC, intervals: [{weekdays: [funday]}]}`:                               `intervals[0].weekdays[0]: "funday" is not a weekday`,
+		`{timezone: UTC, intervals: [{weekdays: ["saturday:sunday"]}]}`:                    `intervals[0].weekdays[0]: "saturday:sunday" ends before it starts; weeks run sunday to saturday`,
+		`{timezone: UTC, intervals: [{weekdays: [Monday]}]}`:                               `"Monday" is not a weekday`,
+		`{timezone: UTC, intervals: [{daysOfMonth: [0]}]}`:                                 `intervals[0].daysOfMonth[0]: "0" is not a day of the month`,
+		`{timezone: UTC, intervals: [{daysOfMonth: ["32"]}]}`:                              `"32" is not a day of the month`,
+		`{timezone: UTC, intervals: [{daysOfMonth: ["5:1"]}]}`:                             `intervals[0].daysOfMonth[0]: "5:1" ends before it starts`,
+		`{timezone: UTC, intervals: [{daysOfMonth: ["-1:-3"]}]}`:                           `"-1:-3" ends before it starts`,
+		`{timezone: UTC, intervals: [{months: ["13"]}]}`:                                   `intervals[0].months[0]: "13" is not a month`,
+		`{timezone: UTC, intervals: [{months: ["november:february"]}]}`:                    `"november:february" ends before it starts; write two ranges`,
+		`{timezone: UTC, intervals: [{years: ["27"]}]}`:                                    `intervals[0].years[0]: "27" is not a year`,
+		`{timezone: UTC, intervals: [{years: ["2030:2027"]}]}`:                             `"2030:2027" ends before it starts`,
+		`{timezone: UTC, intervals: [{times: [{start: "9:00", end: "18:00"}]}]}`:           `intervals[0].times[0].start: "9:00" is not a time of day`,
+		`{timezone: UTC, intervals: [{times: [{start: "09:00", end: "24:01"}]}]}`:          `intervals[0].times[0].end: "24:01" is not a time of day`,
+		`{timezone: UTC, intervals: [{times: [{start: "24:00", end: "24:00"}]}]}`:          "intervals[0].times[0].start: 24:00 is the end of a day",
+		`{timezone: UTC, intervals: [{times: [{start: "22:00", end: "06:00"}]}]}`:          "intervals[0].times[0]: 22:00-06:00 ends before it starts; a range never crosses midnight, so write two, 22:00-24:00 and 00:00-06:00",
+		`{timezone: UTC, intervals: [{times: [{start: "10:00", end: "10:00"}]}]}`:          "ends before it starts",
+		`{timezone: UTC, periods: [{start: 2027-13-01}]}`:                                  `periods[0].start: "2027-13-01" is not a date`,
+		`{timezone: UTC, periods: [{start: "2027-01-01T10:00"}]}`:                          "periods[0].end: is missing: a period that starts at a time needs one",
+		`{timezone: UTC, periods: [{start: 2027-01-01, end: tomorrow}]}`:                   `periods[0].end: "tomorrow" is not a date`,
+		`{timezone: UTC, periods: [{start: 2027-01-02, end: 2027-01-01}]}`:                 "periods[0]: ends at 2027-01-01, before it starts",
+		`{timezone: UTC, periods: [{start: "2027-01-01T10:00", end: "2027-01-01T10:00"}]}`: "before it starts",
+		`{timezone: UTC, intervals: [{weekdays: monday}]}`:                                 "weekdays: want []string",
+	} {
+		s, err := schedule.Parse(specOf(t, spec))
+		var ps schedule.Problems
+		if !errors.As(err, &ps) || s != nil {
+			t.Errorf("%s: got %v, %v", spec, s, err)
+			continue
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want %q in %q", spec, want, err)
+		}
+	}
+	// Every problem, not the first.
+	_, err := schedule.Parse(specOf(t, `{timezone: UTC, intervals: [{weekdays: [funday], months: ["13"]}]}`))
+	if ps, _ := err.(schedule.Problems); len(ps) != 2 || ps[0].Field != "intervals[0].weekdays[0]" || ps[1].Field != "intervals[0].months[0]" {
+		t.Errorf("problems %#v", err)
+	}
+}
+
+// TestSchemaAgrees checks that the schema never refuses a spec the engine
+// uses, and refuses what the engine does where a schema can say so: the
+// engine's other rules are the ones listed as engine only.
+func TestSchemaAgrees(t *testing.T) {
+	schema, err := kinds.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		spec       string
+		engineOnly bool // a rule a schema cannot say: refused by the engine only
+	}{
+		{spec: `{timezone: Asia/Tokyo, intervals: [{weekdays: ["monday:friday", saturday], times: [{start: "00:00", end: "24:00"}], daysOfMonth: [1, "-3:-1", "1:-1"], months: [january, "2:12"], years: [2027, "2027:2030"]}], periods: [{start: 2027-01-01, end: "2027-01-02T10:00:00+09:00", title: x}, {start: "2027-01-01T10:00Z", end: "2027-01-01T20:00:30"}]}`},
+		{spec: `{timezone: Mars/Olympus}`, engineOnly: true},
+		{spec: `{timezone: Local}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{daysOfMonth: ["32"]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{daysOfMonth: [0]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{weekdays: ["saturday:sunday"]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{months: ["3:1"]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{years: ["2030:2027"]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{times: [{start: "22:00", end: "06:00"}]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, intervals: [{times: [{start: "24:00", end: "24:00"}]}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, periods: [{start: 2027-02-30}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, periods: [{start: "2027-01-01T10:00"}]}`, engineOnly: true},
+		{spec: `{timezone: UTC, periods: [{start: 2027-01-02, end: 2027-01-01}]}`, engineOnly: true},
+		{spec: `{}`},
+		{spec: `{timezone: ""}`},
+		{spec: `{timezone: UTC, intervals: [{weekday: [monday]}]}`},
+		{spec: `{timezone: UTC, intervals: [{times: [{start: "09:00"}]}]}`},
+		{spec: `{timezone: UTC, intervals: [{weekdays: [Monday]}]}`},
+		{spec: `{timezone: UTC, intervals: [{weekdays: ["monday:"]}]}`},
+		{spec: `{timezone: UTC, intervals: [{daysOfMonth: ["1:5:7"]}]}`},
+		{spec: `{timezone: UTC, intervals: [{months: ["13"]}]}`},
+		{spec: `{timezone: UTC, intervals: [{months: [jan]}]}`},
+		{spec: `{timezone: UTC, intervals: [{years: ["27"]}]}`},
+		{spec: `{timezone: UTC, intervals: [{times: [{start: "9:00", end: "10:00"}]}]}`},
+		{spec: `{timezone: UTC, intervals: [{times: [{start: "09:00", end: "24:30"}]}]}`},
+		{spec: `{timezone: UTC, periods: [{start: tomorrow}]}`},
+		{spec: `{timezone: UTC, periods: [{start: "2027-01-01 10:00", end: "2027-01-01 11:00"}]}`},
+		{spec: `{timezone: UTC, periods: [{end: 2027-01-01}]}`},
+		{spec: `{timezone: UTC, periods: [{start: 2027-01-01, name: x}]}`},
+	} {
+		_, engineErr := schedule.Parse(specOf(t, c.spec))
+		var doc any
+		rest := strings.TrimPrefix(c.spec, "{")
+		if rest != "}" {
+			rest = ", " + rest
+		}
+		src := `{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: s}, spec: {owner: dev` + rest + "}"
+		var n yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &n); err != nil {
+			t.Fatal(err)
+		}
+		kinds.Decode(n.Content[0]) // as a catalog reads it: dates as written
+		if err := n.Content[0].Decode(&doc); err != nil {
+			t.Fatal(err)
+		}
+		schemaProbs := schema.Validate(doc)
+		switch {
+		case engineErr == nil && len(schemaProbs) > 0:
+			t.Errorf("%s: the engine uses it, the schema refuses it: %v", c.spec, schemaProbs)
+		case engineErr == nil:
+		case c.engineOnly && len(schemaProbs) > 0:
+			t.Errorf("%s: listed as engine only, but the schema refuses it too: %v", c.spec, schemaProbs)
+		case !c.engineOnly && len(schemaProbs) == 0:
+			t.Errorf("%s: the engine refuses it (%v), the schema does not; make the schema say so or list it as engine only", c.spec, engineErr)
+		}
+		if c.engineOnly && engineErr == nil {
+			t.Errorf("%s: listed as engine only, but the engine uses it", c.spec)
+		}
+	}
+}
+
+// TestSchemaExamples checks that the schema's examples are schedules.
+func TestSchemaExamples(t *testing.T) {
+	b, err := catalog.FS.ReadFile("kinds/schedule.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Properties map[string]struct {
+			Examples []any `yaml:"examples"`
+		} `yaml:"properties"`
+	}
+	if err := yaml.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, field := range []string{"timezone", "intervals", "periods"} {
+		for _, ex := range s.Properties[field].Examples {
+			spec := map[string]any{"timezone": "UTC", field: ex}
+			if field == "timezone" {
+				spec[field] = ex
+			}
+			if _, err := schedule.Parse(spec); err != nil {
+				t.Errorf("%s example %v: %v", field, ex, err)
+			}
+			n++
+		}
+	}
+	if n < 5 {
+		t.Errorf("only %d examples", n)
+	}
+}

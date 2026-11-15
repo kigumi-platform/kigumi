@@ -25,7 +25,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 21 {
+	if len(catalog.RefFields) != 22 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.
@@ -402,5 +402,59 @@ func TestNewKindSet(t *testing.T) {
 	}
 	if _, err := catalog.NewKindSet(parse("x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: [user]}}")); err == nil || !strings.Contains(err.Error(), "x-default-kind group is not in x-allowed-kinds") {
 		t.Errorf("default not allowed: %v", err)
+	}
+}
+
+// TestDecodeTimestamps checks that what YAML reads as a timestamp is kept
+// as written, in the entity and in the document after Decode, which a
+// schema check reads.
+func TestDecodeTimestamps(t *testing.T) {
+	doc := node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: a, labels: {since: 2027-01-01}}, spec: {launched: 2027-01-01, at: [2027-01-01T10:00:00+09:00], tagged: !!timestamp 2027-01-01}}`)
+	e, probs := core.Decode(doc)
+	if e == nil || len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	if e.Spec["launched"] != "2027-01-01" || e.Spec["at"].([]any)[0] != "2027-01-01T10:00:00+09:00" || e.Metadata.Labels["since"] != "2027-01-01" {
+		t.Errorf("spec %#v, labels %v", e.Spec, e.Metadata.Labels)
+	}
+	var v map[string]any
+	if err := doc.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	if got := v["spec"].(map[string]any)["launched"]; got != "2027-01-01" {
+		t.Errorf("document after Decode: %#v", got)
+	}
+	// A timestamp asked for is the author's to have.
+	if _, ok := e.Spec["tagged"].(string); ok {
+		t.Errorf("an explicit !!timestamp became text: %#v", e.Spec["tagged"])
+	}
+}
+
+// TestDecodeSchedule checks that a schedule its readers will not use is a
+// problem, with the field, and loads all the same.
+func TestDecodeSchedule(t *testing.T) {
+	e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: s}, spec: {owner: dev, timezone: Asia/Tokyo, periods: [{start: 2027-01-01}]}}`))
+	if e == nil || len(probs) > 0 || e.Spec["owner"] != "group:default/dev" {
+		t.Fatalf("%v %v", e, probs)
+	}
+	e, probs = core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Schedule, metadata: {name: s}, spec: {owner: dev, timezone: Mars/Olympus, intervals: [{weekdays: [funday]}]}}`))
+	want := []string{
+		`spec.timezone: "Mars/Olympus" is not an IANA time zone, such as Asia/Tokyo or UTC; the schedule is not used until it is fixed`,
+		`spec.intervals[0].weekdays[0]: "funday" is not a weekday, such as monday; the schedule is not used until it is fixed`,
+	}
+	if e == nil || !slices.Equal(probs, want) {
+		t.Errorf("%v\n%q", e, probs)
+	}
+	// Only the built-in kind: another group's Schedule is its own.
+	other, err := catalog.ParseKind([]byte("x-kind: Schedule\nx-api-version: acme.com/v1\ntype: object\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := catalog.NewKindSet(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, probs := set.Decode(node(t, `{apiVersion: acme.com/v1, kind: Schedule, metadata: {name: s}, spec: {timezone: Mars/Olympus}}`)); len(probs) > 0 {
+		t.Errorf("another group's Schedule: %v", probs)
 	}
 }

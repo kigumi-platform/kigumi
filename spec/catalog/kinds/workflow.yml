@@ -56,8 +56,9 @@ properties:
       type: object
       required: [fields]
       properties:
-        title: { type: string }
+        title: { type: string, description: The page's title. }
         fields:
+          description: The form's fields on the page, by their names in the engine.
           type: array
           items: { type: string }
 $defs:

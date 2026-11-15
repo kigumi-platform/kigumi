@@ -11,9 +11,10 @@ import (
 
 // FieldTable answers a Markdown table of the fields of one part of the
 // contract, in the order the schema lists them: a kind's spec, by the
-// kind's name (Component), "entity" for the fields every entity has, or a
+// kind's name (Component), "entity" for the fields every entity has, a
 // mapping entity.yml names, such as "metadata", "annotations", "link" or
-// "profile". Docs that show the
+// "profile", or the items of a kind's list field, by its path, such as
+// "Schedule.intervals" or "Schedule.intervals.times". Docs that show the
 // fields are made from it, so they say what the schemas say.
 func FieldTable(name string) (string, error) {
 	entity, err := load("entity.yml")
@@ -34,12 +35,22 @@ func FieldTable(name string) (string, error) {
 			_ = r.Decode(&required)
 		}
 	} else {
-		file, err = load("kinds/" + strings.ToLower(name) + ".yml")
+		kind, path, _ := strings.Cut(name, ".")
+		file, err = load("kinds/" + strings.ToLower(kind) + ".yml")
 		if err != nil {
-			return "", fmt.Errorf("no kind %q: %w", name, err)
+			return "", fmt.Errorf("no kind %q: %w", kind, err)
 		}
-		props = get(file, "properties")
-		if r := get(file, "required"); r != nil {
+		obj := file
+		if path != "" {
+			for _, f := range strings.Split(path, ".") {
+				obj = get(get(get(obj, "properties"), f), "items")
+				if obj == nil {
+					return "", fmt.Errorf("%s: no list field %s", name, f)
+				}
+			}
+		}
+		props = get(obj, "properties")
+		if r := get(obj, "required"); r != nil {
 			_ = r.Decode(&required)
 		}
 	}
@@ -108,7 +119,19 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 		case "metadata":
 			return "mapping"
 		}
+		if d := r.def(ref); d != nil && str(get(d, "type")) != "object" {
+			return r.typeOf(d) // a shape of a value, such as a time of day
+		}
 		return def // a mapping the contract names, such as profile, link or match
+	}
+	if alts := get(s, "anyOf"); alts != nil {
+		var words []string
+		for _, a := range alts.Content {
+			if w := r.typeOf(a); w != "any" && !slices.Contains(words, w) { // an enum alone says no type
+				words = append(words, w)
+			}
+		}
+		return strings.Join(words, " or ")
 	}
 	if e := get(s, "enum"); e != nil && len(e.Content) <= 5 {
 		var vs []string
@@ -165,9 +188,13 @@ func (r *renderer) description(s *yaml.Node) string {
 	if ex := get(s, "examples"); ex != nil && len(ex.Content) > 0 {
 		var vs []string
 		for _, v := range ex.Content {
-			vs = append(vs, "`"+v.Value+"`")
+			if v.Kind == yaml.ScalarNode { // a list or mapping does not fit a table cell
+				vs = append(vs, "`"+v.Value+"`")
+			}
 		}
-		d = strings.TrimSpace(d + " Such as " + strings.Join(vs, ", ") + ".")
+		if len(vs) > 0 {
+			d = strings.TrimSpace(d + " Such as " + strings.Join(vs, ", ") + ".")
+		}
 	}
 	return d
 }
@@ -194,6 +221,12 @@ func keyOf(pattern string) string {
 }
 
 func plural(s string) string {
+	if parts := strings.Split(s, " or "); len(parts) > 1 {
+		for i, p := range parts {
+			parts[i] = plural(p)
+		}
+		return strings.Join(parts, " or ")
+	}
 	switch {
 	case s == "text", strings.HasPrefix(s, "mapping of"):
 		return s

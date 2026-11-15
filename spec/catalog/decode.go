@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec"
+	"kigumi.sadman.xyz/kigumi/spec/schedule"
 )
 
 // Decode reads entities as a catalog does: each document is decoded,
@@ -197,6 +199,7 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 	if doc.Kind != yaml.MappingNode {
 		return nil, []string{"document is not a mapping"}
 	}
+	KeepTimestamps(doc)
 	var raw struct {
 		APIVersion string `yaml:"apiVersion"`
 		Kind       string `yaml:"kind"`
@@ -289,7 +292,43 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 	e.Metadata.Links = links
 	probs = append(probs, linkProbs...)
 	probs = append(probs, s.expandRefs(e, s.Fields(raw.APIVersion, raw.Kind))...)
+	if check := specChecks[e.Kind]; check != nil && e.Group == CoreGroup {
+		probs = append(probs, check(e.Spec)...)
+	}
 	return e, probs
+}
+
+// specChecks check what a built-in kind's spec means, beyond its schema,
+// with the code that reads it, so a spec its readers will not use is a
+// problem wherever it is read. The entity loads all the same.
+var specChecks = map[string]func(map[string]any) []string{
+	"Schedule": func(spec map[string]any) []string {
+		var ps schedule.Problems
+		if _, err := schedule.Parse(spec); !errors.As(err, &ps) {
+			return nil
+		}
+		out := make([]string, len(ps))
+		for i, p := range ps {
+			out[i] = "spec." + p.String() + "; the schedule is not used until it is fixed"
+		}
+		return out
+	},
+}
+
+// KeepTimestamps makes what YAML would read as a timestamp, such as an
+// unquoted 2027-01-01, the text written, in n and every node under it:
+// entities are JSON, which has no timestamps, and a date must not become a
+// time in UTC. Decode does it to the document it is given, so whatever
+// decodes it after, such as a schema check, reads the same; a catalog
+// source does it before it turns a file's documents into JSON. A value
+// tagged !!timestamp is left as asked.
+func KeepTimestamps(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!timestamp" && n.Style&yaml.TaggedStyle == 0 {
+		n.Tag = "!!str"
+	}
+	for _, c := range n.Content {
+		KeepTimestamps(c)
+	}
 }
 
 // recoverable reports whether every problem is one that still lets the

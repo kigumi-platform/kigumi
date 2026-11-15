@@ -14,7 +14,7 @@ import (
 
 var update = flag.Bool("update", false, "write README.md from the schemas")
 
-var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation"}
+var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule"}
 
 // README.md is made from the schemas: a schema change without it fails
 // here. go test ./catalog -update writes it.
@@ -57,6 +57,10 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 		s := load(t, "kinds/"+strings.ToLower(k)+".yml")
 		fmt.Fprintf(&b, "\n### %s\n\n%s\n\nIn `spec`:\n\n", k, oneLine(s.Description))
 		b.WriteString(table(t, k))
+		for _, path := range listFields(t, k) {
+			fmt.Fprintf(&b, "\n#### %s: %s\n\nEach item of `spec.%s`:\n\n", k, path, path)
+			b.WriteString(table(t, k+"."+path))
+		}
 	}
 	b.WriteString(otherKinds)
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
@@ -140,6 +144,52 @@ func table(t *testing.T, name string) string {
 	return s
 }
 
+// listFields are the paths of a kind's list fields whose items are
+// mappings it describes, such as intervals and intervals.times, in the
+// order the schema lists them.
+func listFields(t *testing.T, kind string) []string {
+	t.Helper()
+	b, err := catalog.FS.ReadFile("kinds/" + strings.ToLower(kind) + ".yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	var walk func(obj *yaml.Node, prefix string)
+	walk = func(obj *yaml.Node, prefix string) {
+		props := value(obj, "properties")
+		if props == nil {
+			return
+		}
+		for i := 0; i+1 < len(props.Content); i += 2 {
+			items := value(props.Content[i+1], "items")
+			if value(items, "properties") == nil {
+				continue
+			}
+			path := prefix + props.Content[i].Value
+			out = append(out, path)
+			walk(items, path+".")
+		}
+	}
+	walk(doc.Content[0], "")
+	return out
+}
+
+func value(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
+}
+
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // firstSentence is a description's first sentence, for a summary.
@@ -149,4 +199,29 @@ func firstSentence(s string) string {
 		return s[:i+1]
 	}
 	return s
+}
+
+// TestFieldTable checks the tables of list items, by path, and how values
+// of several types, shapes and examples are told.
+func TestFieldTable(t *testing.T) {
+	for name, want := range map[string]string{
+		"Schedule":                 "| `timezone` | text | The IANA time zone its times and dates are in. Such as `Asia/Tokyo`, `Europe/Stockholm`, `UTC`. Required. |",
+		"Schedule.intervals":       "| `daysOfMonth` | list of text or integers |",
+		"Schedule.intervals.times": "| `start` | text | A time of day, `HH:MM`. Required. |",
+		"Schedule.periods":         "| `title` | text | What it is, such as `New Year's Day`. |",
+		"entity":                   "| `kind` | text |",
+	} {
+		if got := table(t, name); !strings.Contains(got, want) {
+			t.Errorf("%s: want %q in\n%s", name, want, got)
+		}
+	}
+	// A list or mapping example is left out of the cell.
+	if got := table(t, "Schedule"); strings.Contains(got, "Such as ``") || strings.Contains(got, "weekdays: ") {
+		t.Errorf("an example that is no value:\n%s", got)
+	}
+	for _, name := range []string{"Schedule.owner", "Schedule.intervals.nope", "Nope.x"} {
+		if _, err := catalog.FieldTable(name); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
 }
