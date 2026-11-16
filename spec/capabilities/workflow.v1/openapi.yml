@@ -135,6 +135,54 @@ components:
         canStart:
           type: boolean
           description: The user holds workflow.run.start on the Workflow.
+        triggers:
+          type: array
+          maxItems: 50
+          description: >
+            What starts runs of the workflow without anyone pressing start,
+            as the engine has them; left out by an engine that has none. The
+            engine maps its own model: a Dagu DAG's schedule is one trigger,
+            each Argo CronWorkflow on the template one. The engine owns them
+            and they are shown only: kigumi starts no runs itself.
+          items: { $ref: "#/components/schemas/Trigger" }
+    Trigger:
+      type: object
+      required: [id, type, suspended]
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9_.:-]{1,128}$"
+          description: The engine's id of the trigger, such as an Argo CronWorkflow's name.
+        type:
+          type: string
+          description: >
+            What kind of trigger it is: cron, runs at times. A caller shows a
+            type it does not know by its title and description.
+          examples: [cron]
+        title: { type: string, maxLength: 200 }
+        description:
+          type: string
+          maxLength: 1000
+          description: What the engine adds in words, such as which days a calendar keeps.
+        crons:
+          type: array
+          maxItems: 10
+          description: The cron expressions of a cron trigger, as the engine takes them.
+          items: { type: string, maxLength: 200 }
+        timezone:
+          type: string
+          description: The IANA zone the expressions are read in; the engine's own when left out.
+        suspended:
+          type: boolean
+          description: It is paused and starts no runs.
+        upcoming:
+          type: array
+          maxItems: 5
+          description: >
+            The next times it starts a run, earliest first, as the engine
+            works them out, which kigumi never does: engines differ on
+            seconds, zones and calendars.
+          items: { type: string, format: date-time }
     Field:
       type: object
       required: [name, type]
