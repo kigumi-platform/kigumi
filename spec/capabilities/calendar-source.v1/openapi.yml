@@ -122,6 +122,14 @@ components:
           type: string
           enum: [blue, green, red, orange, yellow, purple, teal, gray]
           description: A color the calendar draws in its theme; the calendar picks one when left out.
+        default:
+          type: string
+          enum: ["on", "off"]
+          default: "on"
+          description: >
+            Whether the layer shows for someone who has not turned it on or
+            off, unless the calendar's administrator says otherwise: off for
+            a layer few people want, such as notification mutes.
     Event:
       type: object
       required: [id, layer, title, start, end, allDay]

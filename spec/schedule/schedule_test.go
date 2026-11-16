@@ -209,6 +209,32 @@ func TestSpans(t *testing.T) {
 	}
 }
 
+func TestDaySpans(t *testing.T) {
+	s := parse(t, `{timezone: Asia/Tokyo, intervals: [{times: [{start: "09:00", end: "12:00"}, {start: "22:00", end: "23:00"}]}], periods: [{start: 2027-05-03, end: 2027-05-05, title: Golden Week}]}`)
+	var got []string
+	// From 10:00 UTC on May 2 (19:00 in Tokyo) to 01:00 UTC on May 3
+	// (10:00): the whole days touched are May 2 and May 3 in Tokyo.
+	for _, sp := range s.DaySpans(at(t, "2027-05-02T10:00:00Z"), at(t, "2027-05-03T01:00:00Z")) {
+		v := sp.Start.Format(time.RFC3339) + "/" + sp.End.Format(time.RFC3339)
+		if sp.AllDay {
+			v += " all day"
+		}
+		got = append(got, v)
+	}
+	want := []string{
+		"2027-05-02T22:00:00+09:00/2027-05-02T23:00:00+09:00",         // in the range
+		"2027-05-03T00:00:00+09:00/2027-05-04T00:00:00+09:00 all day", // cut to whole days
+		"2027-05-03T09:00:00+09:00/2027-05-03T12:00:00+09:00",         // overlaps the end, kept whole
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	// A time ending exactly at from, or starting exactly at to, is out.
+	if got := s.DaySpans(at(t, "2027-05-10T03:00:00Z"), at(t, "2027-05-10T13:00:00Z")); len(got) != 0 {
+		t.Errorf("edges: %v", got)
+	}
+}
+
 // TestSpansAgreeWithActive checks, every quarter hour of each schedule
 // TestActive reads, that Spans covers exactly when Active is true.
 func TestSpansAgreeWithActive(t *testing.T) {

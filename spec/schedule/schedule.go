@@ -405,6 +405,24 @@ func (s *Schedule) Spans(from, to time.Time) []Span {
 	return out
 }
 
+// DaySpans answers the spans a calendar shows for [from, to): Spans over
+// the whole days, in the schedule's zone, that the range touches, so a
+// whole-day span keeps its dates and a time its own start and end; spans
+// that end by from or start at or after to are left out.
+func (s *Schedule) DaySpans(from, to time.Time) []Span {
+	day := func(t time.Time) time.Time {
+		t = t.In(s.loc)
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.loc)
+	}
+	f, t := day(from), day(to)
+	if t.Before(to) {
+		t = t.AddDate(0, 0, 1)
+	}
+	return slices.DeleteFunc(s.Spans(f, t), func(sp Span) bool {
+		return !sp.End.After(from) || !sp.Start.Before(to)
+	})
+}
+
 // dayTimes answers the times of day, in minutes, the intervals match on
 // day, in order of start: [0, 1440) for an interval without times.
 func (s *Schedule) dayTimes(day time.Time) [][2]int {
