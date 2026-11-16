@@ -108,7 +108,10 @@ paths:
       summary: List load problems
       description: >
         Files or entities that could not be loaded (bad YAML, missing fields,
-        duplicates, dangling refs).
+        duplicates, dangling refs), and what validators found. With a
+        forwarded user identity, the problems that user may see: every one
+        with catalog.problems.read, else those about entities they may read
+        (entity set), as they see the entities.
       security:
         - pluginToken: []
       responses:
@@ -118,12 +121,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemList"
-        "403":
-          description: The user may not read problems (forbidden).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "503":
           description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
           content:
@@ -380,6 +377,11 @@ components:
         source: { type: string, description: File or entity that could not be loaded. }
         line: { type: integer }
         message: { type: string }
+        entity:
+          type: string
+          description: >
+            The ref of the loaded entity the problem is about; absent for a
+            problem of a file, document or source no entity came from.
     KindList:
       type: object
       required: [items]
