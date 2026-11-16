@@ -171,7 +171,7 @@ components:
           items: { type: string, maxLength: 200 }
         timezone:
           type: string
-          description: The IANA zone the expressions are read in; the engine's own when left out.
+          description: The zone the expressions are read in, as the engine names it, an IANA name such as Asia/Tokyo where it has one; the engine's own when left out.
         suspended:
           type: boolean
           description: It is paused and starts no runs.
