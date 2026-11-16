@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 // catalog's, not the schedule's meaning, and left out.
 type spec struct {
 	Timezone  string         `json:"timezone"`
+	Type      *string        `json:"type,omitempty"`
 	Intervals []intervalSpec `json:"intervals,omitempty"`
 	Periods   []periodSpec   `json:"periods,omitempty"`
 }
@@ -90,6 +92,7 @@ func (ps Problems) Error() string {
 // Schedule is a spec ready to ask.
 type Schedule struct {
 	loc       *time.Location
+	typ       string
 	intervals []interval
 	periods   []period
 }
@@ -100,7 +103,14 @@ type interval struct {
 	days, months, year [][2]int
 }
 
-type period struct{ start, end time.Time } // [start, end)
+type period struct {
+	start, end time.Time // [start, end)
+	title      string
+	allDay     bool // from dates, whole days
+}
+
+// typePattern is what a type is, as the kind's schema says.
+var typePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // fields are the fields of each object in a spec, by where it is; any
 // other is a mistake that would change what the schedule means, such as
@@ -178,6 +188,12 @@ func compile(spec spec) (*Schedule, error) {
 	var ps Problems
 	bad := func(field, format string, a ...any) { ps = append(ps, Problem{field, fmt.Sprintf(format, a...)}) }
 	s := &Schedule{}
+	if spec.Type != nil {
+		s.typ = *spec.Type
+		if !typePattern.MatchString(s.typ) {
+			bad("type", "%q is not a type: lower case letters, digits and dashes, such as holidays or business-hours", s.typ)
+		}
+	}
 	switch tz := spec.Timezone; {
 	case tz == "":
 		bad("timezone", "is missing: name an IANA time zone, such as Asia/Tokyo or UTC")
@@ -271,6 +287,7 @@ func compile(spec spec) (*Schedule, error) {
 			continue
 		}
 		var end time.Time
+		allDay := startDate
 		switch {
 		case p.End == "" && startDate:
 			end = start.AddDate(0, 0, 1)
@@ -286,13 +303,13 @@ func compile(spec spec) (*Schedule, error) {
 			if endDate {
 				e = e.AddDate(0, 0, 1) // to the end of its day
 			}
-			end = e
+			end, allDay = e, allDay && endDate
 		}
 		if !end.After(start) {
 			bad(at, "ends at %s, before it starts", p.End)
 			continue
 		}
-		s.periods = append(s.periods, period{start, end})
+		s.periods = append(s.periods, period{start, end, p.Title, allDay})
 	}
 	if len(ps) > 0 {
 		return nil, ps
@@ -317,14 +334,104 @@ func (s *Schedule) Active(t time.Time) bool {
 	return false
 }
 
+// Type answers what kind of schedule it is, such as holidays, or "".
+func (s *Schedule) Type() string { return s.typ }
+
 // Location answers the schedule's time zone.
 func (s *Schedule) Location() *time.Location { return s.loc }
+
+// MaxSpanRange is the longest range Spans answers for; a longer one is cut
+// to it.
+const MaxSpanRange = 2 * 366 * 24 * time.Hour
+
+// Span is a time the schedule is active: from an interval, the times of one
+// day it matches, joined with those it touches; or a period, with its title.
+// AllDay is whole days in the schedule's zone, from dates or an interval
+// without times.
+type Span struct {
+	Start, End time.Time // [Start, End), in the schedule's zone
+	Title      string
+	AllDay     bool
+}
+
+// Spans answers when the schedule is active in [from, to), in order of
+// start: each period that overlaps it, and the intervals' times, cut to the
+// range. Up to MaxSpanRange after from.
+func (s *Schedule) Spans(from, to time.Time) []Span {
+	if to.Sub(from) > MaxSpanRange {
+		to = from.Add(MaxSpanRange)
+	}
+	var out []Span
+	clip := func(sp Span) {
+		if sp.Start.Before(from) {
+			sp.Start = from.In(s.loc)
+		}
+		if sp.End.After(to) {
+			sp.End = to.In(s.loc)
+		}
+		if sp.Start.Before(sp.End) {
+			out = append(out, sp)
+		}
+	}
+	for _, p := range s.periods {
+		clip(Span{p.start.In(s.loc), p.end.In(s.loc), p.title, p.allDay})
+	}
+	// The intervals' times, day by day in the zone, joined where they meet.
+	var run *Span
+	f := from.In(s.loc)
+	for day := time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, s.loc); day.Before(to); day = day.AddDate(0, 0, 1) {
+		for _, r := range s.dayTimes(day) {
+			start := time.Date(day.Year(), day.Month(), day.Day(), 0, r[0], 0, 0, s.loc)
+			end := time.Date(day.Year(), day.Month(), day.Day(), 0, r[1], 0, 0, s.loc)
+			allDay := r[0] == 0 && r[1] == 24*60
+			switch {
+			case run != nil && !start.After(run.End):
+				if end.After(run.End) {
+					run.End = end
+				}
+				run.AllDay = run.AllDay && allDay
+			default:
+				if run != nil {
+					clip(*run)
+				}
+				run = &Span{Start: start, End: end, AllDay: allDay}
+			}
+		}
+	}
+	if run != nil {
+		clip(*run)
+	}
+	slices.SortStableFunc(out, func(a, b Span) int { return a.Start.Compare(b.Start) })
+	return out
+}
+
+// dayTimes answers the times of day, in minutes, the intervals match on
+// day, in order of start: [0, 1440) for an interval without times.
+func (s *Schedule) dayTimes(day time.Time) [][2]int {
+	var rs [][2]int
+	for _, in := range s.intervals {
+		switch {
+		case !in.matchesDay(day):
+		case len(in.times) == 0:
+			rs = append(rs, [2]int{0, 24 * 60})
+		default:
+			rs = append(rs, in.times...)
+		}
+	}
+	slices.SortFunc(rs, func(a, b [2]int) int { return a[0] - b[0] })
+	return rs
+}
 
 func (in interval) matches(t time.Time) bool {
 	minute := t.Hour()*60 + t.Minute()
 	if len(in.times) > 0 && !anyRange(in.times, func(r [2]int) bool { return r[0] <= minute && minute < r[1] }) {
 		return false
 	}
+	return in.matchesDay(t)
+}
+
+// matchesDay reports whether the interval's days match t's day.
+func (in interval) matchesDay(t time.Time) bool {
 	if len(in.weekdays) > 0 && !anyRange(in.weekdays, between(int(t.Weekday()))) {
 		return false
 	}

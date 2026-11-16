@@ -129,6 +129,120 @@ func TestActive(t *testing.T) {
 	}
 }
 
+// spansOf answers s's spans in [from, to) as "start/end", with the title
+// and "all day" after, in the schedule's zone.
+func spansOf(t *testing.T, s *schedule.Schedule, from, to string) []string {
+	t.Helper()
+	var out []string
+	for _, sp := range s.Spans(at(t, from), at(t, to)) {
+		v := sp.Start.Format(time.RFC3339) + "/" + sp.End.Format(time.RFC3339)
+		if sp.Title != "" {
+			v += " " + sp.Title
+		}
+		if sp.AllDay {
+			v += " all day"
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func TestSpans(t *testing.T) {
+	for _, c := range []struct {
+		spec, from, to string
+		want           []string
+	}{
+		{ // business hours, cut to the range
+			`{timezone: Asia/Tokyo, intervals: [{weekdays: ["monday:friday"], times: [{start: "09:00", end: "12:00"}, {start: "11:00", end: "18:00"}]}]}`,
+			"2027-01-08T10:00:00+09:00", "2027-01-11T12:00:00+09:00",
+			[]string{"2027-01-08T10:00:00+09:00/2027-01-08T18:00:00+09:00", "2027-01-11T09:00:00+09:00/2027-01-11T12:00:00+09:00"},
+		},
+		{ // whole days in a row are one span; to midnight joins the next day
+			`{timezone: UTC, intervals: [{weekdays: [saturday, sunday]}, {weekdays: [friday], times: [{start: "20:00", end: "24:00"}]}]}`,
+			"2027-01-04T00:00:00Z", "2027-01-11T00:00:00Z",
+			[]string{"2027-01-08T20:00:00Z/2027-01-11T00:00:00Z"},
+		},
+		{ // from midnight is not all day; a span before the range is none
+			`{timezone: UTC, intervals: [{times: [{start: "00:00", end: "06:00"}]}]}`,
+			"2027-01-04T07:00:00Z", "2027-01-05T12:00:00Z",
+			[]string{"2027-01-05T00:00:00Z/2027-01-05T06:00:00Z"},
+		},
+		{ // ... and all day when every part is
+			`{timezone: UTC, intervals: [{weekdays: [saturday, sunday]}]}`,
+			"2027-01-04T00:00:00Z", "2027-01-11T00:00:00Z",
+			[]string{"2027-01-09T00:00:00Z/2027-01-11T00:00:00Z all day"},
+		},
+		{ // the last day of February, a leap year
+			`{timezone: UTC, intervals: [{daysOfMonth: ["-1"]}]}`,
+			"2028-02-01T00:00:00Z", "2028-03-15T00:00:00Z",
+			[]string{"2028-02-29T00:00:00Z/2028-03-01T00:00:00Z all day"},
+		},
+		{ // summer time starts: 01:00 to 04:00 local is two hours
+			`{timezone: Europe/Stockholm, intervals: [{times: [{start: "01:00", end: "04:00"}]}]}`,
+			"2027-03-28T00:00:00+01:00", "2027-03-29T00:00:00+02:00",
+			[]string{"2027-03-28T01:00:00+01:00/2027-03-28T04:00:00+02:00"},
+		},
+		{ // periods keep their titles; dates are all day; a range overlapping is cut
+			`{timezone: Asia/Tokyo, periods: [{start: 2027-05-03, end: 2027-05-05, title: Golden Week}, {start: 2027-01-01, title: "New Year's Day"}, {start: "2027-05-04T10:00", end: 2027-05-04}, {start: 2027-05-10, end: "2027-05-10T12:00"}, {start: 2027-06-01}]}`,
+			"2027-01-01T12:00:00+09:00", "2027-05-31T00:00:00+09:00",
+			[]string{
+				"2027-01-01T12:00:00+09:00/2027-01-02T00:00:00+09:00 New Year's Day all day",
+				"2027-05-03T00:00:00+09:00/2027-05-06T00:00:00+09:00 Golden Week all day",
+				"2027-05-04T10:00:00+09:00/2027-05-05T00:00:00+09:00",
+				"2027-05-10T00:00:00+09:00/2027-05-10T12:00:00+09:00",
+			},
+		},
+		{ // never
+			`{timezone: UTC}`, "2027-01-01T00:00:00Z", "2028-01-01T00:00:00Z", nil,
+		},
+	} {
+		got := spansOf(t, parse(t, c.spec), c.from, c.to)
+		if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+			t.Errorf("%s:\n got %q\nwant %q", c.spec, got, c.want)
+		}
+	}
+	// A range longer than MaxSpanRange is cut to it.
+	s := parse(t, `{timezone: UTC, intervals: [{}]}`)
+	from := at(t, "2027-01-01T00:00:00Z")
+	if got := s.Spans(from, from.Add(10*schedule.MaxSpanRange)); len(got) != 1 || !got[0].End.Equal(from.Add(schedule.MaxSpanRange)) {
+		t.Errorf("long range: %v", got)
+	}
+}
+
+// TestSpansAgreeWithActive checks, every quarter hour of each schedule
+// TestActive reads, that Spans covers exactly when Active is true.
+func TestSpansAgreeWithActive(t *testing.T) {
+	for _, spec := range []string{
+		`{timezone: Asia/Tokyo, intervals: [{weekdays: ["monday:friday"], times: [{start: "09:00", end: "18:00"}]}]}`,
+		`{timezone: UTC, intervals: [{daysOfMonth: ["-3:-1"]}, {daysOfMonth: ["31"]}, {months: [february], daysOfMonth: ["-31:1"]}]}`,
+		`{timezone: UTC, intervals: [{daysOfMonth: [1, "15"], months: [december, "1:2"], years: [2027]}]}`,
+		`{timezone: Europe/Stockholm, intervals: [{weekdays: [sunday], times: [{start: "22:00", end: "24:00"}, {start: "00:00", end: "06:00"}]}, {times: [{start: "01:00", end: "03:30"}]}]}`,
+		`{timezone: Asia/Tokyo, periods: [{start: 2027-01-01}, {start: 2027-05-03, end: 2027-05-05}, {start: "2027-02-03T22:00", end: "2027-02-04T02:00"}]}`,
+	} {
+		s := parse(t, spec)
+		from, to := at(t, "2026-12-25T00:00:00Z"), at(t, "2027-05-10T00:00:00Z")
+		if testing.Short() {
+			to = at(t, "2027-01-10T00:00:00Z")
+		}
+		spans := s.Spans(from, to)
+		for i := 1; i < len(spans); i++ {
+			if spans[i].Start.Before(spans[i-1].Start) {
+				t.Errorf("%s: not in order at %v", spec, spans[i])
+			}
+		}
+		for v := from; v.Before(to); v = v.Add(15 * time.Minute) {
+			in := false
+			for _, sp := range spans {
+				in = in || (!v.Before(sp.Start) && v.Before(sp.End))
+			}
+			if in != s.Active(v) {
+				t.Errorf("%s at %s: in a span %v, active %v", spec, v, in, s.Active(v))
+				break
+			}
+		}
+	}
+}
+
 // TestProblems checks that a spec that cannot be used as written says
 // where and why, and is not used at all.
 func TestProblems(t *testing.T) {
@@ -220,6 +334,11 @@ func TestSchemaAgrees(t *testing.T) {
 		{spec: `{timezone: UTC, periods: [{start: "2027-01-01 10:00", end: "2027-01-01 11:00"}]}`},
 		{spec: `{timezone: UTC, periods: [{end: 2027-01-01}]}`},
 		{spec: `{timezone: UTC, periods: [{start: 2027-01-01, name: x}]}`},
+		{spec: `{timezone: UTC, type: on-call}`},
+		{spec: `{timezone: UTC, type: Holidays}`},
+		{spec: `{timezone: UTC, type: "-x"}`},
+		{spec: `{timezone: UTC, type: ""}`},
+		{spec: `{timezone: UTC, type: ` + strings.Repeat("x", 64) + `}`},
 	} {
 		_, engineErr := schedule.Parse(specOf(t, c.spec))
 		var doc any
@@ -267,14 +386,15 @@ func TestSchemaExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	for _, field := range []string{"timezone", "intervals", "periods"} {
+	for _, field := range []string{"timezone", "type", "intervals", "periods"} {
 		for _, ex := range s.Properties[field].Examples {
 			spec := map[string]any{"timezone": "UTC", field: ex}
-			if field == "timezone" {
-				spec[field] = ex
-			}
-			if _, err := schedule.Parse(spec); err != nil {
+			got, err := schedule.Parse(spec)
+			switch {
+			case err != nil:
 				t.Errorf("%s example %v: %v", field, ex, err)
+			case field == "type" && got.Type() != ex:
+				t.Errorf("type example %v: Type %q", ex, got.Type())
 			}
 			n++
 		}

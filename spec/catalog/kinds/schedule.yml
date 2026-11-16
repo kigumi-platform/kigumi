@@ -24,6 +24,14 @@ properties:
     type: string
     minLength: 1
     examples: [Asia/Tokyo, Europe/Stockholm, UTC]
+  type:
+    description: >
+      What kind of schedule it is, which plugins may group it by, such as
+      a calendar showing holidays apart from business hours. Any name;
+      these are the usual ones.
+    type: string
+    pattern: "^[a-z][a-z0-9-]{0,62}$"
+    examples: [business-hours, holidays, maintenance, freeze, on-call]
   intervals:
     description: >
       Recurring times, as Alertmanager's time intervals: each matches when
