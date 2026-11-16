@@ -105,6 +105,47 @@ paths:
                             additionalProperties: { type: string }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/triggers/{id}/suspended:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: suspendTrigger
+      summary: Pause or resume a trigger
+      description: >
+        Checks workflow.trigger.manage on the Workflow, then pauses or
+        resumes the trigger in the engine. Setting what it is already is
+        no change and answers the same. An engine offers it only for a
+        trigger it can pause without fighting where the trigger is kept,
+        such as a CronWorkflow that Argo CD would set back from git; such a
+        trigger is 409. The engine logs who did it and tells the Workflow's
+        team, as it tells them of runs.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [suspended]
+              additionalProperties: false
+              properties:
+                suspended: { type: boolean }
+      responses:
+        "200":
+          description: The trigger as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trigger" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
@@ -175,6 +216,12 @@ components:
         suspended:
           type: boolean
           description: It is paused and starts no runs.
+        canSuspend:
+          type: boolean
+          description: >
+            The user may pause and resume it here (suspendTrigger): the
+            engine can, and the user holds workflow.trigger.manage on the
+            Workflow.
         upcoming:
           type: array
           maxItems: 5
