@@ -177,13 +177,14 @@ func TestValidate(t *testing.T) {
 			m.Optional = []string{"catalog.v1"}
 		}, `"catalog.v1" is in both provides and optional: only a many-provider capability may be both`},
 		{"permissions ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "x.create", Description: "Create"}}
+			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "x.things.create", Description: "Create"}}
 		}, ""},
-		{"permission bad name", func(m *Manifest) { m.Permissions = []Permission{{Name: "Workflow", Description: "x"}} }, "permissions[0].name: must match"},
+		{"permission bad name", func(m *Manifest) { m.Permissions = []Permission{{Name: "Workflow", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
+		{"permission two segments", func(m *Manifest) { m.Permissions = []Permission{{Name: "x.manage", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
 		{"permission duplicate", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "a.b", Description: "x"}, {Name: "a.b", Description: "y"}}
-		}, `permissions[1].name: duplicate permission "a.b"`},
-		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b"}} }, "permissions[0].description: must be 1 to 200"},
+			m.Permissions = []Permission{{Name: "a.b.read", Description: "x"}, {Name: "a.b.read", Description: "y"}}
+		}, `permissions[1].name: duplicate permission "a.b.read"`},
+		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b.read"}} }, "permissions[0].description: must be 1 to 200"},
 		{"header ok", func(m *Manifest) {
 			m.Provides = []string{"inbox.v1"}
 			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "inbox", Label: "Notifications", Path: "/", Icon: "bell", Panel: "inbox.v1"}}}
@@ -219,7 +220,9 @@ func TestValidate(t *testing.T) {
 		}, `notifications[1].id: duplicate topic "a"`},
 		{"topic no title", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Description: "x"}} }, "notifications[0].title: must be 1 to 60"},
 		{"topic no description", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Title: "x"}} }, "notifications[0].description: must be 1 to 200"},
-		{"permission bad resource", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b", Description: "x", Resource: "Entity"}} }, "permissions[0].resource: must match"},
+		{"permission bad resource", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "a.b.read", Description: "x", Resource: "Entity"}}
+		}, "permissions[0].resource: must match"},
 		{"too many permissions", func(m *Manifest) {
 			for i := range 65 {
 				m.Permissions = append(m.Permissions, Permission{Name: fmt.Sprintf("a.p%d", i), Description: "x"})
@@ -338,10 +341,10 @@ func TestValidate(t *testing.T) {
 		{"ui logout dot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/./b"} }, "ui.logout: must not contain empty or dot segments"},
 		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
 		{"menu ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.admin", Description: "d"}}
+			m.Permissions = []Permission{{Name: "x.admin.manage", Description: "d"}}
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{
 				{Label: "API tokens", Path: "/tokens", Icon: "key"},
-				{Label: "All tokens", Path: "/admin", Section: MenuAdmin, Permission: "x.admin"},
+				{Label: "All tokens", Path: "/admin", Section: MenuAdmin, Permission: "x.admin.manage"},
 			}}
 		}, ""},
 		{"menu no label", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Path: "/a"}}} }, "ui.menu[0].label: must be 1 to 40 characters"},
@@ -352,26 +355,26 @@ func TestValidate(t *testing.T) {
 		}, "ui.menu[0].section: must be one of account, admin, help"},
 		{"menu icon", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Icon: "Key"}}} }, "ui.menu[0].icon:"},
 		{"menu any permission ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a", Description: "d"}, {Name: "x.b", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.b"}}}}
+			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}, {Name: "x.b.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.b.read"}}}}
 		}, ""},
 		{"menu any permission and permission", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.a", AnyPermission: []string{"x.a"}}}}
+			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.a.read", AnyPermission: []string{"x.a.read"}}}}
 		}, "ui.menu[0]: set permission or anyPermission, not both"},
 		{"menu any permission empty", func(m *Manifest) {
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{}}}}
 		}, "ui.menu[0].anyPermission: must have 1 to 8 permissions"},
 		{"menu any permission unlisted", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.b"}}}}
+			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.b.read"}}}}
 		}, "ui.menu[0].anyPermission[1]: must be a global permission listed in permissions"},
 		{"menu any permission duplicate", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a", "x.a"}}}}
-		}, `ui.menu[0].anyPermission[1]: duplicate permission "x.a"`},
+			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.a.read"}}}}
+		}, `ui.menu[0].anyPermission[1]: duplicate permission "x.a.read"`},
 		{"menu permission unlisted", func(m *Manifest) {
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.admin"}}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.admin.manage"}}}
 		}, "ui.menu[0].permission: must be a global permission listed in permissions"},
 		{"menu permission with resource", func(m *Manifest) {
 			m.Permissions = []Permission{{Name: "x.read", Description: "d", Resource: "thing"}}

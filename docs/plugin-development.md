@@ -104,6 +104,10 @@ provides: [greet.v1]        # capabilities this plugin implements (one provider 
 requires: []                # capabilities it needs; providers boot first
 optional: []                # capabilities used only when installed; never affects boot order
 mount: /hello               # optional, default "/<name>"
+permissions:                # optional, at most 64: the permission.v1 permissions the plugin checks
+  - name: hello.greetings.manage   # <area>.<resource>.<verb>, such as catalog.entity.read; verbs: read, discover, create, update, delete, manage (includes read), start, stop
+    description: Change the greetings everyone sees
+    # resource: catalog-entity     # optional: the resource type it is checked on; none for a global permission
 runtime:
   localFs: false            # true: needs core's filesystem; external only with sharedFs: true
 ui:
@@ -118,7 +122,7 @@ ui:
       section: account      # account (default, the user's own settings), admin or help; guests see help only
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
-      permission: hello.admin # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
+      permission: hello.greetings.manage # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
       # anyPermission: [hello.reports.read, hello.users.read] # instead of permission: shown to holders of any (1 to 8)
   header:                   # optional, at most 2: icons in the shell's top bar
     - id: inbox             # the item's name, for the shell's config

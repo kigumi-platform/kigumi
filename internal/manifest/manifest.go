@@ -495,8 +495,8 @@ func (m *Manifest) Validate() error {
 		add("permissions: at most %d", maxPermissions)
 	}
 	for i, p := range m.Permissions {
-		if !naming.Permission.MatchString(p.Name) {
-			add("permissions[%d].name: must match %s", i, naming.Permission)
+		if !naming.DeclaredPermission.MatchString(p.Name) {
+			add("permissions[%d].name: must be <area>.<resource>.<verb>, such as catalog.entity.read (%s)", i, naming.DeclaredPermission)
 		} else if slices.IndexFunc(m.Permissions, func(q Permission) bool { return q.Name == p.Name }) < i {
 			add("permissions[%d].name: duplicate permission %q", i, p.Name)
 		}

@@ -10,6 +10,8 @@
 //   - an answer under /api other than 404 and 405 when no API document
 //     covers it: a plugin's own API must be documented;
 //   - an API document that falls short of openapitest's Lint;
+//   - a permission in a manifest a test fetched whose verb, its last
+//     segment, is not one of spec.PermissionVerbs;
 //   - with Config, an option of the manifest's configSchema that the README
 //     does not document, or a documented one the schema does not have, or an
 //     option at any depth without a description.
@@ -25,15 +27,18 @@ package plugintest
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	pathpkg "path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 
+	"kigumi.sadman.xyz/kigumi/spec"
 	"kigumi.sadman.xyz/kigumi/spec/contract"
 	"kigumi.sadman.xyz/kigumi/spec/openapitest"
 )
@@ -209,6 +214,7 @@ func (s *Suite) Main(m *testing.M) int {
 			bad = append(bad, name+": "+err.Error())
 		}
 	}
+	bad = append(bad, s.permissionVerbs()...)
 	if s.readme != "" {
 		bad = append(bad, s.configDocumented()...)
 	}
@@ -228,4 +234,27 @@ func (s *Suite) Main(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "  "+e)
 	}
 	return 1
+}
+
+// permissionVerbs reports the permissions of the last manifest a test
+// fetched that do not end in one of spec.PermissionVerbs; none without one.
+func (s *Suite) permissionVerbs() []string {
+	s.mu.Lock()
+	manifest := s.manifest
+	s.mu.Unlock()
+	var m struct {
+		Permissions []struct {
+			Name string `json:"name"`
+		} `json:"permissions"`
+	}
+	if manifest == nil || json.Unmarshal(manifest, &m) != nil {
+		return nil
+	}
+	var bad []string
+	for _, p := range m.Permissions {
+		if verb := p.Name[strings.LastIndex(p.Name, ".")+1:]; !slices.Contains(spec.PermissionVerbs, verb) {
+			bad = append(bad, fmt.Sprintf("permissions: %s ends in %q, not one of %s", p.Name, verb, strings.Join(spec.PermissionVerbs, ", ")))
+		}
+	}
+	return bad
 }
