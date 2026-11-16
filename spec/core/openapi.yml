@@ -336,9 +336,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [name, status]
+                      required: [name, title, status]
                       properties:
                         name: { type: string }
+                        title:
+                          type: string
+                          description: >
+                            The provider's name for people: its nav label
+                            (kigumi.yml's, if set), else its manifest title,
+                            else its name.
                         status: { $ref: "#/components/schemas/PluginStatus" }
                         mount: { type: string }
                         isolation:

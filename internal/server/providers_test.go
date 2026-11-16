@@ -10,6 +10,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
@@ -17,7 +18,7 @@ import (
 // manySetup builds two catalog-source.v1 providers "fs" and "git" (no
 // mount), "catalog" (provides catalog.v1, requires catalog-source.v1), "app"
 // (optional catalog-source.v1 and requires catalog.v1) and "other" (declares
-// nothing). "late" provides catalog-source.v1 in the graph but is never
+// nothing). fs is titled "Files". "late" provides catalog-source.v1 in the graph but is never
 // registered. Tokens are "tok-<name>".
 func manySetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 	t.Helper()
@@ -39,7 +40,11 @@ func manySetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reg.Add(&registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name, Requires: n.Requires, Optional: n.Optional})
+		e := &registry.Entry{Name: n.Name, Mount: n.Mount, Client: c, Token: "tok-" + n.Name, Requires: n.Requires, Optional: n.Optional}
+		if n.Name == "fs" {
+			e.Manifest = &manifest.Manifest{Title: "Files"}
+		}
+		reg.Add(e)
 		reg.SetHealth(n.Name, true, nil)
 	}
 	signer, err := identity.GenerateSigner()
@@ -50,7 +55,7 @@ func manySetup(t *testing.T, auth Authenticator) (http.Handler, env) {
 }
 
 func TestProvidersDiscovery(t *testing.T) {
-	type item struct{ Name, Status string }
+	type item struct{ Name, Title, Status string }
 	decode := func(t *testing.T, body []byte) []item {
 		t.Helper()
 		var b struct{ Items []item }
@@ -67,7 +72,7 @@ func TestProvidersDiscovery(t *testing.T) {
 			if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/json" {
 				t.Fatalf("%s: %d %s", caller, rec.Code, rec.Body)
 			}
-			want := []item{{"fs", "ready"}, {"git", "unhealthy"}, {"late", "starting"}}
+			want := []item{{"fs", "Files", "ready"}, {"git", "git", "unhealthy"}, {"late", "late", "starting"}}
 			if got := decode(t, rec.Body.Bytes()); !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: items %v, want %v", caller, got, want)
 			}
@@ -76,7 +81,7 @@ func TestProvidersDiscovery(t *testing.T) {
 	t.Run("single provider", func(t *testing.T) {
 		h, _ := manySetup(t, nil)
 		rec := do(h, "GET", "/_kigumi/providers/catalog.v1", bearer("app"))
-		want := []item{{"catalog", "degraded"}} // its source late is not registered
+		want := []item{{"catalog", "catalog", "degraded"}} // its source late is not registered
 		if got := decode(t, rec.Body.Bytes()); rec.Code != 200 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}

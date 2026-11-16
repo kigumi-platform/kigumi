@@ -228,7 +228,9 @@ func writeCapabilityReserved(w http.ResponseWriter, capability string) {
 }
 
 type providerItem struct {
-	Name   string          `json:"name"`
+	Name string `json:"name"`
+	// Title names the provider for people: pluginTitle's.
+	Title  string          `json:"title"`
 	Status registry.Status `json:"status"`
 	Mount  string          `json:"mount,omitempty"`
 	// Isolation is set for registered providers: "kit", "frame" or "native".
@@ -280,12 +282,12 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []providerItem{}
 	for _, name := range names {
-		it := providerItem{Name: name, Status: s.reg.Status(name)}
+		it := providerItem{Name: name, Title: name, Status: s.reg.Status(name)}
 		if it.Status == "" { // named by the graph, not registered yet
 			it.Status = registry.StatusStarting
 		}
 		if e, ok := s.reg.Get(name); ok {
-			it.Mount, it.Isolation = e.Mount, e.Isolation
+			it.Title, it.Mount, it.Isolation = pluginTitle(e), e.Mount, e.Isolation
 		}
 		items = append(items, it)
 	}
