@@ -59,6 +59,10 @@ type Identity struct {
 	// sign-in. Set by core only.
 	AuthTime     time.Time `json:"-"`
 	RecentSignIn bool      `json:"-"`
+	// TokenID is the jti of the token Verify read it from: each token core
+	// signs has its own, so core can tell which call a plugin forwards it
+	// from. Never signed from here; Sign makes a new one.
+	TokenID string `json:"-"`
 }
 
 // ServiceAccountKind is the kind of a service account's sub,
@@ -116,9 +120,21 @@ func GenerateSigner() (*Signer, error) {
 
 // Sign returns a JWT for id, addressed to audience, valid for five minutes from now.
 func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, error) {
+	tok, _, err := s.SignID(id, audience, now)
+	return tok, err
+}
+
+// SignID is Sign that also returns the token's jti, which is new and
+// random for each token.
+func (s *Signer) SignID(id Identity, audience string, now time.Time) (token, jti string, err error) {
 	if id.Subject == "" {
-		return "", errors.New("sign identity: empty subject")
+		return "", "", errors.New("sign identity: empty subject")
 	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", "", fmt.Errorf("sign identity: %w", err)
+	}
+	jti = base64.RawURLEncoding.EncodeToString(b[:])
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
 		Groups:       id.Groups,
 		Guest:        id.Guest,
@@ -135,14 +151,15 @@ func (s *Signer) Sign(id Identity, audience string, now time.Time) (string, erro
 			Audience:  jwt.ClaimStrings{audience},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(tokenTTL)),
+			ID:        jti,
 		},
 	})
 	tok.Header["kid"] = s.kid
 	out, err := tok.SignedString(s.priv)
 	if err != nil {
-		return "", fmt.Errorf("sign identity: %w", err)
+		return "", "", fmt.Errorf("sign identity: %w", err)
 	}
-	return out, nil
+	return out, jti, nil
 }
 
 func authTime(t time.Time) *jwt.NumericDate {
@@ -182,7 +199,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	id := Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions, RecentSignIn: c.RecentSignIn}
+	id := Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions, RecentSignIn: c.RecentSignIn, TokenID: c.ID}
 	if c.AuthTime != nil {
 		id.AuthTime = c.AuthTime.Time
 	}

@@ -280,6 +280,46 @@ sequenceDiagram
 
 A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `notify-channel.v1`, `entity-validator.v1`, `calendar-source.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
 
+## Security model
+
+Core treats every request as untrusted, from inside as much as from outside: a plugin is trusted with nothing it does not prove on each call, and a plugin trusts only what core signs. There is no network position that grants access.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    box rgba(14,165,233,0.08) Outside
+        participant U as Browser
+    end
+    box rgba(37,99,235,0.08) kigumi core
+        participant K as core
+    end
+    box rgba(124,58,237,0.08) Plugins
+        participant A as Plugin A
+        participant B as Provider B
+    end
+
+    U->>K: GET /a/page, session cookie, any X-Kigumi-* headers
+    Note over K: authenticate (auth.v1), drop client X-Kigumi-*,<br/>drop other plugins' cookies
+    K->>A: Bearer token of A, identity signed for A (jti 1)
+    Note over A: accept only core's token,<br/>verify identity with /_kigumi/jwks
+    A->>K: GET /_kigumi/cap/x.v1@B, Bearer token of A, identity (jti 1)
+    Note over K: caller = A by its token, A declares x.v1,<br/>identity is for A, x.v1 not yet in chain of jti 1
+    K->>B: Bearer token of B, identity re-signed for B (jti 2),<br/>X-Kigumi-Caller: A, chain [x.v1]
+    B-->>K: answer (a call to x.v1 from B now is 508 capability_loop)
+    K-->>A: answer
+    A-->>K: page
+    K-->>U: page
+```
+
+- **Every plugin has its own credential.** Core makes a random 256-bit token for each plugin at start, hands it over in `KIGUMI_TOKEN` and compares tokens in constant time. Core sends a plugin its own token on every request, so a plugin answers only core; a plugin's calls to core carry its token, so core always knows which plugin is calling.
+- **Plugins never reach each other.** Managed plugins listen on unix sockets in a private runtime directory (mode `0700`); every call between plugins goes through core's capability proxy, which checks the caller's token and that the capability is in its `requires` or `optional` before anything is forwarded.
+- **Identity is signed, short-lived and addressed.** Core signs each request's identity as an EdDSA JWT valid for 5 minutes, with the receiving plugin as its audience and a `jti` of its own. Plugins check it with the key at `/_kigumi/jwks`. A plugin may forward an identity only to core, which takes it only when it was signed for that plugin, then signs it afresh for the provider: an identity taken from one plugin is worthless at any other.
+- **Nothing from the client is believed.** Core drops any `X-Kigumi-*` header a client sends, replaces `Authorization` with the plugin's token, removes cookies belonging to other plugins' sign-ins, and sets `X-Kigumi-Identity`, `X-Kigumi-Caller`, `X-Forwarded-For` (past trusted proxies only) and `X-Request-Id` itself.
+- **The caller is named.** A provider sees `X-Kigumi-Caller` on every capability call. A call without a forwarded identity is the calling plugin acting for itself, never a user, and providers treat it so.
+- **Least privilege by contract.** Capabilities reserved for core (`auth.v1`) or for plugins (`permission.v1`) cannot be called by anyone else. Browsers reach only capabilities whose contract is for them, and only the operations it lists. A user reaches a provider of a many-provider capability only when `plugin.access` allows it, and a scoped credential, such as an API token, only what its scopes and permissions allow, whichever plugin checks.
+- **Call chains are followed.** A plugin may provide a many-provider capability and use its other providers, but core follows each user's chain of capability calls by the `jti` of the identities it signs, and refuses a call to a capability already in the chain (`508 capability_loop`) or one more than 8 calls deep (`508 call_too_deep`), so no plugin, faulty or hostile, can make others call each other without end. A plugin calling itself is refused (`400 self_call`).
+- **Plugins keep their own state.** Each plugin has a private data directory (mode `0700`) that no other plugin is pointed at.
+
 ## Project layout
 
 ```

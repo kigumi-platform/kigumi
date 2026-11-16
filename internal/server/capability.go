@@ -111,11 +111,18 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityNotRequired(sw, caller, capability)
 		return
 	}
+	if at == caller.Name {
+		writeError(sw, http.StatusBadRequest, "self_call", "plugin "+caller.Name+" called its own "+capability+": answer it in-process")
+		return
+	}
 	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, unreachableCode: "provider_unreachable"}
 	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
 		id, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
 		if err != nil {
 			writeError(sw, http.StatusUnauthorized, "invalid_identity", "invalid identity")
+			return
+		}
+		if spec.chain, ok = extendChain(sw, s.chains.get(id.TokenID), capability); !ok {
 			return
 		}
 		spec.id = &id
@@ -192,7 +199,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*label = p.Name
-	s.forward(sw, r, forwardSpec{target: p, id: id, rid: rid, path: outPath, unreachableCode: "provider_unreachable"})
+	s.forward(sw, r, forwardSpec{target: p, id: id, rid: rid, path: outPath, chain: []string{capability}, unreachableCode: "provider_unreachable"})
 }
 
 // callerFromToken returns the plugin identified by the request's bearer token.
@@ -233,7 +240,9 @@ type providerItem struct {
 // order, so it can address each one as <capability>@<plugin>. With a
 // forwarded user identity it lists only the providers that user may access
 // (plugin.access), so a plugin can show what comes from the others only to
-// users allowed to use them.
+// users allowed to use them. The caller is never listed: a plugin that
+// provides a capability and uses its other providers answers itself
+// in-process.
 func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
@@ -253,7 +262,7 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityNotRequired(w, caller, capability)
 		return
 	}
-	names := s.reg.Providers(capability)
+	names := slices.DeleteFunc(s.reg.Providers(capability), func(n string) bool { return n == caller.Name })
 	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
 		id, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
 		if err != nil {

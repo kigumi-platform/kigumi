@@ -73,6 +73,8 @@ type Options struct {
 type server struct {
 	reg    *registry.Registry
 	signer *identity.Signer
+	// chains are the call chains of the capability calls in flight.
+	chains *callChains
 	auth   Authenticator
 	limits *rateLimiter
 	// trustedProxies are Options.TrustedProxies; unknownProxy warns, once,
@@ -103,6 +105,7 @@ func New(opts Options) http.Handler {
 	s := &server{
 		reg:    opts.Registry,
 		signer: opts.Signer,
+		chains: newCallChains(),
 		auth:   opts.Auth,
 		limits: newRateLimiter(opts.RateLimits, nil),
 

@@ -152,7 +152,7 @@ func TestValidate(t *testing.T) {
 		{"provides and requires", func(m *Manifest) {
 			m.Provides = []string{"a.v1"}
 			m.Requires = []string{"a.v1"}
-		}, `"a.v1" is in both provides and requires`},
+		}, `"a.v1" is in both provides and requires: only a many-provider capability may be both`},
 		{"bad optional", func(m *Manifest) { m.Optional = []string{"ok.v1", "X.v1"} }, "optional[1]: must match"},
 		{"duplicate optional", func(m *Manifest) { m.Optional = []string{"a.v1", "a.v1"} }, `optional[1]: duplicate capability "a.v1"`},
 		{"optional and requires", func(m *Manifest) {
@@ -164,6 +164,18 @@ func TestValidate(t *testing.T) {
 			m.Optional = []string{"a.v1"}
 		}, `"a.v1" is in both provides and optional`},
 		{"optional ok", func(m *Manifest) { m.Optional = []string{"permission.v1"} }, ""},
+		{"many-provider in provides and requires", func(m *Manifest) {
+			m.Provides = []string{"calendar-source.v1"}
+			m.Requires = []string{"calendar-source.v1"}
+		}, ""},
+		{"many-provider in provides and optional", func(m *Manifest) {
+			m.Provides = []string{"calendar-source.v1"}
+			m.Optional = []string{"calendar-source.v1"}
+		}, ""},
+		{"single-provider in provides and optional", func(m *Manifest) {
+			m.Provides = []string{"catalog.v1"}
+			m.Optional = []string{"catalog.v1"}
+		}, `"catalog.v1" is in both provides and optional: only a many-provider capability may be both`},
 		{"permissions ok", func(m *Manifest) {
 			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "x.create", Description: "Create"}}
 		}, ""},

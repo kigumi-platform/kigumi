@@ -311,7 +311,9 @@ paths:
       summary: Providers of a capability
       description: >
         For plugins (plugin token): the providers of a capability the caller
-        declares in requires or optional, in kigumi.yml order. With a forwarded
+        declares in requires or optional, in kigumi.yml order, never the caller
+        itself: a plugin that provides a many-provider capability and uses its
+        other providers answers itself in-process. With a forwarded
         X-Kigumi-Identity and plugin access checks on, only the providers that
         user may access.
       security:

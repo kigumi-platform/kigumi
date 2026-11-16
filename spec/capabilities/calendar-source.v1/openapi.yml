@@ -13,8 +13,12 @@ info:
     /_kigumi/cap/calendar-source.v1@{plugin}/...; the provider receives the
     path without the @{plugin} suffix, as documented here. Calls are made
     for a user (X-Kigumi-Identity), and the provider answers only what that
-    user may see. Events are for showing: a plugin that acts on a window,
-    such as muting notifications, reads its own source, not a calendar.
+    user may see. A provider answers only its own events: while answering
+    it never calls calendar-source.v1 itself, which core refuses
+    (capability_loop). A plugin may provide it and use the other providers,
+    such as a calendar with layers of its own. Events are for showing: a
+    plugin that acts on a window, such as muting notifications, reads its
+    own source, not a calendar.
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/calendar-source.v1/events:
@@ -50,6 +54,14 @@ paths:
       responses:
         "200":
           description: The layers and events.
+          headers:
+            Cache-Control:
+              description: >
+                How long the answer may be kept for this user: max-age in
+                seconds, or no-store when it must not be kept. Callers keep
+                an answer at most that long, and at most as long as their own
+                limit; without it, for their own limit.
+              schema: { type: string, examples: ["max-age=60", no-store] }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Events" }

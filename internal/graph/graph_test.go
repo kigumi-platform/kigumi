@@ -138,6 +138,25 @@ func TestResolveManyProviders(t *testing.T) {
 	}
 }
 
+// A plugin may provide a many-provider capability and require its other
+// providers: it comes after them, not after itself.
+func TestResolveManySelf(t *testing.T) {
+	g, err := Resolve([]Node{
+		{Name: "cal", Provides: []string{"calendar-source.v1"}, Requires: []string{"calendar-source.v1"}},
+		{Name: "mutes", Provides: []string{"calendar-source.v1"}},
+		{Name: "alone", Provides: []string{"picker.v1"}, Requires: []string{"picker.v1"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if want := []string{"mutes", "alone", "cal"}; !reflect.DeepEqual(g.Order, want) {
+		t.Errorf("Order = %v, want %v", g.Order, want)
+	}
+	if got := g.Dependents("cal"); len(got) != 0 {
+		t.Errorf("Dependents(cal) = %v, want none", got)
+	}
+}
+
 func TestResolveMounts(t *testing.T) {
 	g, err := Resolve([]Node{
 		{Name: "a", Mount: "/a"},

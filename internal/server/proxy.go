@@ -194,10 +194,11 @@ type forwardSpec struct {
 	target          *registry.Entry
 	id              *identity.Identity // nil means anonymous
 	rid             string
-	path            string // outgoing path below the target base path; empty keeps the request path
-	caller          string // calling plugin, sent as X-Kigumi-Caller when non-empty
-	unreachableCode string // error code for transport failures
-	public          bool   // a public asset: only allowlisted headers cross in either direction
+	path            string   // outgoing path below the target base path; empty keeps the request path
+	caller          string   // calling plugin, sent as X-Kigumi-Caller when non-empty
+	chain           []string // a capability call's chain, for its identity while it is in flight
+	unreachableCode string   // error code for transport failures
+	public          bool     // a public asset: only allowlisted headers cross in either direction
 }
 
 // publicRequestHeaders pass from the browser to a public asset request;
@@ -230,12 +231,17 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 	e := f.target
 	var token string
 	if f.id != nil {
+		var jti string
 		var err error
-		token, err = s.signer.Sign(*f.id, e.Name, time.Now())
+		token, jti, err = s.signer.SignID(*f.id, e.Name, time.Now())
 		if err != nil {
 			s.log.Error("sign identity", "plugin", e.Name, "error", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 			return
+		}
+		if f.chain != nil {
+			s.chains.add(jti, f.chain)
+			defer s.chains.remove(jti)
 		}
 	}
 

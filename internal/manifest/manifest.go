@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/internal/naming"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 // Manifest describes a plugin: identity, capabilities, mount, UI and config schema.
@@ -375,8 +376,8 @@ func (m *Manifest) Validate() error {
 		if !naming.Capability.MatchString(c) {
 			add("requires[%d]: must match %s", i, naming.Capability)
 		}
-		if provided[c] {
-			add("requires[%d]: %q is in both provides and requires", i, c)
+		if provided[c] && !apispec.ManyProviders(c) {
+			add("requires[%d]: %q is in both provides and requires: only a many-provider capability may be both", i, c)
 		}
 	}
 	optional := map[string]bool{}
@@ -391,8 +392,8 @@ func (m *Manifest) Validate() error {
 		if slices.Contains(m.Requires, c) {
 			add("optional[%d]: %q is in both requires and optional", i, c)
 		}
-		if provided[c] {
-			add("optional[%d]: %q is in both provides and optional", i, c)
+		if provided[c] && !apispec.ManyProviders(c) {
+			add("optional[%d]: %q is in both provides and optional: only a many-provider capability may be both", i, c)
 		}
 	}
 

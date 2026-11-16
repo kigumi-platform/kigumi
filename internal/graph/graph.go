@@ -48,7 +48,8 @@ type Graph struct {
 // Resolve validates the wiring of nodes and computes the configuration order.
 // All problems are reported in one error, one line each: unmet requirements,
 // duplicate providers, mount collisions, then a dependency cycle. A requirer
-// of a many-provider capability depends on every one of its providers.
+// of a many-provider capability depends on every one of its providers but
+// itself: a plugin may provide one and use the others.
 func Resolve(nodes []Node) (*Graph, error) {
 	var unmet, dups, mounts, cycles []error
 
@@ -84,11 +85,12 @@ func Resolve(nodes []Node) (*Graph, error) {
 				unmet = append(unmet, fmt.Errorf("plugin %q requires %q but no plugin provides it", n.Name, c))
 				continue
 			}
-			if !ManyProviders(c) {
+			many := ManyProviders(c)
+			if !many {
 				ps = ps[:1]
 			}
 			for _, j := range ps {
-				if !seenDep[j] {
+				if (!many || j != i) && !seenDep[j] {
 					seenDep[j] = true
 					deps[i] = append(deps[i], j)
 				}

@@ -42,6 +42,30 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// Each token has its own jti, which Verify reads back.
+func TestTokenID(t *testing.T) {
+	s := mustSigner(t)
+	seen := map[string]bool{}
+	for range 3 {
+		tok, jti, err := s.SignID(Identity{Subject: "alice", TokenID: "ignored"}, "grafana", t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Verify(tok, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(jti) != 22 || seen[jti] || out.TokenID != jti {
+			t.Fatalf("jti %q, read back %q, seen %v", jti, out.TokenID, seen)
+		}
+		seen[jti] = true
+	}
+	tok, _ := s.Sign(Identity{Subject: "alice"}, "grafana", t0)
+	if out, _ := s.Verify(tok, t0); out.TokenID == "" || seen[out.TokenID] {
+		t.Fatalf("Sign's jti %q", out.TokenID)
+	}
+}
+
 func TestSignClaimsAndHeader(t *testing.T) {
 	s := mustSigner(t)
 	tok, err := s.Sign(Identity{Subject: "alice"}, "grafana", t0)
