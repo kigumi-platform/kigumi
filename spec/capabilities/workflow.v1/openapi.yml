@@ -176,13 +176,12 @@ components:
         canStart:
           type: boolean
           description: The user holds workflow.run.start on the Workflow.
-        engine:
-          type: object
-          required: [title]
-          description: The engine as people know it, to show with the workflow.
-          properties:
-            title: { type: string, maxLength: 60, examples: [Dagu] }
-            href: { type: string, description: Where to see the workflow in the engine, outside kigumi. }
+        engineHref:
+          type: string
+          description: >
+            Where to see the workflow in the engine, outside kigumi. The
+            engine is named by its plugin's title in the providers of
+            workflow.v1, which the operator may set.
         triggers:
           type: array
           maxItems: 50
