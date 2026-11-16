@@ -114,7 +114,7 @@ components:
       type: object
       required: [id, layer, title, start, end, allDay]
       properties:
-        id: { type: string, minLength: 1, maxLength: 256, description: "Unique among the provider's events in the answer, and the same in the next answer for the same event." }
+        id: { type: string, minLength: 1, maxLength: 256, description: "Unique among the provider's events in the answer." }
         layer: { type: string, description: The id of one of the answer's layers. }
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 1000 }
