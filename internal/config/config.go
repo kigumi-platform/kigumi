@@ -279,7 +279,11 @@ func (p Permissions) ProviderProblem(provided bool) string {
 
 // PluginRef is one entry of the plugins list.
 type PluginRef struct {
-	Name     string   `yaml:"name"`
+	Name string `yaml:"name"`
+	// Title names this plugin, this one of it, for people, wherever core
+	// names it: such as Dagu (prod) beside Dagu (staging). "" for the
+	// manifest's.
+	Title    string   `yaml:"title"`
 	Run      string   `yaml:"run"`
 	URL      string   `yaml:"url"`
 	Token    string   `yaml:"token"`
@@ -419,7 +423,7 @@ var (
 	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser", "recentSignIn"}
 	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
 	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "identity", "log", "config"}
+	pluginKeys = []string{"name", "title", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "identity", "log", "config"}
 	navKeys    = []string{"label", "icon", "order", "hidden"}
 	pluginLog  = []string{"level"}
 	identKeys  = []string{"prefix"}

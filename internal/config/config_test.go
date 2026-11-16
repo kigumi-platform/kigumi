@@ -307,6 +307,8 @@ func TestValidation(t *testing.T) {
 		{"nav label spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: \" A\"}\n", []string{"plugins[0].nav.label:"}},
 		{"nav label long", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: " + strings.Repeat("x", 41) + "}\n", []string{"plugins[0].nav.label: must be at most 40"}},
 		{"nav icon", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {icon: Book}\n", []string{"plugins[0].nav.icon:"}},
+		{"title spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    title: \"A \"\n", []string{"plugins[0].title: must be at most 60"}},
+		{"title long", hdr + "plugins:\n  - name: a\n    run: ./a\n    title: " + strings.Repeat("é", 61) + "\n", []string{"plugins[0].title: must be at most 60"}},
 		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},
 	}
 	for _, tc := range tests {

@@ -349,7 +349,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		// Registered before the push so the plugin can call its providers with
 		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation, Nav: b.ref.Nav})
+		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation, Nav: b.ref.Nav, Title: b.ref.Title})
 		if err := b.client.PushConfig(ctx, resolved); err != nil {
 			return fmt.Errorf("plugin %s: push config: %w", name, err)
 		}

@@ -13,7 +13,10 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
 
-const maxNavLabel = 40
+const (
+	maxNavLabel = 40
+	maxTitle    = 60
+)
 
 // navIcon is a nav icon's name, as the shell knows its icons.
 var navIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -186,6 +189,9 @@ func (c *Config) validate() Errors {
 			case !ValidLogLevel(l.Level):
 				add(field("log.level"), p.Line, "must be debug, info, warn or error, got %q", l.Level)
 			}
+		}
+		if p.Title != strings.TrimSpace(p.Title) || utf8.RuneCountInString(p.Title) > maxTitle {
+			add(field("title"), p.Line, "must be at most %d characters, without spaces around it", maxTitle)
 		}
 		if n := p.Nav; n != nil {
 			switch {

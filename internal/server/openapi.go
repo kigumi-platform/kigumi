@@ -172,9 +172,13 @@ func (s *server) browserAPIs(e *registry.Entry) []apiDoc {
 	return out
 }
 
-// pluginTitle names a plugin for people: its nav label (kigumi.yml's, if it
-// sets one), else its manifest title, else its name.
+// pluginTitle names a plugin for people: kigumi.yml's title, else its nav
+// label (kigumi.yml's, if it sets one), else its manifest title, else its
+// name.
 func pluginTitle(e *registry.Entry) string {
+	if e.Title != "" {
+		return e.Title
+	}
 	if e.Nav != nil && e.Nav.Label != "" {
 		return e.Nav.Label
 	}

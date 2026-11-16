@@ -38,6 +38,8 @@ func Schema() map[string]any {
 	plugin := object("A plugin core runs (run) or reaches (url)", map[string]any{
 		"name": map[string]any{"type": "string", "pattern": naming.PluginName.String(),
 			"description": "Unique; must equal the manifest's name, and is the default mount (/<name>)"},
+		"title": map[string]any{"type": "string", "minLength": 1, "maxLength": maxTitle,
+			"description": "Its name for people wherever core names it, such as in the providers of a capability and the API docs; default its nav label, else its manifest's title. Tells two of one plugin apart, such as Dagu (prod) and Dagu (staging)"},
 		"run":   str("Managed plugin: path of the executable core starts and supervises, relative to this file. Exactly one of run and url"),
 		"url":   map[string]any{"type": "string", "pattern": "^https?://", "description": "External plugin: its http(s) URL. Exactly one of run and url"},
 		"token": str("External plugins only, required with url: the bearer token core sends to the plugin, such as ${PLUGIN_TOKEN}"),

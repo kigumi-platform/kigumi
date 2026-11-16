@@ -202,7 +202,7 @@ func TestBootErrors(t *testing.T) {
 func TestNavConfig(t *testing.T) {
 	f := newFake(t, manifestYAML("p", nil, nil, "ui:\n  entry: /\n"), nil)
 	g := newFake(t, manifestYAML("q", nil, nil, ""), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    nav: {label: Tools, order: 5}\n  - name: q\n    url: %s\n    token: tok\n    nav: {hidden: true}\n", f.URL, g.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    title: Tools (prod)\n    nav: {label: Tools, order: 5}\n  - name: q\n    url: %s\n    token: tok\n    nav: {hidden: true}\n", f.URL, g.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err) // hidden needs no pages: it changes nothing
@@ -210,6 +210,10 @@ func TestNavConfig(t *testing.T) {
 	e, _ := c.reg.Get("p")
 	if n := e.NavEntry(); n == nil || n.Label != "Tools" || n.Order != 5 {
 		t.Errorf("nav = %+v", n)
+	}
+	// The title names the plugin; the nav keeps its label.
+	if e.Title != "Tools (prod)" {
+		t.Errorf("title = %q", e.Title)
 	}
 }
 

@@ -50,6 +50,7 @@ plugins:                                # at least one auth plugin (auth.v1)
     config: {}                          # the plugin's options, checked against its configSchema; see its README
 
   - name: partners                      # a second sign-in, for people outside the main directory
+    title: Partner sign-in              # its name for people, where core names it; default its nav label, else its manifest's title
     run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
     identity: {prefix: partner}         # auth plugins only: its users and groups become partner.<name>
     config: {}                          # issuer, clientId and clientSecretFile are required; see its README

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -192,6 +193,9 @@ func TestPluginTitle(t *testing.T) {
 		{registry.Entry{Name: "dagu", Manifest: &manifest.Manifest{}}, "dagu"},
 		{registry.Entry{Name: "dagu", Manifest: &manifest.Manifest{Title: "Runs"}}, "Runs"},
 		{registry.Entry{Name: "dagu", Manifest: withNav}, "Workflows"},
+		{registry.Entry{Name: "dagu", Manifest: withNav, Nav: &config.Nav{Label: "Jobs"}}, "Jobs"},
+		{registry.Entry{Name: "dagu", Manifest: withNav, Nav: &config.Nav{Label: "Jobs"}, Title: "Dagu (prod)"}, "Dagu (prod)"},
+		{registry.Entry{Name: "dagu", Title: "Dagu (prod)"}, "Dagu (prod)"},
 	}
 	for _, tt := range tests {
 		if got := pluginTitle(&tt.e); got != tt.want {

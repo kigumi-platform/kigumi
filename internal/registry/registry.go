@@ -46,6 +46,8 @@ type Entry struct {
 	Isolation string
 	// Nav is kigumi.yml's change to the plugin's nav entry, nil for none.
 	Nav *config.Nav
+	// Title is kigumi.yml's name of the plugin for people, "" for none.
+	Title string
 }
 
 // NavEntry is the plugin's entry in the navigation: the manifest's, with

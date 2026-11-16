@@ -66,6 +66,7 @@ plugins:                         # at least one
     config:                      # optional, validated against the plugin's configSchema
       refresh: 30s
   - name: partners               # a second sign-in plugin, for people outside the main directory
+    title: Partner sign-in       # its name for people; tells two of one plugin apart
     run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
     identity:                    # auth plugins only
       prefix: partner            # its users and groups become partner.<name>
@@ -107,6 +108,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
 | `log.format` | `json` | `json` writes one JSON object per line; `text` is easier to read in a terminal. Plugins' lines come out in the same format. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
+| `plugins[].title` | its nav label, else the manifest's `title` | Its name for people wherever core names it: in a capability's providers (`/_kigumi/providers/<capability>`), which pages use to name the plugin that answered, such as the workflow engine a workflow runs on or the source of a calendar layer, and in the API docs. At most 60 characters. Set it to tell two of one plugin apart, such as `Dagu (prod)` and `Dagu (staging)`. It does not change the nav label, which `nav.label` does. |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
 | `plugins[].token` | none | Required with `url`, not allowed with `run`. Managed plugins get a random token per run. |
 | `plugins[].mount` | manifest `mount`, else `/<name>` | Must start with `/`, must not end with `/`, must not be `/`, and must not be on or under `/api`, `/_kigumi` or `/_cap` (a mount under `/_cap` would put the plugin's API on `/api/_cap/*`, which is the browser capability route). Mounts must be unique. |
