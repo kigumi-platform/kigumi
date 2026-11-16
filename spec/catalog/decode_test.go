@@ -592,3 +592,79 @@ spec:
 		t.Errorf("emptied list %#v", red)
 	}
 }
+
+const databaseKind = `
+x-kind: Database
+x-api-version: data.acme.com/v1
+x-ref-targets:
+  component: [dependsOn, dependsOn]
+  Resource: [dependsOn]
+  queue: [feeds]
+type: object
+`
+
+// A kind may be named by other kinds' ref fields that do not list it, as
+// its x-ref-targets say, in every version of them; the fields it does not
+// name, and a set without it, are as they were.
+func TestRefTargets(t *testing.T) {
+	v2 := strings.Replace(queueKind, "/v1", "/v2", 1)
+	s := kindSet(t, queueKind, v2, ticketKind2, databaseKind)
+	allowed := func(s *catalog.KindSet, apiVersion, kind, name string) []string {
+		for _, f := range s.Fields(apiVersion, kind) {
+			if f.Name == name {
+				return f.Allowed
+			}
+		}
+		t.Fatalf("%s has no field %s", kind, name)
+		return nil
+	}
+	for _, c := range []struct {
+		apiVersion, kind, field string
+		want                    []string
+	}{
+		{"kigumi/v1", "Component", "dependsOn", []string{"component", "resource", "database.data.acme.com"}},
+		{"kigumi/v1", "Resource", "dependsOn", []string{"component", "resource", "database.data.acme.com"}},
+		{"queues.acme.com/v1", "Queue", "feeds", []string{"queue.queues.acme.com", "ticket.tickets.acme.com", "database.data.acme.com"}},
+		{"queues.acme.com/v2", "Queue", "feeds", []string{"queue.queues.acme.com", "ticket.tickets.acme.com", "database.data.acme.com"}},
+		{"kigumi/v1", "Component", "owner", []string{"group", "user"}},
+		{"queues.acme.com/v1", "Queue", "owner", []string{"group", "user"}},
+	} {
+		if got := allowed(s, c.apiVersion, c.kind, c.field); !slices.Equal(got, c.want) {
+			t.Errorf("%s %s.%s: %v, want %v", c.apiVersion, c.kind, c.field, got, c.want)
+		}
+	}
+	if got := allowed(core, "kigumi/v1", "Component", "dependsOn"); !slices.Equal(got, []string{"component", "resource"}) {
+		t.Errorf("without the kind: %v", got)
+	}
+	if got := allowed(kindSet(t, queueKind, ticketKind2), "queues.acme.com/v1", "Queue", "feeds"); len(got) != 2 {
+		t.Errorf("queue without the kind: %v", got)
+	}
+	e, probs := s.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {type: service, lifecycle: production, owner: g, dependsOn: [database:pg, resource:r]}}`))
+	if e == nil || len(probs) > 0 || len(e.Refs) != 3 || e.Refs[1] != (catalog.Ref{Field: "dependsOn", Relation: "dependsOn", Inverse: "dependencyOf", Target: "database.data.acme.com:default/pg"}) {
+		t.Errorf("%+v %q", e, probs)
+	}
+	if _, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {type: service, lifecycle: production, owner: g, dependsOn: [api:a]}}`)); len(probs) != 1 || !strings.Contains(probs[0], "want component or resource") {
+		t.Errorf("api: %q", probs)
+	}
+	db := func(targets string) catalog.Kind {
+		k, err := catalog.ParseKind([]byte("x-kind: Database\nx-api-version: data.acme.com/v1\nx-ref-targets: " + targets + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	for targets, want := range map[string]string{
+		"{nosuch: [dependsOn]}":        `x-ref-targets: unknown kind "nosuch"`,
+		"{component: [owner.x]}":       "x-ref-targets: component has no ref field spec.owner.x",
+		"{documentation: [documents]}": "x-ref-targets: documentation's spec.documents may name any kind already",
+	} {
+		if _, err := catalog.NewKindSet(db(targets)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", targets, err, want)
+		}
+	}
+	for _, targets := range []string{"[component]", "{component: dependsOn}", "{component: [[dependsOn]]}"} {
+		if _, err := catalog.ParseKind([]byte("x-kind: Database\nx-api-version: data.acme.com/v1\nx-ref-targets: " + targets + "\n")); err == nil || !strings.Contains(err.Error(), "x-ref-targets: want") {
+			t.Errorf("%s: %v", targets, err)
+		}
+	}
+}

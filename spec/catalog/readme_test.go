@@ -110,6 +110,18 @@ properties:
 
 A field with ` + "`x-default-kind`" + ` holds refs, as a built-in kind's ` + "`owner`" + ` does: one, or a list when it is an array or ` + "`$defs/refs`" + `. It may be at any depth: in a mapping, or in each item of a list of mappings, such as a policy's ` + "`routes[].activeDuring`" + `, the schema's own ` + "`$defs`" + ` followed; problems and relations name the place, such as ` + "`spec.routes[1].activeDuring`" + `. It names the kind of a ref without one, ` + "`x-allowed-kinds`" + ` the kinds its refs may name (any when left out), and ` + "`x-relation`" + ` and ` + "`x-inverse-relation`" + ` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with ` + "`x-ref-literals`" + `, such as ` + "`[\"*\"]`" + ` for everyone: kept as written, making no relation. A literal must not read as a ref.
 
+Another kind's ref field names only the kinds it allows, built-in ones for a built-in kind. A kind may ask to be named there too, with ` + "`x-ref-targets`" + `: the ref fields of each kind that may name it, beyond their ` + "`x-allowed-kinds`" + `. The field must have ` + "`x-allowed-kinds`" + `; a field that allows any kind names it already.
+
+` + "```yaml" + `
+x-kind: Database
+x-api-version: data.acme.com/v1
+x-ref-targets:
+  component: [dependsOn]
+  resource: [dependsOn]
+` + "```" + `
+
+A component may then depend on ` + "`database:payments-db`" + `, its relations made as for any other target. Without the kind loaded, the ref is a problem, as any ref to a kind not allowed. Before adding a kind for something a built-in kind already is, such as a database, consider a ` + "`Resource`" + ` with its ` + "`type`" + `: every field that names resources names it, with nothing to load.
+
 A ref names such a kind with its group: ` + "`ticket.tickets.acme.com:default/t-1`" + `, and that is how a catalog answers it, whatever else is installed. A file may leave the group out, ` + "`ticket:t-1`" + `: a built-in kind's name means the built-in kind, then a kind of the group of the schema or document it is written in, then the kind of the one loaded group that has it; when several do, the ref is a problem that names the choices. So installing another group's kind never changes what a group's own files mean.
 
 ` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind ticket`" + ` for one). The catalog plugin loads them with ` + "`extraKindSchemas`" + `: their ref fields make relations and its check operation checks their entities against them; ` + "`kigumi catalog schema --server <url>`" + ` prints the schema a running kigumi applies.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -77,13 +78,18 @@ func RefOf(group, kind, namespace, name string) string {
 // https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref, and its
 // own $defs, and declare ref fields as a built-in kind does, with
 // x-default-kind, x-allowed-kinds, x-ref-literals, x-relation and
-// x-inverse-relation.
+// x-inverse-relation. With x-ref-targets it names the ref fields of other
+// kinds that may name it too, beyond their x-allowed-kinds: a Database may
+// be what a component dependsOn.
 type Kind struct {
 	Name    string     // such as Policy
 	Group   string     // such as rbac.kigumi
 	Version string     // such as v1
 	Source  string     // where the schema came from, such as its file, for messages
 	Fields  []RefField // its ref fields, kinds as written until NewKindSet resolves them
+	// Targets are the ref fields, by the kind that has them as written,
+	// that may name the kind: component: [dependsOn].
+	Targets map[string][]string
 	src     []byte
 }
 
@@ -148,6 +154,11 @@ func ParseKind(b []byte) (Kind, error) {
 	if k.Fields, err = refFieldsOf(k.Ref(), node.Content[0]); err != nil {
 		return Kind{}, fmt.Errorf("%s: %w", k, err)
 	}
+	if t := get(node.Content[0], "x-ref-targets"); t != nil {
+		if err := t.Decode(&k.Targets); err != nil {
+			return Kind{}, fmt.Errorf("%s: x-ref-targets: want the ref fields of each kind that may name it, such as {component: [dependsOn]}", k)
+		}
+	}
 	return k, nil
 }
 
@@ -171,6 +182,9 @@ func (k Kind) schema() (map[string]any, error) {
 // KindSet has the built-in kinds only.
 type KindSet struct {
 	extra []Kind
+	// builtin are the built-in kinds' ref fields, with the extra kinds
+	// they may name by the extra kinds' x-ref-targets.
+	builtin []RefField
 }
 
 // NewKindSet makes the set of the built-in kinds and extra, checking that
@@ -209,7 +223,51 @@ func NewKindSet(extra ...Kind) (*KindSet, error) {
 			}
 		}
 	}
+	s.builtin = slices.Clone(RefFields)
+	for _, k := range s.extra {
+		for _, kind := range slices.Sorted(maps.Keys(k.Targets)) {
+			kref, err := s.resolveKind(kind, k.Group)
+			if err != nil {
+				return nil, fmt.Errorf("%s: x-ref-targets: %v", k, err)
+			}
+			for _, name := range k.Targets[kind] {
+				if err := s.target(kref, name, k.Ref()); err != nil {
+					return nil, fmt.Errorf("%s: x-ref-targets: %v", k, err)
+				}
+			}
+		}
+	}
 	return s, nil
+}
+
+// target lets the ref field name of the kind kref, in each version of the
+// kind that has it, name the kind target too.
+func (s *KindSet) target(kref, name, target string) error {
+	var fields []*RefField
+	for i := range s.builtin {
+		if f := &s.builtin[i]; f.Kind == kref && f.Name == name {
+			fields = append(fields, f)
+		}
+	}
+	for i := range s.extra {
+		for j := range s.extra[i].Fields {
+			if f := &s.extra[i].Fields[j]; f.Kind == kref && f.Name == name {
+				fields = append(fields, f)
+			}
+		}
+	}
+	if len(fields) == 0 {
+		return fmt.Errorf("%s has no ref field spec.%s", kref, name)
+	}
+	for _, f := range fields {
+		if f.Allowed == nil {
+			return fmt.Errorf("%s's spec.%s may name any kind already", kref, name)
+		}
+		if !slices.Contains(f.Allowed, target) {
+			f.Allowed = append(slices.Clone(f.Allowed), target)
+		}
+	}
+	return nil
 }
 
 func sourceOf(k Kind) string {
@@ -337,8 +395,12 @@ func (s *KindSet) Fields(apiVersion, kind string) []RefField {
 	case x != nil:
 		return x.Fields
 	}
+	builtin := RefFields
+	if s != nil {
+		builtin = s.builtin
+	}
 	var out []RefField
-	for _, f := range RefFields {
+	for _, f := range builtin {
 		if f.Kind == KindRef(group, name) {
 			out = append(out, f)
 		}
