@@ -712,7 +712,7 @@ func TestManyProviders(t *testing.T) {
 
 	// Discovery and calls go through agg, which relays them with its token.
 	code, body := status(t, base+"/agg/relay/_kigumi/providers/catalog-source.v1")
-	want := `{"items":[{"name":"src-a","status":"ready","mount":"/src-a","isolation":"kit"},{"name":"src-b","status":"ready","mount":"/src-b","isolation":"kit"}]}`
+	want := `{"items":[{"name":"src-a","title":"src-a","status":"ready","mount":"/src-a","isolation":"kit"},{"name":"src-b","title":"src-b","status":"ready","mount":"/src-b","isolation":"kit"}]}`
 	if code != 200 || strings.TrimSpace(body) != want {
 		t.Errorf("discovery = %d %s, want %s", code, body, want)
 	}
