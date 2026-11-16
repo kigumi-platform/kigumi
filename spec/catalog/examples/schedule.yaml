@@ -1,0 +1,20 @@
+apiVersion: kigumi/v1
+kind: Schedule
+metadata:
+  name: payments-business-hours
+spec:
+  owner: payments                    # required
+  timezone: Asia/Tokyo               # required; IANA
+  type: business-hours               # business-hours, holidays, maintenance, freeze, on-call, ...
+  intervals:                         # recurring, as Alertmanager's time intervals
+    - weekdays: ["monday:friday"]
+      times: [{start: "09:00", end: "18:00"}]
+      daysOfMonth: ["1:25", -1]
+      months: ["january:november", 12]
+      years: ["2027:2030"]
+  periods:                           # one-off
+    - start: "2027-01-01"
+      title: New Year's Day
+    - start: "2027-02-03T22:00"
+      end: "2027-02-04T02:00"
+      title: Database upgrade

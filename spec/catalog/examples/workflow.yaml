@@ -1,0 +1,27 @@
+apiVersion: kigumi/v1
+kind: Workflow
+metadata:
+  name: restart-service
+spec:
+  type: operations                   # what the Workflows page groups by
+  owner: platform
+  engine: workflow-dagu              # the engine plugin, by its name in kigumi.yml
+  workflow: restart-service          # its name in the engine, such as a Dagu DAG
+  targets:                           # the entities it can be started from
+    - kinds: [component]
+      types: [service]
+      annotations: {acme.com/restartable: "*"}
+      not:
+        - kinds: [component]
+          annotations: {acme.com/frozen: "true"}
+  prefill:                           # form fields filled from that entity
+    SERVICE: "{name}"
+    ENV: "{labels.env}"
+  labels:                            # labels of its runs, if the engine takes them
+    service: "{name}"
+    reason: "{values.REASON}"
+  steps:                             # the form's pages
+    - title: What
+      fields: [SERVICE, ENV]
+    - title: Why
+      fields: [REASON]

@@ -1,0 +1,13 @@
+apiVersion: kigumi/v1
+kind: API
+metadata:
+  name: payments-v1
+spec:
+  type: openapi                      # openapi, asyncapi, graphql, grpc, ...
+  lifecycle: production
+  owner: payments
+  system: payments
+  definition: |                      # inline text, or a mapping
+    openapi: 3.1.0
+    info: {title: Payments, version: 1.0.0}
+    paths: {}

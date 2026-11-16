@@ -1,0 +1,6 @@
+apiVersion: kigumi/v1
+kind: Domain
+metadata:
+  name: commerce
+spec:
+  owner: commerce-leads

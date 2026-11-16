@@ -1,0 +1,27 @@
+# What every entity has, shown on a Component: apiVersion, kind and
+# metadata are the same for every kind; spec is the kind's own.
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments-api                 # required; unique in its namespace and kind
+  namespace: default                 # default when left out
+  title: Payments API                # the name to show
+  description: Takes card payments and refunds.
+  labels:                            # to select and filter by
+    env: prod
+  annotations:                       # text; kigumi/... keys are kigumi's own
+    kigumi/created-with: workflow:default/new-service
+    acme.com/cost-center: "4711"
+  tags: [payments, java]             # words to find it by
+  links:
+    - url: https://github.com/acme/payments-api
+      title: Repository              # default the URL's host
+      icon: git-branch               # a kigumi icon; default link
+      type: repo
+  access:                            # permissions it grants roles on itself, as permission-rbac reads it
+    - role: everyone
+      permissions: [catalog.entity.read]
+spec:
+  type: service
+  lifecycle: production
+  owner: payments

@@ -1,0 +1,10 @@
+apiVersion: kigumi/v1
+kind: Documentation
+metadata:
+  name: payments-handbook
+spec:
+  type: guide                        # guide, runbook, reference, adr, ...
+  lifecycle: production
+  owner: payments
+  source: git:https://github.com/acme/payments#docs   # required; <scheme>:<location>
+  documents: [payments-api, system:payments]           # components unless a kind is given

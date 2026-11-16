@@ -12,19 +12,22 @@ import (
 	"kigumi.sadman.xyz/kigumi/spec/catalog"
 )
 
-var update = flag.Bool("update", false, "write README.md from the schemas")
+var update = flag.Bool("update", false, "write docs/catalog-entities.md from the schemas and examples")
+
+// reference is the entity reference, with kigumi's other docs.
+const reference = "../../docs/catalog-entities.md"
 
 var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule"}
 
-// README.md is made from the schemas: a schema change without it fails
-// here. go test ./catalog -update writes it.
+// The entity reference is made from the schemas and the examples: a change
+// to either without it fails here. go test ./catalog -update writes it.
 func TestReadme(t *testing.T) {
 	var b strings.Builder
-	b.WriteString(`<!-- Made from entity.yml and kinds/*.yml by ` + "`go test ./catalog -update`" + ` in spec/. Edit the schemas, not this file. -->
+	b.WriteString(`<!-- Made from spec/catalog's entity.yml, kinds/*.yml and examples/*.yaml by ` + "`go test ./catalog -update`" + ` in spec/. Edit those, not this file. -->
 
 # Catalog entities
 
-What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as ` + "`catalog-info.yaml`" + `, and everything that reads entities from it. The schemas are [entity.yml](entity.yml), for what every kind shares, and [kinds/](kinds), one for each built-in kind's ` + "`spec`" + `. A catalog may load other kinds as well, each a group's, such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + ` (see [other kinds](#other-kinds)).
+What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as ` + "`catalog-info.yaml`" + `, and everything that reads entities from it. The schemas are [entity.yml](../spec/catalog/entity.yml), for what every kind shares, and [kinds/](../spec/catalog/kinds), one for each built-in kind's ` + "`spec`" + `. Each kind below starts with a whole document that has every field, from [examples/](../spec/catalog/examples), checked against the schemas. A catalog may load other kinds as well, each a group's, such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + ` (see [other kinds](#other-kinds)).
 
 Fields the schemas do not name are allowed and kept as written. Backstage files (` + "`apiVersion: backstage.io/v1alpha1`" + ` or ` + "`v1beta1`" + `) are read as they are; kigumi's own is ` + "`kigumi/v1`" + `.
 
@@ -42,6 +45,7 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 `)
 	entity := load(t, "entity.yml")
 	b.WriteString("## Every entity\n\nEvery entity, of any kind, has these.\n\n")
+	b.WriteString(example(t, "entity"))
 	b.WriteString(table(t, "entity"))
 	b.WriteString("\n### metadata\n\n")
 	b.WriteString(table(t, "metadata"))
@@ -55,7 +59,7 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	}
 	for _, k := range kinds {
 		s := load(t, "kinds/"+strings.ToLower(k)+".yml")
-		fmt.Fprintf(&b, "\n### %s\n\n%s\n\nIn `spec`:\n\n", k, oneLine(s.Description))
+		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n%sIn `spec`:\n\n", k, oneLine(s.Description), example(t, strings.ToLower(k)))
 		b.WriteString(table(t, k))
 		for _, path := range listFields(t, k) {
 			fmt.Fprintf(&b, "\n#### %s: %s\n\nEach item of `spec.%s`:\n\n", k, path, path)
@@ -69,14 +73,24 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	b.WriteString(table(t, "profile"))
 	got := b.String()
 	if *update {
-		if err := os.WriteFile("README.md", []byte(got), 0o644); err != nil {
+		if err := os.WriteFile(reference, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	if old, err := os.ReadFile("README.md"); err != nil || string(old) != got {
-		t.Errorf("README.md is not what the schemas say: run go test ./catalog -update in spec/ (%v)", err)
+	if old, err := os.ReadFile(reference); err != nil || string(old) != got {
+		t.Errorf("docs/catalog-entities.md is not what the schemas and examples say: run go test ./catalog -update in spec/ (%v)", err)
 	}
+}
+
+// example is examples/<name>.yaml as a YAML block.
+func example(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("examples/" + name + ".yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "```yaml\n" + strings.TrimRight(string(b), "\n") + "\n```\n\n"
 }
 
 const otherKinds = `

@@ -1,0 +1,531 @@
+<!-- Made from spec/catalog's entity.yml, kinds/*.yml and examples/*.yaml by `go test ./catalog -update` in spec/. Edit those, not this file. -->
+
+# Catalog entities
+
+What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as `catalog-info.yaml`, and everything that reads entities from it. The schemas are [entity.yml](../spec/catalog/entity.yml), for what every kind shares, and [kinds/](../spec/catalog/kinds), one for each built-in kind's `spec`. Each kind below starts with a whole document that has every field, from [examples/](../spec/catalog/examples), checked against the schemas. A catalog may load other kinds as well, each a group's, such as permission-rbac's `Policy` in `rbac.kigumi` (see [other kinds](#other-kinds)).
+
+Fields the schemas do not name are allowed and kept as written. Backstage files (`apiVersion: backstage.io/v1alpha1` or `v1beta1`) are read as they are; kigumi's own is `kigumi/v1`.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments
+spec:
+  owner: dev
+```
+
+In an editor with the YAML language server, such as VS Code's or JetBrains' YAML support, `kigumi catalog schema > catalog.schema.json` and a first line of `# yaml-language-server: $schema=./catalog.schema.json` give completion, these descriptions on hover and errors as you type. `kigumi catalog schema --kind Component` gives the schema of one kind's entities, for tools that work with one kind. `kigumi catalog validate` checks what a schema cannot, such as the kinds a ref names and names given twice.
+
+## Every entity
+
+Every entity, of any kind, has these.
+
+```yaml
+# What every entity has, shown on a Component: apiVersion, kind and
+# metadata are the same for every kind; spec is the kind's own.
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments-api                 # required; unique in its namespace and kind
+  namespace: default                 # default when left out
+  title: Payments API                # the name to show
+  description: Takes card payments and refunds.
+  labels:                            # to select and filter by
+    env: prod
+  annotations:                       # text; kigumi/... keys are kigumi's own
+    kigumi/created-with: workflow:default/new-service
+    acme.com/cost-center: "4711"
+  tags: [payments, java]             # words to find it by
+  links:
+    - url: https://github.com/acme/payments-api
+      title: Repository              # default the URL's host
+      icon: git-branch               # a kigumi icon; default link
+      type: repo
+  access:                            # permissions it grants roles on itself, as permission-rbac reads it
+    - role: everyone
+      permissions: [catalog.entity.read]
+spec:
+  type: service
+  lifecycle: production
+  owner: payments
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `apiVersion` | one of `kigumi/v1`, `backstage.io/v1alpha1`, `backstage.io/v1beta1` | The kind's group and version: `kigumi/v1` for a built-in kind (Backstage's `backstage.io/v1alpha1` and `v1beta1` are read as they are), or the group/version of another kind's schema, such as `rbac.kigumi/v1`. Required. |
+| `kind` | text | A built-in kind, such as `Component` (see the kinds), or a kind of the group apiVersion names, such as `Policy`. Required. |
+| `metadata` | mapping | Its name and what describes it, the same for every kind. Required. |
+| `spec` | mapping | What its kind says of it; each built-in kind's fields are in `kinds/<kind>.yml`. |
+
+### metadata
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | name | Lowercase letters, digits, '.', '_' and '-', 1-64 characters, starting and ending with a letter or digit. Required. |
+| `namespace` | name | Its namespace; `default` when left out. |
+| `title` | text | The name to show; pages add the name when the two differ by more than letter case. |
+| `description` | text | What it is, in a sentence or two. |
+| `labels` | mapping of text | Values to select and filter by, such as `env: prod`. |
+| `annotations` | mapping of text | Text values. Keys starting with `kigumi/` are kigumi's own, each with the meaning its schema gives it. |
+| `tags` | list of text | Words to find it by. |
+| `links` | list of links | Links to what is outside the catalog, such as the repository or a dashboard, in order. |
+| `access` | any | Permissions the entity grants itself, kept as written for the `permission.v1` provider to read. permission-rbac reads a list of `{role, permissions}`. |
+
+### metadata.links
+
+Each link:
+
+| Field | Type | Description |
+|---|---|---|
+| `url` | text | An http or https URL, with no user name or password. Required. |
+| `title` | text | What to show, at most 200 characters; the URL's host when left out. |
+| `icon` | text | A kigumi icon, such as `git-branch`; `link` when left out. |
+| `type` | text | What the link is, such as `repo` or `dashboard`, at most 64 characters. |
+
+### metadata.annotations
+
+Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:
+
+| Field | Type | Description |
+|---|---|---|
+| `kigumi/created-by` | text | The user who created the entity, as a user ref such as `user:default/alice`, written by the workflow that created it. |
+| `kigumi/created-with` | text | The Workflow that created the entity, as a ref such as `workflow:default/new-service`. |
+| `kigumi/managed-by` | text | Who keeps the entity. `signin`: catalog-source-signins lists the user from their sign-ins, and core takes such a User as no entity. |
+| `kigumi/idp-group.<plugin>` | text | On a Group: the ids of the provider's groups that are this group, comma-separated, as the auth plugin `<plugin>` hands them over. |
+| `kigumi/synced-at.<plugin>` | time (RFC 3339) | When the plugin `<plugin>` last synced the entity. |
+| `kigumi/idp-subject.<plugin>` | text | The account's id at the identity provider of the auth plugin `<plugin>`. |
+
+## Kinds
+
+Each built-in kind, with the fields its entities have under `spec`.
+
+| Kind | What it is |
+|---|---|
+| [Component](#component) | Software that is built, deployed and owned, such as a service, a website or a library. |
+| [API](#api) | A boundary between components, what one offers and others call. |
+| [Resource](#resource) | Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster. |
+| [System](#system) | Components, APIs and resources that together provide one capability. |
+| [Domain](#domain) | A business area that groups systems. |
+| [Group](#group) | A team, department or other set of people. |
+| [User](#user) | A person. |
+| [ServiceAccount](#serviceaccount) | A non-human identity, such as a CI pipeline or a bot, that a team owns. |
+| [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
+| [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
+| [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. |
+
+### Component
+
+Software that is built, deployed and owned, such as a service, a website or a library.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments-api
+spec:
+  type: service                      # service, website, library, worker, cli, job, ...
+  lifecycle: production              # experimental, production, deprecated, ...
+  owner: payments                    # a group, or user:<name>
+  system: payments                   # system:<name>
+  dependsOn: [resource:payments-db, component:fraud-check]
+  providesApis: [payments-v1]        # api:<name>
+  consumesApis: [ledger-v2]
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `service`, `website`, `library`, `worker`, `cli`, `job`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
+| `providesApis` | list of refs (`api`) | APIs it serves. |
+| `consumesApis` | list of refs (`api`) | APIs it calls. |
+
+### API
+
+A boundary between components, what one offers and others call. Components link it with `providesApis` and `consumesApis`.
+
+```yaml
+apiVersion: kigumi/v1
+kind: API
+metadata:
+  name: payments-v1
+spec:
+  type: openapi                      # openapi, asyncapi, graphql, grpc, ...
+  lifecycle: production
+  owner: payments
+  system: payments
+  definition: |                      # inline text, or a mapping
+    openapi: 3.1.0
+    info: {title: Payments, version: 1.0.0}
+    paths: {}
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `openapi`, `asyncapi`, `graphql`, `grpc`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
+
+### Resource
+
+Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Resource
+metadata:
+  name: payments-db
+spec:
+  type: database                     # database, s3-bucket, queue, cluster, ...
+  owner: payments
+  system: payments
+  dependsOn: [resource:shared-cluster]
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `database`, `s3-bucket`, `queue`, `cluster`. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `system` | ref (`system`) | The system it belongs to. |
+| `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs, such as the cluster a database runs on. |
+
+### System
+
+Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
+
+```yaml
+apiVersion: kigumi/v1
+kind: System
+metadata:
+  name: payments
+spec:
+  owner: payments
+  domain: commerce                   # domain:<name>
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `domain` | ref (`domain`) | The domain it belongs to. |
+
+### Domain
+
+A business area that groups systems. Systems name it with `domain`.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Domain
+metadata:
+  name: commerce
+spec:
+  owner: commerce-leads
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+
+### Group
+
+A team, department or other set of people. Groups nest with `parent`; membership is declared on the group (`members`), on the user (`memberOf`) or both. Backstage's `children` is not read: the child names its parent.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Group
+metadata:
+  name: payments
+spec:
+  type: team                         # team, department, organization, ...
+  profile:
+    displayName: Payments
+    email: payments@acme.com
+    picture: https://acme.com/teams/payments.png
+  parent: engineering                # its parent group
+  members: [alice, bob]              # users
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `team`, `department`, `organization`. |
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `parent` | ref (`group`) | The group it is part of. |
+| `members` | list of refs (`user`) | Its members. |
+
+### User
+
+A person. With `auth.users: catalog`, core takes a signed-in user's groups from their `memberOf` relations and their name and email from `profile`.
+
+```yaml
+apiVersion: kigumi/v1
+kind: User
+metadata:
+  name: alice
+spec:
+  profile:
+    displayName: Alice Andersson
+    email: alice@acme.com
+    picture: https://acme.com/people/alice.png
+  memberOf: [payments]               # groups
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `memberOf` | list of refs (`group`) | The groups the user is in. |
+
+### ServiceAccount
+
+A non-human identity, such as a CI pipeline or a bot, that a team owns. It is never a person and never signs in: it acts with API tokens its team's members make for it, as `serviceaccount:<namespace>/<name>`. It may do what its groups (`memberOf`) may do, and what policies grant it by name. Declaring it in the catalog is what creates it: removing it, or its owner, stops every token it has.
+
+```yaml
+apiVersion: kigumi/v1
+kind: ServiceAccount
+metadata:
+  name: payments-ci
+spec:
+  type: ci                           # ci, bot, integration, ...
+  owner: payments                    # required; a group
+  memberOf: [deployers]              # groups whose permissions it has
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `ci`, `bot`, `integration`. |
+| `owner` | ref (`group`) | The team responsible for it, whose members manage its tokens. Required. |
+| `memberOf` | list of refs (`group`) | The groups it is in, whose access it gets. Its owner is not one unless listed. |
+
+### Workflow
+
+Something people can start: a form, then a run in a workflow engine. The form's fields come from the engine; `steps` only arranges them into pages.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Workflow
+metadata:
+  name: restart-service
+spec:
+  type: operations                   # what the Workflows page groups by
+  owner: platform
+  engine: workflow-dagu              # the engine plugin, by its name in kigumi.yml
+  workflow: restart-service          # its name in the engine, such as a Dagu DAG
+  targets:                           # the entities it can be started from
+    - kinds: [component]
+      types: [service]
+      annotations: {acme.com/restartable: "*"}
+      not:
+        - kinds: [component]
+          annotations: {acme.com/frozen: "true"}
+  prefill:                           # form fields filled from that entity
+    SERVICE: "{name}"
+    ENV: "{labels.env}"
+  labels:                            # labels of its runs, if the engine takes them
+    service: "{name}"
+    reason: "{values.REASON}"
+  steps:                             # the form's pages
+    - title: What
+      fields: [SERVICE, ENV]
+    - title: Why
+      fields: [REASON]
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | A short id the Workflows page groups by, such as `cicd` or `scaffold`. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `engine` | text | The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`. Required. |
+| `workflow` | text | Its name in the engine, such as a Dagu DAG. Required. |
+| `targets` | list of matches | The entities it can be started from, in their Workflows tab, each a match of `kinds`, `types` and `annotations` (`"*"` for any value), with `not`, matches to leave out. Without it, it shows on the Workflows page only. |
+| `prefill` | mapping of text | Form fields filled from the entity it is started from, field name to template, such as `"{name}"` or `"{labels.env}"`; fields are `name`, `namespace`, `kind`, `spec.<field>`, `labels.<key>` and `annotations.<key>`. |
+| `labels` | mapping of text | Labels for its runs, if the engine takes them, as templates with the fields of prefill and `{values.<field>}` for the form's values. |
+| `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
+
+#### Workflow: steps
+
+Each item of `spec.steps`:
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | text | The page's title. |
+| `fields` | list of text | The form's fields on the page, by their names in the engine. Required. |
+
+### Documentation
+
+A set of documentation pages, such as a guide, a runbook or decision records. The pages stay where they are written; the entity says where they are and what they document.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Documentation
+metadata:
+  name: payments-handbook
+spec:
+  type: guide                        # guide, runbook, reference, adr, ...
+  lifecycle: production
+  owner: payments
+  source: git:https://github.com/acme/payments#docs   # required; <scheme>:<location>
+  documents: [payments-api, system:payments]           # components unless a kind is given
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | What it is, by convention, not from a fixed set. Such as `guide`, `runbook`, `reference`, `adr`. |
+| `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
+| `owner` | ref (`group` or `user`) | Who keeps it up to date, a group or a user (`user:<name>`). |
+| `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
+| `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
+
+### Schedule
+
+When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. It is active when any interval or period is. Plugins read it by ref, such as a notification policy that mutes during it; kigumi ships no holiday data, so holidays are periods, written by hand or loaded from a calendar feed.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Schedule
+metadata:
+  name: payments-business-hours
+spec:
+  owner: payments                    # required
+  timezone: Asia/Tokyo               # required; IANA
+  type: business-hours               # business-hours, holidays, maintenance, freeze, on-call, ...
+  intervals:                         # recurring, as Alertmanager's time intervals
+    - weekdays: ["monday:friday"]
+      times: [{start: "09:00", end: "18:00"}]
+      daysOfMonth: ["1:25", -1]
+      months: ["january:november", 12]
+      years: ["2027:2030"]
+  periods:                           # one-off
+    - start: "2027-01-01"
+      title: New Year's Day
+    - start: "2027-02-03T22:00"
+      end: "2027-02-04T02:00"
+      title: Database upgrade
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
+| `timezone` | text | The IANA time zone its times and dates are in. Such as `Asia/Tokyo`, `Europe/Stockholm`, `UTC`. Required. |
+| `type` | text | What kind of schedule it is, which plugins may group it by, such as a calendar showing holidays apart from business hours. Any name; these are the usual ones. Such as `business-hours`, `holidays`, `maintenance`, `freeze`, `on-call`. |
+| `intervals` | list of mappings | Recurring times, as Alertmanager's time intervals: each matches when all the fields it has match, a field it leaves out matching always. A range is `start:end`, both included, or one value. |
+| `periods` | list of mappings | One-off times, such as holidays or a maintenance window. `start` and `end` are each a date, `2027-01-01`, or a time, `2027-01-01T22:00`, in `timezone` unless it says its offset. A date as `end` is included to the end of its day; a time is not. Without `end`, a date `start` is that one day. |
+
+#### Schedule: intervals
+
+Each item of `spec.intervals`:
+
+| Field | Type | Description |
+|---|---|---|
+| `times` | list of mappings | Times of day, each from `start` (included) to `end` (not), as `HH:MM`, `end` up to `24:00`. A range never crosses midnight: `22:00`-`06:00` is two, `22:00`-`24:00` and `00:00`-`06:00`. |
+| `weekdays` | list of text | Days of the week, such as `monday:friday` or `saturday`. |
+| `daysOfMonth` | list of text or integers | Days of the month, 1 to 31, or counted back from its last day, -1 to -31, such as `1:5`, `15` or `-3:-1`. |
+| `months` | list of text or integers | Months, by name or 1 to 12, such as `january:march` or `12`. |
+| `years` | list of text or integers | Years, such as `2027` or `2027:2030`. |
+
+#### Schedule: intervals.times
+
+Each item of `spec.intervals.times`:
+
+| Field | Type | Description |
+|---|---|---|
+| `start` | text | A time of day, `HH:MM`. Required. |
+| `end` | text | A time of day, `HH:MM`. Required. |
+
+#### Schedule: periods
+
+Each item of `spec.periods`:
+
+| Field | Type | Description |
+|---|---|---|
+| `start` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. Required. |
+| `end` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. |
+| `title` | text | What it is, such as `New Year's Day`. |
+
+### Other kinds
+
+A kind that is not built in is a group's, as in Kubernetes: the plugin or organization that owns it names it with a group, a DNS name it owns (`acme.com`; `*.kigumi` for kigumi's own plugins), such as permission-rbac's `Policy` in `rbac.kigumi`. Two groups may each have a `Policy`; a catalog loads both. Its documents say the group and version in `apiVersion`:
+
+```yaml
+apiVersion: rbac.kigumi/v1
+kind: Policy
+metadata: {name: guard, namespace: kigumi-system}
+spec: {}
+```
+
+The kind brings a schema: a JSON Schema of its `spec`, in YAML or JSON, naming the kind with `x-kind` and its group and version with `x-api-version`, one schema for each version. It may use the shared shapes below by their URL, such as `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`, and its own `$defs`. The plugin that reads the kind ships it; permission-rbac's are in its `schemas/`.
+
+```yaml
+x-kind: Ticket
+x-api-version: tickets.acme.com/v1
+type: object
+required: [queue]
+properties:
+  queue: { type: string, description: Where the tickets go. }
+  owner:
+    $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
+    x-default-kind: group
+    x-allowed-kinds: [group, user]
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
+```
+
+A field with `x-default-kind` holds refs, as a built-in kind's `owner` does: one, or a list when it is an array or `$defs/refs`. It may be at any depth: in a mapping, or in each item of a list of mappings, such as a policy's `routes[].activeDuring`, the schema's own `$defs` followed; problems and relations name the place, such as `spec.routes[1].activeDuring`. It names the kind of a ref without one, `x-allowed-kinds` the kinds its refs may name (any when left out), and `x-relation` and `x-inverse-relation` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with `x-ref-literals`, such as `["*"]` for everyone: kept as written, making no relation. A literal must not read as a ref.
+
+Another kind's ref field names only the kinds it allows, built-in ones for a built-in kind. A kind may ask to be named there too, with `x-ref-targets`: the ref fields of each kind that may name it, beyond their `x-allowed-kinds`. The field must have `x-allowed-kinds`; a field that allows any kind names it already.
+
+```yaml
+x-kind: Database
+x-api-version: data.acme.com/v1
+x-ref-targets:
+  component: [dependsOn]
+  resource: [dependsOn]
+```
+
+A component may then depend on `database:payments-db`, its relations made as for any other target. Without the kind loaded, the ref is a problem, as any ref to a kind not allowed. Before adding a kind for something a built-in kind already is, such as a database, consider a `Resource` with its `type`: every field that names resources names it, with nothing to load.
+
+A ref names such a kind with its group: `ticket.tickets.acme.com:default/t-1`, and that is how a catalog answers it, whatever else is installed. A file may leave the group out, `ticket:t-1`: a built-in kind's name means the built-in kind, then a kind of the group of the schema or document it is written in, then the kind of the one loaded group that has it; when several do, the ref is a problem that names the choices. So installing another group's kind never changes what a group's own files mean.
+
+`kigumi catalog validate --extra-kind-schemas <dir>` loads the kinds of the schemas in `<dir>` and checks their entities against them, and `kigumi catalog schema --extra-kind-schemas <dir>` adds them for editors (`--kind ticket` for one). The catalog plugin loads them with `extraKindSchemas`: their ref fields make relations and its check operation checks their entities against them; `kigumi catalog schema --server <url>` prints the schema a running kigumi applies.
+
+## Shared shapes
+
+What several kinds' fields hold.
+
+### Refs
+
+An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. A kind that is not built in is named with its group, `policy.rbac.kigumi:name`, or without while no other loaded group has a kind of its name. Letter case does not matter. A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.
+
+### profile
+
+The `profile` of a User or Group:
+
+| Field | Type | Description |
+|---|---|---|
+| `displayName` | text | The name to show. |
+| `email` | text | The email address. |
+| `picture` | text | An image URL. |

@@ -1,0 +1,7 @@
+apiVersion: kigumi/v1
+kind: System
+metadata:
+  name: payments
+spec:
+  owner: payments
+  domain: commerce                   # domain:<name>

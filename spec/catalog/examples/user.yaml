@@ -1,0 +1,10 @@
+apiVersion: kigumi/v1
+kind: User
+metadata:
+  name: alice
+spec:
+  profile:
+    displayName: Alice Andersson
+    email: alice@acme.com
+    picture: https://acme.com/people/alice.png
+  memberOf: [payments]               # groups

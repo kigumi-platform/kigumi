@@ -1,0 +1,9 @@
+apiVersion: kigumi/v1
+kind: Resource
+metadata:
+  name: payments-db
+spec:
+  type: database                     # database, s3-bucket, queue, cluster, ...
+  owner: payments
+  system: payments
+  dependsOn: [resource:shared-cluster]
