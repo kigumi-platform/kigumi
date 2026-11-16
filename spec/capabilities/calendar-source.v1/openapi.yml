@@ -1,0 +1,125 @@
+openapi: 3.1.0
+info:
+  title: kigumi calendar-source.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that know when things happen: public
+    holidays and business hours from catalog schedules, maintenance
+    windows, change freezes, notification mutes. A calendar plugin asks
+    every provider and shows their events together. Each provider groups
+    its events in layers, which viewers turn on and off. Any number of
+    plugins may provide it, so callers list the providers with
+    GET /_kigumi/providers/calendar-source.v1 and address each one as
+    /_kigumi/cap/calendar-source.v1@{plugin}/...; the provider receives the
+    path without the @{plugin} suffix, as documented here. Calls are made
+    for a user (X-Kigumi-Identity), and the provider answers only what that
+    user may see. Events are for showing: a plugin that acts on a window,
+    such as muting notifications, reads its own source, not a calendar.
+x-kigumi-providers: many
+paths:
+  /_kigumi/cap/calendar-source.v1/events:
+    get:
+      operationId: listEvents
+      summary: List events in a time range
+      description: >
+        The provider's layers, and the events that overlap [from, to), in
+        order of start. Layers are all those the user may see, also the
+        ones with no event in the range, so a calendar can offer each. With
+        entity, only the events about that entity, such as a group's
+        schedules or its mutes; a provider with nothing about it answers
+        its layers and no events, and an entity the user may not see is no
+        events, not an error.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The range's start, as an RFC 3339 time with its offset.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The range's end, not included; after from and at most 366 days after it.
+          schema: { type: string, format: date-time }
+        - name: entity
+          in: query
+          required: false
+          description: An entity ref in full form, kindref:namespace/name, such as group:default/platform.
+          schema: { type: string, maxLength: 512 }
+      responses:
+        "200":
+          description: The layers and events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Events" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_range for a missing or bad from or to, or a range
+        longer than 366 days; 400 bad_entity for an entity that is not a
+        ref; 401 without X-Kigumi-Identity; 503 while the provider cannot
+        answer at all.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_range, bad_entity, source_unavailable] }
+            message: { type: string }
+    Events:
+      type: object
+      required: [layers, events, complete]
+      properties:
+        layers:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Layer" }
+        events:
+          type: array
+          maxItems: 5000
+          items: { $ref: "#/components/schemas/Event" }
+        complete:
+          type: boolean
+          description: >
+            False when events may be missing: a source the provider has not
+            read yet, or more than 5000 events in the range (the earliest
+            are answered). A calendar says so, so nobody takes a missing
+            holiday as no holiday.
+    Layer:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", description: "Unique in the provider. Calendars name it `<plugin>/<id>`." }
+        title: { type: string, minLength: 1, maxLength: 64 }
+        description: { type: string, maxLength: 256 }
+        color:
+          type: string
+          enum: [blue, green, red, orange, yellow, purple, teal, gray]
+          description: A color the calendar draws in its theme; the calendar picks one when left out.
+    Event:
+      type: object
+      required: [id, layer, title, start, end, allDay]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 256, description: "Unique among the provider's events in the answer, and the same in the next answer for the same event." }
+        layer: { type: string, description: The id of one of the answer's layers. }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+        allDay: { type: boolean, description: "True for whole days: start and end are then dates, YYYY-MM-DD, in no zone." }
+        start: { type: string, description: "A date when allDay, else an RFC 3339 time with its offset." }
+        end: { type: string, description: "After start and not included, as in iCalendar: a one-day event on 2027-05-03 ends 2027-05-04." }
+        entity: { type: string, description: "The catalog entity it comes from, in full form, such as schedule:default/jp-holidays." }
+        link: { type: string, pattern: "^/[^/\\\\]", maxLength: 512, description: "A page about it on this kigumi, a path such as /notifications/." }
