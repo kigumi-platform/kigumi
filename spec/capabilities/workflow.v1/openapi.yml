@@ -50,8 +50,9 @@ paths:
         run: a field the entity has a value for takes that value, and another
         value given for it is invalid_values. With the run's values known,
         the engine checks workflow.run.start again with a context of
-        target, the entity as the catalog answered it, if any, and labels,
-        the run's labels, so a policy can tell a run on production from one
+        target, the entity it is started for, and entities, every entity it
+        touches, the target among them, each as the catalog answered it, and
+        labels, the run's labels, so a policy can tell a run on production from one
         on staging, such as during a change freeze.
 
         The engine hands the run the values, each as a parameter of its
