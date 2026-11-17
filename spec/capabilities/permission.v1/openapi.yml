@@ -104,6 +104,16 @@ components:
           examples: [catalog.entity.read]
         resource:
           $ref: "#/components/schemas/Resource"
+        context:
+          type: object
+          description: >
+            Optional. Facts about the action rather than the resource, such as
+            the labels of the workflow run being started, which tell a run on
+            production from one on staging when the same Workflow does both.
+            The plugin that owns the permission names the keys, in the
+            permission's description in its manifest. The provider decides
+            with them as with attributes.
+          additionalProperties: true
     Resource:
       type: object
       description: >
