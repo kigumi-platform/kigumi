@@ -333,9 +333,10 @@ components:
         type:
           type: string
           description: >
-            ownedBy, ownerOf, partOf, hasPart, dependsOn, dependencyOf, providesApi,
-            apiProvidedBy, consumesApi, apiConsumedBy, memberOf, hasMember, childOf, parentOf,
-            documents or documentedBy.
+            What the ref field that made it names it, by its schema's x-relation, or
+            x-inverse-relation on the other end, such as ownedBy and ownerOf. The
+            entity contract's ref fields (spec/catalog) name the built-in kinds' ones;
+            another group's kind names its own.
           examples: [memberOf]
         targetRef:
           type: string
