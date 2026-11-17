@@ -668,3 +668,27 @@ func TestRefTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeEnvironment(t *testing.T) {
+	if !slices.Equal(catalog.Tiers, []string{"production", "staging", "testing", "development", "other"}) {
+		t.Errorf("Tiers %v", catalog.Tiers)
+	}
+	e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Environment, metadata: {name: prod-eu}, spec: {owner: dev, tier: production}}`))
+	if e == nil || len(probs) > 0 || e.Spec["owner"] != "group:default/dev" {
+		t.Fatalf("%v %v", e, probs)
+	}
+	for spec, want := range map[string]string{
+		`{owner: dev, tier: prod}`: `spec.tier: "prod" is not a tier, one of production, staging, testing, development, other; the environment has no tier until it is fixed`,
+		`{owner: dev}`:             `spec.tier: required, one of production, staging, testing, development, other; the environment has no tier until it is fixed`,
+	} {
+		e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Environment, metadata: {name: e}, spec: `+spec+`}`))
+		if e == nil || !slices.Equal(probs, []string{want}) {
+			t.Errorf("%s: %v %q", spec, e, probs)
+		}
+	}
+	// A component names its environment, which makes a relation.
+	e, probs = core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Component, metadata: {name: c}, spec: {owner: dev, environment: prod-eu}}`))
+	if e == nil || len(probs) > 0 || e.Spec["environment"] != "environment:default/prod-eu" {
+		t.Errorf("%v %v", e, probs)
+	}
+}

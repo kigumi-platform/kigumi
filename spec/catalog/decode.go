@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -74,6 +75,10 @@ type RefField struct {
 // Kinds are the built-in kinds, as entity.yml names them.
 var Kinds []string
 
+// Tiers are the tiers an Environment may have, as kinds/environment.yml
+// names them, from production down to other.
+var Tiers []string
+
 // RefFields are the ref fields of every built-in kind, from the kinds'
 // schemas (x-default-kind, x-allowed-kinds, x-relation and
 // x-inverse-relation), in Kinds order, then as each schema lists them.
@@ -109,6 +114,16 @@ func init() {
 		if err := f.check(); err != nil {
 			panic(err)
 		}
+	}
+	env, err := load("kinds/environment.yml")
+	if err != nil {
+		panic(err)
+	}
+	if e := get(get(get(env, "properties"), "tier"), "enum"); e != nil {
+		_ = e.Decode(&Tiers)
+	}
+	if len(Tiers) == 0 {
+		panic("kinds/environment.yml names no tiers")
 	}
 }
 
@@ -468,6 +483,16 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 // with the code that reads it, so a spec its readers will not use is a
 // problem wherever it is read. The entity loads all the same.
 var specChecks = map[string]func(map[string]any) []string{
+	"Environment": func(spec map[string]any) []string {
+		what := "required"
+		switch t, ok := spec["tier"]; {
+		case ok && slices.Contains(Tiers, fmt.Sprint(t)):
+			return nil
+		case ok:
+			what = strconv.Quote(fmt.Sprint(t)) + " is not a tier"
+		}
+		return []string{fmt.Sprintf("spec.tier: %s, one of %s; the environment has no tier until it is fixed", what, strings.Join(Tiers, ", "))}
+	},
 	"Schedule": func(spec map[string]any) []string {
 		var ps schedule.Problems
 		if _, err := schedule.Parse(spec); !errors.As(err, &ps) {
