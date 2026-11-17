@@ -25,7 +25,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 22 {
+	if len(catalog.RefFields) != 25 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.

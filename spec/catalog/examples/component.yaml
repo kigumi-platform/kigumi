@@ -7,6 +7,7 @@ spec:
   lifecycle: production              # experimental, production, deprecated, ...
   owner: payments                    # a group, or user:<name>
   system: payments                   # system:<name>
+  environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]

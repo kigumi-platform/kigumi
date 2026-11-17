@@ -1,0 +1,25 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/environment.yml
+title: Environment spec
+description: >
+  A place software runs, such as production in Europe or a team's staging.
+  Components and resources name it with `environment`; it does not list
+  them. Its `tier` says what class of place it is, from a fixed set, so
+  policies and plugins tell production from the rest by tier, never by
+  name: prod-eu and prod-jp are both production.
+type: object
+required: [owner, tier]
+properties:
+  owner:
+    description: Who is responsible for it, a group or a user (`user:<name>`).
+    x-default-kind: group
+    x-allowed-kinds: [group, user]
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
+    $ref: ../entity.yml#/$defs/ref
+  tier:
+    description: >
+      What class of place it is. `other` is any that is none of these, such
+      as a sandbox; finer detail, such as a region, goes in labels.
+    type: string
+    enum: [production, staging, testing, development, other]

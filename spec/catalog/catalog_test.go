@@ -37,7 +37,7 @@ func decode(t *testing.T, src string) any {
 // Every kind has a schema, and entity.yml uses each.
 func TestKinds(t *testing.T) {
 	names, err := fs.Glob(catalog.FS, "kinds/*.yml")
-	if err != nil || len(names) != 11 {
+	if err != nil || len(names) != 12 {
 		t.Fatalf("%v %v", names, err)
 	}
 	entity, _ := catalog.FS.ReadFile("entity.yml")

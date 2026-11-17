@@ -6,4 +6,5 @@ spec:
   type: database                     # database, s3-bucket, queue, cluster, ...
   owner: payments
   system: payments
+  environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:shared-cluster]

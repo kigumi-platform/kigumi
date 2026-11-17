@@ -19,6 +19,16 @@ properties:
     x-relation: ownedBy
     x-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
+  environment:
+    description: >
+      The environment it runs in, when it is one deployment of something:
+      leave it out for what runs everywhere, such as a service that is
+      deployed to every environment.
+    x-default-kind: environment
+    x-allowed-kinds: [environment]
+    x-relation: inEnvironment
+    x-inverse-relation: environmentOf
+    $ref: ../entity.yml#/$defs/ref
   system:
     description: The system it belongs to.
     x-default-kind: system

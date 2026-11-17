@@ -113,6 +113,7 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 | [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. |
+| [Environment](#environment) | A place software runs, such as production in Europe or a team's staging. |
 
 ### Component
 
@@ -128,6 +129,7 @@ spec:
   lifecycle: production              # experimental, production, deprecated, ...
   owner: payments                    # a group, or user:<name>
   system: payments                   # system:<name>
+  environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]
@@ -140,6 +142,7 @@ In `spec`:
 | `type` | text | What it is, by convention, not from a fixed set. Such as `service`, `website`, `library`, `worker`, `cli`, `job`. |
 | `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `environment` | ref (`environment`) | The environment it runs in, when it is one deployment of something: leave it out for what runs everywhere, such as a service that is deployed to every environment. |
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
 | `providesApis` | list of refs (`api`) | APIs it serves. |
@@ -188,6 +191,7 @@ spec:
   type: database                     # database, s3-bucket, queue, cluster, ...
   owner: payments
   system: payments
+  environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:shared-cluster]
 ```
 
@@ -197,6 +201,7 @@ In `spec`:
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `database`, `s3-bucket`, `queue`, `cluster`. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `environment` | ref (`environment`) | The environment it runs in, when it is one deployment of something: leave it out for what runs everywhere, such as a service that is deployed to every environment. |
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs, such as the cluster a database runs on. |
 
@@ -465,6 +470,29 @@ Each item of `spec.periods`:
 | `start` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. Required. |
 | `end` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. |
 | `title` | text | What it is, such as `New Year's Day`. |
+
+### Environment
+
+A place software runs, such as production in Europe or a team's staging. Components and resources name it with `environment`; it does not list them. Its `tier` says what class of place it is, from a fixed set, so policies and plugins tell production from the rest by tier, never by name: prod-eu and prod-jp are both production.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Environment
+metadata:
+  name: prod-eu
+  labels:
+    region: eu-north-1               # finer detail goes in labels
+spec:
+  owner: platform                    # required
+  tier: production                   # required; production, staging, testing, development, other
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
+| `tier` | one of `production`, `staging`, `testing`, `development`, `other` | What class of place it is. `other` is any that is none of these, such as a sandbox; finer detail, such as a region, goes in labels. Required. |
 
 ### Other kinds
 

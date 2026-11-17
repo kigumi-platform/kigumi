@@ -1,0 +1,9 @@
+apiVersion: kigumi/v1
+kind: Environment
+metadata:
+  name: prod-eu
+  labels:
+    region: eu-north-1               # finer detail goes in labels
+spec:
+  owner: platform                    # required
+  tier: production                   # required; production, staging, testing, development, other

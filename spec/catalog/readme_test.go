@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write docs/catalog-entities.md from the
 // reference is the entity reference, with kigumi's other docs.
 const reference = "../../docs/catalog-entities.md"
 
-var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule"}
+var kinds = []string{"Component", "API", "Resource", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule", "Environment"}
 
 // The entity reference is made from the schemas and the examples: a change
 // to either without it fails here. go test ./catalog -update writes it.
