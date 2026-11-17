@@ -45,12 +45,20 @@ paths:
         fields, then starts the run. Starting the same id again starts
         nothing and answers as the first time, so a repeated submit is safe.
 
+        A run started for an entity reads it as the user: one they may not
+        read is 422 bad_entity. The Workflow's spec.prefill holds for such a
+        run: a field the entity has a value for takes that value, and another
+        value given for it is invalid_values. With the run's values known,
+        the engine checks workflow.run.start again with a context of
+        target, the entity as the catalog answered it, if any, and labels,
+        the run's labels, so a policy can tell a run on production from one
+        on staging, such as during a change freeze.
+
         The engine hands the run the values, each as a parameter of its
         field's name, and, where the workflow asks for them, these run
         parameters, which are never fields of the form: KIGUMI_STARTED_BY,
         the user's ref; KIGUMI_WORKFLOW, the Workflow's ref; KIGUMI_ENTITY,
-        the ref of the entity it is started for when the user may read it,
-        else ""; KIGUMI_VALUES, every field's value as one JSON object, with
+        the ref of the entity it is started for, else ""; KIGUMI_VALUES, every field's value as one JSON object, with
         the defaults of fields left out. Engines do not render templates: a
         workflow's own steps run whatever tool renders them, from these.
       security:
@@ -86,9 +94,10 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "422":
           description: >
-            Values that do not fit the fields (invalid_values, with what is
-            wrong with each field), or values the engine cannot take for
-            another reason, such as a label it refuses.
+            Values that do not fit the fields or the entity's prefill
+            (invalid_values, with what is wrong with each field), an entity
+            the user may not read (bad_entity), or values the engine cannot
+            take for another reason, such as a label it refuses.
           content:
             application/json:
               schema:
