@@ -17,7 +17,9 @@ info:
     that the run belongs to it, and a run of another entity is 404, as a
     missing one is. Run ids are the engine's and opaque, and a caller
     addresses a run by its plugin and id. What an engine cannot tell, such as
-    steps or logs, it leaves out of its answers.
+    steps or logs, it leaves out of its answers. The run operations are optional: an
+    engine that keeps no runs to show leaves them all out, answering 404,
+    and a caller shows no runs of it.
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
@@ -181,6 +183,7 @@ paths:
   /_kigumi/cap/workflow.v1/runs:
     get:
       operationId: listRuns
+      x-optional: true
       summary: List the runs of an entity
       description: >
         The runs the engine has for the entity, newest first, for the user
@@ -212,6 +215,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRun
+      x-optional: true
       summary: Get a run
       description: >
         One run with its steps, as far as the engine has them. Needs
@@ -239,6 +243,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRunLog
+      x-optional: true
       summary: Read a page of a run's log
       description: >
         Lines of the log of the run, or of one of its steps. Needs
@@ -270,6 +275,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRunLogFile
+      x-optional: true
       summary: Download a run's whole log
       description: >
         The whole log of the run, or of one of its steps, as plain text to
@@ -303,6 +309,7 @@ paths:
       - { name: step, in: path, required: true, schema: { type: string, maxLength: 256 } }
     get:
       operationId: getStepOutputs
+      x-optional: true
       summary: Get a step's outputs
       description: >
         The named values a step produced, for a step whose outputs flag is
@@ -337,6 +344,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     post:
       operationId: runAction
+      x-optional: true
       summary: Act on a run
       description: >
         Stops, cancels, retries, runs again or deletes the run. Each action
