@@ -14,7 +14,8 @@ import (
 // kind's name (Component), "entity" for the fields every entity has, a
 // mapping entity.yml names, such as "metadata", "annotations", "link" or
 // "profile", or the items of a kind's list field, by its path, such as
-// "Schedule.intervals" or "Schedule.intervals.times". Docs that show the
+// "Schedule.intervals" or "Schedule.intervals.times", or "selector" for the
+// entity selector and "selector.relations" for its relation items. Docs that show the
 // fields are made from it, so they say what the schemas say.
 func FieldTable(name string) (string, error) {
 	entity, err := load("entity.yml")
@@ -36,7 +37,11 @@ func FieldTable(name string) (string, error) {
 		}
 	} else {
 		kind, path, _ := strings.Cut(name, ".")
-		file, err = load("kinds/" + strings.ToLower(kind) + ".yml")
+		fileName := "kinds/" + strings.ToLower(kind) + ".yml"
+		if kind == "selector" {
+			fileName = "selector.yml"
+		}
+		file, err = load(fileName)
 		if err != nil {
 			return "", fmt.Errorf("no kind %q: %w", kind, err)
 		}
@@ -85,6 +90,12 @@ type renderer struct{ entity, file *yaml.Node }
 // list of refs (component, or any kind), mapping of text and so on. Of the
 // kinds a ref field names, the first is the kind of a ref without one.
 func (r *renderer) typeOf(s *yaml.Node) string {
+	if t := str(get(s, "x-doc-type")); t != "" {
+		return t // a type the schema's keywords cannot tell, such as a list of globs
+	}
+	if str(get(s, "$ref")) == "#" {
+		return "selector" // the schema itself, as `not` holds selectors
+	}
 	if ref := str(get(s, "$ref")); ref != "" {
 		def := ref[strings.LastIndex(ref, "/")+1:]
 		kinds := ""

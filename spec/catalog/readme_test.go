@@ -71,6 +71,7 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	fmt.Fprintf(&b, "%s A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.\n\n", oneLine(entity.Defs["ref"].Description))
 	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
 	b.WriteString(table(t, "profile"))
+	b.WriteString(selectorSection(t))
 	got := b.String()
 	if *update {
 		if err := os.WriteFile(reference, []byte(got), 0o644); err != nil {
@@ -80,6 +81,51 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	}
 	if old, err := os.ReadFile(reference); err != nil || string(old) != got {
 		t.Errorf("docs/catalog-entities.md is not what the schemas and examples say: run go test ./catalog -update in spec/ (%v)", err)
+	}
+}
+
+// selectorSection is the entity selector's reference, made from
+// selector.yml: its description, a table of its fields, of the items of
+// relations, and its examples.
+func selectorSection(t *testing.T) string {
+	t.Helper()
+	var doc yaml.Node
+	b, err := catalog.FS.ReadFile("selector.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "\n## Entity selectors\n\nThe schema is [selector.yml](../spec/catalog/selector.yml), for YAML or JSON.\n\n%s\n\n", oneLine(load(t, "selector.yml").Description))
+	out.WriteString(table(t, "selector"))
+	out.WriteString("\n### relations\n\nEach item of `relations`:\n\n")
+	out.WriteString(table(t, "selector.relations"))
+	out.WriteString("\n### Examples\n\nEach of these is checked against the schema.\n\n")
+	ex := value(doc.Content[0], "examples")
+	for _, e := range ex.Content {
+		blockStyle(e)
+		out.WriteString("```yaml\n")
+		enc := yaml.NewEncoder(&out)
+		enc.SetIndent(2)
+		if err := enc.Encode(e); err != nil {
+			t.Fatal(err)
+		}
+		enc.Close()
+		out.WriteString("```\n\n")
+	}
+	return strings.TrimRight(out.String(), "\n") + "\n"
+}
+
+// blockStyle drops the flow style of mappings and lists, so examples written
+// compactly in the schema show as plain YAML.
+func blockStyle(n *yaml.Node) {
+	if n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode {
+		n.Style = 0
+	}
+	for _, c := range n.Content {
+		blockStyle(c)
 	}
 }
 

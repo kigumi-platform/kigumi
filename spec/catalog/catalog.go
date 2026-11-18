@@ -20,9 +20,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// FS holds entity.yml and kinds/<kind>.yml.
+// FS holds entity.yml, kinds/<kind>.yml and selector.yml.
 //
-//go:embed entity.yml kinds/*.yml
+//go:embed entity.yml kinds/*.yml selector.yml
 var FS embed.FS
 
 // base is where the schemas' $ids live; entity.yml refers to the kinds

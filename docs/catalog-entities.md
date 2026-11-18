@@ -564,3 +564,130 @@ The `profile` of a User or Group:
 | `displayName` | text | The name to show. |
 | `email` | text | The email address. |
 | `picture` | text | An image URL. |
+
+## Entity selectors
+
+The schema is [selector.yml](../spec/catalog/selector.yml), for YAML or JSON.
+
+Describes a set of catalog entities. Every field is optional and an empty selector matches every entity. Every field given must hold (AND); within one field any of its values may hold (OR), except the pairs of `labels`, `annotations` and `fields`, which must all hold. An entity that has no value for a field matches no pattern on it, not even `*`. A pattern is a glob: `*` matches any run of characters and nothing else is special, matched against the whole value. A selector may hold up to 50 values in each list, 256 characters in each string, and has no other fields than these.
+
+| Field | Type | Description |
+|---|---|---|
+| `kinds` | list of kinds | Kinds the entity may be, such as `component` or `webhook.notify.kigumi`. Matched exactly and without regard to letter case. A kind without a group resolves as the catalog does: a built-in kind first, else the one loaded group that has it. |
+| `types` | list of patterns | Patterns of the entity's `spec.type`, such as `service` or `web-*`. Matched as a glob without regard to letter case. |
+| `lifecycles` | list of patterns | Patterns of the entity's `spec.lifecycle`, such as `production`. Matched as a glob without regard to letter case. |
+| `tiers` | list of tiers | Tiers of the environment the entity is in: its own `tier` when it is an Environment, else that of the Environment it is in. Matched exactly. |
+| `namespaces` | list of patterns | Patterns of the entity's namespace, such as `team-*`. Matched as a glob, with letter case. |
+| `names` | list of patterns | Patterns of the entity's name, such as `payments-*`. Matched as a glob, with letter case. |
+| `tags` | list of patterns | Patterns of the entity's tags, such as `go` or `pci-*`. The entity needs one tag that matches one pattern. Matched as a glob, with letter case. |
+| `labels` | mapping of patterns | Label keys and the pattern each one's value must match, such as `env: prod*`. The entity needs every key, with a matching value; `"*"` means any value, so the label only has to be there. Keys are matched exactly and values as a glob, both with letter case. |
+| `annotations` | mapping of patterns | Annotation keys and the pattern each one's value must match, such as `kigumi/created-by: user:*`. Matched as `labels` are. |
+| `owners` | list of refs (`group`, `me`, `my-groups`) | Refs of the entities that own the entity, those its `ownedBy` relations name. A ref without a kind is a group, and without a namespace is in `default`. `me` is the user making the request, and `my-groups` the groups the user is a direct member of, widened by `groupDepth`; both are taken from the caller's verified identity, so a selector that uses them matches nothing when there is no user. Write `group:default/me` for a group that is called me. |
+| `systems` | list of refs (`system`) | Refs of the systems the entity is part of, those its `partOf` relations name. A ref without a kind is a system, and without a namespace is in `default`. |
+| `environments` | list of refs (`environment`) | Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`. |
+| `relations` | list of mappings | Relations the entity must have: each item holds when the entity has a relation of its `type` to one of its `targets`, such as `hasMember`, `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50 items. |
+| `fields` | mapping of patterns | Dotted paths into the entity and the pattern the value there must match, such as `spec.region: eu-*`. A path starts with `metadata` or `spec`. The value, whether text, number or boolean, is read as text and matched as a glob, with letter case; `"*"` means any value, so the field only has to be there. Write a pattern in quotes, so YAML does not read it as a number or boolean. Up to 20 paths. |
+| `problems` | one of `none`, `no-errors` | `none` matches an entity that has no problems, `no-errors` one that has no problems of severity error, as the catalog's validators found them. |
+| `groupDepth` | integer | How far `my-groups` reaches. 0, the default, is the groups the user is a direct member of; a larger number also takes their parent groups, up to that many `childOf` steps. At most 5. |
+| `not` | list of selectors | Selectors that exclude: an entity that matches any of them does not match. Up to 20, and none may have `not` itself. |
+| `filter` | CEL text | A CEL expression, applied where supported; an evaluator that does not support it refuses the selector. At most 2000 characters. |
+
+### relations
+
+Each item of `relations`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | text | The relation's type, such as `hasMember`. Matched exactly, with letter case. Required. |
+| `targets` | list of full refs, `me` or `my-groups` | Refs the relation may point to, as full refs with their kind, such as `user:default/alice`, or `me` or `my-groups` as for `owners`. Up to 50, and at least one. Required. |
+
+### Examples
+
+Each of these is checked against the schema.
+
+```yaml
+kinds:
+  - component
+types:
+  - service
+lifecycles:
+  - production
+```
+
+```yaml
+kinds:
+  - component
+  - api
+owners:
+  - my-groups
+groupDepth: 1
+```
+
+```yaml
+kinds:
+  - environment
+tiers:
+  - production
+  - staging
+```
+
+```yaml
+namespaces:
+  - "team-*"
+tags:
+  - go
+  - "pci-*"
+labels:
+  env: "prod*"
+  tier: "*"
+```
+
+```yaml
+kinds:
+  - component
+relations:
+  - type: dependsOn
+    targets:
+      - "resource:default/payments-db"
+problems: no-errors
+```
+
+```yaml
+kinds:
+  - resource
+fields:
+  spec.region: "eu-*"
+systems:
+  - billing
+environments:
+  - prod-eu
+```
+
+```yaml
+kinds:
+  - group
+relations:
+  - type: hasMember
+    targets:
+      - me
+```
+
+```yaml
+kinds:
+  - component
+owners:
+  - me
+not:
+  - lifecycles:
+      - deprecated
+  - tags:
+      - archived
+```
+
+```yaml
+annotations:
+  "kigumi/created-by": "user:*"
+names:
+  - "payments-*"
+filter: "entity.metadata.name.startsWith('pay')"
+```

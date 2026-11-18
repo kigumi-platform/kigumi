@@ -284,8 +284,8 @@ paths:
       operationId: listNamedPickers
       summary: Named pickers
       description: >
-        The named pickers of kigumi.yml (pickers), with the defaults user and
-        group, for pages that ask for a picker by role. Each names the
+        The named pickers of kigumi.yml (pickers), with the defaults user,
+        group and serviceaccount, for pages that ask for a picker by role. Each names the
         picker.v1 picker that answers it, `<plugin>/<id>`, and the parameters
         to call it with; a list is sent comma-separated. Left out: those whose
         plugin the caller may not access (with permissions.pluginAccess the

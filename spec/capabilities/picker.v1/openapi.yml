@@ -11,8 +11,12 @@ info:
     /api/_cap/picker.v1@{plugin}/...); the provider receives the path
     without the @{plugin} suffix, as documented here. Calls are made for a
     user (X-Kigumi-Identity), and the provider suggests only what that user
-    may see. A suggestion only helps the user choose: whoever receives the
-    chosen value must check it again.
+    may see. A picker is only for the user's convenience: whoever receives
+    the chosen value must check it again on the server, whatever the picker
+    offered, because a browser can send any value. A provider that pages
+    answers `nextCursor`, and one that can name a stored value answers
+    `lookup`; both are optional, and a caller that finds neither works with
+    the first page and shows the raw value.
 x-kigumi-browser: true
 x-kigumi-providers: many
 paths:
@@ -43,7 +47,12 @@ paths:
       operationId: suggest
       summary: Suggest values
       description: >
-        Up to limit values matching q, best first. The picker's own
+        Up to limit values matching q, best first. An empty q asks for the
+        first suggestions, best first, such as the most relevant or the most
+        recently used; a picker that has none to offer answers an empty list.
+        A provider that has more than limit matches may answer `nextCursor`;
+        the caller sends it back as `cursor`, with the same q and
+        parameters, to get the next page. The picker's own
         parameters, as its listing declares them, narrow the search as
         further query parameters; one declared multiple takes
         comma-separated values. An unknown picker is 404; a parameter it
@@ -54,8 +63,13 @@ paths:
         - name: q
           in: query
           required: false
-          description: What the user typed; empty for the first suggestions.
+          description: What the user typed; empty for the first suggestions, best first.
           schema: { type: string, maxLength: 256 }
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page, for the next one. Opaque to the caller.
+          schema: { type: string, maxLength: 1024 }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
       responses:
         "200":
@@ -70,6 +84,61 @@ paths:
                     type: array
                     maxItems: 50
                     items: { $ref: "#/components/schemas/Suggestion" }
+                  nextCursor:
+                    type: string
+                    maxLength: 1024
+                    description: Opaque, the provider's; left out when there are no more. A provider without paging never answers it.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/picker.v1/pickers/{id}/values:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" } }
+    get:
+      operationId: lookup
+      summary: Name stored values
+      x-optional: true
+      description: >
+        Answers for each value given, in the order given, what suggest would
+        show for it, so a stored or prefilled value appears with its label.
+        An item is the value's Suggestion, or `{value, missing: true}` for a
+        value that does not exist and for one the user may not see: the
+        answer is the same for both, so it never tells a user that something
+        they cannot see exists. Values the picker's own parameters would
+        leave out are answered as suggest would, not as missing, unless they
+        do not exist or may not be seen. A provider without this operation
+        answers 404, and the caller shows the raw values.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: value
+          in: query
+          required: true
+          description: A value to name; repeat the parameter for several, one to 50.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items: { type: string, minLength: 1, maxLength: 512 }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: One item for each value, in the order given.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      oneOf:
+                        - { $ref: "#/components/schemas/Suggestion" }
+                        - { $ref: "#/components/schemas/Missing" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -101,6 +170,12 @@ components:
         id: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
         label: { type: string, minLength: 1, maxLength: 64 }
         description: { type: string, maxLength: 256 }
+        multiple: { type: boolean, description: A hint that the picker suits choosing several values, such as a list of owners. }
+        createHref:
+          type: string
+          maxLength: 2048
+          pattern: "^(/|https?://)"
+          description: Where to create a new one, shown as a link at the end of the suggestions.
         params:
           type: array
           description: The query parameters that narrow its suggestions.
@@ -118,3 +193,34 @@ components:
         value: { type: string, minLength: 1, maxLength: 512, description: What the field takes when this is picked. }
         label: { type: string, minLength: 1, maxLength: 128 }
         description: { type: string, maxLength: 256, description: A second line, such as the value when the label is a name. }
+        group: { type: string, minLength: 1, maxLength: 64, description: A heading to list this row under, such as its kind. }
+        badges:
+          type: array
+          maxItems: 5
+          description: Short labels shown beside the label, such as its kind or lifecycle. The tone says how it looks; a badge always has text, never only a colour.
+          items:
+            type: object
+            required: [label]
+            properties:
+              label: { type: string, minLength: 1, maxLength: 32 }
+              tone: { type: string, enum: [neutral, info, ok, warn, danger], default: neutral }
+        detail:
+          type: array
+          maxItems: 8
+          description: Facts shown in a preview of the row, such as its owner or system.
+          items:
+            type: object
+            required: [label, value]
+            properties:
+              label: { type: string, minLength: 1, maxLength: 32 }
+              value: { type: string, maxLength: 256 }
+        href: { type: string, maxLength: 2048, pattern: "^(/|https?://)", description: Where to open it. }
+        disabled: { type: string, minLength: 1, maxLength: 256, description: Why it cannot be picked. The provider still lists it so the user sees why. }
+        problems: { type: integer, minimum: 0, description: The number of problems of severity error the entity has. }
+    Missing:
+      type: object
+      required: [value, missing]
+      description: A value that does not exist or that the user may not see, which lookup does not tell apart.
+      properties:
+        value: { type: string, minLength: 1, maxLength: 512 }
+        missing: { type: boolean, const: true }

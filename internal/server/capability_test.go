@@ -282,6 +282,23 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 		if _, read, _ := browserAllows("picker.v1", "GET", "/pickers"); !read {
 			t.Error("a GET is not read")
 		}
+		// suggest and lookup are the picker's browser operations; lookup's
+		// path takes the picker's id, and nothing else below it is open.
+		for path, want := range map[string]bool{
+			"/pickers/entity":          true,
+			"/pickers/entity/values":   true,
+			"/pickers/entity/values/x": false,
+			"/pickers/entity/other":    false,
+			"/pickers//values":         false,
+			"/pickers/entity/values/":  false,
+		} {
+			if ok, read, _ := browserAllows("picker.v1", "GET", path); ok != want || ok && !read {
+				t.Errorf("picker.v1 GET %s: allowed %v, read %v, want allowed %v", path, ok, read, want)
+			}
+		}
+		if ok, _, methods := browserAllows("picker.v1", "POST", "/pickers/entity/values"); ok || len(methods) != 1 || methods[0] != "GET" {
+			t.Errorf("picker.v1 POST lookup: allowed %v, methods %v", ok, methods)
+		}
 	})
 	t.Run("provider down", func(t *testing.T) {
 		h, env := capSetup(t, nil)
