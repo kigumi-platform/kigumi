@@ -16,12 +16,18 @@ spec:
           annotations: {acme.com/frozen: "true"}
   prefill:                           # form fields filled from that entity
     SERVICE: "{name}"
-    ENV: "{labels.env}"
+    ENVIRONMENT: "{spec.environment}"
+  fields:                            # what kigumi adds to the engine's fields
+    ENVIRONMENT:
+      entity: {kinds: [environment]} # takes an Environment, checked as the user
+    NOTIFY:
+      entity: {kinds: [user, group]}
+      multiple: true
   labels:                            # labels of its runs, if the engine takes them
     service: "{name}"
     reason: "{values.REASON}"
   steps:                             # the form's pages
     - title: What
-      fields: [SERVICE, ENV]
+      fields: [SERVICE, ENVIRONMENT]
     - title: Why
-      fields: [REASON]
+      fields: [REASON, NOTIFY]

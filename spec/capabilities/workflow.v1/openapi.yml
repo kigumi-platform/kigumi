@@ -51,9 +51,24 @@ paths:
         value given for it is invalid_values. With the run's values known,
         the engine checks workflow.run.start again with a context of
         target, the entity it is started for, and entities, every entity it
-        touches, the target among them, each as the catalog answered it, and
-        labels, the run's labels, so a policy can tell a run on production from one
+        touches, the target among them, each the full entity as the catalog
+        has it, not the user's view of it (see permission.v1), and labels, the run's labels, so a policy can tell a run on production from one
         on staging, such as during a change freeze.
+
+        A field the Workflow's spec.fields makes an entity field takes
+        refs, one, or several comma-separated when it is multiple, at most
+        its maxItems (10 when left out); a ref without a kind takes the
+        first of the match's kinds. The engine reads each entity as the
+        user: one they may not read, or that the field's match does not
+        select, is invalid_values for the field, saying which. It hands the
+        run the full refs (kind:namespace/name, lowercase), comma-separated,
+        adds each entity to context.entities, and puts it in
+        context.fields, field name to the full entity, or to the list of
+        them for a multiple field, so a policy can
+        tell where a run promotes to from where it promotes from. An engine
+        whose runs can be retried or run again elsewhere, such as from the
+        entity's page, keeps what it needs to read the same entities again
+        for that check.
 
         The engine hands the run the values, each as a parameter of its
         field's name, and, where the workflow asks for them, these run

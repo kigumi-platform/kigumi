@@ -112,7 +112,8 @@ components:
             production from one on staging when the same Workflow does both.
             The plugin that owns the permission names the keys, in the
             permission's description in its manifest. The provider decides
-            with them as with attributes.
+            with them as with attributes: an entity in the context is the full
+            entity too.
           additionalProperties: true
     Resource:
       type: object
@@ -126,8 +127,13 @@ components:
           type: object
           description: >
             Attributes of the resource, supplied by the caller (for a catalog
-            entity, the full entity). The provider decides with these and does
-            not look the resource up itself.
+            entity, the full entity, as the catalog has it). The provider
+            decides with these and does not look the resource up itself. A
+            caller reads an entity as the user only to tell whether they may
+            use it: the closed catalog leaves out of their view the refs to
+            entities they may not read, such as a service's Environment, and
+            a policy given that view would judge what they see rather than
+            what is true.
           additionalProperties: true
     AuthorizeResponse:
       type: object

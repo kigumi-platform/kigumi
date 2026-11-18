@@ -47,6 +47,20 @@ properties:
       fields of prefill and `{values.<field>}` for the form's values.
     type: object
     additionalProperties: { type: string }
+  fields:
+    description: >
+      What kigumi adds to the engine's form fields, by field name. An
+      `entity` field takes catalog entities: the form suggests those its
+      `entity` match selects, as the user may read them, and the engine
+      reads each one as the user, refusing one they may not read or the
+      match does not select, hands the run its full ref
+      (`kind:namespace/name`, comma-separated when `multiple`), and adds
+      it to what workflow.run.start is checked with. The field must be
+      text in the engine.
+    type: object
+    maxProperties: 20
+    propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
+    additionalProperties: { $ref: "#/$defs/field" }
   steps:
     description: >
       The pages of the form, each with a `title` and its `fields`. Without
@@ -62,6 +76,24 @@ properties:
           type: array
           items: { type: string }
 $defs:
+  field:
+    type: object
+    additionalProperties: false
+    required: [entity]
+    properties:
+      entity:
+        description: The entities the field takes, a match with `kinds`; a ref without a kind takes the first.
+        allOf:
+          - $ref: "#/$defs/match"
+          - { required: [kinds], properties: { kinds: { minItems: 1, maxItems: 20 } } }
+      multiple:
+        description: The field takes several entities, not one.
+        type: boolean
+      maxItems:
+        description: The most entities a `multiple` field takes; 10 when left out.
+        type: integer
+        minimum: 1
+        maximum: 50
   match:
     description: Entities of any of kinds, of any of types and with all annotations ("*" for any value), but none that not selects.
     type: object
