@@ -507,6 +507,13 @@ components:
         external:
           type: boolean
           description: href is outside kigumi, so it opens in a new tab.
+        runId:
+          $ref: "#/components/schemas/RunId"
+          description: >
+            The run's id for getRun and the other run operations, which may
+            differ from the id the caller made; left out by an engine that
+            serves no runs. A caller with a page of its own for runs links
+            there with it rather than to href.
     RunId:
       type: string
       pattern: "^[A-Za-z0-9_.:~-]{1,256}$"
