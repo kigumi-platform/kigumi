@@ -4,13 +4,20 @@ info:
   version: 1.0.0
   description: >
     Capability provided by workflow engines: describe the form of a catalog
-    Workflow entity and start a run of it. Any number of plugins may provide
+    Workflow entity, start a run of it, and see and act on runs through an
+    entity: list them, read one with its steps and logs, and stop, retry,
+    run again or delete it. Any number of plugins may provide
     it, each an engine: a Workflow names its provider in spec.engine and
     callers address it as /_kigumi/cap/workflow.v1@{plugin}/...; the provider
     receives the path without the @{plugin} suffix, as documented here.
     Calls are made for a user (X-Kigumi-Identity). The provider reads the
     entity as that user, so one the user may not read is 404, and checks
-    workflow.run.start itself.
+    workflow.run.start itself. A run is always seen through an entity, which
+    every run call names; the engine checks the user's permission on it and
+    that the run belongs to it, and a run of another entity is 404, as a
+    missing one is. Run ids are the engine's and opaque, and a caller
+    addresses a run by its plugin and id. What an engine cannot tell, such as
+    steps or logs, it leaves out of its answers.
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
@@ -171,6 +178,212 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs:
+    get:
+      operationId: listRuns
+      summary: List the runs of an entity
+      description: >
+        The runs the engine has for the entity, newest first, for the user
+        (X-Kigumi-Identity). Needs workflow.run.read on the entity; one the
+        user may not read is 404. A Workflow is an entity too, so its runs
+        are listed the same way. An engine with no runs for it answers an
+        empty list, so a caller asks for limit=1 to tell whether to show a
+        runs tab at all.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity whose runs are listed. }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: How many runs at most. }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: The nextCursor of the page before, to get the page after it. }
+      responses:
+        "200":
+          description: A page of runs, newest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+    get:
+      operationId: getRun
+      summary: Get a run
+      description: >
+        One run with its steps, as far as the engine has them. Needs
+        workflow.run.read on the entity, and the run must belong to it: a run
+        of another entity is 404, the same answer as a missing one, so a
+        permission on one entity never reaches another's runs.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity the run is seen through. }
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}/log:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+    get:
+      operationId: getRunLog
+      summary: Read a page of a run's log
+      description: >
+        Lines of the log of the run, or of one of its steps. Needs
+        workflow.log.read on the entity, and the run must belong to it
+        (otherwise 404). With no offset the page is the tail of the log; with
+        one it is the lines from there on, so a caller pages forward until it
+        has total lines. A run or step the engine keeps no such log for is 404.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity the run is seen through. }
+        - { name: step, in: query, schema: { type: string, maxLength: 256 }, description: The id of a step. Left out, it is the run's own log. }
+        - { name: stream, in: query, schema: { type: string, enum: [stdout, stderr], default: stdout }, description: Which output of the run or step to read. }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 }, description: The 0-based number of the first line wanted. Left out, the page is the tail. }
+      responses:
+        "200":
+          description: A page of lines.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}/log/file:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+    get:
+      operationId: getRunLogFile
+      summary: Download a run's whole log
+      description: >
+        The whole log of the run, or of one of its steps, as plain text to
+        save. Needs workflow.log.read on the entity, and the run must belong
+        to it (otherwise 404). The answer is an attachment.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity the run is seen through. }
+        - { name: step, in: query, schema: { type: string, maxLength: 256 }, description: The id of a step. Left out, it is the run's own log. }
+        - { name: stream, in: query, schema: { type: string, enum: [stdout, stderr], default: stdout }, description: Which output of the run or step to download. }
+      responses:
+        "200":
+          description: The log.
+          headers:
+            Content-Disposition:
+              description: attachment, with a file name.
+              schema: { type: string }
+          content:
+            text/plain:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}/steps/{step}/outputs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+      - { name: step, in: path, required: true, schema: { type: string, maxLength: 256 } }
+    get:
+      operationId: getStepOutputs
+      summary: Get a step's outputs
+      description: >
+        The named values a step produced, for a step whose outputs flag is
+        set. Needs workflow.run.read on the entity, and the run must belong
+        to it (otherwise 404).
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity the run is seen through. }
+      responses:
+        "200":
+          description: The outputs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outputs]
+                properties:
+                  outputs:
+                    type: object
+                    maxProperties: 100
+                    description: Output name to value.
+                    additionalProperties: { type: string, maxLength: 65536 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}/actions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+    post:
+      operationId: runAction
+      summary: Act on a run
+      description: >
+        Stops, cancels, retries, runs again or deletes the run. Each action
+        needs a permission on the entity: stop and cancel
+        workflow.run.stop, retry and rerun workflow.run.start, delete
+        workflow.run.delete. The run must belong to the entity (otherwise
+        404).
+
+        The engine checks the permission again with the run's context, as
+        startRun does: labels, target, entities and fields, each entity the
+        full one as the catalog has it, not the user's view of it (see
+        permission.v1). A retry or rerun of a run started from a Workflow
+        with entity fields reads those entities back first, as the user; when
+        it cannot, the answer is 409 fields_unresolved. A run whose state
+        forbids the action, such as stopping one that has finished, is 409.
+
+        With current, a rerun uses the Workflow's definition as it is now,
+        not the one the run had; other actions ignore it. An action the
+        engine does not offer, such as delete on an engine that keeps every
+        run, is 422; the run's actions never list it.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActionRequest" }
+      responses:
+        "200":
+          description: >
+            The run as it is now, so a caller shows its status and actions
+            without asking again. An action the engine carries out in the
+            background shows in the status, such as running for a retry. A
+            rerun that makes a new run answers that run, with its own id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunInfo" }
+        "204":
+          description: The run is deleted.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
@@ -286,3 +499,199 @@ components:
         external:
           type: boolean
           description: href is outside kigumi, so it opens in a new tab.
+    RunId:
+      type: string
+      pattern: "^[A-Za-z0-9_.:~-]{1,256}$"
+      description: The engine's id of a run, opaque to kigumi and short enough to be one path segment.
+    RunStatus:
+      type: string
+      enum: [queued, waiting, running, succeeded, failed, cancelled]
+      description: >
+        Where the run is, in words every engine maps its own to: queued, not
+        started yet; waiting, started and held for a person, such as an
+        approval; running; succeeded; failed, which includes a run that
+        partly failed; cancelled, stopped before it finished.
+    RunAction:
+      type: string
+      enum: [stop, cancel, retry, rerun, delete]
+    Refresh:
+      type: object
+      required: [idle, running]
+      description: >
+        How often a caller may poll again, a hint the engine sets to what its
+        API bears.
+      properties:
+        idle:
+          type: integer
+          minimum: 1
+          description: Seconds between polls while no run is queued, waiting or running.
+        running:
+          type: integer
+          minimum: 1
+          description: Seconds between polls while one is.
+    RunInfo:
+      type: object
+      required: [id, status, title, actions]
+      properties:
+        id: { $ref: "#/components/schemas/RunId" }
+        status: { $ref: "#/components/schemas/RunStatus" }
+        statusLabel:
+          type: string
+          maxLength: 100
+          description: The engine's own word for the status, for display, such as "partially succeeded" for a run that is failed here.
+        title:
+          type: string
+          maxLength: 500
+          description: What ran, the Workflow's title, else the engine's name for it.
+        workflow:
+          type: string
+          maxLength: 300
+          description: The ref of the Workflow, such as workflow:team/deploy, when the run came from a catalog Workflow.
+        queuedAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        startedBy:
+          type: string
+          maxLength: 300
+          description: The ref of the person who started it, when the engine knows.
+        trigger:
+          type: string
+          enum: [manual, schedule, retry, rerun, api, other]
+          description: What started it.
+        labels:
+          type: object
+          maxProperties: 100
+          description: The run's labels, as the engine has them.
+          additionalProperties: { type: string, maxLength: 1000 }
+        href:
+          type: string
+          maxLength: 2048
+          pattern: "^https?://"
+          description: Where to see the run in the engine, outside kigumi.
+        actions:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: >
+            The actions the user may take on the run now, the permissions they
+            hold on the entity and what the run's state allows together. A
+            caller offers these and no others; the engine checks again when
+            one is taken.
+          items: { $ref: "#/components/schemas/RunAction" }
+    RunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/RunInfo" }
+        nextCursor:
+          type: string
+          maxLength: 1024
+          description: Opaque, the engine's. Left out when there are no more runs.
+        refresh: { $ref: "#/components/schemas/Refresh" }
+    StepStatus:
+      type: string
+      enum: [queued, waiting, running, succeeded, failed, cancelled, skipped, not_started]
+      description: The run statuses, and skipped, a step that was left out, and not_started, one the run has not got to.
+    StepDetail:
+      type: object
+      required: [label, value]
+      description: >
+        A fact about a step that only its engine has, such as its command or
+        timeout, so nothing is lost for want of a field in this contract.
+      properties:
+        label: { type: string, maxLength: 200 }
+        value: { type: string, maxLength: 65536 }
+        format:
+          type: string
+          enum: [text, code]
+          default: text
+          description: code is shown as it is, in a fixed-width font.
+    Step:
+      type: object
+      required: [id, name, status]
+      properties:
+        id: { type: string, maxLength: 256, description: The engine's id of the step, which getRunLog and getStepOutputs take. }
+        name: { type: string, maxLength: 500 }
+        status: { $ref: "#/components/schemas/StepStatus" }
+        description: { type: string, maxLength: 2000 }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        retryCount: { type: integer, minimum: 0 }
+        error: { type: string, maxLength: 16384, description: Why the step failed, in the engine's words. }
+        depends:
+          type: array
+          maxItems: 500
+          description: The ids of the steps it waits for.
+          items: { type: string, maxLength: 256 }
+        outputs:
+          type: boolean
+          description: The step has outputs, which getStepOutputs gives.
+        children:
+          type: array
+          maxItems: 100
+          description: The ids of the runs it started, as a sub-workflow does, each one a run to get with getRun.
+          items: { $ref: "#/components/schemas/RunId" }
+        detail:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/StepDetail" }
+    RunDetail:
+      description: A run as listRuns has it, with what only the one run needs.
+      allOf:
+        - $ref: "#/components/schemas/RunInfo"
+        - type: object
+          properties:
+            params:
+              type: object
+              maxProperties: 100
+              description: The parameters the run had, as the engine reports them, to be shown and nothing else.
+              additionalProperties: { type: string, maxLength: 65536 }
+            error: { type: string, maxLength: 16384, description: Why the run failed, in the engine's words. }
+            logs:
+              type: object
+              required: [run, steps]
+              description: >
+                What logs the user may read and the engine has. Left out when
+                there are none to show.
+              properties:
+                run: { type: boolean, description: The run's own log can be read. }
+                steps: { type: boolean, description: The logs of its steps can be read. }
+            steps:
+              type: array
+              maxItems: 500
+              items: { $ref: "#/components/schemas/Step" }
+            handlers:
+              type: array
+              maxItems: 50
+              description: The steps that run on success, failure or exit, apart from the others.
+              items: { $ref: "#/components/schemas/Step" }
+            outputs:
+              type: object
+              maxProperties: 100
+              description: What the run as a whole output.
+              additionalProperties: { type: string, maxLength: 65536 }
+            refresh: { $ref: "#/components/schemas/Refresh" }
+    LogPage:
+      type: object
+      required: [from, lines, total]
+      properties:
+        from: { type: integer, minimum: 0, description: The 0-based number of the first of lines. }
+        lines:
+          type: array
+          maxItems: 1000
+          description: Each line cut at 16 KiB.
+          items: { type: string, maxLength: 16384 }
+        total: { type: integer, minimum: 0, description: How many lines the log has now. }
+    ActionRequest:
+      type: object
+      required: [entity, action]
+      additionalProperties: false
+      properties:
+        entity: { type: string, description: The ref of the entity the run is seen through. }
+        action: { $ref: "#/components/schemas/RunAction" }
+        current:
+          type: boolean
+          description: Run again with the Workflow's definition as it is now. Only a rerun takes it.

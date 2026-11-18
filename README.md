@@ -26,7 +26,7 @@ First-party plugins live in [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-pl
 
 - **Sign-in:** single sign-on (OIDC), passwords, guest access
 - **Software catalog:** services, APIs, teams and people from git or directories, with relations, search and extensible entity pages
-- **Workflows:** self-service forms that start runs on Dagu, with live runs and logs on catalog pages
+- **Workflows:** self-service forms that start runs on a workflow engine, with live runs and logs on catalog pages
 - **Platform:** role-based access control, branding and navigation, API docs
 
 ## Quick start
