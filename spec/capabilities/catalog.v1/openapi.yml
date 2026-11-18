@@ -373,16 +373,35 @@ components:
             $ref: "#/components/schemas/Problem"
     Problem:
       type: object
-      required: [source, line, message]
+      required: [source, line, severity, message]
       properties:
-        source: { type: string, description: File or entity that could not be loaded. }
-        line: { type: integer }
-        message: { type: string }
+        source: { type: string, description: "Where it is: the source and file, such as `catalog-source-fs:components.yaml`; empty for the catalog itself." }
+        line: { type: integer, description: The line of the document; 0 for none. }
+        severity:
+          type: string
+          enum: [error, warning]
+          description: >
+            `error`: the catalog, or the plugin that reports it, does not
+            use the entity or document as written; `warning`: it does, but
+            likely not as meant.
+        message: { type: string, description: "What is wrong and how to fix it. It does not repeat entity, field, rule or plugin, which come with it." }
         entity:
           type: string
           description: >
             The ref of the loaded entity the problem is about; absent for a
             problem of a file, document or source no entity came from.
+        field: { type: string, description: "The field it is about, as a dotted path such as `spec.owner`, when there is one." }
+        plugin:
+          type: string
+          description: >
+            The entity-validator.v1 provider that reported it; absent for
+            the catalog's own problems.
+        rule:
+          type: string
+          description: >
+            The full ref of the catalog entity that states the rule the
+            entity breaks, such as a ValidationRule, when the validator
+            names one.
     KindList:
       type: object
       required: [items]

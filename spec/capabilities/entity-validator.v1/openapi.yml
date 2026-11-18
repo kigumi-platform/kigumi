@@ -130,8 +130,16 @@ components:
           type: string
           enum: [error, warning]
           description: error when the plugin will not use the entity as written; warning when it will, but likely not as meant.
-        message: { type: string, minLength: 1, maxLength: 500, description: "What is wrong and how to fix it, naming the field, such as `spec.routes[2].to`." }
+        message: { type: string, minLength: 1, maxLength: 500, description: "What is wrong and how to fix it. The catalog shows it with the entity, field, rule and plugin, so it names none of them unless it reads better." }
         field: { type: string, description: "The field it is about, as a dotted path such as `spec.routes[2].to`, when there is one." }
+        rule:
+          type: string
+          description: >
+            The full ref of the catalog entity that states the rule the
+            entity breaks, such as a ValidationRule, when the rule is one.
+            The catalog shows it with the problem and links to it, so the
+            message need not name it.
+          examples: ["validationrule.validation.kigumi:kigumi-system/services-name-environment"]
     Error:
       type: object
       required: [error]
