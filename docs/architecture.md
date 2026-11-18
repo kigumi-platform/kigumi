@@ -32,7 +32,6 @@ flowchart TB
     subgraph wf["Workflows"]
         workflows("workflows")
         wfdagu("workflow-dagu")
-        catdagu("catalog-dagu")
     end
 
     subgraph external["External systems"]
@@ -46,11 +45,11 @@ flowchart TB
     core -- "permission.v1 · ui.v1" --> platform
     core --> catalog
     catalog -- "catalog-source.v1" --> srcgit & srcfs
-    catalog -- "catalog-entity-ui.v1" --> apidocs & catdagu & workflows
+    catalog -- "catalog-entity-ui.v1" --> apidocs & workflows
     workflows -- "workflow.v1" --> wfdagu
     oidc --> idp
     srcgit --> git
-    wfdagu & catdagu --> dagu
+    wfdagu --> dagu
 
     classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
     classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
@@ -64,7 +63,7 @@ flowchart TB
     class core core
     class oidc,basic,guest signin
     class catalog,srcgit,srcfs,apidocs catalog
-    class workflows,wfdagu,catdagu workflow
+    class workflows,wfdagu workflow
     class rbac,shell,apiref platform
     class idp,git,dagu ext
     style signin fill:#db27770a,stroke:#db277780,stroke-width:1px
