@@ -1,6 +1,8 @@
 package catalog_test
 
 import (
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -186,4 +188,98 @@ func manyFields(n int) string {
 		parts = append(parts, `"spec.f`+strings.Repeat("a", i+1)+`": "x"`)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// The extension contract's Match is selector.yml copied in, as OpenAPI files
+// do not reference other files' schemas: the same fields and definitions,
+// whatever the description says. A change to the selector must be made in
+// both.
+func TestExtensionMatchIsSelector(t *testing.T) {
+	b, err := catalog.FS.ReadFile("selector.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sel map[string]any
+	if err := yaml.Unmarshal(b, &sel); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../capabilities/catalog-entity-ui.v1/openapi.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var api struct {
+		Components struct {
+			Schemas map[string]any `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &api); err != nil {
+		t.Fatal(err)
+	}
+	renamed := map[string]string{"pattern": "SelectorPattern", "kind": "SelectorKind", "ref": "SelectorRef",
+		"refOrUser": "SelectorRefOrUser", "targetRef": "SelectorTargetRef"}
+	// back writes the contract's references as the selector's own.
+	var back func(v any) any
+	back = func(v any) any {
+		switch v := v.(type) {
+		case map[string]any:
+			out := map[string]any{}
+			for k, x := range v {
+				if ref, ok := x.(string); ok && k == "$ref" {
+					if ref == "#/components/schemas/Match" {
+						x = "#"
+					}
+					for name, to := range renamed {
+						if ref == "#/components/schemas/"+to {
+							x = "#/$defs/" + name
+						}
+					}
+					out[k] = x
+					continue
+				}
+				out[k] = back(x)
+			}
+			return out
+		case []any:
+			out := make([]any, len(v))
+			for i, x := range v {
+				out[i] = back(x)
+			}
+			return out
+		}
+		return v
+	}
+	match, ok := api.Components.Schemas["Match"].(map[string]any)
+	if !ok {
+		t.Fatal("the contract has no Match schema")
+	}
+	if d, _ := match["description"].(string); !strings.Contains(d, "viewer") && !strings.Contains(d, "user who is looking") {
+		t.Error("Match's description does not say the catalog evaluates it for the viewer")
+	}
+	want := map[string]any{}
+	for k, v := range sel {
+		switch k {
+		case "$schema", "$id", "title", "description", "examples", "$defs":
+		default:
+			want[k] = v
+		}
+	}
+	got := back(match).(map[string]any)
+	delete(got, "description")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the contract's Match differs from selector.yml:\n got %v\nwant %v", got, want)
+	}
+	defs, _ := sel["$defs"].(map[string]any)
+	for name, def := range defs {
+		have, ok := api.Components.Schemas[renamed[name]]
+		if !ok {
+			t.Errorf("the contract has no %s for the selector's $defs/%s", renamed[name], name)
+			continue
+		}
+		if !reflect.DeepEqual(back(have), def) {
+			t.Errorf("the contract's %s differs from selector.yml's $defs/%s", renamed[name], name)
+		}
+	}
+	if len(defs) != len(renamed) {
+		t.Errorf("selector.yml has %d $defs, this test knows %d", len(defs), len(renamed))
+	}
 }

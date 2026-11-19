@@ -324,3 +324,47 @@ func TestLinkIconsMatchContract(t *testing.T) {
 		t.Errorf("entity.yml link icons %v, LinkIcons %v", got, catalog.LinkIcons)
 	}
 }
+
+const pickerKind = `
+x-kind: Picker
+x-api-version: pickers.acme.com/v1
+type: object
+properties:
+  match:
+    $ref: https://kigumi.sadman.xyz/schemas/catalog/selector.yml
+    required: [kinds]
+`
+
+// A kind's schema may refer to the entity selector for a field: its
+// documents are checked against the selector, in the bundle too.
+func TestExtraKindSelector(t *testing.T) {
+	s, err := kindSet(t, pickerKind).Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	picker := func(spec string) any {
+		return decode(t, "apiVersion: pickers.acme.com/v1\nkind: Picker\nmetadata: {name: p}\nspec: "+spec)
+	}
+	for _, spec := range []string{`{match: {kinds: [component], tags: [go], not: [{lifecycles: [deprecated]}]}}`} {
+		if p := s.Validate(picker(spec)); len(p) > 0 {
+			t.Errorf("%s: %v", spec, p)
+		}
+	}
+	for spec, want := range map[string]string{
+		`{match: {tags: [go]}}`:                                       "spec.match: missing property 'kinds'",
+		`{match: {kinds: [component], tiers: [live]}}`:                "spec.match.tiers[0]:",
+		`{match: {kinds: [component], not: [{not: [{kinds: [x]}]}]}}`: "spec.match.not[0]",
+		`{match: {kinds: [component], colour: red}}`:                  "spec.match:",
+	} {
+		if p := s.Validate(picker(spec)); len(p) == 0 || !strings.HasPrefix(p[0].String(), want) {
+			t.Errorf("%s: %v, want %s", spec, p, want)
+		}
+	}
+	b, err := kindSet(t, pickerKind).Bundle("picker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"$ref": "#/$defs/Selector"`) || !strings.Contains(string(b), `"Selector": {`) || strings.Contains(string(b), "selector.yml") {
+		t.Errorf("Picker's bundle: %.300s", b)
+	}
+}

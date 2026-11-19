@@ -371,42 +371,213 @@ components:
     Match:
       type: object
       description: >
-        The entities the tab is shown on. Every field given must match; an
-        empty match selects every entity. An entity that one of `not`
-        selects is left out.
+        The entities the extension is shown on, an entity selector: the reference
+        in docs/catalog-entities.md ("Entity selectors") says each field. The
+        catalog evaluates it for the user who is looking at the page, so `me` and
+        `my-groups` are that user and their groups. Every field given must hold;
+        an empty match selects every entity. An entity that one of `not` selects
+        is left out; send `not` only when the catalog lists it in Kigumi-Match.
+      additionalProperties: false
       properties:
         kinds:
+          x-doc-type: list of kinds
+          description: >
+            Kinds the entity may be, such as `component` or `webhook.notify.kigumi`.
+            Matched exactly and without regard to letter case. A kind without a
+            group resolves as the catalog does: a built-in kind first, else the one
+            loaded group that has it.
           type: array
-          items: { type: string }
-          description: Entity kinds, compared without case.
-          examples: [[api]]
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorKind" }
         types:
+          x-doc-type: list of patterns
+          description: >
+            Patterns of the entity's `spec.type`, such as `service` or `web-*`.
+            Matched as a glob without regard to letter case.
           type: array
-          items: { type: string }
-          description: Values of `spec.type`, compared exactly.
-          examples: [[openapi]]
-        annotations:
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorPattern" }
+        lifecycles:
+          x-doc-type: list of patterns
+          description: >
+            Patterns of the entity's `spec.lifecycle`, such as `production`.
+            Matched as a glob without regard to letter case.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorPattern" }
+        tiers:
+          x-doc-type: list of tiers
+          description: >
+            Tiers of the environment the entity is in: its own `tier` when it is an
+            Environment, else that of the Environment it is in. Matched exactly.
+          type: array
+          maxItems: 50
+          items: { enum: [production, staging, testing, development, other] }
+        namespaces:
+          x-doc-type: list of patterns
+          description: Patterns of the entity's namespace, such as `team-*`. Matched as a glob, with letter case.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorPattern" }
+        names:
+          x-doc-type: list of patterns
+          description: Patterns of the entity's name, such as `payments-*`. Matched as a glob, with letter case.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorPattern" }
+        tags:
+          x-doc-type: list of patterns
+          description: Patterns of the entity's tags, such as `go` or `pci-*`. The entity needs one tag that matches one pattern. Matched as a glob, with letter case.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorPattern" }
+        labels:
+          x-doc-type: mapping of patterns
+          description: >
+            Label keys and the pattern each one's value must match, such as
+            `env: prod*`. The entity needs every key, with a matching value; `"*"`
+            means any value, so the label only has to be there. Keys are matched
+            exactly and values as a glob, both with letter case.
           type: object
-          additionalProperties: { type: string }
+          maxProperties: 50
+          propertyNames: { maxLength: 256 }
+          additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
+        annotations:
+          x-doc-type: mapping of patterns
           description: >
-            Annotations the entity must have: `"*"` for any value, otherwise
-            this exact value.
-          examples: [{ "argocd/app-name": "*" }]
-        not:
+            Annotation keys and the pattern each one's value must match, such as
+            `kigumi/created-by: user:*`. Matched as `labels` are.
+          type: object
+          maxProperties: 50
+          propertyNames: { maxLength: 256 }
+          additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
+        owners:
+          x-doc-type: list of refs (`group`, `me`, `my-groups`)
+          description: >
+            Refs of the entities that own the entity, those its `ownedBy` relations
+            name. A ref without a kind is a group, and without a namespace is in
+            `default`. `me` is the user making the request, and `my-groups` the
+            groups the user is a direct member of, widened by `groupDepth`; both
+            are taken from the caller's verified identity, so a selector that uses
+            them matches nothing when there is no user. Write `group:default/me`
+            for a group that is called me.
           type: array
-          minItems: 1
-          maxItems: 20
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorRefOrUser" }
+        systems:
+          x-doc-type: list of refs (`system`)
+          description: Refs of the systems the entity is part of, those its `partOf` relations name. A ref without a kind is a system, and without a namespace is in `default`.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorRef" }
+        environments:
+          x-doc-type: list of refs (`environment`)
+          description: Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SelectorRef" }
+        relations:
           description: >
-            Entities to leave out: each entry is a match of kinds, types and
-            annotations, with at least one of them and no `not` of its own,
-            and an entity that any entry selects is left out. Send it only
-            when the catalog lists `not` in Kigumi-Match.
+            Relations the entity must have: each item holds when the entity has a
+            relation of its `type` to one of its `targets`, such as `hasMember`,
+            `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50
+            items.
+          type: array
+          maxItems: 50
           items:
             type: object
-            minProperties: 1
             additionalProperties: false
+            required: [type, targets]
             properties:
-              kinds: { type: array, items: { type: string } }
-              types: { type: array, items: { type: string } }
-              annotations: { type: object, additionalProperties: { type: string } }
-          examples: [[{ kinds: [Documentation] }]]
+              type:
+                x-doc-type: text
+                description: The relation's type, such as `hasMember`. Matched exactly, with letter case.
+                type: string
+                pattern: "^[A-Za-z][A-Za-z0-9]{0,63}$"
+              targets:
+                x-doc-type: list of full refs, `me` or `my-groups`
+                description: >
+                  Refs the relation may point to, as full refs with their kind,
+                  such as `user:default/alice`, or `me` or `my-groups` as for
+                  `owners`. Up to 50, and at least one.
+                type: array
+                minItems: 1
+                maxItems: 50
+                items: { $ref: "#/components/schemas/SelectorTargetRef" }
+        fields:
+          x-doc-type: mapping of patterns
+          description: >
+            Dotted paths into the entity and the pattern the value there must
+            match, such as `spec.region: eu-*`. A path starts with `metadata` or
+            `spec`. The value, whether text, number or boolean, is read as text and
+            matched as a glob, with letter case; `"*"` means any value, so the
+            field only has to be there. Write a pattern in quotes, so YAML does not
+            read it as a number or boolean. Up to 20 paths.
+          type: object
+          maxProperties: 20
+          propertyNames:
+            maxLength: 256
+            pattern: "^(metadata|spec)(\\.[A-Za-z0-9_][A-Za-z0-9_/-]*)+$"
+          additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
+        problems:
+          description: >
+            `none` matches an entity that has no problems, `no-errors` one that has
+            no problems of severity error, as the catalog's validators found them.
+          type: string
+          enum: [none, no-errors]
+        groupDepth:
+          description: >
+            How far `my-groups` reaches. 0, the default, is the groups the user is
+            a direct member of; a larger number also takes their parent groups, up
+            to that many `childOf` steps. At most 5.
+          type: integer
+          minimum: 0
+          maximum: 5
+          default: 0
+        not:
+          description: >
+            Selectors that exclude: an entity that matches any of them does not
+            match. Up to 20, and none may have `not` itself.
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Match"
+            properties: { not: false }
+        filter:
+          x-doc-type: CEL text
+          description: >
+            A CEL expression, applied where supported; an evaluator that does not
+            support it refuses the selector. At most 2000 characters.
+          type: string
+          minLength: 1
+          maxLength: 2000
+    SelectorPattern:
+      description: A glob of at most 256 characters.
+      type: string
+      minLength: 1
+      maxLength: 256
+    SelectorKind:
+      description: A kind, with its group when it is not built in.
+      type: string
+      maxLength: 256
+      pattern: "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*$"
+    SelectorRef:
+      description: An entity ref, as entity.yml describes it. The bare words `me` and `my-groups` are not refs here.
+      type: string
+      maxLength: 256
+      pattern: "^\\s*([A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
+      not: { enum: [me, my-groups] }
+    SelectorRefOrUser:
+      description: An entity ref, or `me` or `my-groups`.
+      type: string
+      maxLength: 256
+      anyOf:
+        - { enum: [me, my-groups] }
+        - { $ref: "#/components/schemas/SelectorRef" }
+    SelectorTargetRef:
+      description: A full entity ref, `kind:namespace/name` or `kind:name`, or `me` or `my-groups`.
+      type: string
+      maxLength: 256
+      anyOf:
+        - { enum: [me, my-groups] }
+        - pattern: "^\\s*[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"

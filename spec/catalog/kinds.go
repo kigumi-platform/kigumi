@@ -107,6 +107,10 @@ func (k Kind) String() string {
 	return s
 }
 
+// selectorDef is the key of selector.yml in the bundle's $defs, for the
+// extra kinds that refer to it.
+const selectorDef = "Selector"
+
 // defName is the kind's key in the bundle's $defs.
 func (k Kind) defName() string { return k.Name + "." + k.Group + "." + k.Version }
 
@@ -139,13 +143,13 @@ func ParseKind(b []byte) (Kind, error) {
 	k.Name, k.Group, k.Version = name, group, version
 	var bad []string
 	refs(s, func(ref string) string {
-		if !strings.HasPrefix(ref, EntityURL+"#/") && !strings.HasPrefix(ref, "#/") {
+		if !strings.HasPrefix(ref, EntityURL+"#/") && !strings.HasPrefix(ref, "#/") && ref != SelectorURL {
 			bad = append(bad, ref)
 		}
 		return ref
 	})
 	if len(bad) > 0 {
-		return Kind{}, fmt.Errorf("%s: $ref %s: refer to the schema's own $defs (#/$defs/...) or to entity.yml's (%s#/$defs/...)", k, strings.Join(bad, ", "), EntityURL)
+		return Kind{}, fmt.Errorf("%s: $ref %s: refer to the schema's own $defs (#/$defs/...), to entity.yml's (%s#/$defs/...) or to the entity selector (%s)", k, strings.Join(bad, ", "), EntityURL, SelectorURL)
 	}
 	var node yaml.Node
 	if err := yaml.Unmarshal(b, &node); err != nil || len(node.Content) == 0 {
@@ -517,15 +521,21 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		}
 	}
 	apiVersions := slices.Clone(coreAPIVersions)
+	selector := false
 	for _, x := range s.Extra() {
 		sch, err := x.schema()
 		if err != nil {
 			return nil, err
 		}
 		delete(sch, "x-api-version")
-		// An extra kind's refs are to entity.yml's $defs, by URL, or to its own.
+		// An extra kind's refs are to entity.yml's $defs, by URL, to the
+		// entity selector, or to its own.
 		def := x.defName()
 		refs(sch, func(ref string) string {
+			if ref == SelectorURL {
+				selector = true
+				return "#/$defs/" + selectorDef
+			}
 			if after, ok := strings.CutPrefix(ref, EntityURL+"#"); ok {
 				return "#" + after
 			}
@@ -546,6 +556,28 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		})
 		if !slices.Contains(apiVersions, x.APIVersion()) {
 			apiVersions = append(apiVersions, x.APIVersion())
+		}
+	}
+	if selector {
+		sel, err := schemaMap("selector.yml")
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range []string{"$schema", "$id", "title", "examples"} {
+			delete(sel, k)
+		}
+		// The selector's own refs: its $defs, and itself for not.
+		refs(sel, func(ref string) string {
+			if ref == "#" {
+				return "#/$defs/" + selectorDef
+			}
+			if after, ok := strings.CutPrefix(ref, "#/"); ok {
+				return "#/$defs/" + selectorDef + "/" + after
+			}
+			return ref
+		})
+		if err := add(selectorDef, sel); err != nil {
+			return nil, err
 		}
 	}
 	entity["allOf"] = all
