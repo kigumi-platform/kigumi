@@ -177,8 +177,11 @@ func TestBundle(t *testing.T) {
 			t.Errorf("$ref %q leaves the bundle", m[1])
 		}
 	}
-	if !strings.Contains(string(b), `"$ref": "#/$defs/Workflow/$defs/match"`) {
+	if !strings.Contains(string(b), `"$ref": "#/$defs/Workflow/$defs/field"`) {
 		t.Error("Workflow's own $defs not reached at their place in the bundle")
+	}
+	if !strings.Contains(string(b), `"$ref": "#/$defs/Selector"`) || !strings.Contains(string(b), `"Selector": {`) {
+		t.Error("the entity selector Workflow refers to is not in the bundle")
 	}
 }
 
@@ -366,5 +369,50 @@ func TestExtraKindSelector(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"$ref": "#/$defs/Selector"`) || !strings.Contains(string(b), `"Selector": {`) || strings.Contains(string(b), "selector.yml") {
 		t.Errorf("Picker's bundle: %.300s", b)
+	}
+}
+
+// A Workflow's targets and entity fields are entity selectors, in the
+// bundle and in the Workflow's own bundle; a field's also has kinds.
+func TestWorkflowSelectors(t *testing.T) {
+	workflow := func(spec string) any {
+		return decode(t, "apiVersion: kigumi/v1\nkind: Workflow\nmetadata: {name: w}\nspec: {engine: dagu, workflow: x, "+spec+"}")
+	}
+	s := compile(t)
+	for _, spec := range []string{
+		`targets: [{kinds: [component], tiers: [production], owners: [my-groups], not: [{lifecycles: [deprecated]}]}]`,
+		`fields: {TEAM: {entity: {kinds: [group], relations: [{type: hasMember, targets: [me]}], groupDepth: 1}}}`,
+		`fields: {SVC: {entity: {kinds: [component], problems: no-errors, fields: {spec.region: "eu-*"}}, multiple: true, maxItems: 3}}`,
+	} {
+		if p := s.Validate(workflow(spec)); len(p) > 0 {
+			t.Errorf("%s: %v", spec, p)
+		}
+	}
+	for spec, want := range map[string]string{
+		`targets: [{tiers: [live]}]`:                                  "spec.targets[0].tiers[0]:",
+		`targets: [{colour: red}]`:                                    "spec.targets[0]:",
+		`targets: [{not: [{not: [{kinds: [x]}]}]}]`:                   "spec.targets[0].not[0]",
+		`fields: {A: {entity: {types: [service]}}}`:                   "spec.fields.A.entity: missing property 'kinds'",
+		`fields: {A: {entity: {kinds: [user], problems: some}}}`:      "spec.fields.A.entity.problems:",
+		`fields: {A: {entity: {kinds: [user], owners: [[]]}}}`:        "spec.fields.A.entity.owners[0]:",
+		`fields: {A: {entity: {kinds: [user]}, match: {kinds: [x]}}}`: "spec.fields.A:",
+	} {
+		if p := s.Validate(workflow(spec)); len(p) == 0 || !strings.HasPrefix(p[0].String(), want) {
+			t.Errorf("%s: %v, want %s", spec, p, want)
+		}
+	}
+	b, err := core.Bundle("workflow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"Selector": {`) {
+		t.Error("Workflow's bundle has no selector")
+	}
+	b, err = core.Bundle("component")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"Selector"`) {
+		t.Error("Component's bundle holds the selector, which it does not use")
 	}
 }

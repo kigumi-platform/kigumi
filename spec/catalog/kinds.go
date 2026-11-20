@@ -486,6 +486,7 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		defs[name] = s
 		return nil
 	}
+	selector := false
 	for _, k := range Kinds {
 		s, err := schemaMap("kinds/" + strings.ToLower(k) + ".yml")
 		if err != nil {
@@ -493,8 +494,13 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		}
 		delete(s, "$schema")
 		delete(s, "$id")
-		// A kind's refs are to entity.yml's $defs or to its own.
+		// A kind's refs are to entity.yml's $defs, to the entity selector or
+		// to its own.
 		refs(s, func(ref string) string {
+			if ref == "../selector.yml" {
+				selector = true
+				return "#/$defs/" + selectorDef
+			}
 			if after, ok := strings.CutPrefix(ref, "../entity.yml#"); ok {
 				return "#" + after
 			}
@@ -521,7 +527,6 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		}
 	}
 	apiVersions := slices.Clone(coreAPIVersions)
-	selector := false
 	for _, x := range s.Extra() {
 		sch, err := x.schema()
 		if err != nil {
@@ -654,6 +659,15 @@ func (s *KindSet) narrow(entity map[string]any, kref string) error {
 	for _, x := range s.Extra() {
 		if !slices.Contains(defs, x.defName()) {
 			delete(all2, x.defName())
+		}
+	}
+	// The selector stays when a kind that is left refers to it.
+	if sel, ok := all2[selectorDef]; ok {
+		delete(all2, selectorDef)
+		if b, err := json.Marshal(entity); err != nil {
+			return err
+		} else if strings.Contains(string(b), `"#/$defs/`+selectorDef+`"`) {
+			all2[selectorDef] = sel
 		}
 	}
 	return nil

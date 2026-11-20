@@ -131,6 +131,11 @@ func (f *fieldSet) open(p string) bool {
 // for the entities they are about, not every example.
 func (f *fieldSet) walk(t *testing.T, file string, node map[string]any, prefix string, seen []string, skip string) {
 	if ref, _ := node["$ref"].(string); ref != "" {
+		if strings.HasSuffix(ref, "selector.yml") {
+			// An entity selector, whose fields selector_test.go shows.
+			f.free = append(f.free, strings.TrimSuffix(prefix, "."))
+			return
+		}
 		target, def, _ := strings.Cut(ref, "#/$defs/")
 		if target != "" {
 			file = "entity.yml"

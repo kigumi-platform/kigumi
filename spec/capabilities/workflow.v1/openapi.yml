@@ -67,9 +67,14 @@ paths:
         A field the Workflow's spec.fields makes an entity field takes
         refs, one, or several comma-separated when it is multiple, at most
         its maxItems (10 when left out); a ref without a kind takes the
-        first of the match's kinds. The engine reads each entity as the
-        user: one they may not read, or that the field's match does not
-        select, is invalid_values for the field, saying which. It hands the
+        first of the entity selector's kinds. The engine reads each entity
+        as the user: one they may not read, or that the field's entity
+        selector (spec/catalog/selector.yml) does not select for them, is
+        invalid_values for the field, saying which. The selector holds as
+        the catalog applies it for that user, its tiers, problems, me and
+        my-groups included, as queryEntities answers (an engine may ask it
+        with the selector narrowed to the one entity): a value is taken
+        exactly when the form's picker offered it. It hands the
         run the full refs (kind:namespace/name, lowercase), comma-separated,
         adds each entity to context.entities, and puts it in
         context.fields, field name to the full entity, or to the list of

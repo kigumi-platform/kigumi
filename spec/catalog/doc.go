@@ -97,6 +97,9 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 		return "selector" // the schema itself, as `not` holds selectors
 	}
 	if ref := str(get(s, "$ref")); ref != "" {
+		if strings.HasSuffix(ref, "selector.yml") {
+			return "selector"
+		}
 		def := ref[strings.LastIndex(ref, "/")+1:]
 		kinds := ""
 		if k := str(get(s, "x-default-kind")); k != "" {

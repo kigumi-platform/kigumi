@@ -107,8 +107,12 @@ paths:
         answer is the same for both, so it never tells a user that something
         they cannot see exists. Values the picker's own parameters would
         leave out are answered as suggest would, not as missing, unless they
-        do not exist or may not be seen. A provider without this operation
-        answers 404, and the caller shows the raw values.
+        do not exist or may not be seen. The caller sends the picker's own
+        parameters too, as it does to suggest, since a picker that depends on
+        them (such as one workflow field's) cannot name a value without
+        them; a provider that needs none ignores them. A provider without
+        this operation answers 404 without `picker_not_found`, and the caller
+        shows the raw values.
       security:
         - pluginToken: []
       parameters:

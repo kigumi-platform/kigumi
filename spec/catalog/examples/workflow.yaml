@@ -23,6 +23,10 @@ spec:
     NOTIFY:
       entity: {kinds: [user, group]}
       multiple: true
+    TEAM:
+      entity:                        # a group the user is a member of
+        kinds: [group]
+        relations: [{type: hasMember, targets: [me]}]
   labels:                            # labels of its runs, if the engine takes them
     service: "{name}"
     reason: "{values.REASON}"
@@ -30,4 +34,4 @@ spec:
     - title: What
       fields: [SERVICE, ENVIRONMENT]
     - title: Why
-      fields: [REASON, NOTIFY]
+      fields: [REASON, NOTIFY, TEAM]

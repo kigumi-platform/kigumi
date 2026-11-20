@@ -27,12 +27,13 @@ properties:
     minLength: 1
   targets:
     description: >
-      The entities it can be started from, in their Workflows tab, each a
-      match of `kinds`, `types` and `annotations` (`"*"` for any value),
-      with `not`, matches to leave out. Without it, it shows on the
-      Workflows page only.
+      The entities it can be started from, in their Workflows tab, each an
+      entity selector (see Entity selectors); an entity any of them selects
+      has the workflow. The tab has no tier, problems or user to look at, so
+      `tiers`, `problems`, `me` and `my-groups` select nothing. Without it, it shows
+      on the Workflows page only.
     type: array
-    items: { $ref: "#/$defs/match" }
+    items: { $ref: ../selector.yml }
   prefill:
     description: >
       Form fields filled from the entity it is started from, field name to
@@ -51,9 +52,10 @@ properties:
     description: >
       What kigumi adds to the engine's form fields, by field name. An
       `entity` field takes catalog entities: the form suggests those its
-      `entity` match selects, as the user may read them, and the engine
-      reads each one as the user, refusing one they may not read or the
-      match does not select, hands the run its full ref
+      `entity` selector selects, as the user may read them (`me` and
+      `my-groups` are the user starting the run), and the engine asks the
+      catalog, as that user, about each value, refusing one they may not
+      read or the selector does not select, hands the run its full ref
       (`kind:namespace/name`, comma-separated when `multiple`), and adds
       it to what workflow.run.start is checked with. The field must be
       text in the engine.
@@ -82,9 +84,9 @@ $defs:
     required: [entity]
     properties:
       entity:
-        description: The entities the field takes, a match with `kinds`; a ref without a kind takes the first.
+        description: The entities the field takes, an entity selector with `kinds`; a ref without a kind takes the first.
         allOf:
-          - $ref: "#/$defs/match"
+          - $ref: ../selector.yml
           - { required: [kinds], properties: { kinds: { minItems: 1, maxItems: 20 } } }
       multiple:
         description: The field takes several entities, not one.
@@ -94,19 +96,3 @@ $defs:
         type: integer
         minimum: 1
         maximum: 50
-  match:
-    description: Entities of any of kinds, of any of types and with all annotations ("*" for any value), but none that not selects.
-    type: object
-    properties:
-      kinds:
-        type: array
-        items: { type: string }
-      types:
-        type: array
-        items: { type: string }
-      annotations:
-        type: object
-        additionalProperties: { type: string }
-      not:
-        type: array
-        items: { $ref: "#/$defs/match" }
