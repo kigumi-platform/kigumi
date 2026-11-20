@@ -84,6 +84,17 @@ paths:
         entity's page, keeps what it needs to read the same entities again
         for that check.
 
+        A field with `requires` (a permission) is checked the same way, as
+        the user, for each of its entities: the permission on the entity
+        as the resource, with the context workflow, the Workflow in full,
+        field, the field's name, and target, the entity the run is for in
+        full, left out when there is none. A value the user does not hold
+        it for is invalid_values for the field, without saying why. The
+        check is made again wherever the fields are read again, when a run
+        is retried or run again. It fails closed: an engine that cannot get
+        an answer from permission.v1 refuses the run. Where nobody provides
+        permission.v1, permissions are off and the check holds.
+
         The engine hands the run the values, each as a parameter of its
         field's name, and, where the workflow asks for them, these run
         parameters, which are never fields of the form: KIGUMI_STARTED_BY,
@@ -363,7 +374,8 @@ paths:
         full one as the catalog has it, not the user's view of it (see
         permission.v1). A retry or rerun of a run started from a Workflow
         with entity fields reads those entities back first, as the user; when
-        it cannot, the answer is 409 fields_unresolved. A run whose state
+        it cannot, the answer is 409 fields_unresolved, and a field with
+        `requires` is checked again as it is for a start. A run whose state
         forbids the action, such as stopping one that has finished, is 409.
 
         With current, a rerun uses the Workflow's definition as it is now,

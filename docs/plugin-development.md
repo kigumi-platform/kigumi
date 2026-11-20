@@ -105,7 +105,7 @@ requires: []                # capabilities it needs; providers boot first
 optional: []                # capabilities used only when installed; never affects boot order
 mount: /hello               # optional, default "/<name>"
 permissions:                # optional, at most 64: the permission.v1 permissions the plugin checks
-  - name: hello.greetings.manage   # <area>.<resource>.<verb>, such as catalog.entity.read; verbs: read, discover, create, update, delete, manage (includes read), start, stop
+  - name: hello.greetings.manage   # <area>.<resource>.<verb>, such as catalog.entity.read; verbs: read, discover, create, update, delete, manage (includes read), start, stop, use
     description: Change the greetings everyone sees
     # resource: catalog-entity     # optional: the resource type it is checked on; none for a global permission
 runtime:

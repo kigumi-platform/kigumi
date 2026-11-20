@@ -72,7 +72,7 @@ func TestPermissionVerbs(t *testing.T) {
 	serve(s, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"apiVersion":"kigumi/v1","name":"p","version":"1","permissions":[
-			{"name":"p.things.read","description":"d"},{"name":"p.things.manage","description":"d"},{"name":"p.service-accounts.tokens","description":"d"}]}`))
+			{"name":"p.things.read","description":"d"},{"name":"p.things.manage","description":"d"},{"name":"p.things.use","description":"d"},{"name":"p.service-accounts.tokens","description":"d"}]}`))
 	}, "GET", "/_kigumi/manifest", nil)
 	if got := s.permissionVerbs(); len(got) != 1 || !strings.Contains(got[0], `p.service-accounts.tokens ends in "tokens"`) {
 		t.Errorf("got %q", got)

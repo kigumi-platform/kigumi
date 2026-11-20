@@ -383,6 +383,7 @@ func TestWorkflowSelectors(t *testing.T) {
 		`targets: [{kinds: [component], tiers: [production], owners: [my-groups], not: [{lifecycles: [deprecated]}]}]`,
 		`fields: {TEAM: {entity: {kinds: [group], relations: [{type: hasMember, targets: [me]}], groupDepth: 1}}}`,
 		`fields: {SVC: {entity: {kinds: [component], problems: no-errors, fields: {spec.region: "eu-*"}}, multiple: true, maxItems: 3}}`,
+		`fields: {ENV: {entity: {kinds: [environment]}, requires: workflow.field.use}}`,
 	} {
 		if p := s.Validate(workflow(spec)); len(p) > 0 {
 			t.Errorf("%s: %v", spec, p)
@@ -396,6 +397,8 @@ func TestWorkflowSelectors(t *testing.T) {
 		`fields: {A: {entity: {kinds: [user], problems: some}}}`:      "spec.fields.A.entity.problems:",
 		`fields: {A: {entity: {kinds: [user], owners: [[]]}}}`:        "spec.fields.A.entity.owners[0]:",
 		`fields: {A: {entity: {kinds: [user]}, match: {kinds: [x]}}}`: "spec.fields.A:",
+		`fields: {A: {entity: {kinds: [user]}, requires: Use}}`:       "spec.fields.A.requires:",
+		`fields: {A: {entity: {kinds: [user]}, requires: use}}`:       "spec.fields.A.requires:",
 	} {
 		if p := s.Validate(workflow(spec)); len(p) == 0 || !strings.HasPrefix(p[0].String(), want) {
 			t.Errorf("%s: %v, want %s", spec, p, want)
