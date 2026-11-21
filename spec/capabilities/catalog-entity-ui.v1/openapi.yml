@@ -546,8 +546,25 @@ components:
         filter:
           x-doc-type: CEL text
           description: >
-            A CEL expression, applied where supported; an evaluator that does not
-            support it refuses the selector. At most 2000 characters.
+            A CEL expression that must give true, for entities the other fields
+            select. It reads `entity`, the entity as catalog.v1 answers it
+            (`apiVersion`, `kind`, `metadata`, `spec` and `relations`) and as the
+            user making the request may see it, so a field a closed catalog hides
+            from them is not there, and `user`, `{ref, groups}` of the verified
+            caller, the groups as `my-groups` takes them, widened by `groupDepth`;
+            `user` is null when the caller has no verified user, such as a guest,
+            so write `user != null && ...` where that matters. It has CEL's
+            standard functions and strings extension, `ref` and `tier`, as
+            guides/expressions.md lists them. It fails closed: an expression that
+            errors for an entity, such as a missing field, that costs more than
+            10000, or that does not give a bool, selects nothing of that entity,
+            and is not an error for the query. One that does not compile, or
+            gives another type than bool, is refused as an invalid selector. It
+            may be in an entry of `not`. It is for selectors in a request's or a
+            file's body; the query-string form of a selector has no filter, so that a
+            link cannot bring CEL. An evaluator that cannot apply it, such as one
+            without the user's view of an entity, refuses the selector. At most
+            2000 characters.
           type: string
           minLength: 1
           maxLength: 2000
