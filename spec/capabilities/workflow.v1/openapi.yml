@@ -84,6 +84,20 @@ paths:
         entity's page, keeps what it needs to read the same entities again
         for that check.
 
+        An entity field may also say `where` (see the catalog's Workflow
+        kind): a selector whose strings are templates, which the engine
+        fills in for the run, from the entity the run is for and from the
+        values of the other fields, and adds to the field's entity selector,
+        so the field takes an entity when both select it. A value of a
+        field that another entity field's `where` names is that field's
+        full refs, comma-separated. A template that cannot be filled in,
+        because the run has no target or a field it names is empty, leaves
+        the field taking nothing: a value for it is invalid_values for the
+        field, saying which field it depends on or that it needs a target.
+        The engine resolves the fields in the order they depend on each
+        other, and refuses a Workflow whose fields depend on each other in
+        a circle.
+
         A field with `requires` (a permission) is checked the same way, as
         the user, for each of its entities: the permission on the entity
         as the resource, with the context workflow, the Workflow in full,

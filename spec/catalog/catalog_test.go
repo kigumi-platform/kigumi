@@ -384,21 +384,26 @@ func TestWorkflowSelectors(t *testing.T) {
 		`fields: {TEAM: {entity: {kinds: [group], relations: [{type: hasMember, targets: [me]}], groupDepth: 1}}}`,
 		`fields: {SVC: {entity: {kinds: [component], problems: no-errors, fields: {spec.region: "eu-*"}}, multiple: true, maxItems: 3}}`,
 		`fields: {ENV: {entity: {kinds: [environment]}, requires: workflow.field.use}}`,
+		`fields: {SVC: {entity: {kinds: [component]}, where: {owners: ["{values.TEAM}"], systems: ["{spec.system}"], relations: [{type: dependsOn, targets: ["{values.DB}"]}], labels: {env: "{values.ENV}"}}}}`,
 	} {
 		if p := s.Validate(workflow(spec)); len(p) > 0 {
 			t.Errorf("%s: %v", spec, p)
 		}
 	}
 	for spec, want := range map[string]string{
-		`targets: [{tiers: [live]}]`:                                  "spec.targets[0].tiers[0]:",
-		`targets: [{colour: red}]`:                                    "spec.targets[0]:",
-		`targets: [{not: [{not: [{kinds: [x]}]}]}]`:                   "spec.targets[0].not[0]",
-		`fields: {A: {entity: {types: [service]}}}`:                   "spec.fields.A.entity: missing property 'kinds'",
-		`fields: {A: {entity: {kinds: [user], problems: some}}}`:      "spec.fields.A.entity.problems:",
-		`fields: {A: {entity: {kinds: [user], owners: [[]]}}}`:        "spec.fields.A.entity.owners[0]:",
-		`fields: {A: {entity: {kinds: [user]}, match: {kinds: [x]}}}`: "spec.fields.A:",
-		`fields: {A: {entity: {kinds: [user]}, requires: Use}}`:       "spec.fields.A.requires:",
-		`fields: {A: {entity: {kinds: [user]}, requires: use}}`:       "spec.fields.A.requires:",
+		`targets: [{tiers: [live]}]`:                                                                   "spec.targets[0].tiers[0]:",
+		`targets: [{colour: red}]`:                                                                     "spec.targets[0]:",
+		`targets: [{not: [{not: [{kinds: [x]}]}]}]`:                                                    "spec.targets[0].not[0]",
+		`fields: {A: {entity: {types: [service]}}}`:                                                    "spec.fields.A.entity: missing property 'kinds'",
+		`fields: {A: {entity: {kinds: [user], problems: some}}}`:                                       "spec.fields.A.entity.problems:",
+		`fields: {A: {entity: {kinds: [user], owners: [[]]}}}`:                                         "spec.fields.A.entity.owners[0]:",
+		`fields: {A: {entity: {kinds: [user]}, match: {kinds: [x]}}}`:                                  "spec.fields.A:",
+		`fields: {A: {entity: {kinds: [user]}, requires: Use}}`:                                        "spec.fields.A.requires:",
+		`fields: {A: {entity: {kinds: [user]}, requires: use}}`:                                        "spec.fields.A.requires:",
+		`fields: {A: {entity: {kinds: [user]}, where: {kinds: [x]}}}`:                                  "spec.fields.A.where:",
+		`fields: {A: {entity: {kinds: [user]}, where: {not: [{}]}}}`:                                   "spec.fields.A.where:",
+		`fields: {A: {entity: {kinds: [user]}, where: {owners: [[]]}}}`:                                "spec.fields.A.where.owners[0]:",
+		`fields: {A: {entity: {kinds: [user]}, where: {relations: [{type: dependsOn, targets: []}]}}}`: "spec.fields.A.where.relations[0].targets:",
 	} {
 		if p := s.Validate(workflow(spec)); len(p) == 0 || !strings.HasPrefix(p[0].String(), want) {
 			t.Errorf("%s: %v, want %s", spec, p, want)
@@ -417,5 +422,43 @@ func TestWorkflowSelectors(t *testing.T) {
 	}
 	if strings.Contains(string(b), `"Selector"`) {
 		t.Error("Component's bundle holds the selector, which it does not use")
+	}
+}
+
+// A Workflow field's where selector is an entity selector whose strings are templates:
+// it names only fields the selector has, and leaves out exactly the ones that
+// make no sense for a template or per run.
+func TestWorkflowWhereFields(t *testing.T) {
+	props := func(file string, path ...string) []string {
+		t.Helper()
+		b, err := catalog.FS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v any
+		if err := yaml.Unmarshal(b, &v); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range path {
+			v = v.(map[string]any)[k]
+		}
+		return slices.Sorted(maps.Keys(v.(map[string]any)))
+	}
+	where := props("kinds/workflow.yml", "$defs", "field", "properties", "where", "properties")
+	selector := props("selector.yml", "properties")
+	for _, k := range where {
+		if !slices.Contains(selector, k) {
+			t.Errorf("where has %s, which an entity selector does not", k)
+		}
+	}
+	var left []string
+	for _, k := range selector {
+		if !slices.Contains(where, k) {
+			left = append(left, k)
+		}
+	}
+	want := []string{"filter", "groupDepth", "kinds", "not", "problems", "tiers"}
+	if !slices.Equal(left, want) {
+		t.Errorf("where leaves out %v of the selector's fields, want %v", left, want)
 	}
 }

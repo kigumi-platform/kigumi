@@ -355,6 +355,11 @@ spec:
       entity:                        # a group the user is a member of
         kinds: [group]
         relations: [{type: hasMember, targets: [me]}]
+    SERVICE:
+      entity: {kinds: [component]}
+      where:                        # for each run: those of the picked TEAM,
+        owners: ["{values.TEAM}"]    # in the system the run is for
+        systems: ["{spec.system}"]
   labels:                            # labels of its runs, if the engine takes them
     service: "{name}"
     reason: "{values.REASON}"

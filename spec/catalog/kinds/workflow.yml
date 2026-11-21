@@ -114,8 +114,71 @@ $defs:
           answer.
         type: string
         pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      where:
+        description: >
+          What narrows the entities the field takes for each run, beside
+          `entity`: a mapping shaped like an entity selector (see Entity
+          selectors) whose strings are templates, filled in for the run. The
+          template fields are those of `prefill`, read from the entity the run
+          is for (`{spec.system}`, `{namespace}`, `{name}`), and
+          `{values.<field>}`, what the form gave another field: `owners:
+          ["{values.TEAM}"]` offers the entities the team picked in TEAM
+          owns. A template that is the whole of one list item, and names a
+          `multiple` entity field, makes one item of each entity picked. The
+          field takes an entity when `entity` and the filled `where` both
+          select it. It may have `types`, `lifecycles`, `namespaces`,
+          `names`, `tags`, `labels`, `annotations`, `owners`, `systems`,
+          `environments`, `relations` (whose `type` is literal and whose
+          `targets` are templates) and `fields`, but none that `entity` has
+          too, except `relations`, which add to it; it has no `kinds`,
+          `tiers`, `problems`, `groupDepth`, `not` or `filter`. `me` and
+          `my-groups` stay allowed in `owners` and in a relation's `targets`.
+          While a template cannot be filled in, because the run has no
+          entity or a field it names is empty, the field takes nothing: the
+          form asks for that field first, and the engine refuses a value for
+          the field then. A field may not name itself in `where`, nor
+          another entity field that names it. A string may have up to 1000
+          characters, and a list 50 items.
+        type: object
+        additionalProperties: false
+        properties:
+          types: { $ref: "#/$defs/templates" }
+          lifecycles: { $ref: "#/$defs/templates" }
+          namespaces: { $ref: "#/$defs/templates" }
+          names: { $ref: "#/$defs/templates" }
+          tags: { $ref: "#/$defs/templates" }
+          labels: { $ref: "#/$defs/templateMap" }
+          annotations: { $ref: "#/$defs/templateMap" }
+          owners: { $ref: "#/$defs/templates" }
+          systems: { $ref: "#/$defs/templates" }
+          environments: { $ref: "#/$defs/templates" }
+          relations:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              additionalProperties: false
+              required: [type, targets]
+              properties:
+                type:
+                  description: The relation's type, as in an entity selector, written as it is.
+                  type: string
+                  pattern: "^[A-Za-z][A-Za-z0-9]{0,63}$"
+                targets: { $ref: "#/$defs/templates", minItems: 1 }
+          fields: { $ref: "#/$defs/templateMap" }
       maxItems:
         description: The most entities a `multiple` field takes; 10 when left out.
         type: integer
         minimum: 1
         maximum: 50
+  templates:
+    description: Up to 50 templates, as `{spec.system}` or `{values.TEAM}`, of up to 1000 characters.
+    type: array
+    maxItems: 50
+    items: { type: string, minLength: 1, maxLength: 1000 }
+  templateMap:
+    description: Up to 50 keys, each with a template of up to 1000 characters.
+    type: object
+    maxProperties: 50
+    propertyNames: { maxLength: 256 }
+    additionalProperties: { type: string, minLength: 1, maxLength: 1000 }

@@ -88,6 +88,26 @@ paths:
                     type: string
                     maxLength: 1024
                     description: Opaque, the provider's; left out when there are no more. A provider without paging never answers it.
+                  notice:
+                    type: string
+                    maxLength: 256
+                    description: >
+                      A sentence for the caller to show in place of the
+                      suggestions, such as why there are none yet ("Choose a
+                      team first"). Optional; a caller that does not know it
+                      shows the empty list.
+                  waiting:
+                    type: array
+                    maxItems: 20
+                    items: { type: string, minLength: 1, maxLength: 128 }
+                    description: >
+                      Fields of the caller's form that must hold a value before
+                      the picker offers anything, in order, named as a picker
+                      that takes them names them: the NAME of a values=NAME=value
+                      parameter, which is how a page's picker element sends the
+                      fields it depends on. A caller that draws the form can say
+                      which to fill first with its own labels and words; notice
+                      says it in a sentence for one that cannot.
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
