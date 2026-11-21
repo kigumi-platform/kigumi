@@ -226,4 +226,4 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## License
 
-TBD
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
