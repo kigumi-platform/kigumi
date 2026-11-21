@@ -21,10 +21,11 @@ import (
 // spec is a Schedule entity's spec as catalog.v1 answers it. owner is the
 // catalog's, not the schedule's meaning, and left out.
 type spec struct {
-	Timezone  string         `json:"timezone"`
-	Type      *string        `json:"type,omitempty"`
-	Intervals []intervalSpec `json:"intervals,omitempty"`
-	Periods   []periodSpec   `json:"periods,omitempty"`
+	Timezone    string           `json:"timezone"`
+	Type        *string          `json:"type,omitempty"`
+	Intervals   []intervalSpec   `json:"intervals,omitempty"`
+	Periods     []periodSpec     `json:"periods,omitempty"`
+	Recurrences []recurrenceSpec `json:"recurrences,omitempty"`
 }
 
 // intervalSpec is one recurring time, as Alertmanager's time intervals: it
@@ -91,10 +92,11 @@ func (ps Problems) Error() string {
 
 // Schedule is a spec ready to ask.
 type Schedule struct {
-	loc       *time.Location
-	typ       string
-	intervals []interval
-	periods   []period
+	loc         *time.Location
+	typ         string
+	intervals   []interval
+	periods     []period
+	recurrences []*recurrence
 }
 
 type interval struct {
@@ -116,9 +118,11 @@ var typePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 // other is a mistake that would change what the schedule means, such as
 // weekday for weekdays, which would match every day.
 var fields = map[string][]string{
-	"intervals": {"times", "weekdays", "daysOfMonth", "months", "years"},
-	"times":     {"start", "end"},
-	"periods":   {"start", "end", "title"},
+	"intervals":   {"times", "weekdays", "daysOfMonth", "months", "years"},
+	"times":       {"start", "end"},
+	"periods":     {"start", "end", "title"},
+	"recurrences": {"every", "weekdays", "nth", "daysOfMonth", "months", "start", "end", "until", "count", "except", "title"},
+	"every":       {"days", "weeks", "months", "years"},
 }
 
 // Parse reads a Schedule entity's spec, as catalog.v1 answers it, or
@@ -149,6 +153,13 @@ func Parse(m map[string]any) (*Schedule, error) {
 	}
 	for i, p := range list(m["periods"]) {
 		unknown(fmt.Sprintf("periods[%d]", i), "periods", p)
+	}
+	for i, r := range list(m["recurrences"]) {
+		at := fmt.Sprintf("recurrences[%d]", i)
+		unknown(at, "recurrences", r)
+		if o, ok := r.(map[string]any); ok {
+			unknown(at+".every", "every", o["every"])
+		}
 	}
 	var sp spec
 	b, err := json.Marshal(m)
@@ -311,17 +322,32 @@ func compile(spec spec) (*Schedule, error) {
 		}
 		s.periods = append(s.periods, period{start, end, p.Title, allDay})
 	}
+	for i, r := range spec.Recurrences {
+		if x, ok := compileRecurrence(r, fmt.Sprintf("recurrences[%d]", i), s.loc, bad); ok {
+			s.recurrences = append(s.recurrences, x)
+		}
+	}
 	if len(ps) > 0 {
 		return nil, ps
 	}
 	return s, nil
 }
 
-// Active reports whether the schedule is active at t: in any interval or
-// any period.
+// Active reports whether the schedule is active at t: in any interval,
+// period or occurrence of a recurrence.
 func (s *Schedule) Active(t time.Time) bool {
 	for _, p := range s.periods {
 		if !t.Before(p.start) && t.Before(p.end) {
+			return true
+		}
+	}
+	for _, r := range s.recurrences {
+		in := false
+		r.each(t.Add(-r.length), t.Add(time.Nanosecond), func(_, end time.Time) bool {
+			in = end.After(t)
+			return !in
+		})
+		if in {
 			return true
 		}
 	}
@@ -345,7 +371,8 @@ func (s *Schedule) Location() *time.Location { return s.loc }
 const MaxSpanRange = 2 * 366 * 24 * time.Hour
 
 // Span is a time the schedule is active: from an interval, the times of one
-// day it matches, joined with those it touches; or a period, with its title.
+// day it matches, joined with those it touches; or a period or an
+// occurrence of a recurrence, with its title.
 // AllDay is whole days in the schedule's zone, from dates or an interval
 // without times.
 type Span struct {
@@ -355,8 +382,8 @@ type Span struct {
 }
 
 // Spans answers when the schedule is active in [from, to), in order of
-// start: each period that overlaps it, and the intervals' times, cut to the
-// range. Up to MaxSpanRange after from.
+// start: each period and occurrence that overlaps it, and the intervals'
+// times, cut to the range. Up to MaxSpanRange after from.
 func (s *Schedule) Spans(from, to time.Time) []Span {
 	if to.Sub(from) > MaxSpanRange {
 		to = from.Add(MaxSpanRange)
@@ -375,6 +402,12 @@ func (s *Schedule) Spans(from, to time.Time) []Span {
 	}
 	for _, p := range s.periods {
 		clip(Span{p.start.In(s.loc), p.end.In(s.loc), p.title, p.allDay})
+	}
+	for _, r := range s.recurrences {
+		r.each(from.Add(-r.length), to, func(start, end time.Time) bool {
+			clip(Span{start, end, r.title, r.allDay})
+			return true
+		})
 	}
 	// The intervals' times, day by day in the zone, joined where they meet.
 	var run *Span

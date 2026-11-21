@@ -18,3 +18,26 @@ spec:
     - start: "2027-02-03T22:00"
       end: "2027-02-04T02:00"
       title: Database upgrade
+  recurrences:                       # counted from a start
+    - every: {weeks: 2}
+      weekdays: [friday]
+      start: "2027-01-08T15:00"      # the first time; each is at its time of day
+      end: "2027-01-09T00:00"        # and as long as it
+      until: "2027-12-31"            # or count
+      except: ["2027-04-30"]
+      title: Release freeze
+    - every: {months: 1}
+      weekdays: [saturday]
+      nth: [-1]                      # the last Saturday
+      start: "2027-01-01T22:00"
+      end: "2027-01-02T02:00"
+      title: Maintenance window
+    - every: {years: 1}
+      months: [march, september]
+      daysOfMonth: [-1]
+      start: "2027-01-01"
+      count: 6
+      title: Half-year close
+    - every: {days: 2}
+      start: "2027-01-01"
+      count: 3

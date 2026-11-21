@@ -112,7 +112,7 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [ServiceAccount](#serviceaccount) | A non-human identity, such as a CI pipeline or a bot, that a team owns. |
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
-| [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. |
+| [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, one-off `periods` and `recurrences` that count from a start, such as every two weeks, in `timezone`. |
 | [Environment](#environment) | A place software runs, such as production in Europe or a team's staging. |
 
 ### Component
@@ -422,7 +422,7 @@ In `spec`:
 
 ### Schedule
 
-When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, and one-off `periods`, in `timezone`. It is active when any interval or period is. Plugins read it by ref, such as a notification policy that mutes during it; kigumi ships no holiday data, so holidays are periods, written by hand or loaded from a calendar feed.
+When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, one-off `periods` and `recurrences` that count from a start, such as every two weeks, in `timezone`. It is active when any interval, period or occurrence is. Plugins read it by ref, such as a notification policy that mutes during it; kigumi ships no holiday data, so holidays are periods, written by hand or loaded from a calendar feed.
 
 ```yaml
 apiVersion: kigumi/v1
@@ -445,6 +445,29 @@ spec:
     - start: "2027-02-03T22:00"
       end: "2027-02-04T02:00"
       title: Database upgrade
+  recurrences:                       # counted from a start
+    - every: {weeks: 2}
+      weekdays: [friday]
+      start: "2027-01-08T15:00"      # the first time; each is at its time of day
+      end: "2027-01-09T00:00"        # and as long as it
+      until: "2027-12-31"            # or count
+      except: ["2027-04-30"]
+      title: Release freeze
+    - every: {months: 1}
+      weekdays: [saturday]
+      nth: [-1]                      # the last Saturday
+      start: "2027-01-01T22:00"
+      end: "2027-01-02T02:00"
+      title: Maintenance window
+    - every: {years: 1}
+      months: [march, september]
+      daysOfMonth: [-1]
+      start: "2027-01-01"
+      count: 6
+      title: Half-year close
+    - every: {days: 2}
+      start: "2027-01-01"
+      count: 3
 ```
 
 In `spec`:
@@ -456,6 +479,7 @@ In `spec`:
 | `type` | text | What kind of schedule it is, which plugins may group it by, such as a calendar showing holidays apart from business hours. Any name; these are the usual ones. Such as `business-hours`, `holidays`, `maintenance`, `freeze`, `on-call`. |
 | `intervals` | list of mappings | Recurring times, as Alertmanager's time intervals: each matches when all the fields it has match, a field it leaves out matching always. A range is `start:end`, both included, or one value. |
 | `periods` | list of mappings | One-off times, such as holidays or a maintenance window. `start` and `end` are each a date, `2027-01-01`, or a time, `2027-01-01T22:00`, in `timezone` unless it says its offset. A date as `end` is included to the end of its day; a time is not. Without `end`, a date `start` is that one day. |
+| `recurrences` | list of mappings | Repeating times that count from a start, which `intervals` cannot say: every other day, every two weeks, the last Friday of each month, every quarter from a date. Each occurrence is at `start`'s time of day and as long as `start` to `end`, by the clock in `timezone`, so a summer time change moves no occurrence. Occurrences fall every `every` units from `start`'s, on the days in each unit that the fields it has keep, from `start` on. A unit with no field saying which days takes `start`'s: weeks its weekday, months its day of the month, years its month and day. |
 
 #### Schedule: intervals
 
@@ -487,6 +511,24 @@ Each item of `spec.periods`:
 | `start` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. Required. |
 | `end` | text | A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`. |
 | `title` | text | What it is, such as `New Year's Day`. |
+
+#### Schedule: recurrences
+
+Each item of `spec.recurrences`:
+
+| Field | Type | Description |
+|---|---|---|
+| `every` | mapping | How often: one unit, with how many of it, such as `{weeks: 2}`. Weeks run Monday to Sunday. Required. |
+| `weekdays` | list of text | The days of the week it is on, such as `friday` or `monday:friday`. |
+| `nth` | list of integers | Which of each weekday in its month, with `weekdays` and every months or years: 1 to 5, or -1 to -5 counted back from the month's end, so `weekdays: [friday]` with `nth: [-1]` is the last Friday. |
+| `daysOfMonth` | list of text or integers | Days of the month it is on, 1 to 31, or counted back from its last day, -1 to -31, such as `1`, `1:5` or `-1`. |
+| `months` | list of text or integers | Months it is on, by name or 1 to 12, such as `march` or `1:3`. |
+| `start` | text | When it starts, a date or a time as a period's: units count from it and no occurrence is before it; a time gives each its time of day, a date makes each whole days. Required. |
+| `end` | text | When the first time, from `start`, ends, as a period's end, which makes each occurrence as long: a date is included to the end of its day. Without it, a date `start` is one day; a time `start` needs it. At most 366 days. |
+| `until` | text | The last day or time an occurrence may start, a date included to its end. Not with `count`. |
+| `count` | integer | How many occurrences there are, before `except` takes any out. Not with `until`. |
+| `except` | list of text | Days it is not on, though it would be, such as a holiday week, by the date an occurrence starts. |
+| `title` | text | What it is, such as `Release freeze`. |
 
 ### Environment
 

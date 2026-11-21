@@ -24,7 +24,10 @@ func TestFieldsAreTheSchemas(t *testing.T) {
 	}
 	props := func(n *yaml.Node, path ...string) []string {
 		for _, p := range path {
-			n = get(get(get(n, "properties"), p), "items")
+			n = get(get(n, "properties"), p)
+			if items := get(n, "items"); items != nil {
+				n = items
+			}
 		}
 		var out []string
 		ps := get(n, "properties")
@@ -34,16 +37,18 @@ func TestFieldsAreTheSchemas(t *testing.T) {
 		return out
 	}
 	root := doc.Content[0]
-	for of, path := range map[string][]string{"intervals": {"intervals"}, "times": {"intervals", "times"}, "periods": {"periods"}} {
+	for of, path := range map[string][]string{"intervals": {"intervals"}, "times": {"intervals", "times"}, "periods": {"periods"}, "recurrences": {"recurrences"}, "every": {"recurrences", "every"}} {
 		if got := props(root, path...); !slices.Equal(got, fields[of]) {
 			t.Errorf("%s: schema %v, engine %v", of, got, fields[of])
 		}
 	}
 	for typ, path := range map[reflect.Type][]string{
-		reflect.TypeFor[spec]():         nil,
-		reflect.TypeFor[intervalSpec](): {"intervals"},
-		reflect.TypeFor[timeRange]():    {"intervals", "times"},
-		reflect.TypeFor[periodSpec]():   {"periods"},
+		reflect.TypeFor[spec]():           nil,
+		reflect.TypeFor[intervalSpec]():   {"intervals"},
+		reflect.TypeFor[timeRange]():      {"intervals", "times"},
+		reflect.TypeFor[periodSpec]():     {"periods"},
+		reflect.TypeFor[recurrenceSpec](): {"recurrences"},
+		reflect.TypeFor[everySpec]():      {"recurrences", "every"},
 	} {
 		var tags []string
 		for f := range typ.Fields() {
