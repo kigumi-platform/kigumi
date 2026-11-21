@@ -140,6 +140,17 @@ paths:
         so the answer is what it would be had they never starred the others.
         A call without a user, a guest, or a provider that keeps no stars
         answers as without it.
+
+
+        With `discover`, the page also has the entities the user may only
+        find, not read (catalog.entity.discover), for a caller that only
+        names what is picked and never shows more, such as a Workflow field
+        that says `discover`. They are found as the catalog's list finds
+        them: only by a selector of `kinds`, `namespaces`, `names` and
+        `owners` alone, and by a `q` in their name or title. Each is answered with
+        only what finding shows (apiVersion, kind, name, namespace, title,
+        owner) and marked `limited`. A call without a user answers as
+        without it.
       security:
         - pluginToken: []
       requestBody:
@@ -165,6 +176,10 @@ paths:
                   type: boolean
                   default: false
                   description: The user's starred entities first, marked `starred`.
+                discover:
+                  type: boolean
+                  default: false
+                  description: Also the entities the user may only find, marked `limited`.
       responses:
         "200":
           description: The page of entities, as listEntities shows them to this user.
@@ -510,6 +525,14 @@ components:
                     description: >
                       Asked with `starred`: one of the user's starred entities,
                       listed first. Left out for the others.
+                  limited:
+                    type: boolean
+                    const: true
+                    description: >
+                      Asked with `discover`: an entity the user may only find,
+                      with only what finding shows. Never show more of it, and
+                      read it in full only for a permission check. Left out
+                      for the others.
         nextCursor:
           type: string
           maxLength: 1024

@@ -114,6 +114,19 @@ $defs:
           answer.
         type: string
         pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      discover:
+        description: >
+          The field also takes entities the user may only find, not read
+          (catalog.entity.discover), such as a repository they ask access to.
+          The form offers them as limited rows, with only what finding shows,
+          found as the catalog's list finds them: only when `entity` and
+          `where` narrow by `kinds`, `namespaces`, `names` and `owners` alone, and by
+          a search in their name or title. Whether a user sees one is the
+          permission's, asked as them; without it they see none. The engine
+          takes such a value only through the same question, and the run
+          gets its full ref and nothing more of it; the permission check
+          reads it in full. Not with `requires`, which needs the entity read.
+        type: boolean
       where:
         description: >
           What narrows the entities the field takes for each run, beside
