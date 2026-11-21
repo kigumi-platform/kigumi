@@ -102,8 +102,10 @@ paths:
         Selector schema here) picks and a search text finds, best first, a
         page at a time. It is answered for the user whose identity is
         forwarded: only entities they may read, as listEntities shows them,
-        and a closed catalog shows no more. A selector's `filter` reads the
-        entity as that user may see it. `me` and `my-groups` in the
+        and a closed catalog shows no more. The whole selector, its
+        `filter` too, reads the entity as that user may see it, without the
+        relations and refs to entities they may not read, so no selector
+        tells them who owns or relates to what is hidden from them. `me` and `my-groups` in the
         selector are that user, taken from the verified identity and never
         from the request, and select nothing for a call without a user or
         for a guest. The user's groups are those their User entity is a
