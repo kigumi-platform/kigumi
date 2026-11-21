@@ -91,6 +91,8 @@ type Kind struct {
 	// that may name the kind: component: [dependsOn].
 	Targets map[string][]string
 	src     []byte
+	// selectors are where its spec holds entity selectors (selectorPathsOf).
+	selectors []string
 }
 
 // APIVersion answers the apiVersion of the kind's documents.
@@ -158,6 +160,7 @@ func ParseKind(b []byte) (Kind, error) {
 	if k.Fields, err = refFieldsOf(k.Ref(), node.Content[0]); err != nil {
 		return Kind{}, fmt.Errorf("%s: %w", k, err)
 	}
+	k.selectors = selectorPathsOf(node.Content[0], func(ref string) bool { return ref == SelectorURL })
 	if t := get(node.Content[0], "x-ref-targets"); t != nil {
 		if err := t.Decode(&k.Targets); err != nil {
 			return Kind{}, fmt.Errorf("%s: x-ref-targets: want the ref fields of each kind that may name it, such as {component: [dependsOn]}", k)

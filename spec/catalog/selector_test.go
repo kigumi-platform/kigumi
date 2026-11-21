@@ -283,3 +283,105 @@ func TestExtensionMatchIsSelector(t *testing.T) {
 		t.Errorf("selector.yml has %d $defs, this test knows %d", len(defs), len(renamed))
 	}
 }
+
+// A rule-like kind of another group, whose spec holds a selector by URL
+// and, under a $def, a list of them.
+const watchKind = `
+x-kind: Watch
+x-api-version: watch.acme.com/v1
+type: object
+properties:
+  match: { $ref: https://kigumi.sadman.xyz/schemas/catalog/selector.yml }
+  more: { $ref: "#/$defs/more" }
+$defs:
+  more:
+    type: array
+    items: { allOf: [{ $ref: https://kigumi.sadman.xyz/schemas/catalog/selector.yml }] }
+`
+
+// A second group's Watch, so a group-less watch is of two groups.
+const otherWatchKind = `
+x-kind: Watch
+x-api-version: watch.other.io/v1
+type: object
+`
+
+// SelectorProblems finds every selector the kind's schema says its spec
+// holds, built in or not, and names each kind the set does not load, or
+// cannot tell the group of, by its path; kinds the set resolves, and what
+// the schema reports, are not its.
+func TestSelectorProblems(t *testing.T) {
+	var kinds []catalog.Kind
+	for _, src := range []string{watchKind, otherWatchKind} {
+		k, err := catalog.ParseKind([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kinds = append(kinds, k)
+	}
+	set, err := catalog.NewKindSet(kinds...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := func(s string) any {
+		var v any
+		if err := yaml.Unmarshal([]byte(s), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	workflow := doc(`
+apiVersion: kigumi/v1
+kind: Workflow
+metadata: {name: w}
+spec:
+  engine: e
+  workflow: w
+  targets:
+    - {kinds: [component, compnent]}
+    - {kinds: [Component], not: [{kinds: [watch.watch.acme.com, nope.acme.com]}]}
+  fields:
+    B: {entity: {kinds: [watch]}}
+    A: {entity: {kinds: [Group, "not a kind"]}}
+`)
+	want := []string{
+		`spec.targets[0].kinds[1]: unknown kind "compnent"; as written it selects nothing`,
+		`spec.targets[1].not[0].kinds[1]: unknown kind "nope.acme.com"; as written it selects nothing`,
+		`spec.fields.B.entity.kinds[0]: kind "watch" is in 2 groups: write watch.watch.acme.com or watch.watch.other.io; as written it selects nothing`,
+	}
+	got := strings.Join(problemStrings(set.SelectorProblems(workflow)), "\n")
+	if got != strings.Join(want, "\n") {
+		t.Errorf("Workflow:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	watch := doc(`
+apiVersion: watch.acme.com/v1
+kind: Watch
+metadata: {name: w}
+spec:
+  match: {kinds: [workflow, ticket]}
+  more: [{kinds: [user]}, {kinds: [Ticket]}]
+`)
+	want = []string{
+		`spec.match.kinds[1]: unknown kind "ticket"; as written it selects nothing`,
+		`spec.more[1].kinds[0]: unknown kind "Ticket"; as written it selects nothing`,
+	}
+	if got := problemStrings(set.SelectorProblems(watch)); !slices.Equal(got, want) {
+		t.Errorf("Watch: %q, want %q", got, want)
+	}
+	// Without the kinds loaded, a Watch is not read, and the Workflow's
+	// watch.acme.com is unknown.
+	if got := (*catalog.KindSet)(nil).SelectorProblems(watch); len(got) != 0 {
+		t.Errorf("Watch without its kind: %v", got)
+	}
+	if got := problemStrings((*catalog.KindSet)(nil).SelectorProblems(workflow)); len(got) != 4 || !strings.HasPrefix(got[1], "spec.targets[1].not[0].kinds[0]") {
+		t.Errorf("Workflow with the built-in kinds only: %q", got)
+	}
+}
+
+func problemStrings(ps []catalog.Problem) []string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.String()
+	}
+	return out
+}

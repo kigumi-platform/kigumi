@@ -123,12 +123,23 @@ paths:
 
 
         The answer has no total. `nextCursor` is present when there may be
-        more; send it back with the same selector and `q` for the next page.
-        It is opaque, and a cursor used with another selector or `q` is
-        refused (bad_cursor). A page with fewer entities than `limit` is the
+        more; send it back with the same selector, `q` and `starred` for the
+        next page. It is opaque, and a cursor used with another selector,
+        `q` or `starred`, or after the starred entities it lists first
+        changed, is refused (bad_cursor). A page with fewer entities than `limit` is the
         last and has no cursor. A page that is full has one unless the
         entities after it are known to be none, so the page it leads to may
         be empty when what remained is not readable.
+
+
+        With `starred`, the entities the user starred (a provider that keeps
+        stars, as the catalog plugin does) come first: with no `q` the first
+        ten of them the selector picks, in the catalog's order; with `q` all
+        that match, best first; then the rest, as without it. Those are
+        marked `starred`. Only stars of entities the user may read now count,
+        so the answer is what it would be had they never starred the others.
+        A call without a user, a guest, or a provider that keeps no stars
+        answers as without it.
       security:
         - pluginToken: []
       requestBody:
@@ -149,7 +160,11 @@ paths:
                 cursor:
                   type: string
                   maxLength: 1024
-                  description: The `nextCursor` of the previous page, for the same selector and `q`.
+                  description: The `nextCursor` of the previous page, for the same selector, `q` and `starred`.
+                starred:
+                  type: boolean
+                  default: false
+                  description: The user's starred entities first, marked `starred`.
       responses:
         "200":
           description: The page of entities, as listEntities shows them to this user.
@@ -486,7 +501,15 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Entity"
+            allOf:
+              - $ref: "#/components/schemas/Entity"
+              - properties:
+                  starred:
+                    type: boolean
+                    const: true
+                    description: >
+                      Asked with `starred`: one of the user's starred entities,
+                      listed first. Left out for the others.
         nextCursor:
           type: string
           maxLength: 1024

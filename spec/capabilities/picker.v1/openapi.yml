@@ -249,6 +249,14 @@ components:
         href: { type: string, maxLength: 2048, pattern: "^(/|https?://)", description: Where to open it. }
         disabled: { type: string, minLength: 1, maxLength: 256, description: Why it cannot be picked. The provider still lists it so the user sees why. }
         problems: { type: integer, minimum: 0, description: The number of problems of severity error the entity has. }
+        limited:
+          type: boolean
+          description: >-
+            The user may only find this, not read it, such as a catalog
+            entity they may only discover, so the row has only what finding
+            shows, such as its label and owner. It may be picked; the caller
+            says that it is limited in text, never by colour alone.
+        starred: { type: boolean, const: true, description: "One the user starred, which the provider lists first: shown under a Starred heading, before the rest and the user's recent values. Left out for the others." }
     Missing:
       type: object
       required: [value, missing]

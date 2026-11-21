@@ -24,9 +24,12 @@ const catalogUsage = `usage: kigumi catalog validate [--extra-kind-schemas dir].
        kigumi catalog schema --server URL [--kind Component]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
-catalog reads them (errors) and against the entity contract (warnings). A
-directory is read for *.yaml and *.yml files, hidden directories skipped.
-Exits 1 on an error, or on a warning with --strict.
+catalog reads them (errors) and against the entity contract (warnings),
+which includes a kind an entity selector names, such as a Workflow
+target's, that is not built in or among the extra kinds. A directory is
+read for *.yaml and *.yml files, hidden directories skipped. Exits 1 on an
+error, or on a warning with --strict. What a plugin checks, such as a
+selector's filter or a Workflow field's templates, only --server checks.
 
 With --server, the running kigumi at URL checks the files against its
 live catalog instead (catalog.v1 check), storing nothing: by its own
@@ -297,7 +300,8 @@ func yamlFiles(paths []string, more ...string) ([]string, error) {
 
 // readEntities reads the entities of a file, as the catalog does, and
 // what is wrong with them: the catalog's problems as errors and, with a
-// schema, what the entity contract says of documents that have none, as
+// schema, what the entity contract says of documents that have none, and
+// the kinds their entity selectors name that set does not load, as
 // warnings.
 func readEntities(file string, set *catalogspec.KindSet, schema *catalogspec.Schema) ([]catalogDoc, []finding) {
 	b, err := os.ReadFile(file)
@@ -337,7 +341,7 @@ func readEntities(file string, set *catalogspec.KindSet, schema *catalogspec.Sch
 		if err := doc.Decode(&v); err != nil {
 			continue
 		}
-		for _, p := range schema.Validate(v) {
+		for _, p := range append(schema.Validate(v), set.SelectorProblems(v)...) {
 			found = append(found, finding{file, doc.Line, "warning", p.String()})
 		}
 	}

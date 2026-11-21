@@ -46,6 +46,7 @@ func TestCatalogValidate(t *testing.T) {
 		"rest/org.yaml":          devGroup,
 		"syntax.yaml":            "apiVersion: [\n",
 		"empty.yaml":             "---\n# nothing\n---\n" + goodEntity,
+		"targets.yaml":           "apiVersion: kigumi/v1\nkind: Workflow\nmetadata:\n  name: wf\nspec:\n  engine: workflow-dagu\n  workflow: wf\n  targets: [{kinds: [component, servce]}]\n",
 	})
 	at := func(name string) string { return filepath.Join(dir, name) }
 	tests := []struct {
@@ -60,6 +61,7 @@ func TestCatalogValidate(t *testing.T) {
 			at("bad.yaml") + `:1: error: unknown kind "Servce"`,
 			at("bad.yaml") + ":6: error: metadata.links[0].url must be an http or https URL"}, "2 errors"},
 		{"contract warning", []string{at("warn.yaml")}, 0, []string{at("warn.yaml") + ":1: warning: spec: missing property 'workflow'"}, "1 warning"},
+		{"selector kind warning", []string{at("targets.yaml")}, 0, []string{at("targets.yaml") + `:1: warning: spec.targets[0].kinds[1]: unknown kind "servce"; as written it selects nothing`}, "1 warning"},
 		{"warning with --strict", []string{"--strict", at("warn.yaml")}, 1, nil, "1 warning"},
 		{"single-dash flags work too", []string{"-strict", at("warn.yaml")}, 1, nil, "1 warning"},
 		{"empty documents skipped", []string{at("empty.yaml")}, 0, nil, "1 entity in 1 file: 0 errors"},

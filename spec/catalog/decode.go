@@ -109,6 +109,7 @@ func init() {
 			panic(fmt.Sprintf("kinds/%s.yml: %v", strings.ToLower(k), err))
 		}
 		RefFields = append(RefFields, fields...)
+		builtinSelectors[strings.ToLower(k)] = selectorPathsOf(file, func(ref string) bool { return ref == "../selector.yml" })
 	}
 	for _, f := range RefFields {
 		if err := f.check(); err != nil {
