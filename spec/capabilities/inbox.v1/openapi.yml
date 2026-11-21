@@ -42,6 +42,14 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Item" }
                   page: { type: string, description: The path of the provider's page of the whole inbox. }
+                  popups:
+                    type: string
+                    enum: [off, urgent, all]
+                    description: >
+                      Which new notifications the user wants to pop up
+                      while kigumi is open, besides the count: none, the
+                      danger ones, or all. A shell that pops none ignores
+                      it; left out, urgent.
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
