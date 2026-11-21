@@ -46,7 +46,9 @@ properties:
   labels:
     description: >
       Labels for its runs, if the engine takes them, as templates with the
-      fields of prefill and `{values.<field>}` for the form's values.
+      fields of prefill, `{values.<field>}` for the form's values and
+      `{entities.<field>.<path>}` for a field of the entity an entity field
+      holds, as the user starting the run sees it.
     type: object
     additionalProperties: { type: string }
   fields:
@@ -137,7 +139,10 @@ $defs:
           is for (`{spec.system}`, `{namespace}`, `{name}`), and
           `{values.<field>}`, what the form gave another field: `owners:
           ["{values.TEAM}"]` offers the entities the team picked in TEAM
-          owns. A template that is the whole of one list item, and names a
+          owns, and `{entities.<field>.<path>}`, a field of the entity
+          another entity field holds, one hop, read as the user sees it:
+          `names: ["{entities.SERVICE.spec.environment|name}"]`. That field
+          must take one entity and not `discover`. A template that is the whole of one list item, and names a
           `multiple` entity field, makes one item of each entity picked. The
           field takes an entity when `entity` and the filled `where` both
           select it. It may have `types`, `lifecycles`, `namespaces`,
@@ -148,7 +153,8 @@ $defs:
           `tiers`, `problems`, `groupDepth`, `not` or `filter`. `me` and
           `my-groups` stay allowed in `owners` and in a relation's `targets`.
           While a template cannot be filled in, because the run has no
-          entity or a field it names is empty, the field takes nothing: the
+          entity, a field it names is empty, or the entity read lacks the
+          field, the field takes nothing: the
           form asks for that field first, and the engine refuses a value for
           the field then. A field may not name itself in `where`, nor
           another entity field that names it. A string may have up to 1000
