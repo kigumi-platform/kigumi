@@ -151,6 +151,14 @@ paths:
         only what finding shows (apiVersion, kind, name, namespace, title,
         owner) and marked `limited`. A call without a user answers as
         without it.
+
+
+        With `rows`, each item also has its `row`: the picker.v1 suggestion
+        the provider's own entity picker shows for it, its tier and
+        lifecycle badges, problems count, related entities named as the user
+        may see them, its page and whether it is starred or limited, so a
+        plugin that offers catalog entities in a picker of its own shows
+        them exactly as the catalog does.
       security:
         - pluginToken: []
       requestBody:
@@ -180,6 +188,10 @@ paths:
                   type: boolean
                   default: false
                   description: Also the entities the user may only find, marked `limited`.
+                rows:
+                  type: boolean
+                  default: false
+                  description: Each item's picker row too, as `row`.
       responses:
         "200":
           description: The page of entities, as listEntities shows them to this user.
@@ -533,6 +545,12 @@ components:
                       with only what finding shows. Never show more of it, and
                       read it in full only for a permission check. Left out
                       for the others.
+                  row:
+                    type: object
+                    description: >
+                      Asked with `rows`: the picker.v1 suggestion the
+                      provider's entity picker shows for the entity, for this
+                      user (picker.v1's Suggestion).
         nextCursor:
           type: string
           maxLength: 1024

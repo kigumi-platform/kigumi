@@ -29,9 +29,10 @@ properties:
     description: >
       The entities it can be started from, in their Workflows tab, each an
       entity selector (see Entity selectors); an entity any of them selects
-      has the workflow. The tab has no tier, problems or user to look at, so
-      `tiers`, `problems`, `me` and `my-groups` select nothing. Without it, it shows
-      on the Workflows page only.
+      has the workflow. An entry with `tiers`, `problems`, `me`,
+      `my-groups` or a `filter` is asked of the catalog, as the user looking
+      at the entity, which applies all of it; if the catalog cannot answer,
+      it selects nothing. Without it, it shows on the Workflows page only.
     type: array
     items: { $ref: ../selector.yml }
   prefill:
