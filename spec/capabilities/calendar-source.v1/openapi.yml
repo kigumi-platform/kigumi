@@ -142,4 +142,5 @@ components:
         start: { type: string, description: "A date when allDay, else an RFC 3339 time with its offset." }
         end: { type: string, description: "After start and not included, as in iCalendar: a one-day event on 2027-05-03 ends 2027-05-04." }
         entity: { type: string, description: "The catalog entity it comes from, in full form, such as schedule:default/jp-holidays." }
+        owner: { type: string, description: "Who is responsible for it, an entity ref in full form, such as group:default/platform: a schedule's owner. A calendar may group events by it, one row a team." }
         link: { type: string, pattern: "^/[^/\\\\]", maxLength: 512, description: "A page about it on this kigumi, a path such as /notifications/." }
