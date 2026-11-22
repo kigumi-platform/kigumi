@@ -371,7 +371,7 @@ func TestMonitor(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r.Monitor(ctx, 20*time.Millisecond, calls.add)
+		r.Monitor(ctx, 20*time.Millisecond, Hooks{Resync: calls.add})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 
@@ -423,7 +423,7 @@ func TestMonitorHealthyBeforeStartCountsAndNilCallback(t *testing.T) {
 	var calls callLog
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, calls.add) }()
+	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, Hooks{Resync: calls.add}) }()
 	waitFor(t, "onUnhealthy(a)", func() bool { return calls.count("a") > 0 })
 	cancel()
 	<-done
@@ -431,7 +431,7 @@ func TestMonitorHealthyBeforeStartCountsAndNilCallback(t *testing.T) {
 	// nil callback must not panic.
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	done2 := make(chan struct{})
-	go func() { defer close(done2); r.Monitor(ctx2, 20*time.Millisecond, nil) }()
+	go func() { defer close(done2); r.Monitor(ctx2, 20*time.Millisecond, Hooks{}) }()
 	waitFor(t, "unhealthy", func() bool { return r.Status("a") == StatusUnhealthy })
 	cancel2()
 	<-done2
@@ -449,7 +449,7 @@ func TestMonitorResyncsRestarted(t *testing.T) {
 	var calls callLog
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, calls.add) }()
+	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, Hooks{Resync: calls.add}) }()
 	t.Cleanup(func() { cancel(); <-done })
 
 	time.Sleep(80 * time.Millisecond) // negative check: healthy and not restarted
@@ -491,5 +491,79 @@ func TestNavEntry(t *testing.T) {
 	}
 	if own.Order != 20 {
 		t.Error("the manifest's entry changed")
+	}
+}
+
+// modePlugin answers health as mode says: 0 ready with a condition, 1 503
+// (alive, not ready), 2 not at all (the connection drops, as a hung or
+// dead plugin's).
+func modePlugin(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch mode.Load() {
+		case 0:
+			w.Write([]byte(`{"status":"ok","conditions":[{"type":"Synced","status":"True","reason":"Listed","message":"line\none"},{"type":"bad type","status":"True"},{"type":"Odd","status":"Maybe"},{"type":"Synced","status":"False"}]}`))
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"status":"waiting for sources","conditions":[{"type":"Synced","status":"False","reason":"Listing"}]}`))
+		default:
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &mode
+}
+
+// A ready plugin that stops answering at all is ended after
+// LivenessMisses polls, once, and counted when it starts again; one that
+// answers not ready is alive and left alone. Status moves are told.
+func TestMonitorLiveness(t *testing.T) {
+	srv, mode := modePlugin(t)
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srv.URL))
+	var kills, moves callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Monitor(ctx, 20*time.Millisecond, Hooks{Kill: kills.add, Changed: func(n string, from, to Status) { moves.add(string(from) + ">" + string(to)) }})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "ready", func() bool { return r.Status("a") == StatusReady })
+	d := r.Details()[0]
+	if d.Message != "ok" || len(d.Conditions) != 1 || d.Conditions[0].Type != "Synced" || d.Conditions[0].Message != "line one" || d.Since.IsZero() {
+		t.Errorf("detail %+v", d)
+	}
+	mode.Store(1)
+	waitFor(t, "unhealthy", func() bool { return r.Status("a") == StatusUnhealthy })
+	time.Sleep(10 * 20 * time.Millisecond)
+	if kills.count("a") != 0 {
+		t.Fatal("a plugin answering not ready was killed")
+	}
+	if d := r.Details()[0]; d.Message != "waiting for sources" || len(d.Conditions) != 1 || d.Conditions[0].Status != "False" {
+		t.Errorf("not ready detail %+v", d)
+	}
+	mode.Store(0)
+	waitFor(t, "ready again", func() bool { return r.Status("a") == StatusReady })
+	mode.Store(2)
+	waitFor(t, "killed", func() bool { return kills.count("a") == 1 })
+	time.Sleep(10 * 20 * time.Millisecond)
+	if n := kills.count("a"); n != 1 {
+		t.Fatalf("killed %d times before it started again", n)
+	}
+	r.MarkRestarted("a")
+	mode.Store(0)
+	waitFor(t, "back", func() bool { return r.Status("a") == StatusReady })
+	if d := r.Details()[0]; d.Restarts != 1 || d.LivenessRestarts != 1 || d.LastRestartReason != "LivenessFailed" || d.LastRestart.IsZero() {
+		t.Errorf("restart detail %+v", d)
+	}
+	moves.mu.Lock()
+	got := strings.Join(moves.names, ",")
+	moves.mu.Unlock()
+	if got != ">ready,ready>unhealthy,unhealthy>ready,ready>unhealthy,unhealthy>ready" {
+		t.Errorf("moves %s", got)
 	}
 }

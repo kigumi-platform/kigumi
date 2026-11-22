@@ -41,6 +41,7 @@ commands:
   auth status       show a login and whether its token works
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
+  status            every plugin's status, conditions, restarts and breaker
   plugins list      list plugins
   plugins health    show plugin health
   version           print version
@@ -90,6 +91,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return eventsCmd(ctx, args[1:], stdout, stderr)
+	case "status":
+		return statusCmd(context.Background(), args[1:], stdout, stderr)
 	case "login", "logout", "auth":
 		// Ctrl-C ends a login cleanly, its listener closed.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

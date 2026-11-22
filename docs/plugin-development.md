@@ -85,7 +85,7 @@ The full response from `/hello/world` also shows the headers core added: `Author
 | Endpoint | Purpose |
 |---|---|
 | `GET /_kigumi/manifest` | The plugin's manifest (YAML or JSON). |
-| `GET /_kigumi/health` | `200` when ready for traffic, `503` otherwise. A plugin answers `503` until it has received its config. |
+| `GET /_kigumi/health` | `200` when ready for traffic, `503` otherwise. A plugin answers `503` until it has received its config. The body is `{"status": "..."}`, optionally with `conditions` (see [Health and self-healing](#health-and-self-healing)). |
 | `PUT /_kigumi/config` | Core delivers the validated config as JSON, defaults applied. The plugin applies it and becomes ready. |
 | `<mount>/*` | The plugin's UI. Core forwards the full path (no prefix stripping). |
 | `/api<mount>/*` | The plugin's API. |
@@ -122,7 +122,7 @@ ui:
       section: account      # account (default, the user's own settings), admin or help; guests see help only
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
-      permission: hello.greetings.manage # optional: a global permission listed in permissions, or core's core.sessions.manage or core.events.watch; shown only to holders (nobody without permission.v1)
+      permission: hello.greetings.manage # optional: a global permission listed in permissions, or core's core.sessions.manage, core.events.watch or core.status.read; shown only to holders (nobody without permission.v1)
       # anyPermission: [hello.reports.read, hello.users.read] # instead of permission: shown to holders of any (1 to 8)
   header:                   # optional, at most 2: icons in the shell's top bar
     - id: inbox             # the item's name, for the shell's config
@@ -286,7 +286,19 @@ The window lives in core's memory (`server.events`), so several cores need a sha
 
 ## Core endpoints
 
-Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `events`, `events/watchers` and `event-types` (the event hub, see above), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
+## Health and self-healing
+
+Core polls every plugin's `/_kigumi/health` every 2 seconds, as a kubelet probes a container:
+
+- **Readiness**: `200` means the plugin takes traffic. Any other answer, such as `503` while it waits for its config or its sources, makes it `unhealthy`: core answers its routes and capabilities `503 plugin_unavailable` until it is ready again, and pushes its config again. Nothing restarts.
+- **Liveness**: a plugin that answers at all, even `503`, is alive. A managed plugin that was ready since it last started and then does not answer at all for three polls in a row, as when it hangs or deadlocks, is ended (SIGTERM, then SIGKILL) and its supervisor starts it again. So answer `/_kigumi/health` from its own goroutine, quickly, without the locks your work holds, and never hang it. An external plugin is only logged: it is another's to restart.
+- **Conditions**: the health answer may carry `conditions`, as Kubernetes' status conditions, which admins see on core's status: `{"status": "ok", "conditions": [{"type": "Synced", "status": "True", "reason": "Listed", "message": "All 3 sources listed", "lastTransitionTime": "..."}]}`. Types and reasons are CamelCase, status is `True`, `False` or `Unknown`; core keeps at most 16 and drops malformed ones.
+
+Every request core forwards to a plugin, from browsers and from other plugins' capability calls alike, passes the plugin's **circuit breaker** and **bulkhead**, so one plugin that fails or hangs neither holds core's connections nor slows the others. After 5 transport failures or gateway answers (`502`, `504`) in a row the breaker opens: core answers `503 plugin_unavailable` with `Retry-After` at once, without calling the plugin, for 5 seconds; then one request goes through (half-open), and its success closes the breaker, its failure opens it again for twice as long, up to a minute. A plugin's own `503` is its readiness and never counts. The bulkhead caps a plugin's requests in flight at 256, and its event streams apart at 2000; past either, core answers `503 plugin_busy` with `Retry-After`. A request the plugin does not answer in time gets `504 plugin_timeout`.
+
+When the monitor sees a plugin move to another status, core logs it and publishes `kigumi.plugin.status.changed.v1` (subject `plugin:<name>`, data `{plugin, from, to}`) to the plugins subscribed to it. `GET /_kigumi/status` gives each plugin's status and since when, its status text and conditions, its restarts (`livenessRestarts` counts those core caused) and its breaker, to plugins and to users with `core.status.read`; `kigumi status` prints it. Core counts breaker trips and refusals in `/_kigumi/metrics` (`kigumi_plugin_breaker_trips_total`, `kigumi_plugin_requests_refused_total`).
+
+Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `events`, `events/watchers` and `event-types` (the event hub, see above), `status` (every plugin's status in detail, for plugins and users with `core.status.read`, see [Health and self-healing](#health-and-self-healing)), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
 
 ## Examples
 

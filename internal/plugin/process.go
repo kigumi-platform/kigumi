@@ -207,6 +207,15 @@ func (p *Process) Stop(ctx context.Context) error {
 	}
 }
 
+// Kill ends the running process, as core does with one that stopped
+// answering its health checks: SIGTERM, then SIGKILL after the grace
+// period. The supervisor starts it again, as after any exit.
+func (p *Process) Kill() {
+	if c := p.current(); c != nil {
+		go p.terminate(c)
+	}
+}
+
 // inheritedEnv names the variables of core's environment a managed plugin
 // receives; LC_* is allowed as a prefix. Everything else stays with core, so
 // a plugin only sees the secrets configured for it.

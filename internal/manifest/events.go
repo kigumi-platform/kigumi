@@ -193,6 +193,20 @@ func (e *Events) validate(name string, add func(string, ...any)) {
 }
 
 // compileSchema compiles a JSON Schema given as YAML decoded it.
+// Compile compiles t's schema, as Validate does for a manifest's types,
+// for types declared outside a manifest, such as core's own.
+func (t *EventType) Compile() error {
+	if t.Schema == nil {
+		return nil
+	}
+	c, err := compileSchema("kigumi:///events/"+t.Type+".json", t.Schema)
+	if err != nil {
+		return fmt.Errorf("event type %s: schema: %w", t.Type, err)
+	}
+	t.compiled = c
+	return nil
+}
+
 func compileSchema(url string, schema map[string]any) (*jsonschema.Schema, error) {
 	raw, err := json.Marshal(schema)
 	if err != nil {

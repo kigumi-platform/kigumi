@@ -246,6 +246,11 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		}
 	}
 
+	adm := s.breakers.admit(w, e.Name, isStream(r))
+	if adm == nil {
+		return
+	}
+	defer adm.release()
 	if sw, ok := w.(*statusWriter); ok {
 		sw.forwarded = true
 	}
@@ -304,6 +309,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			adm.record(gatewayFailure(resp.StatusCode), true)
 			if f.anonymous {
 				// A call that is nobody's neither starts nor ends a session.
 				resp.Header.Del("Set-Cookie")
@@ -329,15 +335,32 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
-			if errors.Is(err, context.Canceled) {
+			canceled := errors.Is(err, context.Canceled) && req.Context().Err() != nil
+			adm.record(true, !canceled)
+			if canceled {
 				s.log.Debug("client canceled proxied request", "plugin", e.Name, "request_id", f.rid)
 			} else {
 				s.log.Warn("plugin unreachable", "plugin", e.Name, "request_id", f.rid, "error", err)
+			}
+			if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+				writeError(w, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
+				return
 			}
 			writeError(w, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// isStream reports whether r asks for an event stream, which lasts
+// minutes and so counts against the bulkhead's stream cap.
+func isStream(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+}
+
+func isTimeout(err error) bool {
+	var t interface{ Timeout() bool }
+	return errors.As(err, &t) && t.Timeout()
 }
 
 // authFailed answers a failed authentication; it fails closed.

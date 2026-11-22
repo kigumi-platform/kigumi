@@ -176,6 +176,20 @@ func TestProcessRestartsAfterCrash(t *testing.T) {
 	}
 }
 
+// Kill ends a process that stopped answering; the supervisor starts it
+// again.
+func TestProcessKillRestarts(t *testing.T) {
+	p, c, _ := newEchoProcess(t, nil)
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	waitHealthy(t, c)
+	before := p.pid()
+	p.Kill()
+	eventually(t, 5*time.Second, "restart", func() bool { return p.Restarts() == 1 && p.pid() != 0 && p.pid() != before })
+	waitHealthy(t, c)
+}
+
 func TestProcessStopSendsSIGTERM(t *testing.T) {
 	p, c, buf := newEchoProcess(t, nil)
 	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {

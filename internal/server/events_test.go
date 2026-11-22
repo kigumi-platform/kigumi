@@ -91,7 +91,7 @@ func eventsSetup(t *testing.T, opts EventsOptions) *eventsEnv {
 		json.NewDecoder(r.Body).Decode(&in)
 		var res []map[string]bool
 		for _, c := range in.Checks {
-			res = append(res, map[string]bool{"allow": err == nil && id.Subject == "user:default/admin" && c.Permission == eventsWatch})
+			res = append(res, map[string]bool{"allow": err == nil && id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead)})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": res})
 	}))
@@ -588,10 +588,13 @@ func TestEventTypes(t *testing.T) {
 		}
 	}
 	json.Unmarshal(rec.Body.Bytes(), &out)
-	if rec.Code != 200 || len(out.Items) != 2 {
+	if rec.Code != 200 || len(out.Items) != 3 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	job, th := out.Items[0], out.Items[1]
+	if c := out.Items[0]; c.Type != PluginStatusChanged || c.Plugin != "kigumi" || c.Schema["type"] != "object" {
+		t.Errorf("core's %+v", c)
+	}
+	job, th := out.Items[1], out.Items[2]
 	if job.Type != "pub.job.done.v1" || job.Plugin != "pub" || job.Visibility != "plugins" || job.Schema != nil || !slices.Equal(job.Subscribers, []string{"sub"}) {
 		t.Errorf("job %+v", job)
 	}
@@ -624,5 +627,30 @@ func TestHubPeopleHearBrowserTypesOnly(t *testing.T) {
 	})
 	if got := (<-w.ch).ev.Subject; got != "browser" || len(w.ch) != 0 {
 		t.Errorf("heard %s, %d more", got, len(w.ch))
+	}
+}
+
+// Core's own events reach the plugins subscribed to them, with data, and
+// never browsers.
+func TestPublishCore(t *testing.T) {
+	h := newHub(EventsOptions{}, nil)
+	(&EventHub{h}).PublishCore(PluginStatusChanged, "plugin:a", map[string]string{"plugin": "a", "from": "ready", "to": "unhealthy"})
+	evs, _ := h.list(&watcher{kind: "plugin", types: []string{"kigumi.plugin.*"}, data: true}, 10)
+	if len(evs) != 1 {
+		t.Fatalf("%d events", len(evs))
+	}
+	e := evs[0]
+	if e.browser || e.ev.Source != "kigumi" || e.ev.Subject != "plugin:a" || e.ev.ID == "" || !strings.Contains(string(e.full), `"to":"unhealthy"`) {
+		t.Errorf("%+v %s", e.ev, e.full)
+	}
+	typ := coreEventTypes[0]
+	if err := typ.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	if err := typ.ValidateData(e.ev.Data); err != nil {
+		t.Errorf("data does not match its schema: %v", err)
+	}
+	if err := typ.ValidateData([]byte(`{"plugin":"a","from":"ready","to":"gone"}`)); err == nil {
+		t.Error("schema takes any status")
 	}
 }

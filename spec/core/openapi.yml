@@ -448,6 +448,69 @@ paths:
                   resourceVersion: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/status:
+    get:
+      operationId: getStatus
+      summary: Every plugin's status in detail
+      description: >
+        For plugins (plugin token) and users holding core.status.read: each
+        plugin in start order with its status and since when, as core's
+        health monitor saw it, the status text and conditions its last
+        health answer reported, its process's restarts (livenessRestarts:
+        those core caused, after it stopped answering its health checks
+        three polls in a row) and its circuit breaker. GET /_kigumi/plugins
+        stays the short public answer.
+      responses:
+        "200":
+          description: Every plugin's status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, mount, version, status, provides, requires, optional, conditions, restarts, livenessRestarts, breaker]
+                      properties:
+                        name: { type: string }
+                        mount: { type: string }
+                        version: { type: string }
+                        status: { type: string, enum: [starting, ready, degraded, unhealthy, stopped] }
+                        provides: { type: array, items: { type: string } }
+                        requires: { type: array, items: { type: string } }
+                        optional: { type: array, items: { type: string } }
+                        since: { type: string, format: date-time, description: When the monitor saw it move to this status. }
+                        message: { type: string, description: The status text of its last health answer. }
+                        conditions:
+                          type: array
+                          items: { $ref: "#/components/schemas/Condition" }
+                        restarts: { type: integer, minimum: 0 }
+                        livenessRestarts: { type: integer, minimum: 0 }
+                        lastRestart: { type: string, format: date-time }
+                        lastRestartReason: { type: string, enum: [Exited, LivenessFailed] }
+                        breaker:
+                          type: object
+                          description: >
+                            Its circuit breaker: open after 5 transport failures
+                            or gateway answers (502, 504) in a row, when core
+                            answers 503 plugin_unavailable without calling it
+                            until `until`; then half-open, one request through.
+                            inFlight and streams are its requests and event
+                            streams in flight, capped at 256 and 2000 (503
+                            plugin_busy past them).
+                          required: [state, failures, inFlight, streams, trips]
+                          properties:
+                            state: { type: string, enum: [closed, open, half-open] }
+                            failures: { type: integer, minimum: 0 }
+                            until: { type: string, format: date-time }
+                            inFlight: { type: integer, minimum: 0 }
+                            streams: { type: integer, minimum: 0 }
+                            trips: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /_kigumi/event-types:
     get:
       operationId: listEventTypes
@@ -1012,6 +1075,20 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Condition:
+      type: object
+      description: >
+        One aspect of a plugin's state, as Kubernetes' status conditions:
+        Ready, Synced (its caches have listed what they watch) or its own,
+        such as SourcesSynced. Core keeps at most 16, each type once, and
+        drops malformed ones; messages are cut to 500 characters.
+      required: [type, status]
+      properties:
+        type: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", examples: [Synced] }
+        status: { type: string, enum: ["True", "False", "Unknown"] }
+        reason: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", description: A CamelCase word for programs. }
+        message: { type: string, description: A sentence for people. }
+        lastTransitionTime: { type: string, format: date-time }
     CloudEvent:
       type: object
       description: An event, CloudEvents 1.0 in JSON, with the hub's resourceversion extension.

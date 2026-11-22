@@ -176,10 +176,13 @@ const (
 	// CoreEventsWatch lets a user see every event on the event hub, with
 	// its data, and who watches.
 	CoreEventsWatch = "core.events.watch"
+	// CoreStatusRead lets a user see every plugin's status in detail:
+	// conditions, errors, restarts and circuit breakers.
+	CoreStatusRead = "core.status.read"
 )
 
 // CorePermissions are core's own global permissions.
-var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch}
+var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch, CoreStatusRead}
 
 // topicID is a notification topic's id within its plugin.
 var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)

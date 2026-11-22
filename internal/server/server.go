@@ -101,16 +101,18 @@ type server struct {
 	groupMap         *GroupMap
 	observers        *SigninObservers
 	hub              *hub
+	breakers         *breakers
 }
 
 // New returns the core HTTP handler.
 func New(opts Options) http.Handler {
 	s := &server{
-		reg:    opts.Registry,
-		signer: opts.Signer,
-		chains: newCallChains(),
-		auth:   opts.Auth,
-		limits: newRateLimiter(opts.RateLimits, nil),
+		reg:      opts.Registry,
+		signer:   opts.Signer,
+		chains:   newCallChains(),
+		breakers: newBreakers(nil),
+		auth:     opts.Auth,
+		limits:   newRateLimiter(opts.RateLimits, nil),
 
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,
@@ -141,6 +143,7 @@ func New(opts Options) http.Handler {
 	promReg := prometheus.NewRegistry()
 	s.metrics = newMetrics(promReg, s.reg)
 	promReg.MustRegister(s.hub.collectors()...)
+	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
 	s.jwksH = s.signer.JWKSHandler()
@@ -194,6 +197,7 @@ func (s *server) routes() []route {
 		{pattern: "POST " + eventsPath, handler: s.handlePublishEvents},
 		{pattern: "GET " + eventWatchersPath, handler: s.handleEventWatchers},
 		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
+		{pattern: "GET " + statusPath, handler: s.handleStatus},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},

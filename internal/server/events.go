@@ -194,6 +194,40 @@ func NewEventHub(opts EventsOptions) *EventHub { return &EventHub{newHub(opts, n
 // Close ends every stream, so the HTTP server need not wait for them.
 func (e *EventHub) Close() { e.h.close() }
 
+// PluginStatusChanged is the type of core's event that a plugin moved to
+// another status, its subject plugin:<name>.
+const PluginStatusChanged = manifest.CoreEventPrefix + "plugin.status.changed.v1"
+
+// coreEventTypes are the types core publishes itself, as a manifest would
+// declare them.
+var coreEventTypes = []manifest.EventType{{
+	Type:        PluginStatusChanged,
+	Description: "A plugin moved to another status, such as from ready to unhealthy, as core's monitor saw it",
+	Visibility:  manifest.VisibilityPlugins,
+	Schema: map[string]any{
+		"type": "object", "required": []any{"plugin", "from", "to"}, "additionalProperties": false,
+		"properties": map[string]any{
+			"plugin": map[string]any{"type": "string"},
+			"from":   map[string]any{"type": "string", "enum": []any{"starting", "ready", "degraded", "unhealthy", "stopped"}},
+			"to":     map[string]any{"type": "string", "enum": []any{"starting", "ready", "degraded", "unhealthy", "stopped"}},
+		},
+	},
+}}
+
+// PublishCore publishes an event of core's own, of one of coreEventTypes.
+func (e *EventHub) PublishCore(typ, subject string, data any) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	e.h.publish([]*hubEvent{{ev: cloudEvent{
+		SpecVersion: eventsSpecVersion, ID: hex.EncodeToString(b[:]), Source: coreSource, Type: typ,
+		Time: e.h.now().UTC(), Subject: subject, DataContentType: "application/json", Data: raw,
+	}}})
+}
+
 func newHub(opts EventsOptions, now func() time.Time) *hub {
 	if opts.Retention <= 0 {
 		opts.Retention = DefaultEventRetention
@@ -924,15 +958,21 @@ func (s *server) handleEventTypes(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, e)
 		}
 	}
+	add := func(plugin string, t manifest.EventType) {
+		subs := []string{}
+		for _, o := range entries {
+			if o.Manifest.Events.MaySubscribe(t.Type) {
+				subs = append(subs, o.Name)
+			}
+		}
+		items = append(items, item{declaredEventType{Plugin: plugin, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema}, subs})
+	}
+	for _, t := range coreEventTypes {
+		add(coreSource, t)
+	}
 	for _, e := range entries {
 		for _, t := range e.Manifest.Events.Publishes {
-			subs := []string{}
-			for _, o := range entries {
-				if o.Manifest.Events.MaySubscribe(t.Type) {
-					subs = append(subs, o.Name)
-				}
-			}
-			items = append(items, item{declaredEventType{Plugin: e.Name, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema}, subs})
+			add(e.Name, t)
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {

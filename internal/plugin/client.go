@@ -20,7 +20,20 @@ const (
 	callTimeout  = 5 * time.Second
 	maxErrorBody = 512
 	maxBody      = 1 << 20 // largest control or auth answer core reads
+	// HeaderTimeout bounds how long core waits for a plugin to start
+	// answering a request it forwards; the body, as an event stream's, may
+	// then take as long as it does. A plugin with longer work answers
+	// 202 and lets the caller poll.
+	HeaderTimeout = 60 * time.Second
+	dialTimeout   = 5 * time.Second
 )
+
+// transport is the base transport to a plugin.
+func transport() *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = HeaderTimeout
+	return tr
+}
 
 // Client talks to a single plugin's control endpoints.
 type Client struct {
@@ -32,10 +45,10 @@ type Client struct {
 
 // NewUnixClient returns a client that dials the plugin's unix socket.
 func NewUnixClient(name, socketPath, token string) *Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr := transport()
 	tr.Proxy = nil // a unix socket must not be reached through HTTP_PROXY
 	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
+		d := net.Dialer{Timeout: dialTimeout}
 		return d.DialContext(ctx, "unix", socketPath)
 	}
 	return &Client{
@@ -59,7 +72,7 @@ func NewURLClient(name, rawURL, token string) (*Client, error) {
 		name:   name,
 		target: u,
 		token:  token,
-		http:   &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()},
+		http:   &http.Client{Transport: transport()},
 	}, nil
 }
 
@@ -93,12 +106,6 @@ func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 		return nil, fmt.Errorf("plugin %s: invalid manifest: %w", c.name, err)
 	}
 	return m, nil
-}
-
-// Health returns nil only when the plugin answers 200.
-func (c *Client) Health(ctx context.Context) error {
-	_, err := c.request(ctx, "", "", http.MethodGet, "/_kigumi/health", nil, true)
-	return err
 }
 
 // PushConfig sends the plugin its configuration.

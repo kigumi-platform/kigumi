@@ -403,7 +403,11 @@ func (c *Core) boot(ctx context.Context) error {
 	c.mu.Unlock()
 	go func() {
 		defer close(done)
-		reg.Monitor(mon, c.monitorInterval, func(name string) { c.repush(mon, reg, name) })
+		reg.Monitor(mon, c.monitorInterval, registry.Hooks{
+			Resync:  func(name string) { c.repush(mon, reg, name) },
+			Kill:    c.killUnresponsive,
+			Changed: c.statusChanged,
+		})
 	}()
 
 	c.ready.Store(true)
@@ -494,6 +498,35 @@ func (c *Core) retry(ctx context.Context, fn func() error) error {
 // its manifest is read again and the config from kigumi.yml resolved against
 // the new schema: defaults the old manifest had, or keys it allowed, must not
 // be pushed to a binary that no longer accepts them.
+// killUnresponsive ends a managed plugin that stopped answering its health
+// checks, as a kubelet does a container that fails its liveness probe; its
+// supervisor starts it again. An external plugin is another's to restart.
+func (c *Core) killUnresponsive(name string) {
+	c.mu.Lock()
+	p := c.procs[name]
+	c.mu.Unlock()
+	if p == nil {
+		c.logger.Error("plugin stopped answering its health checks; restart it", "plugin", name, "polls", registry.LivenessMisses)
+		return
+	}
+	c.logger.Error("plugin stopped answering its health checks; restarting it", "plugin", name, "polls", registry.LivenessMisses)
+	p.Kill()
+}
+
+// statusChanged logs a plugin's move to another status and publishes it as
+// kigumi.plugin.status.changed.v1, for plugins and admins watching.
+func (c *Core) statusChanged(name string, from, to registry.Status) {
+	if from == "" {
+		return
+	}
+	log := c.logger.Info
+	if to == registry.StatusUnhealthy {
+		log = c.logger.Warn
+	}
+	log("plugin status changed", "plugin", name, "from", from, "to", to)
+	c.events().PublishCore(server.PluginStatusChanged, "plugin:"+name, map[string]string{"plugin": name, "from": string(from), "to": string(to)})
+}
+
 func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) {
 	e, ok := reg.Get(name)
 	if !ok {
