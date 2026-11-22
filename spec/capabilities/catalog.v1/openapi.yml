@@ -469,8 +469,27 @@ components:
           description: Computed by the provider, in both directions.
           items:
             $ref: "#/components/schemas/Relation"
+        defaults:
+          type: array
+          description: >
+            The fields an entity-defaults.v1 provider filled in because the
+            entity's file left them out, and who did: the entity's fields
+            above include them, its source does not. Left out when none.
+          items:
+            $ref: "#/components/schemas/Fill"
         history:
           $ref: "#/components/schemas/History"
+    Fill:
+      type: object
+      required: [path, plugin]
+      properties:
+        path:
+          type: array
+          description: Where, one key per step, as entity-defaults.v1 names it, such as `["metadata", "labels", "env"]`.
+          items: { type: string }
+        plugin: { type: string, description: The entity-defaults.v1 provider that filled it. }
+        rule: { type: string, description: "The full ref of the rule entity that states the default, when one does." }
+        stale: { type: boolean, description: "true when the provider could not be asked and the value is its last answer for the entity." }
     History:
       type: object
       description: >
