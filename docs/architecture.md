@@ -109,7 +109,7 @@ flowchart LR
 
 **Contracts (capabilities).** A capability is a named, versioned interface such as `catalog.v1`, defined as an OpenAPI file in [`spec/capabilities/`](../spec/capabilities). A plugin declares in its manifest what it `provides`, `requires` and can use when present (`optional`). Core checks the graph at startup, starts providers first, and routes each call to the provider. Callers don't know or care which plugin answers, so any provider can be swapped for another that honours the contract.
 
-- **One provider** for most capabilities: `catalog.v1`, `permission.v1`, `ui.v1`, `cli-login.v1`.
+- **One provider** for most capabilities: `catalog.v1`, `entity-status.v1`, `permission.v1`, `ui.v1`, `cli-login.v1`.
 - **Many providers** where it makes sense: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`. Callers list the providers and address each one by name.
 - **Versioned names.** A breaking change is a new capability (`catalog.v2`), so old and new plugins can coexist.
 

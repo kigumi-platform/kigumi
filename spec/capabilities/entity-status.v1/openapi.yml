@@ -1,0 +1,148 @@
+openapi: 3.1.0
+info:
+  title: kigumi entity-status.v1
+  version: 1.0.0
+  description: >
+    What the plugins that act on catalog entities observe about each one,
+    as conditions, like the status of a Kubernetes object: an entity says
+    what is wanted (desired state), the plugins that make it so report how
+    it is going (observed state), such as a Webhook whose last delivery
+    failed or a Workflow its engine cannot find. Provided by the catalog.v1
+    provider, which keeps the statuses next to the entities and shows them
+    on each entity's page; nobody edits them by hand. Each plugin reports
+    under its own name, the X-Kigumi-Caller core sets on the call, so it
+    can change only its own; a plugin reports again each time what it
+    observes changes and, as a controller, every so often anyway: the
+    provider keeps statuses in memory and forgets an entity's when the
+    entity goes. A status the entity changed after is marked stale, until
+    the plugin reports again. People read statuses on the entity's page,
+    and plugins with listEntityStatus, as a person (X-Kigumi-Identity: of
+    an entity they may read) or as themselves.
+paths:
+  /_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}:
+    parameters:
+      - { name: kind, in: path, required: true, description: "The kind ref, such as webhook.notify.kigumi.", schema: { type: string } }
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listEntityStatus
+      summary: The entity's statuses
+      description: Every plugin's status of the entity, by plugin name.
+      security:
+        - pluginToken: []
+      parameters:
+        - $ref: "#/components/parameters/Identity"
+      responses:
+        "200":
+          description: The statuses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Status" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setEntityStatus
+      summary: Report the calling plugin's status of the entity
+      description: >
+        Replaces what the calling plugin reported before. A condition's
+        lastTransitionTime is the provider's: it moves when the condition's
+        status changes, so a report that changes nothing changes nothing.
+        Reported as the plugin itself, never for a person (403 with
+        X-Kigumi-Identity). 404 for an entity the catalog does not have.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conditions]
+              additionalProperties: false
+              properties:
+                conditions:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items: { $ref: "#/components/schemas/ReportedCondition" }
+      responses:
+        "204": { description: Kept. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: clearEntityStatus
+      summary: Forget the calling plugin's status of the entity
+      description: For a plugin that no longer acts on the entity. Idempotent.
+      security:
+        - pluginToken: []
+      responses:
+        "204": { description: Forgotten, or never there. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  parameters:
+    Identity:
+      name: X-Kigumi-Identity
+      in: header
+      required: false
+      description: The person the plugin asks for; without it the plugin asks as itself.
+      schema: { type: string }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    ReportedCondition:
+      type: object
+      required: [type, status]
+      additionalProperties: false
+      properties:
+        type: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", examples: [Delivering] }
+        status: { type: string, enum: ["True", "False", "Unknown"] }
+        reason: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", description: A CamelCase word for programs. }
+        message: { type: string, maxLength: 500, description: "A sentence for whoever may read the entity: no secrets, no URLs a spec does not show." }
+        lastTransitionTime: { type: string, format: date-time, description: Ignored; the provider keeps its own. }
+    Condition:
+      type: object
+      required: [type, status, lastTransitionTime]
+      properties:
+        type: { type: string }
+        status: { type: string, enum: ["True", "False", "Unknown"] }
+        reason: { type: string }
+        message: { type: string }
+        lastTransitionTime: { type: string, format: date-time }
+    Status:
+      type: object
+      required: [plugin, conditions, updated, stale]
+      properties:
+        plugin: { type: string, description: The reporting plugin's name. }
+        conditions:
+          type: array
+          items: { $ref: "#/components/schemas/Condition" }
+        updated: { type: string, format: date-time, description: When it last reported a change. }
+        stale: { type: boolean, description: The entity changed since the plugin last reported. }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
