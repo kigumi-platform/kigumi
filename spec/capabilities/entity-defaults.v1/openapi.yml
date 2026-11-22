@@ -83,10 +83,11 @@ paths:
                     load for the catalog's entities, check for proposed ones
                     (catalog.v1 check). In check, inputs hold the catalog's
                     entities with the proposed ones in their place; when the
-                    proposed entities include some of the provider's input
+                    proposed entities include some of any provider's input
                     kinds, such as a changed rule, the catalog also sends its
-                    other entities, so the check shows what the rule would do
-                    to them.
+                    other entities to every provider, so the check shows what
+                    the rule would do to them (catalog.v1 CheckResult
+                    defaults); only the proposed entities are filled in.
                 entities:
                   type: array
                   minItems: 1

@@ -174,6 +174,39 @@ func TestCatalogSchemas(t *testing.T) {
 	}
 }
 
+// --server prints what the files' rules would change of the fields filled
+// in on the catalog's other entities as notes, which never fail the check,
+// even with --strict.
+func TestCatalogValidateServerDefaults(t *testing.T) {
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	dir := writeFiles(t, map[string]string{"rules.yaml": goodEntity})
+	f := filepath.Join(dir, "rules.yaml")
+	t.Setenv("KIGUMI_API_TOKEN", "kgm_test")
+	for _, c := range []struct{ defaults, want string }{
+		{`[{"rule": "defaultrule.defaults.kigumi:kigumi-system/team", "plugin": "catalog-defaults", "file": "F", "line": 9,
+			"entities": 8, "filled": 12, "changed": 1, "unfilled": 3,
+			"examples": ["component:default/a", "component:default/b", "component:default/c", "component:default/d"]}]`,
+			"F:9: note: defaultrule.defaults.kigumi:kigumi-system/team (catalog-defaults) would fill 12 fields, change 1 and stop filling 3 on 8 entities in the catalog, such as component:default/a, component:default/b, component:default/c and 5 more\n"},
+		{`[{"plugin": "env-labels", "entities": 1, "filled": 0, "changed": 0, "unfilled": 1, "examples": ["group:default/dev"]}]`,
+			"note: env-labels's own configuration would stop filling 1 field on 1 entity in the catalog, such as group:default/dev\n"},
+		{`[{"rule": "r", "plugin": "p", "entities": 2, "filled": 0, "changed": 2, "unfilled": 0, "examples": ["a", "b"]}]`,
+			"note: r (p) would change 2 fields on 2 entities in the catalog, such as a, b\n"},
+		{`[]`, "note: the files change no field filled in on the catalog's other entities\n"},
+		{`null`, ""},
+	} {
+		answer = strings.ReplaceAll(`{"entities": [], "problems": [], "defaults": `+c.defaults+`}`, `"F"`, strconv.Quote(f))
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"catalog", "validate", "--server", srv.URL, "--strict", f}, &stdout, &stderr)
+		if want := strings.ReplaceAll(c.want, "F:", f+":"); code != 0 || stdout.String() != want {
+			t.Errorf("exit %d:\n got %q\nwant %q", code, stdout.String(), want)
+		}
+	}
+}
+
 // --server has the live catalog check the files and reports its answer.
 func TestCatalogValidateServer(t *testing.T) {
 	var gotAuth, gotBody string

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,6 +73,7 @@ func checkOnServer(server string, isNew, strict bool, paths []string, stdout, st
 			File, Severity, Message string
 			Line                    int
 		}
+		Defaults *[]defaultsEffect // nil from a kigumi that does not say
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		fmt.Fprintln(stderr, "error: cannot read the answer:", err)
@@ -95,7 +97,62 @@ func checkOnServer(server string, isNew, strict bool, paths []string, stdout, st
 			found = append(found, finding{e.File, e.Line, "note", e.Ref + " is already defined in " + where + ": these files update it, or clash with it if they are not where it is defined"})
 		}
 	}
+	if out.Defaults != nil {
+		if len(*out.Defaults) == 0 {
+			found = append(found, finding{"", 0, "note", "the files change no field filled in on the catalog's other entities"})
+		}
+		for _, d := range *out.Defaults {
+			found = append(found, finding{d.File, d.Line, "note", d.text()})
+		}
+	}
 	return report(found, len(out.Entities), len(files), strict, stdout, stderr)
+}
+
+// defaultsEffect is what the files change, for one rule, of the fields
+// filled in on the catalog's other entities (catalog.v1 CheckResult
+// defaults).
+type defaultsEffect struct {
+	Rule, Plugin, File                        string
+	Line, Entities, Filled, Changed, Unfilled int
+	Examples                                  []string
+}
+
+// maxShownExamples is how many of an effect's entities a note names.
+const maxShownExamples = 3
+
+// text is the effect in one line: "rule R (plugin) would fill 12 fields,
+// change 1 and stop filling 3 on 8 entities in the catalog, such as …".
+func (d defaultsEffect) text() string {
+	who := d.Plugin + "'s own configuration"
+	if d.Rule != "" {
+		who = d.Rule + " (" + d.Plugin + ")"
+	}
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		verb string
+	}{{d.Filled, "fill"}, {d.Changed, "change"}, {d.Unfilled, "stop filling"}} {
+		if p.n == 0 {
+			continue
+		}
+		if len(parts) == 0 {
+			parts = append(parts, p.verb+" "+count(p.n, "field", "fields"))
+		} else {
+			parts = append(parts, p.verb+" "+strconv.Itoa(p.n))
+		}
+	}
+	what := strings.Join(parts, ", ")
+	if i := strings.LastIndex(what, ", "); i >= 0 {
+		what = what[:i] + " and " + what[i+2:]
+	}
+	msg := who + " would " + what + " on " + count(d.Entities, "entity", "entities") + " in the catalog"
+	if shown := d.Examples[:min(len(d.Examples), maxShownExamples)]; len(shown) > 0 {
+		msg += ", such as " + strings.Join(shown, ", ")
+		if more := d.Entities - len(shown); more > 0 {
+			msg += " and " + strconv.Itoa(more) + " more"
+		}
+	}
+	return msg
 }
 
 // schemaOnServer prints the entity contract as the kigumi at server

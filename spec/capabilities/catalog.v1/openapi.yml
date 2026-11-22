@@ -688,6 +688,36 @@ components:
               line: { type: integer, description: The line of the document; 0 for the file. }
               severity: { enum: [error, warning], description: "`error`: the catalog would not load it as written; `warning`: it would, but the entity contract says it is wrong." }
               message: { type: string }
+        defaults:
+          type: array
+          description: >
+            What the files would change of the fields entity-defaults.v1
+            providers fill in on the catalog's entities the files do not
+            hold, such as a changed DefaultRule's, by rule (or a provider's
+            own configuration, without rule), ordered by rule then plugin;
+            empty when nothing would change. Present only when the files
+            hold entities of a provider's input kinds and every provider
+            answered: of a provider not asked, what would change is unknown,
+            and the problems say why. It is not a problem: a reviewer reads
+            it to see how far a change reaches. Only entities the caller may
+            read are counted or named.
+          items:
+            type: object
+            required: [plugin, entities, filled, changed, unfilled]
+            properties:
+              rule: { type: string, description: "The full ref of the rule, as the provider names it." }
+              plugin: { type: string, description: The provider. }
+              file: { type: string, description: The file that holds the rule, when the files do. }
+              line: { type: integer, description: The rule's line in file. }
+              entities: { type: integer, description: How many entities it would change. }
+              filled: { type: integer, description: Fields it would fill in that are not filled in now, or now by another rule. }
+              changed: { type: integer, description: Fields it fills in now that it would fill with another value. }
+              unfilled: { type: integer, description: Fields it fills in now that it would no longer fill, as another rule or the entity would. }
+              examples:
+                type: array
+                maxItems: 10
+                description: Some of those entities' full refs, in ref order.
+                items: { type: string }
     Selector:
       title: Entity selector
       description: >

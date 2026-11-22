@@ -38,6 +38,10 @@ the plugins that own a kind (entity-validator.v1), such as a notification
 policy routing to another group's webhook. The API token
 is KIGUMI_API_TOKEN (read scope on the catalog is enough). An entity the
 catalog already has is a note, or with --new an error: the name is taken.
+When the files hold rules of an entity-defaults provider, such as a
+DefaultRule, a note for each rule says what it would change of the fields
+filled in on the catalog's other entities, so a review sees how far it
+reaches; notes never fail the check.
 
 schema prints the entity contract as one JSON Schema, for editors and any
 tool that wants it: save it and start an entity file with
@@ -227,6 +231,10 @@ func report(found []finding, entities, files int, strict bool, stdout, stderr io
 			errs++
 		case "warning":
 			warns++
+		}
+		if f.file == "" { // about no file, such as a provider that cannot be asked
+			fmt.Fprintf(stdout, "%s: %s\n", f.severity, f.msg)
+			continue
 		}
 		fmt.Fprintf(stdout, "%s:%d: %s: %s\n", f.file, f.line, f.severity, f.msg)
 	}
