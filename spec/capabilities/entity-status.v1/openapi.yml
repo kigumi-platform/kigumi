@@ -18,6 +18,16 @@ info:
     the plugin reports again. People read statuses on the entity's page,
     and plugins with listEntityStatus, as a person (X-Kigumi-Identity: of
     an entity they may read) or as themselves.
+
+    Condition types are each plugin's own, as each Kubernetes controller
+    has its own (a Webhook's Delivering, a Workflow's LastRun), but one
+    is shared: Ready, True when the plugin, acting on the entity, does so
+    as the entity says, and False, with why, when it cannot. A plugin
+    that acts on an entity reports Ready, summing up its other
+    conditions, so whoever lists entities that are not ready, or waits
+    for one to be, asks every plugin the same question; a plugin that
+    only observes an entity, such as one that tells whether a schedule is
+    on now, need not. Ready comes first on the entity's page.
 paths:
   /_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}:
     parameters:
