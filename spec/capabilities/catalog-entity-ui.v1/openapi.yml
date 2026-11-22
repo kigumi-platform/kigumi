@@ -87,6 +87,19 @@ info:
       in its document can be given it this way, by dispatching the key to
       that document from `f`.
 
+    - `events.on(type, f)`: live events from core's event hub about the
+      entity the extension is on: `f` is called with each event of `type`
+      (`*` for every type) whose subject is the entity's ref, as
+      `{type, subject, id, time}`, never with data, and with `{type:
+      "relist", relist: true}` when some may have been missed, as after the
+      page lost its stream. An event only says that something changed: the
+      extension asks its plugin again, as it would anyway, and keeps a slow
+      poll in case one was lost. Events reach the user's browser only when
+      their publisher addresses them to the user (or a group of theirs).
+      Returns the function that stops it. `events.live` is whether events
+      arrive now; while it is false the extension polls as it would without
+      them. A page without the event hub never calls `f`.
+
     - `notify(message, {tone})`: a short notice the page shows in its corner
       and takes away by itself. `message` is plain text, at most 300
       characters; `tone` is `info` (the default), `ok`, `warning` or

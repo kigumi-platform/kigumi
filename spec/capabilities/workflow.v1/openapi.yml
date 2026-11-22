@@ -20,6 +20,22 @@ info:
     steps or logs, it leaves out of its answers. The run operations are optional: an
     engine that keeps no runs to show leaves them all out, answering 404,
     and a caller shows no runs of it.
+
+    Live updates: an engine may declare and publish, through core's event
+    hub (manifest events.publishes, visibility browser), the event type
+    `<its name>.run.changed.v1` each time a run is queued, starts, waits,
+    finishes or is deleted, and `<its name>.trigger.changed.v1` each
+    time a trigger is paused or resumed, by anyone, in kigumi or in the
+    engine. A run's event is published once for each entity the run is
+    seen through (its Workflow, and the entity it was started for), with
+    that entity's ref as subject, and to the people likely watching it:
+    the Workflow's owner, the one who started the run and the entity's
+    owner. An event only says that something changed: browsers hear it
+    without data and ask again as they would anyway, so a run's details
+    stay behind its permission. A caller hearing them still asks every
+    minute or so in case one was lost, and without them as Refresh says;
+    whoever an event is not to sees the change at that pace. A trigger's
+    events have the Workflow as subject and its owner as to.
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
@@ -183,8 +199,10 @@ paths:
         no change and answers the same. An engine offers it only for a
         trigger it can pause without fighting where the trigger is kept,
         such as a CronWorkflow that Argo CD would set back from git; such a
-        trigger is 409. The engine logs who did it and tells the Workflow's
-        team, as it tells them of runs.
+        trigger is 409. Pausing takes a reason and may take when to resume;
+        the engine keeps them, logs who did it and tells the Workflow's
+        team, as it tells them of runs, and again when it resumes the
+        trigger by itself.
       security:
         - pluginToken: []
       requestBody:
@@ -197,6 +215,22 @@ paths:
               additionalProperties: false
               properties:
                 suspended: { type: boolean }
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: >
+                    Why it is paused, for the Workflow's team and the log:
+                    required to pause, and not taken to resume.
+                until:
+                  type: string
+                  format: date-time
+                  description: >
+                    When to resume it, at most 90 days ahead: the engine
+                    resumes it then, unless someone resumed or paused it
+                    again since, so a resume undoes only its own pause.
+                    Left out, it stays paused until someone resumes it.
+                    Not taken to resume.
       responses:
         "200":
           description: The trigger as it is now.
@@ -499,6 +533,9 @@ components:
         suspended:
           type: boolean
           description: It is paused and starts no runs.
+        pause:
+          $ref: "#/components/schemas/Pause"
+          description: Who paused it, when and why, while it is paused.
         canSuspend:
           type: boolean
           description: >
@@ -513,6 +550,25 @@ components:
             works them out, which kigumi never does: engines differ on
             seconds, zones and calendars.
           items: { type: string, format: date-time }
+    Pause:
+      type: object
+      required: [outside]
+      description: >
+        A paused trigger's pause. It is an override, as in an incident,
+        not configuration: the engine keeps whether a trigger is paused,
+        and kigumi asks it once, never setting it again, so nothing that
+        also keeps it, such as Argo CD syncing a CronWorkflow from git,
+        is fought.
+      properties:
+        outside:
+          type: boolean
+          description: >
+            It was paused in the engine, not through kigumi, so who, when
+            and why are not known.
+        by: { type: string, description: "The ref of who paused it, such as user:default/alice." }
+        at: { type: string, format: date-time }
+        reason: { type: string, maxLength: 500 }
+        until: { type: string, format: date-time, description: When the engine resumes it by itself. }
     Field:
       type: object
       required: [name, type]
