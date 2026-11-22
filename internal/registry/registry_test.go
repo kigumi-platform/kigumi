@@ -567,3 +567,68 @@ func TestMonitorLiveness(t *testing.T) {
 		t.Errorf("moves %s", got)
 	}
 }
+
+// A slow resync holds back no poll, its plugin's or another's, runs once
+// at a time per plugin, and a plugin that does not answer gets none: it
+// cannot take its config, and the liveness check deals with it.
+func TestMonitorResyncInBackground(t *testing.T) {
+	srvA, modeA := modePlugin(t)
+	srvB, flagB := healthPlugin(t, true)
+	r := New(&graph.Graph{Order: []string{"a", "b"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srvA.URL))
+	r.Add(newEntry(t, "b", "/b", "tb", nil, nil, srvB.URL))
+	var calls callLog
+	release := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Monitor(ctx, 20*time.Millisecond, Hooks{Resync: func(n string) { calls.add(n); <-release }, Kill: func(string) {}})
+	}()
+	t.Cleanup(func() { close(release); cancel(); <-done })
+
+	waitFor(t, "both ready", func() bool { return r.Status("a") == StatusReady && r.Status("b") == StatusReady })
+	modeA.Store(1) // answers 503: resynced, and the resync hangs
+	waitFor(t, "a resynced", func() bool { return calls.count("a") == 1 })
+	flagB.Store(false)
+	waitFor(t, "b seen unhealthy while a's resync hangs", func() bool { return r.Status("b") == StatusUnhealthy })
+	time.Sleep(10 * 20 * time.Millisecond)
+	if n := calls.count("a"); n != 1 {
+		t.Fatalf("resync(a) = %d while one is in flight", n)
+	}
+	if n := calls.count("b"); n != 1 {
+		t.Fatalf("resync(b) = %d", n)
+	}
+	modeA.Store(0)
+	waitFor(t, "a ready", func() bool { return r.Status("a") == StatusReady })
+	modeA.Store(2) // does not answer
+	waitFor(t, "a unhealthy", func() bool { return r.Status("a") == StatusUnhealthy })
+	release <- struct{}{} // a's first resync ends
+	time.Sleep(10 * 20 * time.Millisecond)
+	if n := calls.count("a"); n != 1 {
+		t.Fatalf("resync(a) = %d for a plugin that does not answer", n)
+	}
+}
+
+// A plugin that hangs before it was ever ready since it started is ended
+// too, after StartupMisses polls rather than LivenessMisses, as a slow
+// start is not a hang.
+func TestMonitorStartupLiveness(t *testing.T) {
+	srv, mode := modePlugin(t)
+	mode.Store(2)
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srv.URL))
+	var kills callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Monitor(ctx, 20*time.Millisecond, Hooks{Kill: kills.add, Changed: func(string, Status, Status) {}})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	time.Sleep(LivenessMisses * 3 * 20 * time.Millisecond)
+	if kills.count("a") != 0 {
+		t.Fatal("a starting plugin was ended after LivenessMisses polls")
+	}
+	waitFor(t, "ended after StartupMisses", func() bool { return kills.count("a") == 1 })
+}

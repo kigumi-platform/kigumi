@@ -506,10 +506,10 @@ func (c *Core) killUnresponsive(name string) {
 	p := c.procs[name]
 	c.mu.Unlock()
 	if p == nil {
-		c.logger.Error("plugin stopped answering its health checks; restart it", "plugin", name, "polls", registry.LivenessMisses)
+		c.logger.Error("plugin stopped answering its health checks; restart it", "plugin", name)
 		return
 	}
-	c.logger.Error("plugin stopped answering its health checks; restarting it", "plugin", name, "polls", registry.LivenessMisses)
+	c.logger.Error("plugin stopped answering its health checks; restarting it", "plugin", name)
 	p.Kill()
 }
 

@@ -457,8 +457,7 @@ paths:
         plugin in start order with its status and since when, as core's
         health monitor saw it, the status text and conditions its last
         health answer reported, its process's restarts (livenessRestarts:
-        those core caused, after it stopped answering its health checks
-        three polls in a row) and its circuit breaker. GET /_kigumi/plugins
+        those core caused, after it stopped answering its health checks) and its circuit breaker. GET /_kigumi/plugins
         stays the short public answer.
       responses:
         "200":

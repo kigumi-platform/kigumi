@@ -43,9 +43,10 @@ paths:
       description: >
         Polled every 2 seconds; 200 once the plugin can take traffic
         (readiness). Any answer means the plugin is alive: a managed plugin
-        that was ready since it last started and then does not answer at
-        all, as when it hangs, for three polls in a row is ended and
-        started again (liveness). Answer 503 while not ready, never hang.
+        that does not answer at all, as when it hangs, is ended and started
+        again (liveness), after three polls in a row once it was ready
+        since it last started, after 30 while it starts. Answer 503 while
+        not ready, never hang.
       responses:
         "200":
           description: Ready.
