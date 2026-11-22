@@ -2,15 +2,21 @@ package server
 
 import (
 	"encoding/json"
-	"kigumi.sadman.xyz/kigumi/internal/config"
+	"io/fs"
+	"maps"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 func apiNames(t *testing.T, rec *httptest.ResponseRecorder) []string {
@@ -97,12 +103,12 @@ func TestOpenAPIFiles(t *testing.T) {
 
 // catalog.v1 is marked for browsers: its derived document lists the same
 // operations under /api/_cap/catalog.v1 with no plugin token. picker.v1 is
-// marked too, for its providers called by name, and inbox.v1, for the
-// shell's notification bell.
+// marked too, for its providers called by name, inbox.v1, for the shell's
+// notification bell, and cli-login.v1, for command-line tools signing in.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 3 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["inbox.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1 and inbox.v1", len(caps))
+	if len(caps) != 4 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, inbox.v1 and cli-login.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {
@@ -137,6 +143,121 @@ func TestBrowserDoc(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "Entity:") {
 		t.Error("schemas lost")
+	}
+}
+
+// An anonymous operation's browser document says it needs no sign-in
+// (security: []), and the document says what that means.
+func TestBrowserDocAnonymous(t *testing.T) {
+	body, err := deriveBrowserDoc("cli-login.v1", "CLI login", browserCapabilities()["cli-login.v1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Info  struct{ Description string }
+		Paths map[string]map[string]struct {
+			Security []map[string][]string
+		}
+	}
+	if err := yaml.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/start", "/token", "/logout"} {
+		op, ok := doc.Paths[p]["post"]
+		if !ok || op.Security == nil || len(op.Security) != 0 {
+			t.Errorf("%s: %v security %v, want []", p, ok, op.Security)
+		}
+	}
+	if !strings.Contains(doc.Info.Description, "need nobody signed in") {
+		t.Errorf("description = %q", doc.Info.Description)
+	}
+	// The catalog's operations need a session: they say nothing.
+	body, err = deriveBrowserDoc("catalog.v1", "Catalog", browserCapabilities()["catalog.v1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "security: []") || strings.Contains(string(body), "need nobody signed in") {
+		t.Error("catalog.v1 says an operation needs no sign-in")
+	}
+}
+
+// TestAnonymousOperations ties x-kigumi-anonymous to the contracts: only an
+// operation of a browser contract may carry it, browserOps reads it, and for
+// now it is exactly cli-login.v1's three operations, which a tool calls
+// before it holds any credential. Another one is a decision to make here.
+func TestAnonymousOperations(t *testing.T) {
+	var got []string
+	for _, c := range capabilityDocs() {
+		src, err := fs.ReadFile(apispec.FS, "capabilities/"+c+"/openapi.yml")
+		if err != nil {
+			continue
+		}
+		var doc struct {
+			Browser bool                      `yaml:"x-kigumi-browser"`
+			Paths   map[string]map[string]any `yaml:"paths"`
+		}
+		if err := yaml.Unmarshal(src, &doc); err != nil {
+			t.Fatalf("%s: %v", c, err)
+		}
+		for p, item := range doc.Paths {
+			for m, v := range item {
+				op, _ := v.(map[string]any)
+				a, ok := op["x-kigumi-anonymous"]
+				if !ok {
+					continue
+				}
+				if a != true {
+					t.Errorf("%s %s %s: x-kigumi-anonymous is %v, want true", c, m, p, a)
+				}
+				if !doc.Browser {
+					t.Errorf("%s %s %s: x-kigumi-anonymous on a contract not for browsers", c, m, p)
+				}
+				got = append(got, c+" "+strings.ToUpper(m)+" "+p)
+			}
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/logout",
+		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/start",
+		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/token",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("anonymous operations = %v, want %v", got, want)
+	}
+	var read []string
+	for c, ops := range browserOps() {
+		for _, op := range ops {
+			if op.anonymous {
+				read = append(read, c+" "+op.method+" "+pluginCapPrefix+"/"+c+strings.Join(op.segs, "/"))
+			}
+		}
+	}
+	slices.Sort(read)
+	if !slices.Equal(read, want) {
+		t.Errorf("browserOps anonymous = %v, want %v", read, want)
+	}
+}
+
+// TestBrowserCapabilityDocs ties the docs' list of the capabilities marked
+// for browsers to the contracts.
+func TestBrowserCapabilityDocs(t *testing.T) {
+	src, err := os.ReadFile("../../docs/plugin-development.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("\\(`x-kigumi-browser: true`: ([^)]*)\\)").FindSubmatch(src)
+	if m == nil {
+		t.Fatal("docs/plugin-development.md does not list the capabilities marked for browsers")
+	}
+	var got []string
+	for _, c := range regexp.MustCompile("`([a-z0-9-]+\\.v[0-9]+)`").FindAllSubmatch(m[1], -1) {
+		got = append(got, string(c[1]))
+	}
+	slices.Sort(got)
+	want := slices.Sorted(maps.Keys(browserCapabilities()))
+	if !slices.Equal(got, want) {
+		t.Errorf("docs list %v as marked for browsers; the contracts say %v", got, want)
 	}
 }
 

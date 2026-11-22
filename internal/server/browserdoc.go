@@ -40,8 +40,9 @@ var browserCapabilities = sync.OnceValue(func() map[string][]byte {
 // deriveBrowserDoc rewrites a capability contract for browsers, titled title:
 // the same operations at /api/_cap/<capability>, authenticated by the user's
 // session (which the browser sends by itself, so the document names no
-// scheme) instead of a plugin token. Paths lose their /_kigumi/cap/<capability>
-// prefix and get it back as the server.
+// scheme) instead of a plugin token. An operation marked x-kigumi-anonymous
+// says `security: []`: it needs no sign-in. Paths lose their
+// /_kigumi/cap/<capability> prefix and get it back as the server.
 func deriveBrowserDoc(capability, title string, src []byte) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
@@ -58,6 +59,7 @@ func deriveBrowserDoc(capability, title string, src []byte) ([]byte, error) {
 
 	prefix := "/_kigumi/cap/" + capability
 	paths := mapGet(root, "paths")
+	anonymous := false
 	if paths == nil || paths.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("no paths")
 	}
@@ -72,8 +74,14 @@ func deriveBrowserDoc(capability, title string, src []byte) ([]byte, error) {
 		}
 		k.Value = rest
 		for j := 1; j < len(item.Content); j += 2 {
-			if item.Content[j].Kind == yaml.MappingNode {
-				mapDel(item.Content[j], "security")
+			op := item.Content[j]
+			if op.Kind != yaml.MappingNode {
+				continue
+			}
+			mapDel(op, "security")
+			if a := mapGet(op, "x-kigumi-anonymous"); a != nil && a.Value == "true" {
+				mapSet(op, "security", &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle})
+				anonymous = true
 			}
 		}
 	}
@@ -89,6 +97,9 @@ func deriveBrowserDoc(capability, title string, src []byte) ([]byte, error) {
 	}
 	if info := mapGet(root, "info"); info != nil {
 		desc := "Called from the browser with the signed-in user's session; the answers are what that user may see."
+		if anonymous {
+			desc += " Operations with no security need nobody signed in: core forwards them without anyone's identity, whoever calls."
+		}
 		if d := mapGet(info, "description"); d != nil && d.Value != "" {
 			desc += "\n\n" + d.Value
 		}
@@ -135,6 +146,9 @@ type browserOp struct {
 	method string
 	segs   []string
 	read   bool // x-kigumi-read: changes nothing, whatever its method
+	// anonymous is x-kigumi-anonymous: core forwards it without
+	// authenticating the caller, as nobody's.
+	anonymous bool
 }
 
 var browserMethods = []string{"get", "put", "post", "delete", "patch"}
@@ -159,7 +173,8 @@ var browserOps = sync.OnceValue(func() map[string][]browserOp {
 			for _, m := range browserMethods {
 				if op, ok := item[m].(map[string]any); ok {
 					read, _ := op["x-kigumi-read"].(bool)
-					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/"), read: read})
+					anonymous, _ := op["x-kigumi-anonymous"].(bool)
+					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/"), read: read, anonymous: anonymous})
 				}
 			}
 		}
@@ -168,22 +183,23 @@ var browserOps = sync.OnceValue(func() map[string][]browserOp {
 })
 
 // browserAllows reports whether a browser may call method on path (below
-// /_kigumi/cap/<capability>) of capability, and whether the operation only
-// reads (GET and HEAD, or x-kigumi-read), and else the methods the path
-// takes (none for a path the contract does not list). HEAD goes with GET.
-func browserAllows(capability, method, path string) (ok, read bool, methods []string) {
+// /_kigumi/cap/<capability>) of capability, whether the operation only reads
+// (GET and HEAD, or x-kigumi-read) and whether it is anonymous
+// (x-kigumi-anonymous), and else the methods the path takes (none for a path
+// the contract does not list). HEAD goes with GET.
+func browserAllows(capability, method, path string) (ok, read, anonymous bool, methods []string) {
 	segs := strings.Split(path, "/")
 	for _, op := range browserOps()[capability] {
 		if !matchSegs(op.segs, segs) {
 			continue
 		}
 		if op.method == method || op.method == http.MethodGet && method == http.MethodHead {
-			return true, op.read || op.method == http.MethodGet, nil
+			return true, op.read || op.method == http.MethodGet, op.anonymous, nil
 		}
 		methods = append(methods, op.method)
 	}
 	slices.Sort(methods)
-	return false, false, methods
+	return false, false, false, methods
 }
 
 func matchSegs(tmpl, segs []string) bool {

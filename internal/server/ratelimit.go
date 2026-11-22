@@ -127,8 +127,21 @@ func newRateLimiter(r RateLimits, now func() time.Time) *rateLimiter {
 // not.
 func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 	id, err := s.auth.Authenticate(r)
-	if err != nil || s.limits == nil {
-		return id, err
+	if err != nil {
+		return nil, err
+	}
+	if err := s.limit(r, id); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+// limit spends one request of the caller's rate limit: id's, or the
+// address's when id is nil or the guest. Over it, the error is an
+// *errRateLimited.
+func (s *server) limit(r *http.Request, id *identity.Identity) error {
+	if s.limits == nil {
+		return nil
 	}
 	c := clientFrom(r)
 	l, kind, key := s.limits.anonymous, "anonymous", "ip:"+c.ip
@@ -147,11 +160,11 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 		}
 	}
 	if l == nil {
-		return id, nil
+		return nil
 	}
 	retry, started := l.take(key)
 	if retry == 0 {
-		return id, nil
+		return nil
 	}
 	s.metrics.rateLimited.WithLabelValues(kind).Inc()
 	if started {
@@ -166,7 +179,7 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 		}
 		s.log.Warn("rate limit reached", args...)
 	}
-	return nil, &errRateLimited{retry}
+	return &errRateLimited{retry}
 }
 
 // writeRateLimited answers 429 when err is a rate limit, and reports

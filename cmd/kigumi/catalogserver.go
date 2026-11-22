@@ -55,7 +55,7 @@ func checkOnServer(server string, isNew, strict bool, paths []string, stdout, st
 		return 1
 	}
 	body, _ := json.Marshal(req)
-	raw, err := callServer(http.MethodPost, server, "/check", body)
+	raw, err := callServer(http.MethodPost, server, "/check", body, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -162,7 +162,7 @@ func schemaOnServer(server, kind string, stdout, stderr io.Writer) int {
 	if kind != "" {
 		path += "?kind=" + url.QueryEscape(kind)
 	}
-	raw, err := callServer(http.MethodGet, server, path, nil)
+	raw, err := callServer(http.MethodGet, server, path, nil, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -172,8 +172,17 @@ func schemaOnServer(server, kind string, stdout, stderr io.Writer) int {
 }
 
 // callServer calls the catalog.v1 operation at path of the kigumi at
-// server, with the API token in KIGUMI_API_TOKEN, and answers its body.
-func callServer(method, server, path string, body []byte) ([]byte, error) {
+// server, with the API token in KIGUMI_API_TOKEN, else the one kigumi login
+// stored for exactly that server, and answers its body. Warnings about the
+// stored token go to stderr.
+func callServer(method, server, path string, body []byte, stderr io.Writer) ([]byte, error) {
+	tok := os.Getenv("KIGUMI_API_TOKEN")
+	if tok == "" {
+		var err error
+		if tok, err = storedToken(server, stderr); err != nil {
+			return nil, err
+		}
+	}
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -185,7 +194,8 @@ func callServer(method, server, path string, body []byte) ([]byte, error) {
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
-	if tok := os.Getenv("KIGUMI_API_TOKEN"); tok != "" {
+	r.Header.Set("User-Agent", userAgent())
+	if tok != "" {
 		r.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
@@ -203,7 +213,11 @@ func callServer(method, server, path string, body []byte) ([]byte, error) {
 			msg += ": " + e.Error.Code + ": " + e.Error.Message
 		}
 		if resp.StatusCode == http.StatusUnauthorized {
-			msg += " (set KIGUMI_API_TOKEN to an API token)"
+			at := server
+			if u, err := normalizeServer(server); err == nil {
+				at = u
+			}
+			msg += " (sign in with kigumi login " + at + ", or set KIGUMI_API_TOKEN to an API token)"
 		}
 		return nil, fmt.Errorf("kigumi answered %s", msg)
 	}

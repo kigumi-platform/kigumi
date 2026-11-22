@@ -1,0 +1,273 @@
+openapi: 3.1.0
+info:
+  title: kigumi cli-login.v1
+  version: 1.0.0
+  description: >
+    Capability for signing a command-line tool, such as `kigumi login`, in
+    to kigumi as a person: the tool gets an API token without anyone
+    copying one from a page. The person approves the request in their
+    browser, where they are already signed in, so their identity
+    provider's sign-in, MFA and policies apply as for any page, and the
+    token is an ordinary API token of theirs, with the scopes and
+    permission list the request asked for and the provider's expiry and
+    idle rules, listed and revocable with their other tokens.
+
+
+    Two flows, as OAuth 2.0 has for native apps. loopback (RFC 8252): the
+    tool listens on a loopback address and opens authorizeUrl in the
+    person's browser; once they approve, the browser is sent to the tool's
+    redirectUri with a one-time code and the tool's state. device (RFC
+    8628), for a machine without a browser, such as one reached over SSH:
+    the tool shows userCode and verificationUri, the person opens it on any
+    device, enters the code and approves, and the tool asks for the token
+    every interval seconds until then. In both, the tool proves it is the
+    one that started the login with PKCE (RFC 7636, S256): it sends
+    codeChallenge to start and codeVerifier for the token, so whoever sees
+    the login id, the user code or the redirect cannot take the token.
+
+
+    One plugin provides it, usually the one that keeps API tokens. Tools
+    call it at /api/_cap/cli-login.v1/... before they hold any credential,
+    so its operations are marked x-kigumi-anonymous: core forwards them
+    without an identity, whoever calls, rate-limited as anonymous callers.
+    The pages that ask the person to approve are the provider's own: start
+    answers where they are. The provider makes nothing until the person
+    approves, gives each token once, to the tool that proves the login is
+    its, and forgets a login it has answered, denied or that expired.
+x-kigumi-browser: true
+paths:
+  /_kigumi/cap/cli-login.v1/start:
+    post:
+      operationId: startLogin
+      summary: Start a login
+      description: >
+        Starts a login that the person must approve within expiresIn
+        seconds. With flow loopback, open authorizeUrl in their browser and
+        wait at redirectUri, which gets `code` and `state` once they
+        approve, or `error=access_denied` and `state` once they deny. With
+        flow device, show userCode and verificationUri (or
+        verificationUriComplete, which holds the code, such as for a QR
+        code), and ask for the token every interval seconds. The person
+        sees client.host and the address the request came from, so they can
+        tell a login they started from one someone else sent them.
+      x-kigumi-anonymous: true
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [flow, client, codeChallenge, codeChallengeMethod, scopes]
+              properties:
+                flow: { type: string, enum: [loopback, device] }
+                client:
+                  type: object
+                  description: The tool, as the person and the token's name see it.
+                  required: [name, host]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 64, examples: ["kigumi CLI"] }
+                    version: { type: string, maxLength: 64 }
+                    host: { type: string, minLength: 1, maxLength: 64, description: "The machine's name, such as its hostname.", examples: ["laptop-7"] }
+                redirectUri:
+                  type: string
+                  maxLength: 512
+                  description: >
+                    With flow loopback, and only then: where the browser goes
+                    once the person answers, an `http` URL on a loopback host
+                    (`127.0.0.1`, `[::1]` or `localhost`) with the port the
+                    tool listens on, such as `http://127.0.0.1:49152/callback`.
+                    Anything else is refused.
+                state:
+                  type: string
+                  minLength: 16
+                  maxLength: 256
+                  description: "With flow loopback, and only then: sent back with the redirect, so the tool knows the redirect answers its own login."
+                codeChallenge: { type: string, minLength: 43, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$", description: "BASE64URL(SHA256(codeVerifier)), without padding." }
+                codeChallengeMethod: { type: string, enum: [S256] }
+                scopes:
+                  type: array
+                  maxItems: 50
+                  description: >
+                    What the token may call, as API tokens have it: each scope is
+                    `<plugin>:read` or `<plugin>:write`, where the plugin may also
+                    be `core` (core's own API) or `*` (every plugin), such as
+                    `catalog:read`, `core:read`, `*:read` or `*:write`; anything
+                    else, such as a bare `core` or `*`, is refused (bad_request).
+                    Empty asks for full access. The person sees it and may approve less, never more: fewer scopes, write as read, a shorter lifetime, fewer permissions; never an empty list in place of a non-empty one, which would mean more.
+                  items: { type: string, minLength: 1, maxLength: 128 }
+                  examples: [["*:read"], ["catalog:write", "core:read"]]
+                permissions:
+                  type: array
+                  maxItems: 50
+                  description: >
+                    A permission list to limit the token to, as API tokens have
+                    it; left out for none. The person sees it and may approve less, never more: fewer scopes, write as read, a shorter lifetime, fewer permissions; never an empty list in place of a non-empty one, which would mean more.
+                  items: { type: string, minLength: 1, maxLength: 128 }
+                expiresInDays:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    How long the token lasts; left out, the provider's default.
+                    More than the provider allows is refused. The person sees it
+                    and may approve less, never more: fewer scopes, write as read, a shorter lifetime, fewer permissions; never an empty list in place of a non-empty one, which would mean more.
+      responses:
+        "200":
+          description: The login, waiting for the person.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loginId, expiresIn, interval]
+                properties:
+                  loginId: { type: string, minLength: 16, maxLength: 128, description: "The login, for the token request." }
+                  expiresIn: { type: integer, minimum: 1, description: "Seconds the person has to approve." }
+                  interval: { type: integer, minimum: 1, description: "Seconds to wait between token requests of a device login." }
+                  authorizeUrl:
+                    type: string
+                    description: >
+                      With flow loopback: the page to open, a path on kigumi or an
+                      absolute URL. Once the redirect has brought the tool the
+                      answer, the tool sends the browser back to this page with
+                      only `?result=` and a LoginResult, once it holds the token or
+                      knows why not, so the browser ends on kigumi's own page saying
+                      how the sign-in ended rather than on the tool's listener. The
+                      page shows the outcome and nothing else: it takes no other
+                      value and needs no login, as anyone may open it.
+                  userCode: { type: string, minLength: 6, maxLength: 16, description: "With flow device: the code the person enters, such as `WDJB-MJHT`.", examples: ["WDJB-MJHT"] }
+                  verificationUri: { type: string, description: "With flow device: where to enter it, a path on kigumi or an absolute URL." }
+                  verificationUriComplete: { type: string, description: "With flow device: verificationUri with the code filled in; the person still approves." }
+        "400": { $ref: "#/components/responses/Error" }
+        "429":
+          description: Too many logins waiting, from this address or in all (rate_limited); try again later.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/cli-login.v1/token:
+    post:
+      operationId: loginToken
+      summary: Take the token of an approved login
+      description: >
+        The token, once the person has approved, to the tool that proves the
+        login is its: codeVerifier must match the codeChallenge it started
+        with, and for a loopback login code must be the one its redirect
+        got. Given once; the login is then forgotten. Before the person
+        answers: 400 authorization_pending, or slow_down when asked sooner
+        than interval after the last request (wait 5 seconds longer between
+        requests from then on, as RFC 8628 has it). 400 access_denied once they deny, expired_token once
+        expiresIn has passed, and invalid_grant for an unknown login, one
+        already answered, or a wrong codeVerifier or code, which ends the
+        login. Whether the person may make the token is checked when they
+        approve, so a refusal of that kind comes as a denial. Other
+        refusals, such as the person having too many tokens by the time it
+        is made (too_many_tokens), end it too, with a message for the
+        person.
+      x-kigumi-anonymous: true
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginId, codeVerifier]
+              properties:
+                loginId: { type: string, minLength: 1, maxLength: 128 }
+                codeVerifier: { type: string, minLength: 43, maxLength: 128, pattern: "^[A-Za-z0-9._~-]+$" }
+                code: { type: string, maxLength: 256, description: "With a loopback login, and only then: the code its redirect got." }
+      responses:
+        "200":
+          description: The token. Keep it secret; it is not shown again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, id, name, expires, scopes, user]
+                properties:
+                  token: { type: string, description: "Sent as `Authorization: Bearer <token>`." }
+                  id: { type: string, description: "The token's id, as the person's token list shows it." }
+                  name: { type: string, description: "Its name there, such as `kigumi CLI on laptop-7`." }
+                  expires: { type: string, format: date-time, description: "When it ends, as approved, which may be sooner than requested." }
+                  scopes: { type: array, items: { type: string }, description: "As approved, which may be narrower than requested; empty for full access." }
+                  permissions: { type: array, items: { type: string }, description: "Its permission list, when it has one, as approved, which may be narrower than requested." }
+                  user:
+                    type: object
+                    description: Who the token acts as.
+                    required: [sub]
+                    properties:
+                      sub: { type: string, examples: ["user:default/alice"] }
+                      name: { type: string }
+        "400":
+          description: >
+            Not yet or never: authorization_pending, slow_down,
+            access_denied, expired_token, invalid_grant, too_many_tokens or
+            bad_request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/cli-login.v1/logout:
+    post:
+      operationId: logout
+      summary: End a token the tool holds
+      description: >
+        Ends the token, as signing the tool out, for whoever holds it:
+        holding a token is proof enough to end it, and the call ends nothing
+        else. The person's token list shows it ended by signing out. revoked
+        is false for a token unknown or already ended, so a tool may forget
+        it either way.
+      x-kigumi-anonymous: true
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        "200":
+          description: Whether a token was ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties:
+                  revoked: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    LoginResult:
+      type: string
+      description: >
+        How a loopback sign-in ended, as the tool tells the provider's page
+        (see authorizeUrl): signed-in once it holds the token, denied once
+        the person denied it, failed when it could not take the token, such
+        as for too_many_tokens; its terminal says why.
+      enum: [signed-in, denied, failed]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }

@@ -163,7 +163,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusForbidden, "capability_reserved", capability+" is for plugins: browsers call only capabilities whose contract is for browsers")
 		return
 	}
-	allowed, read, methods := browserAllows(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability))
+	allowed, read, anonymous, methods := browserAllows(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability))
 	if !allowed {
 		if len(methods) == 0 {
 			writeError(sw, http.StatusNotFound, "operation_not_found", capability+" has no such operation")
@@ -171,6 +171,23 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		}
 		sw.Header().Set("Allow", strings.Join(methods, ", "))
 		writeError(sw, http.StatusMethodNotAllowed, "method_not_allowed", capability+" takes "+strings.Join(methods, ", ")+" here")
+		return
+	}
+	if anonymous {
+		// An operation for callers that hold no credential yet, such as a
+		// command-line tool signing in, goes through as nobody's, whoever
+		// calls: no identity, cookie or scope crosses, and the caller is
+		// limited as an anonymous one, by address.
+		if err := s.limit(r, nil); err != nil {
+			s.authFailed(sw, err)
+			return
+		}
+		p := s.providerFor(sw, capability, at)
+		if p == nil {
+			return
+		}
+		*label = p.Name
+		s.forward(sw, r, forwardSpec{target: p, rid: rid, path: outPath, anonymous: true, unreachableCode: "provider_unreachable"})
 		return
 	}
 	id, err := s.authenticate(r)

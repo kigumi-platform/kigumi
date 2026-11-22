@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -276,10 +277,10 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 				t.Errorf("%v %s %s: %d %s", tt.scopes, tt.method, tt.target, rec.Code, rec.Body)
 			}
 		}
-		if ok, read, _ := browserAllows("catalog.v1", "POST", "/check"); !ok || !read {
+		if ok, read, _, _ := browserAllows("catalog.v1", "POST", "/check"); !ok || !read {
 			t.Errorf("catalog.v1 check: allowed %v, read %v", ok, read)
 		}
-		if _, read, _ := browserAllows("picker.v1", "GET", "/pickers"); !read {
+		if _, read, _, _ := browserAllows("picker.v1", "GET", "/pickers"); !read {
 			t.Error("a GET is not read")
 		}
 		// suggest and lookup are the picker's browser operations; lookup's
@@ -292,11 +293,11 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			"/pickers//values":         false,
 			"/pickers/entity/values/":  false,
 		} {
-			if ok, read, _ := browserAllows("picker.v1", "GET", path); ok != want || ok && !read {
+			if ok, read, _, _ := browserAllows("picker.v1", "GET", path); ok != want || ok && !read {
 				t.Errorf("picker.v1 GET %s: allowed %v, read %v, want allowed %v", path, ok, read, want)
 			}
 		}
-		if ok, _, methods := browserAllows("picker.v1", "POST", "/pickers/entity/values"); ok || len(methods) != 1 || methods[0] != "GET" {
+		if ok, _, _, methods := browserAllows("picker.v1", "POST", "/pickers/entity/values"); ok || len(methods) != 1 || methods[0] != "GET" {
 			t.Errorf("picker.v1 POST lookup: allowed %v, methods %v", ok, methods)
 		}
 	})
@@ -523,4 +524,95 @@ func TestCapabilityLogLevel(t *testing.T) {
 			t.Errorf("want INFO for 5xx: %q", buf.String())
 		}
 	})
+}
+
+// An x-kigumi-anonymous operation goes through without authentication, as
+// nobody's whoever calls: no identity, cookie or caller's Authorization
+// reaches the provider, which still learns the client's address. Other
+// operations still need a signed-in caller.
+func TestBrowserCapabilityAnonymous(t *testing.T) {
+	build := func(t *testing.T, auth Authenticator, limits RateLimits) http.Handler {
+		t.Helper()
+		_, env := setup(t, nil, spec{name: "tokens", mount: "/tokens", provides: []string{"cli-login.v1"}}, spec{name: "cat", mount: "/cat", provides: []string{"catalog.v1"}})
+		e, _ := env.reg.Get("tokens")
+		e.Token = "tok-tokens"
+		return New(Options{Registry: env.reg, Signer: env.signer, Auth: auth, RateLimits: limits})
+	}
+	for _, auth := range []Authenticator{fixedAuth{"alice"}, failAuth{}, AnonymousAuth{}} {
+		h := build(t, auth, RateLimits{})
+		for _, op := range []string{"start", "token", "logout"} {
+			rec := do(h, "POST", "/api/_cap/cli-login.v1/"+op, map[string]string{
+				"Authorization": "Bearer user-token", "Cookie": "kigumi_session=s; other=1",
+				"X-Kigumi-Identity": "forged", "X-Forwarded-For": "203.0.113.9",
+			})
+			if rec.Code != 200 {
+				t.Fatalf("%T %s: %d %s", auth, op, rec.Code, rec.Body)
+			}
+			e := decodeEcho(t, rec)
+			if e.Path != "/_kigumi/cap/cli-login.v1/"+op {
+				t.Errorf("path %q", e.Path)
+			}
+			for _, h := range []string{"X-Kigumi-Identity", "X-Kigumi-Caller", "Cookie"} {
+				if v, ok := e.Headers[h]; ok {
+					t.Errorf("%T %s: %s %v crossed", auth, op, h, v)
+				}
+			}
+			if got := e.Headers["Authorization"]; len(got) != 1 || got[0] != "Bearer tok-tokens" {
+				t.Errorf("authorization %v, want the provider's token only", got)
+			}
+			if got := e.Headers["X-Forwarded-For"]; len(got) != 1 || got[0] != "192.0.2.1" {
+				t.Errorf("x-forwarded-for %v", got)
+			}
+		}
+	}
+	// The catalog's operations are not anonymous: nobody signed in is 401.
+	h := build(t, AnonymousAuth{}, RateLimits{})
+	if rec := do(h, "GET", "/api/_cap/catalog.v1/entities", nil); rec.Code != 401 {
+		t.Errorf("catalog without sign-in: %d %s", rec.Code, rec.Body)
+	}
+	// A login operation takes only the method its contract lists.
+	if rec := do(h, "GET", "/api/_cap/cli-login.v1/start", nil); rec.Code != 405 {
+		t.Errorf("GET start: %d", rec.Code)
+	}
+	if ok, _, anonymous, _ := browserAllows("catalog.v1", "GET", "/entities"); !ok || anonymous {
+		t.Errorf("catalog.v1 entities: allowed %v, anonymous %v", ok, anonymous)
+	}
+	// They are limited as anonymous callers, by address, even for a
+	// signed-in caller.
+	h = build(t, fixedAuth{"alice"}, RateLimits{Anonymous: Rate{PerMinute: 60, Burst: 1}})
+	if rec := do(h, "POST", "/api/_cap/cli-login.v1/start", nil); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	rec := do(h, "POST", "/api/_cap/cli-login.v1/token", nil)
+	if rec.Code != http.StatusTooManyRequests || errCode(t, rec) != "rate_limited" {
+		t.Errorf("second call: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A provider's Set-Cookie on an anonymous operation's answer is dropped, as
+// a call that is nobody's neither starts nor ends a session; other
+// operations' answers pass it on as before.
+func TestBrowserCapabilityAnonymousDropsSetCookie(t *testing.T) {
+	_, env := setup(t, nil, spec{name: "tokens", mount: "/tokens", provides: []string{"cli-login.v1"}}, spec{name: "cat", mount: "/cat", provides: []string{"catalog.v1"}})
+	cookies := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "provider", Value: "1", Path: "/"})
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{}`)
+	}))
+	t.Cleanup(cookies.Close)
+	for _, n := range []string{"tokens", "cat"} {
+		c, err := plugin.NewURLClient(n, cookies.URL, "tok-"+n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, _ := env.reg.Get(n)
+		e.Client = c
+	}
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: fixedAuth{"alice"}})
+	if rec := do(h, "POST", "/api/_cap/cli-login.v1/start", nil); rec.Code != 200 || rec.Header().Values("Set-Cookie") != nil {
+		t.Errorf("anonymous: %d Set-Cookie %v", rec.Code, rec.Header().Values("Set-Cookie"))
+	}
+	if rec := do(h, "GET", "/api/_cap/catalog.v1/entities", nil); rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Set-Cookie"), "provider=1") {
+		t.Errorf("signed in: %d Set-Cookie %v", rec.Code, rec.Header().Values("Set-Cookie"))
+	}
 }

@@ -256,6 +256,10 @@ components:
                 sign-in (GET /_kigumi/reauth). It asks the user to prove again
                 who they are (a password, OpenID Connect prompt=login), even
                 with a sign-in of theirs in force, and hands over authTime.
+                When the browser's session is the plugin's own, core also adds
+                loginHint, the user's name as the plugin knows it (alice), for
+                the page to fill in (OpenID Connect login_hint); it is only a
+                hint, never proof of who signs in.
             serviceAccounts:
               type: boolean
               description: >

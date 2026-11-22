@@ -199,6 +199,7 @@ type forwardSpec struct {
 	chain           []string // a capability call's chain, for its identity while it is in flight
 	unreachableCode string   // error code for transport failures
 	public          bool     // a public asset: only allowlisted headers cross in either direction
+	anonymous       bool     // an x-kigumi-anonymous operation: no cookies cross in either direction
 }
 
 // publicRequestHeaders pass from the browser to a public asset request;
@@ -277,6 +278,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				// core's peer: plugins believe core, not the caller.
 				h.Set("X-Forwarded-For", clientIP(r))
 				stripCookies(h, s.foreignAuthCookies(e))
+				if f.anonymous {
+					h.Del("Cookie")
+				}
 			}
 			h.Del("Authorization")
 			if e.Token != "" {
@@ -300,6 +304,11 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if f.anonymous {
+				// A call that is nobody's neither starts nor ends a session.
+				resp.Header.Del("Set-Cookie")
+				return nil
+			}
 			if !f.public {
 				s.endOtherSessions(r, e, resp)
 				return nil

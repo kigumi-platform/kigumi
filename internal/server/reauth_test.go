@@ -81,8 +81,14 @@ func TestReauth(t *testing.T) {
 		t.Fatalf("reauth: %d %s", rec.Code, loc)
 	}
 	rec = do(e.h, "GET", loc, nil)
-	if l, _ := url.Parse(rec.Header().Get("Location")); l.Path != "/sso/start" || l.Query().Get("reauth") != "1" {
+	if l, _ := url.Parse(rec.Header().Get("Location")); l.Path != "/sso/start" || l.Query().Get("reauth") != "1" || l.Query().Has("loginHint") {
 		t.Errorf("to the plugin: %s", l)
+	}
+	// From the session's browser, the plugin also gets the user's name as
+	// it knows them, to fill in.
+	rec = do(e.h, "GET", loc, map[string]string{"Cookie": c.Name + "=" + c.Value})
+	if l, _ := url.Parse(rec.Header().Get("Location")); l.Query().Get("loginHint") != "alice" {
+		t.Errorf("hint: %s", l)
 	}
 	// Signed in again: recent, and on to next.
 	resp, c2 := e.signInAt(t, loc, "", c.Name+"="+c.Value)

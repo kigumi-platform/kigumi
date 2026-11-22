@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
 )
@@ -121,8 +122,30 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	target += sep + "login=" + url.QueryEscape(id)
 	if reauth {
 		target += "&reauth=1"
+		if hint := s.loginHint(r, e); hint != "" {
+			target += "&loginHint=" + url.QueryEscape(hint)
+		}
 	}
 	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// loginHint is the name the provider knows the browser's session user by,
+// such as alice, when the session is the provider's own: a sign-in to prove
+// again who they are can fill it in. Empty otherwise.
+func (s *server) loginHint(r *http.Request, e *registry.Entry) string {
+	x, ok := s.sessions.Lookup(sessionToken(r))
+	if !ok || x.Provider != e.Name {
+		return ""
+	}
+	theirs, err := s.identityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
+	if err != nil {
+		return ""
+	}
+	ref, err := entityref.Parse(theirs, "user")
+	if err != nil {
+		return ""
+	}
+	return ref.Name
 }
 
 // ticketRequest is what a provider sends once it has signed a user in.

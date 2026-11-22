@@ -27,9 +27,6 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
-// version is set at build time via -ldflags "-X main.version=...".
-var version = "dev"
-
 const (
 	usage = `usage: kigumi <command>
 
@@ -39,6 +36,9 @@ commands:
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
   catalog validate  check catalog entity files (kigumi catalog --help)
   catalog schema    print the JSON Schema of catalog entity files (--kind: one kind's)
+  login             sign in to a kigumi for the --server commands (kigumi login --help)
+  logout            end and forget a login
+  auth status       show a login and whether its token works
   plugins list      list plugins
   plugins health    show plugin health
   version           print version
@@ -84,6 +84,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return schema(args[1:], stdout, stderr)
 	case "catalog":
 		return catalogCmd(args[1:], stdout, stderr)
+	case "login", "logout", "auth":
+		// Ctrl-C ends a login cleanly, its listener closed.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		switch args[0] {
+		case "login":
+			return login(ctx, args[1:], stdout, stderr)
+		case "logout":
+			return logout(ctx, args[1:], stdout, stderr)
+		}
+		return authCmd(ctx, args[1:], stdout, stderr)
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
 			return plugins(args[1], args[2:], stdout, stderr)

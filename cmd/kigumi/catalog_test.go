@@ -272,7 +272,7 @@ func TestCatalogValidateServer(t *testing.T) {
 	status = 401
 	stderr.Reset()
 	if code := run([]string{"catalog", "validate", "--server", srv.URL, f}, &stdout, &stderr); code != 1 ||
-		!strings.Contains(stderr.String(), "401 Unauthorized: unauthorized: sign in (set KIGUMI_API_TOKEN") {
+		!strings.Contains(stderr.String(), "401 Unauthorized: unauthorized: sign in (sign in with kigumi login "+srv.URL+", or set KIGUMI_API_TOKEN") {
 		t.Errorf("401: exit %d: %s", code, stderr.String())
 	}
 
