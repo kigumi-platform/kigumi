@@ -220,6 +220,35 @@ func TestValidate(t *testing.T) {
 		}, `notifications[1].id: duplicate topic "a"`},
 		{"topic no title", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Description: "x"}} }, "notifications[0].title: must be 1 to 60"},
 		{"topic no description", func(m *Manifest) { m.Notifications = []NotificationTopic{{ID: "a", Title: "x"}} }, "notifications[0].description: must be 1 to 200"},
+		{"events ok", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.thing.changed.v1", Description: "x", Visibility: "browser",
+				Schema: map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}}},
+				Subscribes: []string{"catalog.*", "ok.thing.changed.v1"}}
+		}, ""},
+		{"event type unversioned", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.thing.changed", Description: "x"}}}
+		}, "events.publishes[0].type: must match"},
+		{"event type of another plugin", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "catalog.entity.changed.v1", Description: "x"}}}
+		}, "events.publishes[0].type: must start with the plugin's name, ok."},
+		{"event type duplicate", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x"}, {Type: "ok.a.v1", Description: "y"}}}
+		}, `events.publishes[1].type: duplicate type "ok.a.v1"`},
+		{"event no description", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1"}}}
+		}, "events.publishes[0].description: must be 1 to 200"},
+		{"event bad visibility", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Visibility: "everyone"}}}
+		}, "events.publishes[0].visibility: must be plugins or browser"},
+		{"event bad schema", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"type": 5}}}}
+		}, "events.publishes[0].schema:"},
+		{"event schema refers out", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"$ref": "file:///etc/passwd"}}}}
+		}, "events.publishes[0].schema:"},
+		{"subscribe everything", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"*"}} }, "events.subscribes[0]: must be an event type or a prefix"},
+		{"subscribe bad prefix", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"Catalog.*"}} }, "events.subscribes[0]: must be"},
+		{"subscribe duplicate", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"a.*", "a.*"}} }, `events.subscribes[1]: duplicate "a.*"`},
 		{"permission bad resource", func(m *Manifest) {
 			m.Permissions = []Permission{{Name: "a.b.read", Description: "x", Resource: "Entity"}}
 		}, "permissions[0].resource: must match"},
@@ -354,6 +383,10 @@ func TestValidate(t *testing.T) {
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Section: "nav"}}}
 		}, "ui.menu[0].section: must be one of account, admin, help"},
 		{"menu icon", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Icon: "Key"}}} }, "ui.menu[0].icon:"},
+		{"menu core permission ok", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "Events", Path: "/events", Section: MenuAdmin, Permission: CoreEventsWatch},
+				{Label: "Sessions", Path: "/s", Section: MenuAdmin, AnyPermission: []string{CoreSessionsManage, CoreEventsWatch}}}}
+		}, ""},
 		{"menu any permission ok", func(m *Manifest) {
 			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}, {Name: "x.b.read", Description: "d"}}
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.b.read"}}}}
@@ -615,5 +648,49 @@ func TestIsPublic(t *testing.T) {
 		if got := m.IsPublic(rel); got != want {
 			t.Errorf("IsPublic(%q) = %v, want %v", rel, got, want)
 		}
+	}
+}
+
+func TestEventData(t *testing.T) {
+	m := valid()
+	m.Events = &Events{Publishes: []EventType{
+		{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"type": "object", "required": []any{"n"}, "properties": map[string]any{"n": map[string]any{"type": "integer"}}}},
+		{Type: "ok.b.v1", Description: "x"},
+	}}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := m.Events.Publish("ok.a.v1")
+	b, _ := m.Events.Publish("ok.b.v1")
+	if a.Visibility != VisibilityPlugins || a.Browser() {
+		t.Errorf("default visibility %q", a.Visibility)
+	}
+	for _, c := range []struct {
+		t    *EventType
+		data string
+		ok   bool
+	}{
+		{a, `{"n":1}`, true}, {a, `{"n":"x"}`, false}, {a, `{}`, false}, {a, ``, false}, {a, `nope`, false},
+		{b, ``, true}, {b, `{}`, false},
+	} {
+		if err := c.t.ValidateData([]byte(c.data)); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v", c.t.Type, c.data, err)
+		}
+	}
+	if _, ok := m.Events.Publish("ok.c.v1"); ok {
+		t.Error("an undeclared type")
+	}
+	for _, c := range []struct {
+		pattern string
+		ok      bool
+	}{{"catalog.entity.changed.v1", true}, {"catalog.*", true}, {"catalog.entity.*", true}, {"catalogue.x.v1", false}, {"ok.a.v1", false}} {
+		e := &Events{Subscribes: []string{"catalog.*"}}
+		if e.MaySubscribe(c.pattern) != c.ok {
+			t.Errorf("catalog.* covers %s: want %v", c.pattern, c.ok)
+		}
+	}
+	var none *Events
+	if none.MaySubscribe("a.b.v1") {
+		t.Error("no events subscribes to nothing")
 	}
 }

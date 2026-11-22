@@ -68,6 +68,8 @@ type Options struct {
 	// RecentSignIn is auth.sessions.recentSignIn: how long a sign-in
 	// counts as recent.
 	RecentSignIn time.Duration
+	// Events is the event hub; nil makes one with the defaults.
+	Events *EventHub
 }
 
 type server struct {
@@ -98,6 +100,7 @@ type server struct {
 	identityPrefixes IdentityPrefixes
 	groupMap         *GroupMap
 	observers        *SigninObservers
+	hub              *hub
 }
 
 // New returns the core HTTP handler.
@@ -131,8 +134,13 @@ func New(opts Options) http.Handler {
 	if s.log == nil {
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
+	if opts.Events == nil {
+		opts.Events = NewEventHub(EventsOptions{})
+	}
+	s.hub = opts.Events.h
 	promReg := prometheus.NewRegistry()
 	s.metrics = newMetrics(promReg, s.reg)
+	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
 	s.jwksH = s.signer.JWKSHandler()
@@ -182,6 +190,10 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
 		{pattern: "GET /_kigumi/notification-topics", handler: s.handleTopics},
+		{pattern: "GET " + eventsPath, handler: s.handleEvents},
+		{pattern: "POST " + eventsPath, handler: s.handlePublishEvents},
+		{pattern: "GET " + eventWatchersPath, handler: s.handleEventWatchers},
+		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},

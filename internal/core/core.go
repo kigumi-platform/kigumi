@@ -68,6 +68,7 @@ type Core struct {
 	contractReg atomic.Pointer[registry.Registry] // what contracts looks plugins up in
 
 	mu          sync.Mutex
+	hub         *server.EventHub
 	started     bool
 	stopped     bool
 	runtimeDir  string
@@ -183,7 +184,27 @@ func (c *Core) Start(ctx context.Context) error {
 // It may run while Start is in progress: Start then stops promptly with a
 // shutdown error and starts and pushes nothing more.
 func (c *Core) Shutdown(ctx context.Context) error {
+	// Event streams would hold the HTTP server's shutdown open; watchers
+	// reconnect to the next core and relist.
+	c.mu.Lock()
+	hub := c.hub
+	c.mu.Unlock()
+	if hub != nil {
+		hub.Close()
+	}
 	return c.teardown(ctx)
+}
+
+// events is the event hub, made once, so the server keeps it.
+func (c *Core) events() *server.EventHub {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.hub == nil {
+		ev := c.cfg.Server.Events
+		n, burst := ev.PublishRate.Rate()
+		c.hub = server.NewEventHub(server.EventsOptions{Retention: ev.RetentionDuration(), MaxEvents: ev.MaxEvents, PublishRate: &server.Rate{PerMinute: n, Burst: burst}})
+	}
+	return c.hub
 }
 
 type booted struct {
@@ -320,7 +341,7 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
-		Observers: auth.Observers}
+		Observers: auth.Observers, Events: c.events()}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

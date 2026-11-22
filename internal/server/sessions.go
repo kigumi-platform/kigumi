@@ -7,13 +7,14 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/session"
 )
 
 const (
 	sessionsPath = "/_kigumi/sessions"
 	// sessionsManage lets a user see and end other users' sessions.
-	sessionsManage = "core.sessions.manage"
+	sessionsManage = manifest.CoreSessionsManage
 )
 
 // sessionView is a session as the sessions API shows it: never its token.

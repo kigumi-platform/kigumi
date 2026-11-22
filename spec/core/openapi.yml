@@ -238,6 +238,253 @@ paths:
         "304":
           description: Unchanged since the ETag sent in If-None-Match.
         "401": { $ref: "#/components/responses/Error" }
+  /_kigumi/events:
+    get:
+      operationId: watchEvents
+      summary: Watch or list events
+      description: >
+        Core's event hub, as Kubernetes' API server has watches. Plugins
+        publish events (POST) in CloudEvents 1.0's form; core numbers each
+        with a rising resourceVersion and keeps the latest in a window
+        (server.events: 15 minutes, 50,000 events by default). An event is
+        a hint that something changed, never the state nor a command: on
+        hearing one, ask its owner for the current state, as when listing,
+        so a lost or repeated event costs a request and never correctness.
+
+
+        With watch=true, a text/event-stream (Server-Sent Events): first an
+        event named ready, data {resourceVersion, relist}, the version the
+        stream starts after; then each event as a message whose SSE id is
+        its resourceVersion and whose data is the CloudEvent in JSON; and
+        every 25 seconds an event named bookmark, data {resourceVersion},
+        the head, with that id too, so a watcher whose filter hears little
+        moves on. To watch without missing anything, list the owner's state
+        first and watch from a resourceVersion taken before (limit=0 answers
+        the head), or from the last one heard after a disconnect. A
+        resourceVersion that left the window, or one of an earlier core
+        (versions start afresh with each core), is 410 gone: list again and
+        watch from the head. A browser reconnecting with Last-Event-ID that
+        left the window is not refused, as EventSource cannot read a 410:
+        its stream starts at the head and ready says relist: true, so the
+        page reloads what it shows. A stream that falls 256 events behind
+        ends, and its watcher reconnects from the last version it had. Core
+        re-checks the caller each beat and ends every stream after about 10
+        minutes anyway, so a signed-out caller stops hearing and a
+        reconnecting one is checked afresh; treat an ended stream as normal.
+
+
+        Plugins (plugin token) hear the types their manifest subscribes to
+        (events.subscribes), with data, and may list. A person (session or
+        API token with core scope) hears the browser-visible events whose to
+        names them, one of their groups or their service account, without
+        data, traceparent or datacontenttype; with all=true, users holding
+        core.events.watch hear every event with its data and may list, as
+        the admin's events page does. Filters: types, source, subject.
+        Without watch, the latest events in the window, newest first, and
+        the head; 403 for people without core.events.watch. 429 when a caller has 10
+        streams open or core 10,000.
+      parameters:
+        - name: watch
+          in: query
+          required: false
+          schema: { type: string, enum: ["true"] }
+          description: Stream events instead of listing them.
+        - name: resourceVersion
+          in: query
+          required: false
+          schema: { type: string, examples: ["3f9a1c0b2e4d.1042"] }
+          description: Watch from after this version, as a list or an event answered it; default the head.
+        - name: types
+          in: query
+          required: false
+          schema: { type: string, examples: ["notifications.inbox.changed.v1,catalog.*"] }
+          description: Comma-separated event types, or prefixes ending in .*; a plugin's must be within its subscriptions, which are its default.
+        - name: source
+          in: query
+          required: false
+          schema: { type: string, examples: [notifications] }
+          description: Only events from this plugin, or kigumi for core's own.
+        - name: subject
+          in: query
+          required: false
+          schema: { type: string, examples: ["user:default/alice"] }
+          description: Only events about this subject.
+        - name: all
+          in: query
+          required: false
+          schema: { type: string, enum: ["true"] }
+          description: For users with core.events.watch, every event with its data.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 100 }
+          description: Without watch, how many events at most; 0 answers only the head.
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+          description: The id of the last event a reconnecting EventSource had.
+      security:
+        - pluginToken: []
+        - {}
+      responses:
+        "200":
+          description: The stream, or the latest events and the head.
+          content:
+            text/event-stream:
+              schema: { type: string, examples: ["retry: 3000\nevent: ready\ndata: {\"resourceVersion\":\"3f9a1c0b2e4d.1041\",\"relist\":false}\n\nid: 3f9a1c0b2e4d.1042\ndata: {\"specversion\":\"1.0\",\"id\":\"9c1e…\",\"source\":\"notifications\",\"type\":\"notifications.inbox.changed.v1\",\"time\":\"2026-11-22T10:00:00Z\",\"subject\":\"user:default/alice\",\"resourceversion\":\"3f9a1c0b2e4d.1042\"}\n\n"] }
+            application/json:
+              schema:
+                type: object
+                required: [items, resourceVersion]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CloudEvent" }
+                  resourceVersion: { type: string, description: The head, to watch from. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: publishEvents
+      summary: Publish events
+      description: >
+        For plugins (plugin token): publishes events of types the plugin's
+        manifest declares (events.publishes), all or none, in order. Core
+        sets source (the plugin), specversion and resourceVersion, and id
+        and time when left out. data must match the type's schema, and is
+        absent for a type without one; keep it small (at most 16 KiB), as
+        the state stays with the plugin. Events of a browser-visible type
+        name in to who hears them in their browsers (users, groups or
+        service accounts); other types take no to. traceparent comes from
+        the event or else the request's header. 403
+        event_type_not_declared for a type the manifest lacks; 429 over the
+        plugin's rate (server.events.publishRate), with Retry-After.
+        Publish after the state is saved, never before, and never treat an
+        event as a command: watchers only re-read.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              additionalProperties: false
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [type]
+                    additionalProperties: false
+                    properties:
+                      type: { type: string, examples: [notifications.inbox.changed.v1] }
+                      id: { type: string, maxLength: 128, description: "Unique within the plugin, so watchers may tell repeats apart; default random." }
+                      subject: { type: string, maxLength: 256, description: "What changed, such as an entity or user ref.", examples: ["user:default/alice"] }
+                      time: { type: string, format: date-time, description: When it changed; default now. }
+                      data: { description: Matches the type's schema. }
+                      traceparent: { type: string, description: "W3C Trace Context's traceparent." }
+                      to:
+                        type: array
+                        maxItems: 500
+                        description: For a browser-visible type, and only then, the full refs of the users, groups or service accounts who hear it.
+                        items: { type: string, examples: ["user:default/alice", "group:default/dev"] }
+      responses:
+        "202":
+          description: Published, with each event's id and resourceVersion in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, resourceVersion]
+                      properties:
+                        id: { type: string }
+                        resourceVersion: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /_kigumi/events/watchers:
+    get:
+      operationId: listEventWatchers
+      summary: Who watches events
+      description: >
+        For users holding core.events.watch: the open event streams, oldest
+        first, each with the latest version it has had and its lag, how many
+        versions the hub has given since, so a stuck or slow watcher shows.
+      responses:
+        "200":
+          description: The open streams and the head.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, resourceVersion]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, who, since, resourceVersion, lag]
+                      properties:
+                        kind: { type: string, enum: [plugin, user, admin] }
+                        who: { type: string, description: The plugin's name or the person's ref. }
+                        types: { type: array, items: { type: string } }
+                        since: { type: string, format: date-time }
+                        resourceVersion: { type: string }
+                        lag: { type: integer, minimum: 0 }
+                  resourceVersion: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/event-types:
+    get:
+      operationId: listEventTypes
+      summary: Event types the plugins publish
+      description: >
+        For plugins (plugin token) and users holding core.events.watch: every
+        event type the registered plugins declare (events.publishes), sorted
+        by type then plugin, with which plugins subscribe to it. A list only:
+        nothing depends on it. Supports If-None-Match.
+      security:
+        - pluginToken: []
+        - {}
+      responses:
+        "200":
+          description: The declared types.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [plugin, type, description, visibility, subscribers]
+                      properties:
+                        plugin: { type: string, examples: [notifications] }
+                        type: { type: string, examples: [notifications.inbox.changed.v1] }
+                        description: { type: string }
+                        visibility: { type: string, enum: [plugins, browser] }
+                        schema: { type: object, description: The JSON Schema of its data. }
+                        subscribers: { type: array, items: { type: string } }
+        "304":
+          description: Unchanged since the ETag sent in If-None-Match.
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /_kigumi/users/activity:
     get:
       operationId: getUserActivity
@@ -765,6 +1012,21 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    CloudEvent:
+      type: object
+      description: An event, CloudEvents 1.0 in JSON, with the hub's resourceversion extension.
+      required: [specversion, id, source, type, time, resourceversion]
+      properties:
+        specversion: { type: string, const: "1.0" }
+        id: { type: string }
+        source: { type: string, description: The plugin that published it, or kigumi for core. }
+        type: { type: string, examples: [notifications.inbox.changed.v1] }
+        time: { type: string, format: date-time }
+        subject: { type: string }
+        datacontenttype: { type: string, const: application/json }
+        data: { description: "Matches the type's schema; plugins and admins only." }
+        traceparent: { type: string }
+        resourceversion: { type: string }
     Session:
       type: object
       required: [id, provider, providerLabel, created, lastSeen, expires, current]

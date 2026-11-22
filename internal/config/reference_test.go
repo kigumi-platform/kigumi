@@ -16,7 +16,7 @@ func coreKeys() []string {
 	for _, s := range []struct {
 		path string
 		keys []string
-	}{{"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys}, {"server.rateLimit.anonymous", limitKeys}, {"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys}, {"log", logKeys}, {"plugins[]", pluginKeys}} {
+	}{{"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys}, {"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys}, {"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys}, {"log", logKeys}, {"plugins[]", pluginKeys}} {
 		for _, k := range s.keys {
 			out = append(out, s.path+"."+k)
 		}

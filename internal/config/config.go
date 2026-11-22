@@ -49,6 +49,26 @@ type Server struct {
 	// front of core whose X-Forwarded-For it believes, to tell where a
 	// request came from; none by default.
 	TrustedProxies []string `yaml:"trustedProxies"`
+	// Events sizes core's event hub.
+	Events Events `yaml:"events"`
+}
+
+// Events sizes core's event hub: the window of latest events watchers
+// resume from, and how fast each plugin may publish.
+type Events struct {
+	// Retention is how long an event stays in the window; default 15m.
+	Retention string `yaml:"retention"`
+	// MaxEvents is the most events in the window; default 50000.
+	MaxEvents int `yaml:"maxEvents"`
+	// PublishRate limits each plugin's events; default 60000 a minute,
+	// 10000 at once.
+	PublishRate Limit `yaml:"publishRate"`
+}
+
+// RetentionDuration is Retention, which validate has checked.
+func (e Events) RetentionDuration() time.Duration {
+	d, _ := time.ParseDuration(e.Retention)
+	return d
 }
 
 // Proxies answers TrustedProxies as prefixes; an address is a prefix of
@@ -416,7 +436,8 @@ type Nav struct {
 var (
 	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins", "pickers"}
 	logKeys    = []string{"level", "format"}
-	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit", "trustedProxies"}
+	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit", "trustedProxies", "events"}
+	eventKeys  = []string{"retention", "maxEvents", "publishRate"}
 	rateKeys   = []string{"user", "anonymous"}
 	limitKeys  = []string{"perMinute", "burst"}
 	authKeys   = []string{"users", "unknownUsers", "sessions", "credentials"}
@@ -482,6 +503,12 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 					if l := mapValue(rl, k); l != nil && l.Kind == yaml.MappingNode {
 						errs = append(errs, checkKeys(l, "server.rateLimit."+k, limitKeys)...)
 					}
+				}
+			}
+			if ev := mapValue(sv, "events"); ev != nil && ev.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(ev, "server.events", eventKeys)...)
+				if l := mapValue(ev, "publishRate"); l != nil && l.Kind == yaml.MappingNode {
+					errs = append(errs, checkKeys(l, "server.events.publishRate", limitKeys)...)
 				}
 			}
 		}
@@ -596,6 +623,18 @@ func (c *Config) applyDefaults() {
 		if l.Burst == 0 && *l.PerMinute > 0 {
 			l.Burst = max(1, (*l.PerMinute+3)/4)
 		}
+	}
+	ev := &c.Server.Events
+	ev.Retention = cmp.Or(ev.Retention, "15m")
+	if ev.MaxEvents == 0 {
+		ev.MaxEvents = 50000
+	}
+	if ev.PublishRate.PerMinute == nil {
+		def := 60000
+		ev.PublishRate.PerMinute = &def
+	}
+	if ev.PublishRate.Burst == 0 && *ev.PublishRate.PerMinute > 0 {
+		ev.PublishRate.Burst = 10000
 	}
 	ss := &c.Auth.Sessions
 	ss.IdleTimeout = cmp.Or(ss.IdleTimeout, "8h")

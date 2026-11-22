@@ -66,7 +66,14 @@ func newLimiter(r Rate, now func() time.Time) *limiter {
 
 // take spends one request of key's. When there is none, it answers how long
 // until there is, and whether key has just gone over its limit.
-func (l *limiter) take(key string) (retry time.Duration, started bool) {
+func (l *limiter) take(key string) (retry time.Duration, started bool) { return l.takeN(key, 1) }
+
+// takeN spends n requests of key's, all or none, as take does one. A nil
+// limiter is no limit.
+func (l *limiter) takeN(key string, n int) (retry time.Duration, started bool) {
+	if l == nil {
+		return 0, false
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -84,14 +91,14 @@ func (l *limiter) take(key string) (retry time.Duration, started bool) {
 	}
 	b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.perSecond)
 	b.last = now
-	if b.tokens >= 1 {
-		b.tokens--
+	if need := float64(n); b.tokens >= need {
+		b.tokens -= need
 		b.limited = false
 		return 0, false
 	}
 	started = !b.limited
 	b.limited = true
-	return time.Duration((1 - b.tokens) / l.perSecond * float64(time.Second)), started
+	return time.Duration((float64(n) - b.tokens) / l.perSecond * float64(time.Second)), started
 }
 
 // sweep forgets, once a minute, the callers whose buckets have refilled:

@@ -39,6 +39,8 @@ commands:
   login             sign in to a kigumi for the --server commands (kigumi login --help)
   logout            end and forget a login
   auth status       show a login and whether its token works
+  events watch      stream events from a kigumi's event hub (kigumi events --help)
+  events types      list the event types plugins publish
   plugins list      list plugins
   plugins health    show plugin health
   version           print version
@@ -84,6 +86,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return schema(args[1:], stdout, stderr)
 	case "catalog":
 		return catalogCmd(args[1:], stdout, stderr)
+	case "events":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return eventsCmd(ctx, args[1:], stdout, stderr)
 	case "login", "logout", "auth":
 		// Ctrl-C ends a login cleanly, its listener closed.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

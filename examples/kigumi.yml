@@ -22,6 +22,12 @@ server:
       perMinute: 300                    # default 300; 0 is no limit
       burst: 75                         # requests at once. Default a quarter of perMinute
   trustedProxies: [10.0.0.0/8]          # proxies in front of core whose X-Forwarded-For it believes. Default none
+  events:                               # core's event hub (GET/POST /_kigumi/events)
+    retention: 15m                      # how long watchers can resume after a disconnect; further behind they relist. Default 15m
+    maxEvents: 50000                    # most events kept in memory for resuming. Default 50000
+    publishRate:                        # each plugin's publishes; over it core answers 429
+      perMinute: 60000                  # default 60000; 0 is no limit
+      burst: 10000                      # events at once, at least 500. Default 10000
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity

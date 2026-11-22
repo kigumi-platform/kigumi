@@ -31,6 +31,7 @@ func TestPermissionList(t *testing.T) {
 	want := []declaredPermission{
 		{Name: "app.settings.update", Description: "Change settings", Plugin: "app"},
 		{Name: "catalog.entity.read", Description: "Read entities", Resource: "catalog-entity", Plugin: "catalog"},
+		{Name: "core.events.watch", Description: "See every event on the event hub, with its data, and who watches", Plugin: "kigumi"},
 		{Name: "plugin.access", Description: "Open the plugin: its pages and API", Resource: "plugin", Plugin: "kigumi"},
 		{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity", Plugin: "app"},
 	}

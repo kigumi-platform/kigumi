@@ -25,6 +25,12 @@ server:
       perMinute: 300
       burst: 75
   trustedProxies: []             # proxies whose X-Forwarded-For core believes, such as [10.0.0.0/8]
+  events:                        # core's event hub
+    retention: 15m               # how long watchers can resume after a disconnect
+    maxEvents: 50000             # most events kept for resuming, in memory
+    publishRate:                 # each plugin's publishes
+      perMinute: 60000
+      burst: 10000
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -92,6 +98,12 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.rateLimit.anonymous` | | Callers nobody signed in, guests included, by their address (see `server.trustedProxies`): sign-in pages, public API calls such as revoking a leaked API token, and guests. A request that names a proxy (`X-Forwarded-For`) while `trustedProxies` is empty is not limited, since core cannot tell the callers behind the proxy apart and would limit them all as one; core logs a warning once. Guests behind one NAT share a limit: raise it for many guests from one address. |
 | `server.rateLimit.anonymous.perMinute` | `300` | As for `user`. |
 | `server.rateLimit.anonymous.burst` | a quarter of `perMinute` | As for `user`. |
+| `server.events` | | Core's event hub (`/_kigumi/events`): plugins publish events of the types their manifest declares and plugins and browsers watch them, as Kubernetes' watches go. Core keeps the latest events in a window in its memory, so a watcher that reconnects resumes from the last version it had; one further behind, or after core restarts, relists from the owner. See [Events](plugin-development.md#events). |
+| `server.events.retention` | `15m` | How long an event stays in the window, 1m to 24h: how long a watcher may be away and still resume rather than relist. |
+| `server.events.maxEvents` | `50000` | The most events the window holds, 1000 to 10000000; with the 16 KiB data cap, mind core's memory. |
+| `server.events.publishRate` | | How fast each plugin may publish; over it core answers `429 rate_limited` with `Retry-After` and counts refusals in `kigumi_events_refused_total`. |
+| `server.events.publishRate.perMinute` | `60000` | Events a minute on average; `0` is no limit. |
+| `server.events.publishRate.burst` | `10000` | Events at once, at least 500 (a whole publish). |
 | `server.trustedProxies` | none | Addresses or CIDR ranges (`10.0.0.0/8`, `192.168.1.7`, `fd00::/64`) of the proxies in front of core, such as an ingress or load balancer. A request from one of them comes from the address its `X-Forwarded-For` names, read from the right past every trusted proxy, so a caller cannot choose their address by sending the header. That address is the session's on the devices page, the API token's last use, the anonymous rate limit's, and what plugins get as `X-Forwarded-For`, such as auth-basic to limit failed sign-ins by address. Behind a proxy, set it: otherwise every caller has the proxy's address there. List only proxies that set `X-Forwarded-For` themselves. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |
@@ -139,7 +151,7 @@ Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_ki
 
 ## Signing the command line in
 
-The commands that call a running kigumi (`kigumi catalog validate --server` and `kigumi catalog schema --server`) send the API token in `KIGUMI_API_TOKEN` when it is set, else the one `kigumi login <url>` stored for exactly that server; a stored token is never sent to another server. `kigumi login` needs a plugin providing `cli-login.v1`, usually the one that keeps API tokens: the person approves the request in their browser, where their identity provider's sign-in and policies apply, and the token is an ordinary API token of theirs, listed and revocable with the others. Without such a plugin, make a token in the web UI and export it as `KIGUMI_API_TOKEN`.
+The commands that call a running kigumi (`kigumi catalog validate --server`, `kigumi catalog schema --server` and `kigumi events`, which takes the last login's server without `--server`) send the API token in `KIGUMI_API_TOKEN` when it is set, else the one `kigumi login <url>` stored for exactly that server; a stored token is never sent to another server. `kigumi login` needs a plugin providing `cli-login.v1`, usually the one that keeps API tokens: the person approves the request in their browser, where their identity provider's sign-in and policies apply, and the token is an ordinary API token of theirs, listed and revocable with the others. Without such a plugin, make a token in the web UI and export it as `KIGUMI_API_TOKEN`.
 
 - `kigumi login [--device] [--scope S]... [--full-access] [--days N] <url>` opens the browser here and takes the answer on a loopback address. With `--device`, or by itself over SSH (`SSH_CONNECTION` or `SSH_TTY` set) or on Linux and BSD without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, outside WSL), it shows a code to enter at an address opened on any device. The token may only read (`*:read`) unless asked for more: `--scope` is repeatable and takes scopes as API tokens have them, `<plugin>:read` or `<plugin>:write`, where the plugin may also be `core` (core's own API) or `*` (every plugin), such as `catalog:write`, `core:read` or `*:read`; `--full-access` asks for a token without scopes, which may do everything the user can, in every plugin. `--days` asks for a lifetime; the server refuses more than it allows, and login prints its reason. On the approval page the person may approve less than asked, never more (fewer scopes, write as read, a permission list, a shorter life): login prints what was approved, says where it is less, and keeps that. Plain `http` is refused except to this machine (`localhost`, `127.0.0.0/8`, `::1`).
 - `kigumi auth status [<url>]` shows the stored login (by default the last one's server): the token's name, scopes, permissions, expiry and who the server says it acts as, and exits 1 when the token no longer works.

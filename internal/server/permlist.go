@@ -35,6 +35,7 @@ func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	if s.sessions != nil {
 		items = append(items, declaredPermission{Name: sessionsManage, Description: "See and end other users' sessions", Plugin: "kigumi"})
 	}
+	items = append(items, declaredPermission{Name: eventsWatch, Description: "See every event on the event hub, with its data, and who watches", Plugin: "kigumi"})
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
 		if !ok || e.Manifest == nil {

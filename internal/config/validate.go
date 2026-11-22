@@ -86,6 +86,17 @@ func (c *Config) validate() Errors {
 			add(path+".burst", c.line("server", 1), "must be 1 to %d, got %d", maxBurst, burst)
 		}
 	}
+	if d, err := time.ParseDuration(c.Server.Events.Retention); err != nil || d < time.Minute || d > 24*time.Hour {
+		add("server.events.retention", c.line("server", 1), "must be a Go duration of 1m to 24h, such as 15m, got %q", c.Server.Events.Retention)
+	}
+	if n := c.Server.Events.MaxEvents; n < 1000 || n > 10_000_000 {
+		add("server.events.maxEvents", c.line("server", 1), "must be 1000 to 10000000, got %d", n)
+	}
+	if n, burst := c.Server.Events.PublishRate.Rate(); n < 0 || n > maxPerMinute {
+		add("server.events.publishRate.perMinute", c.line("server", 1), "must be 0 (no limit) to %d, got %d", maxPerMinute, n)
+	} else if n > 0 && (burst < 500 || burst > maxBurst) {
+		add("server.events.publishRate.burst", c.line("server", 1), "must be 500 (a whole publish) to %d, got %d", maxBurst, burst)
+	}
 	for i, p := range c.Server.TrustedProxies {
 		if _, err := parseProxy(p); err != nil {
 			add(fmt.Sprintf("server.trustedProxies[%d]", i), c.line("server", 1), "want an address or CIDR range, such as 10.0.0.0/8, got %q", p)

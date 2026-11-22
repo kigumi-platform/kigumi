@@ -12,6 +12,15 @@ info:
     shell shows no bell. Calls are made for a user (X-Kigumi-Identity),
     browsers at /api/_cap/inbox.v1/...; the user sees only their own
     notifications. The provider's own pages show the whole inbox.
+
+
+    Live updates: the provider declares and publishes the event type
+    `<its name>.inbox.changed.v1` through core's event hub (manifest
+    events.publishes, visibility browser, no data), with the user as
+    subject and to, once each change to a user's inbox is saved: a
+    notification arrived, was read, dismissed or expired. A shell then
+    asks for the inbox at once, and asks every few minutes anyway, in
+    case an event was lost; without events it asks every minute or so.
 x-kigumi-browser: true
 paths:
   /_kigumi/cap/inbox.v1/inbox:

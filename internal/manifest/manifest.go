@@ -47,7 +47,10 @@ type Manifest struct {
 	// (notify.v1), so a notifications provider can take them only on
 	// those and let users choose how they hear of each.
 	Notifications []NotificationTopic `yaml:"notifications" json:"notifications,omitempty"`
-	ConfigSchema  map[string]any      `yaml:"configSchema" json:"configSchema,omitempty"`
+	// Events are the event types the plugin publishes through core's
+	// event hub and the ones it watches.
+	Events       *Events        `yaml:"events" json:"events,omitempty"`
+	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
 }
 
 // NotificationTopic is one kind of notification a plugin sends, such as
@@ -164,6 +167,19 @@ const (
 
 // headerID is a header item's id within its plugin.
 var headerID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// Core's own global permissions. A plugin's menu link may ask for one, as
+// for an admin page of core's data the plugin shows.
+const (
+	// CoreSessionsManage lets a user see and end other users' sessions.
+	CoreSessionsManage = "core.sessions.manage"
+	// CoreEventsWatch lets a user see every event on the event hub, with
+	// its data, and who watches.
+	CoreEventsWatch = "core.events.watch"
+)
+
+// CorePermissions are core's own global permissions.
+var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch}
 
 // topicID is a notification topic's id within its plugin.
 var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
@@ -432,10 +448,10 @@ func (m *Manifest) Validate() error {
 				add("ui.menu[%d].icon: must match %s", i, menuIcon)
 			}
 			global := func(name string) bool {
-				return slices.ContainsFunc(m.Permissions, func(p Permission) bool { return p.Name == name && p.Resource == "" })
+				return slices.Contains(CorePermissions, name) || slices.ContainsFunc(m.Permissions, func(p Permission) bool { return p.Name == name && p.Resource == "" })
 			}
 			if it.Permission != "" && !global(it.Permission) {
-				add("ui.menu[%d].permission: must be a global permission listed in permissions", i)
+				add("ui.menu[%d].permission: must be a global permission listed in permissions, or one of core's (%s)", i, strings.Join(CorePermissions, ", "))
 			}
 			switch {
 			case it.AnyPermission == nil:
@@ -446,7 +462,7 @@ func (m *Manifest) Validate() error {
 			default:
 				for j, p := range it.AnyPermission {
 					if !global(p) {
-						add("ui.menu[%d].anyPermission[%d]: must be a global permission listed in permissions", i, j)
+						add("ui.menu[%d].anyPermission[%d]: must be a global permission listed in permissions, or one of core's (%s)", i, j, strings.Join(CorePermissions, ", "))
 					} else if slices.Index(it.AnyPermission, p) < j {
 						add("ui.menu[%d].anyPermission[%d]: duplicate permission %q", i, j, p)
 					}
@@ -523,6 +539,10 @@ func (m *Manifest) Validate() error {
 		if n := utf8.RuneCountInString(t.Description); n < 1 || n > maxTopicDetail {
 			add("notifications[%d].description: must be 1 to %d characters", i, maxTopicDetail)
 		}
+	}
+
+	if m.Events != nil {
+		m.Events.validate(m.Name, add)
 	}
 
 	if m.API != nil {

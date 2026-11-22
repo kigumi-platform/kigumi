@@ -122,7 +122,7 @@ ui:
       section: account      # account (default, the user's own settings), admin or help; guests see help only
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
-      permission: hello.greetings.manage # optional: a global permission listed in permissions; shown only to holders (nobody without permission.v1)
+      permission: hello.greetings.manage # optional: a global permission listed in permissions, or core's core.sessions.manage or core.events.watch; shown only to holders (nobody without permission.v1)
       # anyPermission: [hello.reports.read, hello.users.read] # instead of permission: shown to holders of any (1 to 8)
   header:                   # optional, at most 2: icons in the shell's top bar
     - id: inbox             # the item's name, for the shell's config
@@ -136,6 +136,15 @@ notifications:              # optional: topics you send notifications on (notify
     title: Report ready     # up to 60 characters, shown in users' preferences
     description: A report you asked for is ready
     required: false         # true: users cannot turn it off (such as a credential leak)
+events:                     # optional: event types you publish and watch (see Events)
+  publishes:                # at most 32
+    - type: hello.greeting.changed.v1  # <name>.<words>.v<N>; a breaking change is a new version, the old kept until watchers move
+      description: A greeting changed
+      visibility: plugins   # plugins (default) or browser: the users and groups each event names hear it in their browsers, without data
+      schema:               # optional JSON Schema of the data; without one events carry none
+        type: object
+        properties: { id: { type: string } }
+  subscribes: [catalog.*]   # at most 32: types, or prefixes ending in .*, you may watch
 configSchema:               # JSON Schema for the plugin's `config:` section
   type: object
   properties:
@@ -263,9 +272,21 @@ Every error, from core or a plugin, has this shape, with a snake_case code. Plug
 
 Codes you may see include `bad_path`, `bad_capability`, `provider_required` and `self_call` (400), `unauthenticated` and `reauthentication_required` (401), `forbidden`, `insufficient_scope`, `capability_reserved` and `capability_not_required` (403), `not_found` and `capability_not_found` (404), `rate_limited` (429, with `Retry-After`), `auth_unavailable`, `permission_unavailable`, `plugin_unavailable` and `provider_unavailable` (503), `plugin_unreachable` and `provider_unreachable` (502), and `capability_loop` and `call_too_deep` (508).
 
+## Events
+
+Core has an event hub that works as Kubernetes' watches do. A plugin publishes events through it when something it owns changes; plugins and browsers watch them and react at once rather than asking every so often. The spec is in [`spec/core/openapi.yml`](../spec/core/openapi.yml) (`/_kigumi/events`).
+
+- An event is a hint, never the state and never a command. Its data is small, at most 16 KiB and often none: whoever hears it asks the owner for the current state, with the owner's usual checks. A lost, repeated or late event then costs a request, never correctness. Side effects that must happen once stay explicit API calls, such as `notify.v1` with a `dedupeKey`.
+- Publish after the state is saved, with `POST {KIGUMI_CORE}/_kigumi/events` and your bearer token: `{"events":[{"type":"hello.greeting.changed.v1","subject":"greeting:default/hi","data":{"id":"hi"}}]}`, up to 500 at once, all or none. Core sets `source` (your name), `id` and `time` when left out, and a rising `resourceversion`, and answers `202` with each event's. Only types your manifest declares are taken (`403 event_type_not_declared`), data must match the type's schema, and each plugin has a rate (`server.events.publishRate`, `429` with `Retry-After`). Publish without blocking the change itself: a failed publish only delays watchers until they relist.
+- A browser-visible type's events name who hears them in their browsers in `to`: full refs of users, groups or service accounts. Browsers get them without `data`, so put nothing in a browser-visible event that its subject's page would not show. Pages hear them through the shell (`shell.events`).
+- Watch with `GET {KIGUMI_CORE}/_kigumi/events?watch=true&resourceVersion=<v>` and your token: Server-Sent Events of the types your manifest subscribes to (`types=` narrows them), with data. To watch without missing anything, take the head first (`GET /_kigumi/events?limit=0` answers `resourceVersion`), list the owner's state, then watch from that version; after a disconnect, watch from the last version you had. `410 gone` (the version left the window, or core restarted) means list again and watch from the new head. Bookmarks every 25 s move your version on while your types are quiet. Core ends each stream after about 10 minutes: reconnect from your version. Reconcile by key, idempotently, and still list again every so often (a resync), so a missed change heals by itself.
+- `GET /_kigumi/event-types` lists every declared type with its schema and subscribers. Users with `core.events.watch` may watch every event with its data (`all=true`) and see who watches and how far behind (`/_kigumi/events/watchers`), as the admin's events page and `kigumi events watch` do. Core counts events, refusals, watchers, lag and relists in `/_kigumi/metrics` (`kigumi_events_*`).
+
+The window lives in core's memory (`server.events`), so several cores need a shared log behind it; events are not an audit trail.
+
 ## Core endpoints
 
-Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
+Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `events`, `events/watchers` and `event-types` (the event hub, see above), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
 
 ## Examples
 
