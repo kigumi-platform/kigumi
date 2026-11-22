@@ -18,6 +18,19 @@ info:
     that is not built in may leave out its group while one loaded group has a
     kind of its name. Core also calls the user lookup
     to resolve sign-ins when auth.users is catalog.
+
+
+    Live updates: the provider declares and publishes the event type
+    `<its name>.entity.changed.v1` through core's event hub (manifest
+    events.publishes, visibility plugins) each time what it serves
+    changes: subject the entity's ref, data {kind, kindName, namespace,
+    name, change} with change created, updated or deleted (relations and
+    filled-in defaults count). More than 500 changes at once are told once
+    per kind instead, change many and no subject: list the kind again.
+    Events are hints, never the entity: a consumer reads the catalog
+    again, and keeps reading it every so often anyway, in case an event
+    was lost. Nothing is told for what a provider serves when it starts;
+    consumers list then watch.
 # Browsers may call this capability at /api/_cap/catalog.v1 with their
 # session; core derives that document from this one (see /_kigumi/apis).
 x-kigumi-browser: true
