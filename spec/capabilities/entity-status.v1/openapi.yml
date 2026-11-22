@@ -116,6 +116,15 @@ components:
         status: { type: string, enum: ["True", "False", "Unknown"] }
         reason: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", description: A CamelCase word for programs. }
         message: { type: string, maxLength: 500, description: "A sentence for whoever may read the entity: no secrets, no URLs a spec does not show." }
+        severity:
+          type: string
+          enum: [Error, Warning, Info]
+          description: >
+            How bad the condition being False is, as Cluster API's conditions
+            say: Error (the default) and Warning are problems the entity's
+            page counts and colours; Info is a False that is no problem, such
+            as a schedule that is off now or a schedule paused on purpose.
+            Meaningless unless status is False.
         lastTransitionTime: { type: string, format: date-time, description: Ignored; the provider keeps its own. }
     Condition:
       type: object
@@ -125,6 +134,7 @@ components:
         status: { type: string, enum: ["True", "False", "Unknown"] }
         reason: { type: string }
         message: { type: string }
+        severity: { type: string, enum: [Error, Warning, Info] }
         lastTransitionTime: { type: string, format: date-time }
     Status:
       type: object
