@@ -1,6 +1,6 @@
 # Architecture
 
-How kigumi fits together: the plugins and their contracts, how a request is routed and signed, how permissions are checked, and how core boots plugins.
+How kigumi fits together: the plugins and their contracts, how a request is routed and signed, how permissions are checked, how core boots plugins, how changes travel as events, and how kigumi heals itself. Running it in production is [operations.md](operations.md).
 
 ## Platform map
 
@@ -278,6 +278,78 @@ sequenceDiagram
 ```
 
 A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
+
+## Events
+
+kigumi works as Kubernetes does: whoever owns a thing keeps its state and answers for it, and tells others when it changed. Core's event hub carries those tells.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as Owner (catalog)
+    participant K as core hub
+    participant W as Watcher (rbac)
+    participant B as Browser tab
+
+    O->>O: save the change
+    O->>K: POST /_kigumi/events<br/>catalog.entity.changed.v1, subject group:default/dev
+    K-->>W: SSE: the event, with a resourceVersion
+    K-->>B: SSE: browser-visible events addressed to the user, no data
+    W->>O: list or read the current state, as itself
+    B->>O: ask again, as the user
+    Note over W,K: missed some? the version left the window: 410, list again, watch on
+```
+
+- **An event is a hint, never the state and never a command.** It says "this changed at version N", with little or no data; whoever hears it asks the owner for the current state through the usual API and its permission checks. A lost, repeated or late event costs one request, never correctness. Side effects that must happen once are explicit calls that ignore repeats (`notify.v1` with a `dedupeKey`), not events.
+- **Level-triggered.** Consumers reconcile to what the owner says now, not to what the event said, and still resync now and then, so they converge whatever the hub did. The SDK's informer and controller (`sdk/go/events`, `sdk/go/controller`) do this for plugins: list, watch, relist on `410`, a work queue that merges keys, backoff and resync.
+- **Declared.** A plugin's manifest lists the event types it publishes (with a JSON Schema of their data, and whether browsers see them) and those it subscribes to; core refuses others. `/_kigumi/event-types` lists them all.
+- **One window, in core's memory.** Core keeps the last events (15 minutes, 50,000 by default) with a rising `resourceVersion` that holds core's start, so a watcher resumes from where it was; one that fell out of the window, or whose core restarted, is told `410` and relists. Several cores would share the window through a Redis-compatible store; today there is one core.
+- **Browsers** hear only events addressed to the user or their groups, without data, through one stream per browser that one tab holds and shares with the others; pages keep a slow poll as the safety net.
+- **Not an audit trail**: the window forgets. Audit has its own durable path.
+
+What publishes today: the catalog (`catalog.entity.changed.v1`, which rbac, notifications, notify-webhook, docs, validation and workflow-dagu watch instead of polling), notifications (`inbox.changed.v1`, for the bell), workflow-dagu (`run.changed.v1` and `trigger.changed.v1`, for live run pages) and core (`kigumi.plugin.status.changed.v1`).
+
+## Health and self-healing
+
+Nothing should need healing by hand. Each layer recovers on its own and says what it is doing:
+
+```mermaid
+flowchart LR
+    probe["core polls /_kigumi/health<br/>every 2 s"] -->|503| unready["unhealthy: core answers its routes<br/>503 plugin_unavailable, pushes config again"]
+    probe -->|no answer 3 times| kill["core ends it (TERM, then KILL)"]
+    kill --> sup["supervisor starts it again<br/>backoff 0.5 s to 30 s"]
+    sup --> probe
+    proxy["every forwarded request"] --> breaker{"breaker"}
+    breaker -->|5 failures in a row| open["open: 503 at once, Retry-After<br/>5 s, doubling to 60 s"]
+    open -->|one probe request| breaker
+    proxy --> bulkhead{"256 in flight"} -->|over| busy["503 plugin_busy"]
+```
+
+- **Process.** Core starts managed plugins and starts them again when they exit, with backoff.
+- **Readiness and liveness**, as a kubelet's probes. A plugin that answers its health `503` is not ready: core stops sending it traffic and pushes its config again, and nothing restarts. A managed plugin that does not answer at all, as when it deadlocks, is ended and started again (after 3 polls once it was ready, after 30 while it starts).
+- **Conditions.** A plugin's health answer carries Kubernetes-style conditions (`Ready`, `Synced`, ...) with reasons; core's status shows them.
+- **Core's proxy** keeps one sick plugin from sinking the rest: a circuit breaker per plugin, a cap on its requests in flight, and timeouts (5 s to dial, 60 s for an answer to start).
+- **Plugins** are controllers: their informers relist and resync, their work queues retry with backoff, and they report what they could not do as conditions rather than failing silently.
+- **Browsers** reconnect their stream, another tab takes it over when its tab closes, and pages poll slowly underneath.
+
+Core publishes each plugin's status change as `kigumi.plugin.status.changed.v1`, serves every plugin's status, conditions, restarts and breaker at `/_kigumi/status` (`kigumi status`, the admin's Status page), and counts all of it in `/_kigumi/metrics`. The smoke test proves it: it crashes a plugin (SIGKILL) and freezes one and Dagu (SIGSTOP), and checks that kigumi says so and recovers.
+
+## Entity status
+
+What a plugin found when it acted on an entity shows on the entity's page, as Kubernetes shows an object's `status`. The entity is what people declared; its status is what the plugins observed:
+
+```mermaid
+flowchart LR
+    entity["Workflow receipts-backup<br/>(declared, in git)"] --> dagu["workflow-dagu<br/>(controller)"]
+    dagu -->|"PUT entity-status.v1<br/>Ready, Scheduled, LastRun"| catalog["catalog<br/>(keeps status per plugin)"]
+    workflows["workflows<br/>(run gate)"] -->|"Admitted"| catalog
+    catalog --> page["Status panel on the entity page"]
+```
+
+- Each plugin reports its own conditions for an entity through `entity-status.v1` (the SDK's `StatusReporter` merges by type, retries and resends), and the catalog keeps them per plugin, readable by who may read the entity.
+- `Ready` is the one shared type: every plugin that acts on an entity says whether it could. Others are the plugin's own, such as workflow-dagu's `Scheduled` and `Suspend` or the run gate's `Admitted`. A condition has a severity, so an `Info` one never alarms.
+- A status reported before the entity last changed is marked as possibly out of date until the plugin reports again.
+- Status lives in the catalog's memory: plugins report again after a restart (every 2 minutes, and at once on a change).
 
 ## Security model
 
