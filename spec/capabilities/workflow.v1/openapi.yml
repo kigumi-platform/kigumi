@@ -545,6 +545,14 @@ components:
             The user may pause and resume it here (suspendTrigger): the
             engine can, and the user holds workflow.trigger.manage on the
             Workflow.
+        gated:
+          type: boolean
+          description: >
+            The runs it starts ask kigumi's run gate about this Workflow
+            first (`kigumi workflow gate <namespace>/<name>`), so the
+            Workflow's spec.suspend and policies on workflow.run.start can
+            skip them: false when the engine can tell they do not, left out
+            when it cannot tell.
         upcoming:
           type: array
           maxItems: 5
