@@ -163,6 +163,11 @@ paths:
     get:
       operationId: getMetrics
       summary: Prometheus metrics
+      description: >
+        Open to anyone unless server.metrics says otherwise: with
+        server.metrics.tokenFile the scraper sends that bearer token; with
+        server.metrics.listen the metrics are served on that address only,
+        and core's own listener answers 404.
       security: []
       responses:
         "200":
@@ -170,6 +175,8 @@ paths:
           content:
             text/plain:
               schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /_kigumi/permissions:
     get:
       operationId: listDeclaredPermissions

@@ -1,6 +1,14 @@
 package server
 
 import (
+	"crypto/subtle"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	"kigumi.sadman.xyz/kigumi/internal/registry"
@@ -11,25 +19,45 @@ type metrics struct {
 	duration *prometheus.HistogramVec
 	// rateLimited counts requests refused over a rate limit.
 	rateLimited *prometheus.CounterVec
+	// capRequests counts capability calls by caller and provider: the
+	// edges of the plugins' service graph.
+	capRequests *prometheus.CounterVec
+	// httpRequests and httpDuration count every request core takes, by
+	// core's own route pattern.
+	httpRequests *prometheus.CounterVec
+	httpDuration *prometheus.HistogramVec
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 	m := &metrics{
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_requests_total",
-			Help: "Requests forwarded to plugins by plugin and status code.",
-		}, []string{"plugin", "code"}),
+			Help: "Requests forwarded to plugins by plugin, the plugin's route pattern and status code.",
+		}, []string{"plugin", "route", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "kigumi_request_duration_seconds",
-			Help:    "Forwarded request duration by plugin.",
+			Help:    "Forwarded request duration by plugin and the plugin's route pattern, streams apart.",
 			Buckets: prometheus.DefBuckets,
-		}, []string{"plugin"}),
+		}, []string{"plugin", "route"}),
 		rateLimited: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_rate_limited_total",
 			Help: "Requests refused over a rate limit, by kind of caller (user or anonymous).",
 		}, []string{"kind"}),
+		capRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_cap_requests_total",
+			Help: "Capability calls by capability, caller (a plugin, or browser), provider and status code.",
+		}, []string{"capability", "caller", "provider", "code"}),
+		httpRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_http_requests_total",
+			Help: "Requests core took by its route pattern and status code.",
+		}, []string{"route", "code"}),
+		httpDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "kigumi_http_request_duration_seconds",
+			Help:    "How long core took to answer by its route pattern, streams apart.",
+			Buckets: prometheus.DefBuckets,
+		}, []string{"route"}),
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, &upCollector{reg})
 	return m
 }
 
@@ -48,4 +76,115 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 		ch <- prometheus.MustNewConstMetric(upDesc, prometheus.GaugeValue, v, st.Name)
 	}
+}
+
+// routeHeader is the response header a plugin names the route pattern that
+// answered with, such as "GET /api/things/{id}", so core's metrics count
+// by route without raw paths. Core removes it before the client sees it.
+const routeHeader = "X-Kigumi-Route"
+
+// browserCaller is the caller of a capability call a browser made.
+const browserCaller = "browser"
+
+const (
+	// maxRoutes is how many routes of a plugin core counts apart; the
+	// rest are otherRoute, so a plugin cannot grow core's metrics.
+	maxRoutes   = 64
+	maxRouteLen = 200
+	otherRoute  = "other"
+)
+
+// routePattern is a net/http ServeMux pattern: an optional method, then
+// a path with {wildcards}.
+var routePattern = regexp.MustCompile(`^(?:[A-Z]{3,7} )?/[A-Za-z0-9._~/{}$*:@!+,;=-]*$`)
+
+// routeLabels hands out the route label of each plugin's requests.
+type routeLabels struct {
+	mu   sync.Mutex
+	seen map[string]map[string]bool
+}
+
+// label is the route label of a plugin's answer naming route: "" when it
+// named none, otherRoute when it is not a pattern or past maxRoutes.
+func (l *routeLabels) label(plugin, route string) string {
+	if route == "" {
+		return ""
+	}
+	if len(route) > maxRouteLen || !routePattern.MatchString(route) {
+		return otherRoute
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seen == nil {
+		l.seen = map[string]map[string]bool{}
+	}
+	routes := l.seen[plugin]
+	if routes[route] {
+		return route
+	}
+	if len(routes) >= maxRoutes {
+		return otherRoute
+	}
+	if routes == nil {
+		routes = map[string]bool{}
+		l.seen[plugin] = routes
+	}
+	routes[route] = true
+	return route
+}
+
+// countHTTP counts a request core took under its route pattern.
+func (s *server) countHTTP(pattern string, r *http.Request, sw *codeWriter, start time.Time) {
+	code := sw.code
+	if code == 0 {
+		code = http.StatusOK
+	}
+	s.metrics.httpRequests.WithLabelValues(pattern, strconv.Itoa(code)).Inc()
+	if !isStream(r) {
+		s.metrics.httpDuration.WithLabelValues(pattern).Observe(time.Since(start).Seconds())
+	}
+}
+
+// codeWriter remembers the status an answer started with.
+type codeWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *codeWriter) WriteHeader(code int) {
+	if w.code == 0 {
+		w.code = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *codeWriter) Write(b []byte) (int, error) {
+	if w.code == 0 {
+		w.code = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Flush lets streams through, as the events watch.
+func (w *codeWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the connection.
+func (w *codeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// serveMetrics answers the Prometheus scrape, with the bearer token when
+// one is set.
+func (s *server) serveMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.metricsToken != "" {
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.metricsToken)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="kigumi metrics"`)
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "metrics need the scrape token")
+			return
+		}
+	}
+	s.promH.ServeHTTP(w, r)
 }

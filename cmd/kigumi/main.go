@@ -215,9 +215,21 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	c.SetListenAddr(ln.Addr())
 	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2) // core's listener and the metrics one
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())
+	var msrv *http.Server
+	if addr := cfg.Server.Metrics.Listen; addr != "" {
+		mln, err := net.Listen("tcp", addr)
+		if err != nil {
+			fmt.Fprintln(stderr, "error: server.metrics.listen:", err)
+			srv.Close()
+			return 1
+		}
+		msrv = &http.Server{Handler: c.MetricsHandler(), ReadHeaderTimeout: 10 * time.Second}
+		go func() { serveErr <- msrv.Serve(mln) }()
+		logger.Info("serving metrics", "addr", mln.Addr().String())
+	}
 
 	if err := c.Start(ctx); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -241,6 +253,9 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := srv.Shutdown(sctx); err != nil {
 		fmt.Fprintln(stderr, "error: http shutdown:", err)
 		code = 1
+	}
+	if msrv != nil {
+		msrv.Shutdown(sctx)
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), stopGrace)
 	defer pcancel()

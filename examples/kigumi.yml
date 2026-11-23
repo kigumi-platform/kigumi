@@ -28,6 +28,9 @@ server:
     publishRate:                        # each plugin's publishes; over it core answers 429
       perMinute: 60000                  # default 60000; 0 is no limit
       burst: 10000                      # events at once, at least 500. Default 10000
+  metrics:                              # who may read core's Prometheus metrics; open to anyone at /_kigumi/metrics when neither is set
+    listen: 127.0.0.1:9100              # an address of their own, /metrics there; :9100 for every interface. None by default
+    tokenFile: metrics-token            # bearer token a scraper sends; relative to this file. None by default
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity

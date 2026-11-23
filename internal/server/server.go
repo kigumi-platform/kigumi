@@ -27,6 +27,12 @@ import (
 
 // Options configures the server.
 type Options struct {
+	// MetricsToken, when set, is the bearer token /_kigumi/metrics wants.
+	MetricsToken string
+	// MetricsElsewhere serves the metrics only through Metrics, on an
+	// address of their own: core's own listener answers 404 for them.
+	MetricsElsewhere bool
+
 	Registry *registry.Registry
 	Signer   *identity.Signer
 	Auth     Authenticator // nil means AnonymousAuth
@@ -73,6 +79,11 @@ type Options struct {
 }
 
 type server struct {
+	// routeLabels are the plugin routes the metrics count apart.
+	routeLabels      routeLabels
+	metricsToken     string
+	metricsElsewhere bool
+
 	reg    *registry.Registry
 	signer *identity.Signer
 	// chains are the call chains of the capability calls in flight.
@@ -146,12 +157,30 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
+	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()
 	for _, rt := range s.routes() {
 		s.mux.HandleFunc(rt.pattern, rt.handler)
 	}
-	return http.HandlerFunc(s.route)
+	return &handler{s}
+}
+
+// handler is core's HTTP surface, as New answers it.
+type handler struct{ s *server }
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.s.route(w, r) }
+
+// Metrics answers the Prometheus metrics of h, a handler New made, at
+// /metrics and /_kigumi/metrics, for an address of their own
+// (Options.MetricsElsewhere); with its token when Options.MetricsToken is
+// set. Anything else is 404.
+func Metrics(h http.Handler) http.Handler {
+	s := h.(*handler).s
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", s.serveMetrics)
+	mux.HandleFunc("GET /_kigumi/metrics", s.serveMetrics)
+	return mux
 }
 
 // route is a single entry of core's HTTP surface. Patterns use net/http's
@@ -190,7 +219,13 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/apis", handler: s.handleAPIs},
 		{pattern: "GET /_kigumi/openapi/{name}", handler: s.handleOpenAPI},
 		{pattern: "GET /_kigumi/jwks", handler: func(w http.ResponseWriter, r *http.Request) { s.jwksH.ServeHTTP(w, r) }},
-		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) { s.promH.ServeHTTP(w, r) }},
+		{pattern: "GET /_kigumi/metrics", handler: func(w http.ResponseWriter, r *http.Request) {
+			if s.metricsElsewhere {
+				notFound(w)
+				return
+			}
+			s.serveMetrics(w, r)
+		}},
 		{pattern: "GET /_kigumi/permissions", handler: s.handlePermissions},
 		{pattern: "GET /_kigumi/notification-topics", handler: s.handleTopics},
 		{pattern: "GET " + eventsPath, handler: s.handleEvents},
@@ -237,13 +272,16 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_path", "path must not contain empty or dot segments")
 		return
 	}
-	if _, pattern := s.mux.Handler(r); pattern == "" {
+	_, pattern := s.mux.Handler(r)
+	if pattern == "" {
 		// net/http's own answer, a trailing-slash redirect: core has no such
 		// route.
 		notFound(w)
 		return
 	}
-	s.mux.ServeHTTP(w, withClient(r, s.trustedProxies))
+	cw := &codeWriter{ResponseWriter: w}
+	defer s.countHTTP(pattern, r, cw, time.Now())
+	s.mux.ServeHTTP(cw, withClient(r, s.trustedProxies))
 }
 
 var errNoIdentity = errors.New("no identity")

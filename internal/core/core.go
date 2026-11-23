@@ -55,6 +55,8 @@ type Core struct {
 	internalURL     string                       // KIGUMI_CORE for managed plugins; derived from server.listen when empty
 
 	handler atomic.Pointer[http.Handler]
+	// metrics answers the scrape on server.metrics.listen.
+	metrics atomic.Pointer[http.Handler]
 	ready   atomic.Bool // boot finished; /_kigumi/health answers 503 until then
 
 	// sessions keeps the sign-ins of auth plugins with auth.sessions: core,
@@ -135,6 +137,35 @@ func (c *Core) Handler() http.Handler {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprint(w, `{"error":{"code":"starting","message":"core is starting"}}`)
 	})
+}
+
+// MetricsHandler answers the Prometheus scrape on server.metrics.listen:
+// 503 until Start has built the registry.
+func (c *Core) MetricsHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := c.metrics.Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "core is starting", http.StatusServiceUnavailable)
+	})
+}
+
+// metricsToken reads server.metrics.tokenFile; "" when none is set.
+func (c *Core) metricsToken() (string, error) {
+	f := c.cfg.Server.Metrics.TokenFile
+	if f == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return "", fmt.Errorf("server.metrics.tokenFile: %w", err)
+	}
+	tok := strings.TrimSpace(string(b))
+	if len(tok) < 16 {
+		return "", errors.New("server.metrics.tokenFile: the token must be at least 16 characters")
+	}
+	return tok, nil
 }
 
 // SetListenAddr tells core the address its HTTP listener actually bound, which
@@ -339,7 +370,11 @@ func (c *Core) boot(ctx context.Context) error {
 	if len(g.AllProviders["signin-observer.v1"]) > 0 {
 		auth.Observers = server.NewSigninObservers(reg, c.logger)
 	}
-	opts := server.Options{Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
+	metricsToken, err := c.metricsToken()
+	if err != nil {
+		return err
+	}
+	opts := server.Options{MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Server.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events()}
 	if c.contracts != nil {
@@ -350,6 +385,11 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	h := server.New(opts)
 	c.handler.Store(&h)
+	mh := server.Metrics(h)
+	c.metrics.Store(&mh)
+	if c.cfg.Server.Metrics.Listen == "" && metricsToken == "" {
+		c.logger.Warn("metrics are open to anyone who reaches core: set server.metrics.listen or server.metrics.tokenFile", "path", "/_kigumi/metrics")
+	}
 
 	// Step 7: configure in graph order.
 	for _, name := range g.Order {

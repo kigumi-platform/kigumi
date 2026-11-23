@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,6 +52,21 @@ type Server struct {
 	TrustedProxies []string `yaml:"trustedProxies"`
 	// Events sizes core's event hub.
 	Events Events `yaml:"events"`
+	// Metrics says who may read core's Prometheus metrics.
+	Metrics Metrics `yaml:"metrics"`
+}
+
+// Metrics guards /_kigumi/metrics, which names plugins, event types and
+// how busy each is: on its own address, such as one only the scraper
+// reaches, behind a bearer token, or both. With neither it is open to
+// anyone, as before, and core warns.
+type Metrics struct {
+	// Listen is an address of its own, such as 127.0.0.1:9100, serving
+	// /metrics and /_kigumi/metrics; core's listener then has no metrics.
+	Listen string `yaml:"listen"`
+	// TokenFile holds the bearer token a scraper must send; relative
+	// paths resolve against the config directory.
+	TokenFile string `yaml:"tokenFile"`
 }
 
 // Events sizes core's event hub: the window of latest events watchers
@@ -433,24 +449,38 @@ type Nav struct {
 	Hidden bool   `yaml:"hidden"`
 }
 
+// The keys of each part of the config, which unknown keys are checked
+// against, are the yaml keys of its type, so a field cannot be refused.
 var (
-	rootKeys   = []string{"apiVersion", "server", "auth", "permissions", "log", "plugins", "pickers"}
-	logKeys    = []string{"level", "format"}
-	serverKeys = []string{"listen", "baseUrl", "dataDir", "contractCheck", "rateLimit", "trustedProxies", "events"}
-	eventKeys  = []string{"retention", "maxEvents", "publishRate"}
-	rateKeys   = []string{"user", "anonymous"}
-	limitKeys  = []string{"perMinute", "burst"}
-	authKeys   = []string{"users", "unknownUsers", "sessions", "credentials"}
-	sessKeys   = []string{"idleTimeout", "maxAge", "maxPerUser", "recentSignIn"}
-	credKeys   = []string{"ownerMaxIdle", "ownerRefresh"}
-	permKeys   = []string{"pluginAccess", "required"}
-	pluginKeys = []string{"name", "title", "run", "url", "token", "mount", "requires", "sharedFs", "manifest", "isolation", "nav", "identity", "log", "config"}
-	navKeys    = []string{"label", "icon", "order", "hidden"}
-	pluginLog  = []string{"level"}
-	identKeys  = []string{"prefix"}
-	pickerKeys = []string{"source", "params"}
+	rootKeys   = keysOf[Config]()
+	logKeys    = keysOf[Log]()
+	serverKeys = keysOf[Server]()
+	eventKeys  = keysOf[Events]()
+	metricKeys = keysOf[Metrics]()
+	rateKeys   = keysOf[RateLimit]()
+	limitKeys  = keysOf[Limit]()
+	authKeys   = keysOf[Auth]()
+	sessKeys   = keysOf[Sessions]()
+	credKeys   = keysOf[Credentials]()
+	permKeys   = keysOf[Permissions]()
+	pluginKeys = keysOf[PluginRef]()
+	navKeys    = keysOf[Nav]()
+	pluginLog  = keysOf[PluginLog]()
+	identKeys  = keysOf[PluginIdentity]()
+	pickerKeys = keysOf[Picker]()
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
+
+// keysOf lists the yaml keys of T's fields, in their order.
+func keysOf[T any]() []string {
+	var out []string
+	for f := range reflect.TypeFor[T]().Fields() {
+		if k, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); k != "" && k != "-" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
 
 // Plugin isolation values (PluginRef.Isolation).
 const (
@@ -510,6 +540,9 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 				if l := mapValue(ev, "publishRate"); l != nil && l.Kind == yaml.MappingNode {
 					errs = append(errs, checkKeys(l, "server.events.publishRate", limitKeys)...)
 				}
+			}
+			if m := mapValue(sv, "metrics"); m != nil && m.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(m, "server.metrics", metricKeys)...)
 			}
 		}
 		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
@@ -663,6 +696,9 @@ func (c *Config) applyDefaults() {
 	}
 	if !filepath.IsAbs(c.Server.DataDir) {
 		c.Server.DataDir = filepath.Join(c.Dir, c.Server.DataDir)
+	}
+	if f := c.Server.Metrics.TokenFile; f != "" && !filepath.IsAbs(f) {
+		c.Server.Metrics.TokenFile = filepath.Join(c.Dir, f)
 	}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]

@@ -616,3 +616,19 @@ func TestBrowserCapabilityAnonymousDropsSetCookie(t *testing.T) {
 		t.Errorf("signed in: %d Set-Cookie %v", rec.Code, rec.Header().Values("Set-Cookie"))
 	}
 }
+
+// TestCapMetrics: each capability call counts as an edge from its caller,
+// a plugin or the browser, to its provider.
+func TestCapMetrics(t *testing.T) {
+	h, _ := capSetup(t, nil)
+	do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+	do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
+	do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("other")) // undeclared: no provider, no edge
+	text := scrape(t, h)
+	if want := `kigumi_cap_requests_total{caller="app",capability="catalog.v1",code="200",provider="catalog"} 2`; !strings.Contains(text, want) {
+		t.Errorf("missing %s in\n%s", want, text)
+	}
+	if strings.Contains(text, `caller="other"`) {
+		t.Error("a refused call is an edge")
+	}
+}

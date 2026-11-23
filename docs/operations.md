@@ -12,7 +12,7 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, admin), `kigumi status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read` |
 | Live events, who watches and how far behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
-| Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper |
+| Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`server.metrics`](configuration.md) |
 | What happened | Core's log, which carries every plugin's output, with `plugin=<name>` | the host |
 
 Core logs these when something breaks or heals: `plugin status changed` (with `from` and `to`), `plugin exited, restarting`, `plugin restart failed`, `plugin stopped answering its health checks; restarting it`, `plugin ignored SIGTERM, killing` and `plugin unreachable`. A refused request says why in its answer: `503 plugin_unavailable` (not ready, or its breaker is open, with `Retry-After`), `503 plugin_busy` (too many in flight) and `504 plugin_timeout`.
@@ -53,12 +53,22 @@ The event window and publish rate are settings: [`server.events`](configuration.
 
 ## Metrics
 
-`GET /_kigumi/metrics` serves Prometheus metrics. A test in core fails when core registers a metric this table does not list.
+`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `server.metrics.listen` (as `/metrics` there), ask for a bearer token with `server.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. A test in core fails when core registers a metric this table does not list.
+
+```yaml
+scrape_configs:
+  - job_name: kigumi
+    static_configs: [{targets: ["127.0.0.1:9100"]}]   # server.metrics.listen
+    authorization: {credentials_file: /etc/prometheus/kigumi-token}   # server.metrics.tokenFile
+```
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `kigumi_requests_total` | counter | `plugin`, `code` | Requests forwarded to plugins, by status code. Requests core refuses itself (401, 503 and so on) are not counted |
-| `kigumi_request_duration_seconds` | histogram | `plugin` | How long forwarded requests take |
+| `kigumi_requests_total` | counter | `plugin`, `route`, `code` | Requests forwarded to plugins, by status code. `route` is the pattern the plugin named in `X-Kigumi-Route` (at most 64 a plugin, the rest `other`; `""` when it named none). Requests core refuses itself (401, 503 and so on) are not counted |
+| `kigumi_request_duration_seconds` | histogram | `plugin`, `route` | How long forwarded requests take; streams, which stay open, are left out |
+| `kigumi_http_requests_total` | counter | `route`, `code` | Every request core took, by core's own route pattern, such as `GET /_kigumi/me`, `/_kigumi/cap/` (capability calls) or `/` (plugin traffic), its own answers included |
+| `kigumi_http_request_duration_seconds` | histogram | `route` | How long core took to answer, streams left out |
+| `kigumi_cap_requests_total` | counter | `capability`, `caller`, `provider`, `code` | Capability calls that reached a provider: who called which capability of whom, the edges of the plugins' service graph. `caller` is a plugin or `browser` |
 | `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`) | Requests refused over `server.rateLimit` |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
 | `kigumi_plugin_breaker_trips_total` | counter | `plugin` | Times a plugin's circuit breaker opened |
@@ -97,12 +107,16 @@ groups:
         for: 10m
         annotations: {summary: "over 5% of {{ $labels.plugin }}'s requests fail"}
       - alert: KigumiSlow
-        expr: histogram_quantile(0.95, sum by (plugin, le) (rate(kigumi_request_duration_seconds_bucket[5m]))) > 2
+        expr: histogram_quantile(0.95, sum by (plugin, le) (rate(kigumi_request_duration_seconds_bucket[5m]))) > 2   # by (plugin, route, le) for the slow route
         for: 15m
         annotations: {summary: "{{ $labels.plugin }} p95 over 2 s"}
       - alert: KigumiEventsRelisting
         expr: increase(kigumi_events_gone_total[1h]) > 50 or increase(kigumi_events_watchers_dropped_total[1h]) > 10
         annotations: {summary: "watchers keep falling out of the event window: raise server.events.retention or look for a slow plugin"}
+      - alert: KigumiCapabilityErrors
+        expr: sum by (caller, capability, provider) (rate(kigumi_cap_requests_total{code=~"5.."}[5m])) > 0.1
+        for: 10m
+        annotations: {summary: "{{ $labels.caller }}'s calls to {{ $labels.capability }} at {{ $labels.provider }} keep failing"}
       - alert: KigumiContractViolations
         expr: increase(kigumi_contract_violations_total[1h]) > 0
         annotations: {summary: "{{ $labels.plugin }} answers outside its contract ({{ $labels.document }})"}

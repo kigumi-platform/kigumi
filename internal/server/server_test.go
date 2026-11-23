@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,9 @@ func echoServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if route := r.Header.Get("X-Test-Route"); route != "" {
+			w.Header().Set("X-Kigumi-Route", route) // as the SDK middleware names it
+		}
 		_ = json.NewEncoder(w).Encode(echoed{r.Method, r.URL.Path, r.URL.RawQuery, r.Header})
 	}))
 	t.Cleanup(s.Close)
@@ -544,23 +548,103 @@ func TestMetrics(t *testing.T) {
 	do(h, "GET", "/plain/a", nil)                  // 503 from core: plugin not available
 	do(h, "GET", "/_kigumi/cap/catalog.v1/x", nil) // 401 from core: no plugin token
 
-	rec := do(h, "GET", "/_kigumi/metrics", nil)
-	body, _ := io.ReadAll(rec.Body)
-	text := string(body)
+	text := scrape(t, h)
 	for _, want := range []string{
-		`kigumi_requests_total{code="200",plugin="catalog"} 2`,
-		`kigumi_request_duration_seconds_count{plugin="catalog"} 2`,
+		`kigumi_requests_total{code="200",plugin="catalog",route=""} 2`,
+		`kigumi_request_duration_seconds_count{plugin="catalog",route=""} 2`,
 		`kigumi_plugin_up{plugin="catalog"} 1`,
 		`kigumi_plugin_up{plugin="plain"} 0`,
+		// Core counts all it takes by its own pattern, its answers too.
+		`kigumi_http_requests_total{code="200",route="/"} 2`,
+		`kigumi_http_requests_total{code="503",route="/"} 1`,
+		`kigumi_http_requests_total{code="401",route="/_kigumi/cap/"} 1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %s in\n%s", want, text)
 		}
 	}
-	for _, bad := range []string{`plugin=""`, `plugin="unknown"`, `code="401"`, `code="503"`, `code="404"`} {
-		if strings.Contains(text, bad) {
-			t.Errorf("a request core answered itself was counted (%s):\n%s", bad, text)
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "kigumi_requests_total") && !strings.HasPrefix(line, "kigumi_request_duration") {
+			continue
 		}
+		for _, bad := range []string{`plugin=""`, `plugin="unknown"`, `code="401"`, `code="503"`, `code="404"`} {
+			if strings.Contains(line, bad) {
+				t.Errorf("a request core answered itself was counted as plugin traffic (%s): %s", bad, line)
+			}
+		}
+	}
+}
+
+func scrape(t *testing.T, h http.Handler) string {
+	t.Helper()
+	rec := do(h, "GET", "/_kigumi/metrics", nil)
+	if rec.Code != 200 {
+		t.Fatalf("metrics: %d %s", rec.Code, rec.Body)
+	}
+	body, _ := io.ReadAll(rec.Body)
+	return string(body)
+}
+
+// TestRouteMetrics: a plugin's X-Kigumi-Route labels its requests and never
+// reaches the client; what is not a pattern, and routes past the cap, are
+// "other".
+func TestRouteMetrics(t *testing.T) {
+	h, _ := setup(t, nil, basic...)
+	route := func(r string) map[string]string { return map[string]string{"X-Test-Route": r} }
+	rec := do(h, "GET", "/catalog/things/1", route("GET /things/{id}"))
+	if rec.Code != 200 || rec.Header().Get("X-Kigumi-Route") != "" {
+		t.Fatalf("%d, route header passed: %q", rec.Code, rec.Header().Get("X-Kigumi-Route"))
+	}
+	do(h, "GET", "/catalog/things/2", route("GET /things/{id}"))
+	do(h, "GET", "/catalog/x", route("GET /things/1?secret=yes")) // not a pattern
+	do(h, "GET", "/catalog/x", route(strings.Repeat("/a", 200)))  // too long
+	for i := range maxRoutes + 5 {
+		do(h, "GET", "/docs/x", route(fmt.Sprintf("GET /r%d", i)))
+	}
+	text := scrape(t, h)
+	for _, want := range []string{
+		`kigumi_requests_total{code="200",plugin="catalog",route="GET /things/{id}"} 2`,
+		`kigumi_requests_total{code="200",plugin="catalog",route="other"} 2`,
+		`kigumi_requests_total{code="200",plugin="docs",route="GET /r63"} 1`,
+		`kigumi_requests_total{code="200",plugin="docs",route="other"} 5`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(text, "secret") || strings.Contains(text, `route="GET /r64"`) {
+		t.Error("a route that is not a pattern, or past the cap, is counted apart")
+	}
+}
+
+// TestMetricsGuard: with a token the scrape needs it; with an address of
+// their own core's listener has no metrics.
+func TestMetricsGuard(t *testing.T) {
+	g, _ := graph.Resolve(nil)
+	reg := registry.New(g)
+	signer, _ := identity.GenerateSigner()
+	const tok = "scrape-token-0123456789"
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), MetricsToken: tok})
+	for hdr, code := range map[string]int{"": 401, "Bearer nope": 401, "Bearer " + tok: 200} {
+		rec := do(h, "GET", "/_kigumi/metrics", map[string]string{"Authorization": hdr})
+		if rec.Code != code {
+			t.Errorf("%q: %d", hdr, rec.Code)
+		}
+	}
+	h = New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), MetricsElsewhere: true})
+	if rec := do(h, "GET", "/_kigumi/metrics", nil); rec.Code != 404 {
+		t.Errorf("core's listener answered metrics kept elsewhere: %d", rec.Code)
+	}
+	m := Metrics(h)
+	for _, p := range []string{"/metrics", "/_kigumi/metrics"} {
+		if rec := do(m, "GET", p, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "kigumi_http_requests_total") {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	m.ServeHTTP(rec, httptest.NewRequest("GET", "/_kigumi/health", nil))
+	if rec.Code != 404 {
+		t.Errorf("the metrics address serves more: %d", rec.Code)
 	}
 }
 

@@ -73,6 +73,13 @@ func (c *Config) validate() Errors {
 	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
 		add("server.listen", c.line("server", 1), "invalid listen address: %v", err)
 	}
+	if l := c.Server.Metrics.Listen; l != "" {
+		if _, _, err := net.SplitHostPort(l); err != nil {
+			add("server.metrics.listen", c.line("server", 1), "invalid listen address: %v", err)
+		} else if l == c.Server.Listen {
+			add("server.metrics.listen", c.line("server", 1), "must differ from server.listen")
+		}
+	}
 	switch c.Server.ContractCheck {
 	case ContractOff, ContractWarn, ContractEnforce:
 	default:

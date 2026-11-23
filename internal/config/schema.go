@@ -114,6 +114,10 @@ func Schema() map[string]any {
 					"maxEvents":   map[string]any{"type": "integer", "minimum": 1000, "maximum": 10000000, "default": 50000, "description": "The most events the window holds, in core's memory"},
 					"publishRate": limit("How fast each plugin may publish events; over it core answers 429 rate_limited with Retry-After. Burst at least 500, a whole publish", 60000),
 				}),
+				"metrics": object("Who may read core's Prometheus metrics; with neither key set they are open at /_kigumi/metrics to anyone who reaches core", map[string]any{
+					"listen":    map[string]any{"type": "string", "minLength": 1, "description": "A host:port of its own serving /metrics and /_kigumi/metrics only, such as 127.0.0.1:9100 for a scraper on the same host or :9100 for every interface; core's own listener then has no metrics"},
+					"tokenFile": map[string]any{"type": "string", "minLength": 1, "description": "A file holding the bearer token, at least 16 characters, a scraper must send; relative to the config file"},
+				}),
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),

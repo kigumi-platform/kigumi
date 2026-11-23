@@ -31,6 +31,9 @@ server:
     publishRate:                 # each plugin's publishes
       perMinute: 60000
       burst: 10000
+  metrics:                       # who may read /_kigumi/metrics; open to anyone when neither is set
+    listen: 127.0.0.1:9100       # an address of its own for the scrape; none by default
+    tokenFile: metrics-token     # the bearer token a scraper sends; none by default
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -104,6 +107,9 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.events.publishRate` | | How fast each plugin may publish; over it core answers `429 rate_limited` with `Retry-After` and counts refusals in `kigumi_events_refused_total`. |
 | `server.events.publishRate.perMinute` | `60000` | Events a minute on average; `0` is no limit. |
 | `server.events.publishRate.burst` | `10000` | Events at once, at least 500 (a whole publish). |
+| `server.metrics` | | Who may read core's Prometheus metrics (see [operations](operations.md#metrics)), which name every plugin, event type and route and how busy each is. With neither key set they are at `/_kigumi/metrics` for anyone who reaches core, and core warns when it starts: set one in production. |
+| `server.metrics.listen` | none | A `host:port` of its own serving the metrics at `/metrics` and `/_kigumi/metrics`, and nothing else, such as one only the scraper reaches. Core's own listener then answers `404` for them. It must differ from `server.listen`. |
+| `server.metrics.tokenFile` | none | A file holding the bearer token (at least 16 characters; surrounding whitespace is trimmed) a scraper must send as `Authorization: Bearer <token>`, on whichever listener serves the metrics; `401` otherwise. Core reads it when it starts. Prometheus sends it with `authorization: {credentials_file: ...}`. |
 | `server.trustedProxies` | none | Addresses or CIDR ranges (`10.0.0.0/8`, `192.168.1.7`, `fd00::/64`) of the proxies in front of core, such as an ingress or load balancer. A request from one of them comes from the address its `X-Forwarded-For` names, read from the right past every trusted proxy, so a caller cannot choose their address by sending the header. That address is the session's on the devices page, the API token's last use, the anonymous rate limit's, and what plugins get as `X-Forwarded-For`, such as auth-basic to limit failed sign-ins by address. Behind a proxy, set it: otherwise every caller has the proxy's address there. List only proxies that set `X-Forwarded-For` themselves. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |

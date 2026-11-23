@@ -28,6 +28,12 @@ type statusWriter struct {
 	status    int
 	forwarded bool // the request was handed to a plugin
 	system    bool // a plugin's own capability call, made without a user identity
+	// route is the plugin's route pattern for the request, as its
+	// X-Kigumi-Route said; "" when it did not say.
+	route string
+	// capability and caller are set on a capability call once its
+	// provider is known: who called which capability of whom.
+	capability, caller string
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -79,8 +85,13 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 			code = http.StatusOK
 		}
 		if sw.forwarded { // answers core gave itself (401, 503, ...) are not plugin traffic
-			s.metrics.requests.WithLabelValues(*label, strconv.Itoa(code)).Inc()
-			s.metrics.duration.WithLabelValues(*label).Observe(d.Seconds())
+			s.metrics.requests.WithLabelValues(*label, sw.route, strconv.Itoa(code)).Inc()
+			if !isStream(r) {
+				s.metrics.duration.WithLabelValues(*label, sw.route).Observe(d.Seconds())
+			}
+		}
+		if sw.capability != "" {
+			s.metrics.capRequests.WithLabelValues(sw.capability, sw.caller, *label, strconv.Itoa(code)).Inc()
 		}
 		level := slog.LevelInfo
 		if sw.system && code < 400 { // routine plugin chatter; errors stay visible
@@ -310,6 +321,12 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			adm.record(gatewayFailure(resp.StatusCode), true)
+			// The plugin's route for the metrics, never the client's to see.
+			route := resp.Header.Get(routeHeader)
+			resp.Header.Del(routeHeader)
+			if sw, ok := w.(*statusWriter); ok {
+				sw.route = s.routeLabels.label(e.Name, route)
+			}
 			if f.anonymous {
 				// A call that is nobody's neither starts nor ends a session.
 				resp.Header.Del("Set-Cookie")

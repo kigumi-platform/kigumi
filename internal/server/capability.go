@@ -133,6 +133,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*label = spec.target.Name
+	sw.capability, sw.caller = capability, caller.Name
 	if capability == permissionCapability && outPath == permissionPath && spec.id != nil && len(spec.id.Permissions) > 0 {
 		s.forwardAuthorize(sw, r, spec)
 		return
@@ -187,6 +188,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		*label = p.Name
+		sw.capability, sw.caller = capability, browserCaller
 		s.forward(sw, r, forwardSpec{target: p, rid: rid, path: outPath, anonymous: true, unreachableCode: "provider_unreachable"})
 		return
 	}
@@ -203,6 +205,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
+	sw.capability, sw.caller = capability, browserCaller
 	// An operation the contract marks as only reading needs only read scope,
 	// whatever its method, such as catalog.v1's check, which takes files.
 	method := r.Method
