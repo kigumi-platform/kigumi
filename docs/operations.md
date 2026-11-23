@@ -85,8 +85,11 @@ scrape_configs:
 | `kigumi_events_gone_total` | counter | | Watches answered `410`, so the watcher relisted |
 | `kigumi_tracing_spans_exported_total` | counter | | Spans sent to the collector ([Tracing](#tracing)) |
 | `kigumi_tracing_spans_failed_total` | counter | | Spans the collector did not take, and so lost |
+| `kigumi_plugin_scrape_errors_total` | counter | `plugin` | Reads of a plugin's own metrics that failed or took over 2 s; its metrics are missing from that answer |
+| `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading a plugin's own metrics takes |
+| `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | A plugin's series core left out, each scrape: `reserved` (a `kigumi_` name), `conflict` (a name an earlier plugin, by name, serves as another type), `invalid` (a series given twice or a bad label), `limit` (past 2,000 series) |
 
-Plugins do not serve metrics of their own yet; they log with stable fields instead, such as the workflows run gate, which logs every answer as `workflow run gate`.
+A plugin whose manifest says `metrics: true` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. Go plugins use the SDK's `metrics` package, which names them `<plugin>_...`.
 
 ## Tracing
 
@@ -132,6 +135,10 @@ groups:
         expr: increase(kigumi_tracing_spans_failed_total[15m]) > 0
         for: 15m
         annotations: {summary: "core cannot send spans to the collector"}
+      - alert: KigumiPluginMetricsMissing
+        expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
+        for: 15m
+        annotations: {summary: "{{ $labels.plugin }}'s own metrics cannot be read or are dropped ({{ $labels.reason }}): core's log says why"}
       - alert: KigumiContractViolations
         expr: increase(kigumi_contract_violations_total[1h]) > 0
         annotations: {summary: "{{ $labels.plugin }} answers outside its contract ({{ $labels.document }})"}

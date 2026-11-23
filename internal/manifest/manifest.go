@@ -49,7 +49,11 @@ type Manifest struct {
 	Notifications []NotificationTopic `yaml:"notifications" json:"notifications,omitempty"`
 	// Events are the event types the plugin publishes through core's
 	// event hub and the ones it watches.
-	Events       *Events        `yaml:"events" json:"events,omitempty"`
+	Events *Events `yaml:"events" json:"events,omitempty"`
+	// Metrics says the plugin serves Prometheus metrics, in the text
+	// format, at GET /_kigumi/metrics. Core adds them to its own
+	// /_kigumi/metrics, each labelled with the plugin's name.
+	Metrics      bool           `yaml:"metrics" json:"metrics,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
 }
 

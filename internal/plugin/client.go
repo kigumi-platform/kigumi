@@ -20,6 +20,7 @@ const (
 	callTimeout  = 5 * time.Second
 	maxErrorBody = 512
 	maxBody      = 1 << 20 // largest control or auth answer core reads
+	maxMetrics   = 8 << 20 // largest metrics answer core reads
 	// HeaderTimeout bounds how long core waits for a plugin to start
 	// answering a request it forwards; the body, as an event stream's, may
 	// then take as long as it does. A plugin with longer work answers
@@ -170,6 +171,12 @@ func (c *Client) GetJSONAs(ctx context.Context, caller, path string, out any) er
 	return nil
 }
 
+// Metrics GETs the plugin's Prometheus metrics, which may be larger than a
+// control answer: up to maxMetrics bytes.
+func (c *Client) Metrics(ctx context.Context) ([]byte, error) {
+	return c.send(ctx, "", "", http.MethodGet, "/_kigumi/metrics", nil, true, maxMetrics)
+}
+
 // StatusError is returned when a plugin answers with an unexpected HTTP status.
 type StatusError struct {
 	Code int
@@ -185,6 +192,11 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) ([]by
 // request sends one control call and returns the body of a successful answer:
 // 200 when only200 is set, else any 2xx. The body is read up to maxBody.
 func (c *Client) request(ctx context.Context, caller, identity, method, path string, body []byte, only200 bool) ([]byte, error) {
+	return c.send(ctx, caller, identity, method, path, body, only200, maxBody)
+}
+
+// send is request with the body read up to limit.
+func (c *Client) send(ctx context.Context, caller, identity, method, path string, body []byte, only200 bool, limit int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
 	var rd io.Reader
@@ -215,12 +227,12 @@ func (c *Client) request(ctx context.Context, caller, identity, method, path str
 	if (only200 && resp.StatusCode != http.StatusOK) || resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, statusError(c.name, method, path, resp)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: read %s: %w", c.name, path, err)
 	}
-	if len(b) > maxBody {
-		return nil, fmt.Errorf("plugin %s: %s %s: response larger than %d bytes", c.name, method, path, maxBody)
+	if len(b) > limit {
+		return nil, fmt.Errorf("plugin %s: %s %s: response larger than %d bytes", c.name, method, path, limit)
 	}
 	return b, nil
 }

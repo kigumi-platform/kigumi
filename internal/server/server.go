@@ -160,6 +160,7 @@ func New(opts Options) http.Handler {
 	s.metrics = newMetrics(promReg, s.reg)
 	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
+	promReg.MustRegister(newPluginMetrics(s.reg, s.log))
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere

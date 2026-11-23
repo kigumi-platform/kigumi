@@ -60,6 +60,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
+  /_kigumi/metrics:
+    get:
+      operationId: getPluginMetrics
+      summary: Prometheus metrics
+      x-optional: true
+      description: >
+        Served by a plugin whose manifest says `metrics: true`. Core reads
+        it from the plugin, with a 2 second timeout, each time core's own
+        GET /_kigumi/metrics is read, and serves what it reads there with a
+        plugin label added. Names starting kigumi_ are core's and are
+        dropped, as is everything past 2000 series; answer quickly and with
+        what is already counted.
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
   /_kigumi/config:
     put:
       operationId: putConfig
@@ -344,6 +363,11 @@ components:
               maxItems: 32
               description: The types the plugin may watch, each a type or a prefix of types ending in .*.
               items: { type: string, maxLength: 128, examples: ["catalog.*"] }
+        metrics:
+          type: boolean
+          description: >
+            The plugin serves Prometheus metrics at GET /_kigumi/metrics, which
+            core adds to its own, each labelled with the plugin's name.
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

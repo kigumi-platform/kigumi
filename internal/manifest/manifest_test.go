@@ -31,6 +31,8 @@ ui:
     icon: list
     order: 10
 
+metrics: true                         # serves GET /_kigumi/metrics
+
 configSchema:                         # JSON Schema
   type: object
   properties:
@@ -52,7 +54,7 @@ func TestSpecExample(t *testing.T) {
 	if err := m.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if m.Name != "catalog-fs" || m.Version != "0.1.0" || m.Mount != "/catalog" || !m.Runtime.LocalFS {
+	if m.Name != "catalog-fs" || m.Version != "0.1.0" || m.Mount != "/catalog" || !m.Runtime.LocalFS || !m.Metrics {
 		t.Errorf("unexpected fields: %+v", m)
 	}
 	if !reflect.DeepEqual(m.Provides, []string{"catalog.v1"}) || len(m.Requires) != 0 {
@@ -72,6 +74,9 @@ func TestParseJSON(t *testing.T) {
 	}
 	if m.UI.Entry != "/" {
 		t.Errorf("ui.entry = %q, want default /", m.UI.Entry)
+	}
+	if m.Metrics {
+		t.Error("metrics without the key")
 	}
 	got, err := m.ResolveConfig(nil)
 	if err != nil || !reflect.DeepEqual(got, map[string]any{"n": float64(2)}) {

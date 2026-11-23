@@ -87,6 +87,7 @@ The full response from `/hello/world` also shows the headers core added: `Author
 | `GET /_kigumi/manifest` | The plugin's manifest (YAML or JSON). |
 | `GET /_kigumi/health` | `200` when ready for traffic, `503` otherwise. A plugin answers `503` until it has received its config. The body is `{"status": "..."}`, optionally with `conditions` (see [Health and self-healing](#health-and-self-healing)). |
 | `PUT /_kigumi/config` | Core delivers the validated config as JSON, defaults applied. The plugin applies it and becomes ready. |
+| `GET /_kigumi/metrics` | Only with `metrics: true` in the manifest: the plugin's Prometheus metrics in the text format (see [Metrics](#metrics)). |
 | `<mount>/*` | The plugin's UI. Core forwards the full path (no prefix stripping). |
 | `/api<mount>/*` | The plugin's API. |
 | `/_kigumi/cap/ui.v1/<file>` | Only for a `ui.v1` provider: the shell's static files, which core serves at `/_kigumi/ui/<file>`. |
@@ -145,6 +146,7 @@ events:                     # optional: event types you publish and watch (see E
         type: object
         properties: { id: { type: string } }
   subscribes: [catalog.*]   # at most 32: types, or prefixes ending in .*, you may watch
+metrics: false              # optional: true when it serves Prometheus metrics at GET /_kigumi/metrics (see Metrics)
 configSchema:               # JSON Schema for the plugin's `config:` section
   type: object
   properties:
@@ -213,6 +215,12 @@ A plugin has a default name, but reports `KIGUMI_PLUGIN_NAME` when it is set, an
 Write logs to stderr, one JSON object per line, at the level in `KIGUMI_LOG_LEVEL`. Core reads each line as a record: its `level` (`DEBUG`, `INFO`, `WARN`, `ERROR`), its `msg` and its other fields, and logs it in core's format (`log.format`) with the plugin's name as `plugin`. Core stamps the time itself, so `time` is dropped, and a field of your own named `plugin` becomes `plugin_field`. Any other line, and anything on stdout, is logged as text at `INFO`. Go's `slog.NewJSONHandler(os.Stderr, …)` writes exactly this.
 
 Put `request_id`, from the `X-Request-Id` core sends with each request, on the logs of a request, so it can be followed from core's log line into yours. Never log tokens, cookies, `X-Kigumi-Identity` or secrets from your config.
+
+## Metrics
+
+A plugin with `metrics: true` in its manifest serves Prometheus metrics, in the text format, at `GET /_kigumi/metrics`. Only core reaches a plugin's `/_kigumi/` paths, so they are never served to users. Each time core's own `/_kigumi/metrics` is read, core reads those of every ready or degraded plugin that declares them, all at once and at most 2 seconds each, and serves them with a `plugin` label added; a plugin's own `plugin` label becomes `exported_plugin`. A plugin that is slow or fails is left out of that answer and counted, never failing core's. So answer quickly, with what is already counted, never by doing the work then.
+
+Name metrics after the plugin, `<plugin>_<what>_<unit>`, such as `workflows_gate_answers_total`. Core drops, and counts in `kigumi_plugin_scrape_dropped_total`, names starting `kigumi_` (core's), a name an earlier plugin by name serves as another type, a series given twice or with a bad label, and everything past 2,000 series a plugin (a histogram counts once). Keep labels bounded: a reason or a kind, never a user, an entity or a run. List every metric in the plugin's README. Go plugins use the SDK's `metrics` package, which does all of this. See [operations.md](operations.md#metrics).
 
 ## Requests and capability calls
 
@@ -289,7 +297,7 @@ The window lives in core's memory (`server.events`), so several cores need a sha
 
 ## Core endpoints
 
-Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `events`, `events/watchers` and `event-types` (the event hub, see above), `status` (every plugin's status in detail, for plugins and users with `core.status.read`, see [Health and self-healing](#health-and-self-healing)), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: `kigumi_requests_total`, `kigumi_request_duration_seconds`, `kigumi_plugin_up`). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
+Core serves a few endpoints of its own under `/_kigumi/`, described in [`spec/core/openapi.yml`](../spec/core/openapi.yml): `health` (200 when every plugin is `ready`, else 503 with per-plugin status), `plugins` (JSON list with name, mount, version and status; no error details, as they contain socket paths and URLs), `nav`, `apis` and `openapi/<name>.yml` (API documents), `notification-topics` (the topics plugins declare, for plugins), `events`, `events/watchers` and `event-types` (the event hub, see above), `status` (every plugin's status in detail, for plugins and users with `core.status.read`, see [Health and self-healing](#health-and-self-healing)), `providers/<capability>` (for plugins, see above), `jwks`, `service-identities` (for the plugin that hands over service accounts, see above) and `metrics` (Prometheus: core's own, such as `kigumi_requests_total`, `kigumi_request_duration_seconds` and `kigumi_plugin_up`, and the plugins', see [Metrics](#metrics)). `health` and `jwks` also answer `HEAD`. The request counters cover requests forwarded to a plugin; requests core rejects itself (401, 503 and so on) are not counted. While core boots, a request to the mount of a plugin that is not registered yet gets `503 starting`. Core logs each proxied request at `INFO`, except capability calls a plugin makes without a forwarded identity (system calls), which are logged at `DEBUG` unless they fail. Plugin statuses are `starting`, `ready`, `degraded` (healthy, but a required provider, or any provider of a required many-provider capability, is not ready), `unhealthy` and `stopped`.
 
 ## Health and self-healing
 
