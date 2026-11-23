@@ -635,8 +635,8 @@ func logout(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, logoutUsage)
 		return 2
 	}
-	if os.Getenv("KIGUMI_API_TOKEN") != "" {
-		fmt.Fprintln(stderr, "note: KIGUMI_API_TOKEN is set; logout only ends logins kigumi login stored, never that token")
+	if envTokenSet() {
+		fmt.Fprintln(stderr, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set; logout only ends logins kigumi login stored, never that token")
 	}
 	c, server, l, code := storedLoginFor(fs.Args(), stderr)
 	if l == nil {
@@ -725,8 +725,8 @@ func authStatus(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprint(stderr, authUsage)
 		return 2
 	}
-	if os.Getenv("KIGUMI_API_TOKEN") != "" {
-		fmt.Fprintln(stdout, "note: KIGUMI_API_TOKEN is set, so the --server commands use it instead of a stored login")
+	if envTokenSet() {
+		fmt.Fprintln(stdout, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set, so the --server commands use it instead of a stored login")
 	}
 	_, server, l, code := storedLoginFor(fs.Args(), stderr)
 	if l == nil {

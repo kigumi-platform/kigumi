@@ -176,9 +176,11 @@ func schemaOnServer(server, kind string, stdout, stderr io.Writer) int {
 // stored for exactly that server, and answers its body. Warnings about the
 // stored token go to stderr.
 func callServer(method, server, path string, body []byte, stderr io.Writer) ([]byte, error) {
-	tok := os.Getenv("KIGUMI_API_TOKEN")
+	tok, err := envToken()
+	if err != nil {
+		return nil, err
+	}
 	if tok == "" {
-		var err error
 		if tok, err = storedToken(server, stderr); err != nil {
 			return nil, err
 		}

@@ -18,7 +18,8 @@ Prints every plugin's status in a running kigumi, as core's health monitor
 sees it: since when, the conditions it reports, its restarts and its
 circuit breaker. Needs core.status.read. It calls the kigumi at --server,
 else the one kigumi login signed in to last, with the API token in
-KIGUMI_API_TOKEN, else the one kigumi login stored for it. It exits 1
+KIGUMI_API_TOKEN, else in the file KIGUMI_API_TOKEN_FILE names, else the
+one kigumi login stored for it. It exits 1
 when a plugin is not ready.
 `
 

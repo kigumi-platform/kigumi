@@ -1,0 +1,173 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// kigumi workflow gate exits 0 to run, 3 to skip, and, when kigumi cannot
+// answer, as --on-error says, after trying three times; a refusal that
+// trying again cannot mend is tried once.
+func TestWorkflowGate(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	t.Setenv("KIGUMI_SERVER", "")
+	gateBackoff = time.Millisecond
+	var answer atomic.Value
+	var asked atomic.Int32
+	var query atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		query.Store(r.URL.Path + "?" + r.URL.RawQuery)
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		a := answer.Load().(string)
+		if code, body, ok := strings.Cut(a, " "); ok && len(code) == 3 {
+			var n int
+			fmt.Sscan(code, &n)
+			w.WriteHeader(n)
+			a = body
+		}
+		fmt.Fprint(w, a)
+	}))
+	defer srv.Close()
+	gate := func(args ...string) (int, string, string) {
+		t.Helper()
+		asked.Store(0)
+		var out, errs bytes.Buffer
+		code := workflowCmd(context.Background(), append([]string{"gate"}, args...), &out, &errs)
+		return code, out.String(), errs.String()
+	}
+	base := []string{"default/receipts-backup", "--server", srv.URL}
+
+	answer.Store(`{"allowed": true, "reason": "Allowed", "message": "Allowed by rolebinding/bots"}`)
+	code, out, _ := gate(append(base, "--run", "receipts-backup~r1", "--on-error", "deny")...)
+	if code != 0 || out != "kigumi gate: run: Allowed by rolebinding/bots\n" || query.Load() != "/api/workflows/workflows/default/receipts-backup/gate?run=receipts-backup~r1" {
+		t.Errorf("allowed: %d %q %v", code, out, query.Load())
+	}
+	answer.Store(`{"allowed": false, "reason": "Suspended", "message": "Suspended in the Workflow: migration"}`)
+	code, out, _ = gate(append(base, "--trigger", "schedule", "--entity", "component:default/receipts", "--label", "env=prod", "--on-error", "allow", "--mount", "/wf")...)
+	if code != 3 || out != "kigumi gate: skip (Suspended): Suspended in the Workflow: migration\n" ||
+		query.Load() != "/api/wf/workflows/default/receipts-backup/gate?entity=component%3Adefault%2Freceipts&label=env%3Dprod&trigger=schedule" {
+		t.Errorf("suspended: %d %q %v", code, out, query.Load())
+	}
+
+	// kigumi down: tried three times, then --on-error.
+	answer.Store(`503 {"error": {"code": "permission_unavailable", "message": "permissions cannot be checked"}}`)
+	code, _, errs := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...)
+	if code != 1 || asked.Load() != 3 || !strings.Contains(errs, "--on-error is deny") || !strings.Contains(errs, "permissions cannot be checked") {
+		t.Errorf("down, deny: %d, asked %d: %s", code, asked.Load(), errs)
+	}
+	code, out, errs = gate(append(base, "--trigger", "schedule", "--on-error", "allow")...)
+	if code != 0 || out != "" || !strings.HasPrefix(errs, "kigumi gate: run: kigumi cannot answer, and --on-error is allow") {
+		t.Errorf("down, allow: %d %q %s", code, out, errs)
+	}
+	// Refused: not tried again, and still --on-error.
+	answer.Store(`403 {"error": {"code": "forbidden", "message": "you may not ask the gate of this workflow: it needs workflow.gate.use"}}`)
+	if code, _, errs := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...); code != 1 || asked.Load() != 1 || !strings.Contains(errs, "workflow.gate.use") {
+		t.Errorf("refused: %d, asked %d: %s", code, asked.Load(), errs)
+	}
+	// An answer that does not say is not a yes.
+	answer.Store(`{"reason": "Allowed"}`)
+	if code, _, _ := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...); code != 1 {
+		t.Errorf("no allowed: %d", code)
+	}
+	// KIGUMI_SERVER when there is no --server.
+	t.Setenv("KIGUMI_SERVER", srv.URL)
+	answer.Store(`{"allowed": true, "reason": "Allowed", "message": "ok"}`)
+	if code, _, errs := gate("default/receipts-backup", "--trigger", "schedule", "--on-error", "deny"); code != 0 {
+		t.Errorf("KIGUMI_SERVER: %d %s", code, errs)
+	}
+}
+
+// Rate limited: waits and asks again, and the second answer counts.
+func TestWorkflowGateRateLimited(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	gateBackoff = time.Millisecond
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			fmt.Fprint(w, `{"error": {"code": "rate_limited", "message": "slow down"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"allowed": false, "reason": "Suspended", "message": "migration"}`)
+	}))
+	defer srv.Close()
+	var out, errs bytes.Buffer
+	code := workflowCmd(context.Background(), []string{"gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", srv.URL}, &out, &errs)
+	if code != gateSkipped || asked.Load() != 2 {
+		t.Errorf("%d, asked %d: %s%s", code, asked.Load(), out.String(), errs.String())
+	}
+}
+
+// What kigumi workflow gate refuses before asking anything.
+func TestWorkflowGateUsage(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	for name, args := range map[string][]string{
+		"no on-error":   {"gate", "default/x", "--trigger", "schedule", "--server", "http://127.0.0.1:1"},
+		"bad on-error":  {"gate", "default/x", "--trigger", "schedule", "--on-error", "maybe"},
+		"no workflow":   {"gate", "--trigger", "schedule", "--on-error", "deny"},
+		"bad workflow":  {"gate", "x", "--trigger", "schedule", "--on-error", "deny"},
+		"neither":       {"gate", "default/x", "--on-error", "deny"},
+		"both":          {"gate", "default/x", "--run", "a~b", "--trigger", "schedule", "--on-error", "deny"},
+		"bad mount":     {"gate", "default/x", "--trigger", "schedule", "--on-error", "deny", "--mount", "wf"},
+		"no subcommand": {},
+		"extra":         {"gate", "default/x", "default/y", "--trigger", "schedule", "--on-error", "deny"},
+	} {
+		var out, errs bytes.Buffer
+		if code := workflowCmd(context.Background(), args, &out, &errs); code != 2 {
+			t.Errorf("%s: %d %s", name, code, errs.String())
+		}
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"workflow", "--help"}, &out, &errs); code != 0 || !strings.Contains(out.String(), "--on-error has no default") {
+		t.Errorf("help: %d %s", code, out.String())
+	}
+	// The Workflow after the flags too.
+	if code := workflowCmd(context.Background(), []string{"gate", "--trigger", "schedule", "--on-error", "deny", "--server", "http://127.0.0.1:1", "--timeout", "10ms", "default/x"}, &out, &errs); code != 1 {
+		t.Errorf("flags first: %d %s", code, errs.String())
+	}
+}
+
+// The token may come from a file, as a mounted secret does; one that
+// cannot be read is kigumi not answering.
+func TestEnvTokenFile(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "")
+	file := t.TempDir() + "/token"
+	os.WriteFile(file, []byte(" from-file\n"), 0o600)
+	t.Setenv("KIGUMI_API_TOKEN_FILE", file)
+	if tok, err := envToken(); tok != "from-file" || err != nil || !envTokenSet() {
+		t.Errorf("file: %q %v", tok, err)
+	}
+	t.Setenv("KIGUMI_API_TOKEN", "from-env")
+	if tok, _ := envToken(); tok != "from-env" {
+		t.Errorf("env first: %q", tok)
+	}
+	t.Setenv("KIGUMI_API_TOKEN", "")
+	os.WriteFile(file, []byte("\n"), 0o600)
+	if _, err := envToken(); err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("empty: %v", err)
+	}
+	t.Setenv("KIGUMI_API_TOKEN_FILE", file+".missing")
+	if _, err := envToken(); err == nil {
+		t.Error("missing file: no error")
+	}
+	var out, errs bytes.Buffer
+	if code := workflowCmd(context.Background(), []string{"gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", "http://127.0.0.1:1"}, &out, &errs); code != 0 || !strings.Contains(errs.String(), "KIGUMI_API_TOKEN_FILE") {
+		t.Errorf("unreadable, allow: %d %s", code, errs.String())
+	}
+	t.Setenv("KIGUMI_API_TOKEN_FILE", "")
+	if tok, err := envToken(); tok != "" || err != nil || envTokenSet() {
+		t.Errorf("neither: %q %v", tok, err)
+	}
+}

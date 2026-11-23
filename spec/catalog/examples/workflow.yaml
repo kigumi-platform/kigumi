@@ -36,6 +36,10 @@ spec:
   labels:                            # labels of its runs, if the engine takes them
     service: "{name}"
     reason: "{values.REASON}"
+  suspend:                           # skip its scheduled runs; people may still start it
+    enabled: false
+    reason: Paused for the payments migration, INC-1234
+    until: "2026-12-01T09:00:00+09:00"
   steps:                             # the form's pages
     - title: What
       fields: [SERVICE, ENVIRONMENT]

@@ -219,3 +219,32 @@ func loopbackServer(u string) bool {
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
 }
+
+// envToken is the API token the environment gives: KIGUMI_API_TOKEN, else
+// the contents of the file KIGUMI_API_TOKEN_FILE names, such as a mounted
+// secret, so a token need not be in the environment itself. "" when
+// neither is set; an error for a file that cannot be read or is empty.
+func envToken() (string, error) {
+	if tok := os.Getenv("KIGUMI_API_TOKEN"); tok != "" {
+		return tok, nil
+	}
+	file := os.Getenv("KIGUMI_API_TOKEN_FILE")
+	if file == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("KIGUMI_API_TOKEN_FILE: %w", err)
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
+		return "", fmt.Errorf("KIGUMI_API_TOKEN_FILE: %s is empty", file)
+	}
+	return tok, nil
+}
+
+// envTokenSet is whether the environment gives an API token, so the
+// --server commands use it rather than a stored login.
+func envTokenSet() bool {
+	return os.Getenv("KIGUMI_API_TOKEN") != "" || os.Getenv("KIGUMI_API_TOKEN_FILE") != ""
+}

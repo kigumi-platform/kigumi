@@ -561,7 +561,7 @@ func TestLogout(t *testing.T) {
 	if len(f.logouts) != 1 || f.logouts[0] != "kgm_secret" || !strings.Contains(stdout.String(), "Signed out of "+srv.URL+". Token kigumi on laptop ended.") {
 		t.Errorf("logouts %v: %s", f.logouts, stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "KIGUMI_API_TOKEN is set; logout only ends logins") {
+	if !strings.Contains(stderr.String(), "KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set; logout only ends logins") {
 		t.Errorf("no note on KIGUMI_API_TOKEN: %s", stderr.String())
 	}
 	if c := readStore(t); c.Servers[srv.URL] != nil || c.Default != other || c.Servers[other] == nil {
@@ -628,7 +628,7 @@ func TestAuthStatus(t *testing.T) {
 	t.Setenv("KIGUMI_API_TOKEN", "kgm_env")
 	stdout.Reset()
 	run([]string{"auth", "status"}, &stdout, &stderr)
-	if !strings.Contains(stdout.String(), "KIGUMI_API_TOKEN is set") {
+	if !strings.Contains(stdout.String(), "KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set") {
 		t.Errorf("no note on KIGUMI_API_TOKEN: %s", stdout.String())
 	}
 }

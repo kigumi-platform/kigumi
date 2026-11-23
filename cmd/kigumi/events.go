@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -24,8 +23,9 @@ subcommands:
   types   list the event types the plugins publish
 
 They call the kigumi at --server, else the one kigumi login signed in to
-last, with the API token in KIGUMI_API_TOKEN, else the one kigumi login
-stored for it. Without --all, watch shows the events addressed to you, as
+last, with the API token in KIGUMI_API_TOKEN, else in the file
+KIGUMI_API_TOKEN_FILE names, else the one kigumi login stored for it.
+Without --all, watch shows the events addressed to you, as
 your browser hears them, without data; --all shows every event with its
 data, for users with core.events.watch.
 `
@@ -72,7 +72,10 @@ func eventsServer(flagServer string, stderr io.Writer) (server, token string, er
 	if server, err = normalizeServer(server); err != nil {
 		return "", "", err
 	}
-	if token = os.Getenv("KIGUMI_API_TOKEN"); token == "" {
+	if token, err = envToken(); err != nil {
+		return "", "", err
+	}
+	if token == "" {
 		if token, err = storedToken(server, stderr); err != nil {
 			return "", "", err
 		}

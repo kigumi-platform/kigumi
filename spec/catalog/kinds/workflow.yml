@@ -74,6 +74,36 @@ properties:
     maxProperties: 20
     propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
     additionalProperties: { $ref: "#/$defs/field" }
+  suspend:
+    description: >
+      Stops its scheduled runs, as a Kubernetes CronJob's suspend does: runs
+      a schedule starts are skipped, while people may still start it. It is
+      configuration, reviewed as the rest of the Workflow is; to stop a
+      schedule now, as in an incident, pause it on the Workflow's page
+      instead. kigumi does not change the engine for it: the run's gate step
+      (kigumi workflow gate, see the workflows plugin) skips the run, so a
+      Workflow whose engine runs no gate step is not suspended. After
+      `until` its runs are no longer skipped, and the Workflow's status says
+      to remove it.
+    type: object
+    additionalProperties: false
+    required: [enabled]
+    properties:
+      enabled:
+        description: Whether its scheduled runs are skipped.
+        type: boolean
+      reason:
+        description: Why, for the Workflow's team and whoever sees a run skipped. Anyone who may read the Workflow reads it.
+        type: string
+        minLength: 1
+        maxLength: 500
+      until:
+        description: >
+          When its scheduled runs are no longer skipped, a date and time with
+          its offset, such as 2026-12-01T09:00:00+09:00.
+        type: string
+        format: date-time
+        pattern: "(Z|z|[+-][0-9]{2}:[0-9]{2})$"
   steps:
     description: >
       The pages of the form, each with a `title` and its `fields`. Without

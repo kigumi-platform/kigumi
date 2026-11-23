@@ -77,8 +77,11 @@ paths:
         the engine checks workflow.run.start again with a context of
         target, the entity it is started for, and entities, every entity it
         touches, the target among them, each the full entity as the catalog
-        has it, not the user's view of it (see permission.v1), and labels, the run's labels, so a policy can tell a run on production from one
-        on staging, such as during a change freeze.
+        has it, not the user's view of it (see permission.v1), labels, the run's labels, so a policy can tell a run on production from one
+        on staging, such as during a change freeze, and trigger, manual.
+        A gate a run asks before it starts (see the workflows plugin's
+        gate) checks the same permission with the run's own trigger, such
+        as schedule, so one policy can hold back both.
 
         A field the Workflow's spec.fields makes an entity field takes
         refs, one, or several comma-separated when it is multiple, at most
@@ -420,7 +423,7 @@ paths:
         The engine checks the permission again with the run's context, as
         startRun does: labels, target, entities and fields, each entity the
         full one as the catalog has it, not the user's view of it (see
-        permission.v1). A retry or rerun of a run started from a Workflow
+        permission.v1), and trigger, retry or rerun. A retry or rerun of a run started from a Workflow
         with entity fields reads those entities back first, as the user; when
         it cannot, the answer is 409 fields_unresolved, and a field with
         `requires` is checked again as it is for a start. A run whose state
@@ -612,7 +615,10 @@ components:
         Where the run is, in words every engine maps its own to: queued, not
         started yet; waiting, started and held for a person, such as an
         approval; running; succeeded; failed, which includes a run that
-        partly failed; cancelled, stopped before it finished.
+        partly failed; cancelled, stopped before it finished. A run skipped
+        before it started, as when its gate or the engine's own
+        precondition said not to run, is cancelled with the statusLabel
+        skipped.
     RunAction:
       type: string
       enum: [stop, cancel, retry, rerun, delete]
