@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
 type metrics struct {
@@ -141,8 +142,17 @@ func (s *server) countHTTP(pattern string, r *http.Request, sw *codeWriter, star
 	}
 	s.metrics.httpRequests.WithLabelValues(pattern, strconv.Itoa(code)).Inc()
 	if !isStream(r) {
-		s.metrics.httpDuration.WithLabelValues(pattern).Observe(time.Since(start).Seconds())
+		observe(s.metrics.httpDuration.WithLabelValues(pattern), r, time.Since(start))
 	}
+}
+
+// observe records d, with r's trace as its exemplar when it has one.
+func observe(o prometheus.Observer, r *http.Request, d time.Duration) {
+	if ex := tracing.Exemplar(r.Context()); ex != nil {
+		o.(prometheus.ExemplarObserver).ObserveWithExemplar(d.Seconds(), ex)
+		return
+	}
+	o.Observe(d.Seconds())
 }
 
 // codeWriter remembers the status an answer started with.

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"testing"
 
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -66,6 +67,10 @@ func TestTracing(t *testing.T) {
 	hdr["Traceparent"] = parent
 	fromPlugin := decodeEcho(t, do(h, "GET", "/_kigumi/cap/catalog.v1/entities", hdr))
 	fromBrowser := decodeEcho(t, do(h, "GET", "/catalog/x?code=secret", map[string]string{"Traceparent": parent, "X-Test-Route": "GET /{item}"}))
+	// A latency bucket links to a trace that fell in it.
+	om := do(h, "GET", "/_kigumi/metrics", map[string]string{"Accept": "application/openmetrics-text; version=1.0.0"})
+	exemplar := regexp.MustCompile(`kigumi_request_duration_seconds_bucket\{plugin="catalog",route="GET /\{item\}",[^}]*\} 1 # \{trace_id="([0-9a-f]{32})"\}`)
+	m := exemplar.FindStringSubmatch(om.Body.String())
 	if err := tr.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +92,9 @@ func TestTracing(t *testing.T) {
 	}
 	if a := attrs(capServer); capServer.Name != "GET /_kigumi/cap/" || a["kigumi.capability"] != "catalog.v1" || a["kigumi.caller"] != "app" || a["kigumi.plugin"] != "catalog" || a["kigumi.request_id"] == "" {
 		t.Errorf("capability span %s %v", capServer.Name, a)
+	}
+	if m == nil || m[1] != pageServer.SpanContext.TraceID().String() {
+		t.Errorf("no exemplar of the page's trace %s in:\n%s", pageServer.SpanContext.TraceID(), om.Body)
 	}
 	if pageServer.SpanContext.TraceID().String() == pluginTrace || len(pageServer.Links) != 1 {
 		t.Errorf("a browser's trace is continued, or not linked: %s %v", pageServer.SpanContext.TraceID(), pageServer.Links)

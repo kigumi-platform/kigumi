@@ -198,6 +198,17 @@ func Annotate(ctx context.Context, kv ...attribute.KeyValue) {
 	trace.SpanFromContext(ctx).SetAttributes(kv...)
 }
 
+// Exemplar is the trace of ctx's span as a Prometheus exemplar, so a
+// latency bucket links to a trace that fell in it; nil when the span is
+// not sampled, as its trace is never exported.
+func Exemplar(ctx context.Context) prometheus.Labels {
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.IsSampled() {
+		return nil
+	}
+	return prometheus.Labels{"trace_id": sc.TraceID().String()}
+}
+
 // PluginRoute names the request's span for the plugin route that
 // answered, as the plugin said in X-Kigumi-Route, such as
 // "catalog GET /api/things/{id}", rather than core's catch-all.

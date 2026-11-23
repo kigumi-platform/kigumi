@@ -171,9 +171,14 @@ paths:
       security: []
       responses:
         "200":
-          description: Metrics in the Prometheus text format.
+          description: >
+            Metrics in the Prometheus text format, or in OpenMetrics, with
+            exemplars linking latency buckets to traces, when the scraper
+            asks for it.
           content:
             text/plain:
+              schema: { type: string }
+            application/openmetrics-text:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }

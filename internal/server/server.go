@@ -162,7 +162,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log))
 	promReg.MustRegister(opts.Collectors...)
-	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{})
+	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()
@@ -272,6 +272,10 @@ func (s *server) routes() []route {
 	}
 }
 
+// untraced are the routes polled all the time, by load balancers and
+// scrapers, whose spans would bury the rest.
+var untraced = map[string]bool{"GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
+
 // route rejects unclean paths and dispatches through the route table.
 func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	if !cleanPath(r.URL.Path) {
@@ -285,15 +289,24 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	start := time.Now()
 	cw := &codeWriter{ResponseWriter: w}
-	defer s.countHTTP(pattern, r, cw, time.Now())
 	span := pattern
 	if !strings.Contains(span, " ") {
 		span = r.Method + " " + span
 	}
+	serve := func(w http.ResponseWriter, r *http.Request) {
+		defer s.countHTTP(pattern, r, cw, start)
+		s.mux.ServeHTTP(w, r)
+	}
+	if untraced[pattern] {
+		serve(cw, withClient(r, s.trustedProxies))
+		return
+	}
 	// A plugin's trace is continued; anyone else's only linked.
 	_, fromPlugin := s.callerFromToken(r)
-	s.tracing.Serve(cw, withClient(r, s.trustedProxies), span, fromPlugin, s.mux)
+	// Counted within the span, so the latency's exemplar is its trace.
+	s.tracing.Serve(cw, withClient(r, s.trustedProxies), span, fromPlugin, http.HandlerFunc(serve))
 }
 
 var errNoIdentity = errors.New("no identity")

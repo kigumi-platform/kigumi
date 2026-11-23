@@ -90,7 +90,7 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 		if sw.forwarded { // answers core gave itself (401, 503, ...) are not plugin traffic
 			s.metrics.requests.WithLabelValues(*label, sw.route, strconv.Itoa(code)).Inc()
 			if !isStream(r) {
-				s.metrics.duration.WithLabelValues(*label, sw.route).Observe(d.Seconds())
+				observe(s.metrics.duration.WithLabelValues(*label, sw.route), r, d)
 			}
 		}
 		if sw.capability != "" {
