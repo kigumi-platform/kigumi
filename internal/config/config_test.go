@@ -507,6 +507,37 @@ func TestContractCheck(t *testing.T) {
 	}
 }
 
+func TestTracing(t *testing.T) {
+	tests := []struct {
+		name, telemetry, wantErr string
+		ratio                    float64
+	}{
+		{name: "default", ratio: 1},
+		{name: "set", telemetry: "telemetry:\n  tracing: {endpoint: https://otel:4318/base, sampleRatio: 0, trustIncoming: true}\n", ratio: 0},
+		{name: "not a url", telemetry: "telemetry:\n  tracing: {endpoint: otel:4318}\n", wantErr: "telemetry.tracing.endpoint: must be the collector's http(s) base URL"},
+		{name: "credentials", telemetry: "telemetry:\n  tracing: {endpoint: 'http://u:p@otel:4318'}\n", wantErr: "telemetry.tracing.endpoint"},
+		{name: "query", telemetry: "telemetry:\n  tracing: {endpoint: 'http://otel:4318?x=1'}\n", wantErr: "telemetry.tracing.endpoint"},
+		{name: "ratio", telemetry: "telemetry:\n  tracing: {sampleRatio: 1.5}\n", wantErr: "telemetry.tracing.sampleRatio: must be 0 to 1"},
+		{name: "negative", telemetry: "telemetry:\n  tracing: {sampleRatio: -0.1}\n", wantErr: "telemetry.tracing.sampleRatio"},
+		{name: "unknown", telemetry: "telemetry:\n  tracing: {headers: x}\n", wantErr: "telemetry.tracing.headers: unknown key"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.telemetry+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := cfg.Telemetry.Tracing.Ratio(); r != tc.ratio {
+				t.Errorf("ratio %v, want %v", r, tc.ratio)
+			}
+		})
+	}
+}
+
 func TestRateLimit(t *testing.T) {
 	tests := []struct {
 		name, server, wantErr string

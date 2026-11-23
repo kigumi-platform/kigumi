@@ -27,6 +27,7 @@ type Config struct {
 	Auth        Auth        `yaml:"auth"`
 	Permissions Permissions `yaml:"permissions"`
 	Log         Log         `yaml:"log"`
+	Telemetry   Telemetry   `yaml:"telemetry"`
 	Plugins     []PluginRef `yaml:"plugins"`
 	// Pickers are the named pickers pages ask for by role, such as user,
 	// instead of naming the plugin that answers.
@@ -67,6 +68,36 @@ type Metrics struct {
 	// TokenFile holds the bearer token a scraper must send; relative
 	// paths resolve against the config directory.
 	TokenFile string `yaml:"tokenFile"`
+}
+
+// Telemetry is what core tells of itself beyond logs and metrics.
+type Telemetry struct {
+	// Tracing sends core's spans to an OpenTelemetry collector.
+	Tracing Tracing `yaml:"tracing"`
+}
+
+// Tracing sends a span for each request core serves and each call it
+// makes to a plugin, over OTLP/HTTP. It is on when Endpoint is set, or
+// OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is.
+type Tracing struct {
+	// Endpoint is the collector's OTLP/HTTP base URL, such as
+	// http://otel-collector:4318; core sends to its /v1/traces.
+	Endpoint string `yaml:"endpoint"`
+	// SampleRatio is the share of new traces kept, 0 to 1; default 1. A
+	// trace a plugin started keeps that plugin's choice.
+	SampleRatio *float64 `yaml:"sampleRatio"`
+	// TrustIncoming continues the traces callers send (traceparent), as
+	// behind a gateway that traces; by default only plugins' are, and a
+	// browser's or other caller's starts a new trace linked to it.
+	TrustIncoming bool `yaml:"trustIncoming"`
+}
+
+// Ratio is SampleRatio, 1 when unset.
+func (t Tracing) Ratio() float64 {
+	if t.SampleRatio == nil {
+		return 1
+	}
+	return *t.SampleRatio
 }
 
 // Events sizes core's event hub: the window of latest events watchers
@@ -453,6 +484,8 @@ type Nav struct {
 // against, are the yaml keys of its type, so a field cannot be refused.
 var (
 	rootKeys   = keysOf[Config]()
+	telemKeys  = keysOf[Telemetry]()
+	traceKeys  = keysOf[Tracing]()
 	logKeys    = keysOf[Log]()
 	serverKeys = keysOf[Server]()
 	eventKeys  = keysOf[Events]()
@@ -543,6 +576,12 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			}
 			if m := mapValue(sv, "metrics"); m != nil && m.Kind == yaml.MappingNode {
 				errs = append(errs, checkKeys(m, "server.metrics", metricKeys)...)
+			}
+		}
+		if tm := mapValue(root, "telemetry"); tm != nil && tm.Kind == yaml.MappingNode {
+			errs = append(errs, checkKeys(tm, "telemetry", telemKeys)...)
+			if tr := mapValue(tm, "tracing"); tr != nil && tr.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(tr, "telemetry.tracing", traceKeys)...)
 			}
 		}
 		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {

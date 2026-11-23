@@ -55,6 +55,12 @@ log:
   level: info                    # debug, info (default), warn or error; kigumi run --log-level overrides it
   format: json                   # json (default) or text
 
+telemetry:
+  tracing:                       # off unless endpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set
+    endpoint: http://otel-collector:4318  # OTLP/HTTP; spans go to its /v1/traces
+    sampleRatio: 0.2             # share of new traces kept; default 1
+    trustIncoming: false         # continue callers' traceparent; default only plugins'
+
 plugins:                         # at least one
   - name: catalog                # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
     run: ./plugins/catalog       # managed: path to the executable. Exactly one of run / url
@@ -124,6 +130,10 @@ pickers:                         # optional: named pickers pages ask for by role
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
 | `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
+| `telemetry.tracing` | | OpenTelemetry tracing: a span for each request core serves and each call it makes to a plugin, with the W3C `traceparent` passed on to the plugin. Off by default. |
+| `telemetry.tracing.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
+| `telemetry.tracing.sampleRatio` | `1` | The share of new traces kept, `0` to `1`. A trace a plugin started keeps that plugin's choice. |
+| `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. |
 | `log.format` | `json` | `json` writes one JSON object per line; `text` is easier to read in a terminal. Plugins' lines come out in the same format. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].title` | its nav label, else the manifest's `title` | Its name for people wherever core names it: in a capability's providers (`/_kigumi/providers/<capability>`), which pages use to name the plugin that answered, such as the workflow engine a workflow runs on or the source of a calendar layer, and in the API docs. At most 60 characters. Set it to tell two of one plugin apart, such as `Dagu (prod)` and `Dagu (staging)`. It does not change the nav label, which `nav.label` does. |

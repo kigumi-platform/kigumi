@@ -6,9 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
 const (
@@ -107,6 +110,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityReserved(sw, capability)
 		return
 	}
+	tracing.Annotate(r.Context(), attribute.String("kigumi.capability", capability), attribute.String("kigumi.caller", caller.Name))
 	if !declares(caller, capability) {
 		writeCapabilityNotRequired(sw, caller, capability)
 		return
@@ -151,6 +155,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "bad_capability", "malformed capability")
 		return
 	}
+	tracing.Annotate(r.Context(), attribute.String("kigumi.capability", capability), attribute.String("kigumi.caller", "browser"))
 	// Browsers reach only the capabilities whose contract is for them
 	// (x-kigumi-browser), and there only the operations it lists; the rest
 	// is plugin plumbing. A many-provider call names its provider, which the

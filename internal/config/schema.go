@@ -141,6 +141,13 @@ func Schema() map[string]any {
 				"level":  level,
 				"format": enum("json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
 			}),
+			"telemetry": object("What core tells of itself beyond logs and metrics", map[string]any{
+				"tracing": object("OpenTelemetry spans of each request core serves and each call it makes to a plugin, over OTLP/HTTP; on when endpoint, OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set", map[string]any{
+					"endpoint":      map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL, such as http://otel-collector:4318; spans go to its /v1/traces. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
+					"sampleRatio":   map[string]any{"type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "The share of new traces kept; a trace a plugin started keeps that plugin's choice"},
+					"trustIncoming": map[string]any{"type": "boolean", "default": false, "description": "Continue the trace a caller sends (traceparent), as behind a gateway that traces; by default only plugins' are, and anyone else's starts a new trace linked to theirs"},
+				}),
+			}),
 			"plugins": map[string]any{"type": "array", "minItems": 1, "items": plugin,
 				"description": "The plugins, at least one of them an auth plugin (auth.v1); configured and started in dependency order"},
 			"pickers": map[string]any{"type": "object",

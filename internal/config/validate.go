@@ -109,6 +109,14 @@ func (c *Config) validate() Errors {
 			add(fmt.Sprintf("server.trustedProxies[%d]", i), c.line("server", 1), "want an address or CIDR range, such as 10.0.0.0/8, got %q", p)
 		}
 	}
+	if e := c.Telemetry.Tracing.Endpoint; e != "" {
+		if u, err := url.Parse(e); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			add("telemetry.tracing.endpoint", c.line("telemetry", 1), "must be the collector's http(s) base URL, such as http://otel-collector:4318, got %q", e)
+		}
+	}
+	if r := c.Telemetry.Tracing.Ratio(); !(r >= 0 && r <= 1) {
+		add("telemetry.tracing.sampleRatio", c.line("telemetry", 1), "must be 0 to 1, got %v", r)
+	}
 	if !ValidLogLevel(c.Log.Level) {
 		add("log.level", c.line("log", 1), "must be debug, info, warn or error, got %q", c.Log.Level)
 	}

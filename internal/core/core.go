@@ -31,6 +31,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
 	"kigumi.sadman.xyz/kigumi/internal/session"
+	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
 const (
@@ -68,6 +69,10 @@ type Core struct {
 	// contracts checks plugins' answers (server.contractCheck); nil when off.
 	contracts   *contractcheck.Checker
 	contractReg atomic.Pointer[registry.Registry] // what contracts looks plugins up in
+
+	// version is core's, for its spans; tracing is made by Start.
+	version string
+	tracing *tracing.Tracing
 
 	mu          sync.Mutex
 	hub         *server.EventHub
@@ -177,6 +182,10 @@ func (c *Core) SetListenAddr(a net.Addr) {
 	}
 }
 
+// SetVersion tells core its version, for service.version on its spans.
+// Call it before Start.
+func (c *Core) SetVersion(v string) { c.version = v }
+
 // Start boots all plugins and returns once they are configured and healthy.
 // On error everything already started is stopped. It may be called once.
 func (c *Core) Start(ctx context.Context) error {
@@ -194,7 +203,14 @@ func (c *Core) Start(ctx context.Context) error {
 	stopped := c.stopped
 	c.mu.Unlock()
 
-	err := errShuttingDown
+	t, err := tracing.New(ctx, c.cfg.Telemetry.Tracing, tracing.Options{Version: c.version, Logger: c.logger})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.tracing = t
+	c.mu.Unlock()
+	err = errShuttingDown
 	if !stopped {
 		err = c.boot(ctx)
 	}
@@ -223,7 +239,15 @@ func (c *Core) Shutdown(ctx context.Context) error {
 	if hub != nil {
 		hub.Close()
 	}
-	return c.teardown(ctx)
+	err := c.teardown(ctx)
+	// After the plugins, so the spans of their last calls are sent too.
+	c.mu.Lock()
+	t := c.tracing
+	c.mu.Unlock()
+	if terr := t.Shutdown(ctx); terr != nil {
+		c.logger.Warn("cannot send the last spans", "error", terr)
+	}
+	return err
 }
 
 // events is the event hub, made once, so the server keeps it.
@@ -279,6 +303,7 @@ func (c *Core) boot(ctx context.Context) error {
 		if c.contracts != nil {
 			b.client.WrapTransport(c.contracts.Wrap(ref.Name))
 		}
+		b.client.WrapTransport(c.tracing.Wrap(ref.Name))
 		byName[ref.Name] = b
 	}
 
@@ -376,7 +401,7 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts := server.Options{MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Server.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
-		Observers: auth.Observers, Events: c.events()}
+		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

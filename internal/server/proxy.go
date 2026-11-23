@@ -16,8 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
@@ -96,6 +99,10 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 		level := slog.LevelInfo
 		if sw.system && code < 400 { // routine plugin chatter; errors stay visible
 			level = slog.LevelDebug
+		}
+		tracing.Annotate(r.Context(), attribute.String("kigumi.plugin", *label), attribute.String("kigumi.request_id", rid))
+		if sw.route != "" {
+			tracing.PluginRoute(r.Context(), *label, sw.route)
 		}
 		s.log.Log(r.Context(), level, "proxied request",
 			"method", r.Method, "path", r.URL.Path, "plugin", *label,

@@ -52,6 +52,12 @@ log:
   level: info                           # debug, info (default), warn or error; kigumi run --log-level overrides it
   format: json                          # json (default) or text, easier to read in a terminal
 
+telemetry:
+  tracing:                              # OpenTelemetry spans over OTLP/HTTP; off without an endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT)
+    endpoint: http://localhost:4318     # the collector; spans go to its /v1/traces
+    sampleRatio: 1                      # share of new traces kept, 0 to 1. Default 1
+    trustIncoming: false                # continue callers' traceparent, as behind a tracing gateway. Default false: plugins' only
+
 plugins:                                # at least one auth plugin (auth.v1)
   # Managed plugins: core starts and supervises the process.
   - name: auth-basic                    # must equal the manifest's name

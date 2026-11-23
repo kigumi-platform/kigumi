@@ -2,9 +2,12 @@ package logging
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestLevels(t *testing.T) {
@@ -36,5 +39,21 @@ func TestLevels(t *testing.T) {
 	other := slog.New(slog.DiscardHandler)
 	if WithLevel(other, slog.LevelDebug) != other {
 		t.Errorf("a logger New did not make is changed")
+	}
+}
+
+// TestTraceIDs: a line logged within a span names it; one outside does not.
+func TestTraceIDs(t *testing.T) {
+	var buf bytes.Buffer
+	l := New(&buf, false, slog.LevelInfo, slog.LevelInfo)
+	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}})
+	l.InfoContext(trace.ContextWithSpanContext(context.Background(), sc), "in", "k", "v")
+	if want := `"msg":"in","k":"v","trace_id":"01000000000000000000000000000000","span_id":"0200000000000000"`; !strings.Contains(buf.String(), want) {
+		t.Errorf("no %s in %s", want, buf.String())
+	}
+	buf.Reset()
+	l.InfoContext(context.Background(), "out")
+	if strings.Contains(buf.String(), "trace_id") {
+		t.Errorf("ids outside a span: %s", buf.String())
 	}
 }

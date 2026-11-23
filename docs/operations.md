@@ -14,6 +14,7 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
 | Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`server.metrics`](configuration.md) |
 | What happened | Core's log, which carries every plugin's output, with `plugin=<name>` | the host |
+| Where one request went and what was slow | Its trace, by the `trace_id` on its log lines ([Tracing](#tracing)) | your tracing backend |
 
 Core logs these when something breaks or heals: `plugin status changed` (with `from` and `to`), `plugin exited, restarting`, `plugin restart failed`, `plugin stopped answering its health checks; restarting it`, `plugin ignored SIGTERM, killing` and `plugin unreachable`. A refused request says why in its answer: `503 plugin_unavailable` (not ready, or its breaker is open, with `Retry-After`), `503 plugin_busy` (too many in flight) and `504 plugin_timeout`.
 
@@ -82,8 +83,18 @@ scrape_configs:
 | `kigumi_events_resource_version` | gauge | | The latest resource version since core started |
 | `kigumi_events_watchers_dropped_total` | counter | | Watchers dropped for falling too far behind |
 | `kigumi_events_gone_total` | counter | | Watches answered `410`, so the watcher relisted |
+| `kigumi_tracing_spans_exported_total` | counter | | Spans sent to the collector ([Tracing](#tracing)) |
+| `kigumi_tracing_spans_failed_total` | counter | | Spans the collector did not take, and so lost |
 
 Plugins do not serve metrics of their own yet; they log with stable fields instead, such as the workflows run gate, which logs every answer as `workflow run gate`.
+
+## Tracing
+
+With [`telemetry.tracing`](configuration.md) core sends OpenTelemetry spans over OTLP/HTTP to a collector: a server span for each request it serves, named for its route (`GET /_kigumi/me`, `POST /_kigumi/cap/`), or for a plugin's traffic for the route the plugin names in `X-Kigumi-Route` (`workflows GET /workflows/{namespace}/{name}/gate`, with `kigumi.route`; else `GET /`), and under it a client span for each call it makes to a plugin while serving it, such as asking the auth plugin who the caller is and forwarding to the plugin. Spans carry `kigumi.plugin`, `kigumi.request_id` and, for capability calls, `kigumi.capability` and `kigumi.caller`; the path but never the query, which may hold codes and tokens, and nothing about the user. Calls core makes on its own, such as health checks, are not traced.
+
+The plugin is told of its span in `traceparent`, so a plugin that traces continues the trace, and its own capability calls, sent with its `traceparent`, continue it through core to the provider. Core trusts trace context only from plugins: a browser's or any other caller's `traceparent` is linked, not continued, so nobody outside picks core's trace ids or which of its traces are kept; behind a gateway that traces, set `trustIncoming`. `tracestate` from a caller is dropped and `baggage` is never passed on. With tracing off, a plugin's trace context still passes through core, and nobody else's.
+
+Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops.
 
 ## Suggested alerts
 
@@ -117,6 +128,10 @@ groups:
         expr: sum by (caller, capability, provider) (rate(kigumi_cap_requests_total{code=~"5.."}[5m])) > 0.1
         for: 10m
         annotations: {summary: "{{ $labels.caller }}'s calls to {{ $labels.capability }} at {{ $labels.provider }} keep failing"}
+      - alert: KigumiTracingLost
+        expr: increase(kigumi_tracing_spans_failed_total[15m]) > 0
+        for: 15m
+        annotations: {summary: "core cannot send spans to the collector"}
       - alert: KigumiContractViolations
         expr: increase(kigumi_contract_violations_total[1h]) > 0
         annotations: {summary: "{{ $labels.plugin }} answers outside its contract ({{ $labels.document }})"}

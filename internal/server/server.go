@@ -23,6 +23,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
+	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
 // Options configures the server.
@@ -45,6 +46,8 @@ type Options struct {
 	// Collectors are more metrics for /_kigumi/metrics, such as the
 	// contract check's.
 	Collectors []prometheus.Collector
+	// Tracing makes a span of each request; nil traces nothing.
+	Tracing *tracing.Tracing
 
 	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
 	// the same store as Auth's. Nil turns core's sign-in endpoints off.
@@ -113,6 +116,7 @@ type server struct {
 	observers        *SigninObservers
 	hub              *hub
 	breakers         *breakers
+	tracing          *tracing.Tracing
 }
 
 // New returns the core HTTP handler.
@@ -140,6 +144,7 @@ func New(opts Options) http.Handler {
 		identityPrefixes: opts.IdentityPrefixes,
 		groupMap:         opts.GroupMap,
 		observers:        opts.Observers,
+		tracing:          opts.Tracing,
 	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
@@ -281,7 +286,13 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	cw := &codeWriter{ResponseWriter: w}
 	defer s.countHTTP(pattern, r, cw, time.Now())
-	s.mux.ServeHTTP(cw, withClient(r, s.trustedProxies))
+	span := pattern
+	if !strings.Contains(span, " ") {
+		span = r.Method + " " + span
+	}
+	// A plugin's trace is continued; anyone else's only linked.
+	_, fromPlugin := s.callerFromToken(r)
+	s.tracing.Serve(cw, withClient(r, s.trustedProxies), span, fromPlugin, s.mux)
 }
 
 var errNoIdentity = errors.New("no identity")

@@ -214,6 +214,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	c.SetListenAddr(ln.Addr())
+	c.SetVersion(version)
 	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 2) // core's listener and the metrics one
 	go func() { serveErr <- srv.Serve(ln) }()

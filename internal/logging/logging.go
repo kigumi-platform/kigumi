@@ -6,6 +6,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // New is core's logger: JSON or, with text, logfmt lines to w, at level.
@@ -40,7 +42,15 @@ func (h *levelHandler) Enabled(ctx context.Context, l slog.Level) bool {
 	return l >= h.level && h.h.Enabled(ctx, l)
 }
 
-func (h *levelHandler) Handle(ctx context.Context, r slog.Record) error { return h.h.Handle(ctx, r) }
+// Handle adds trace_id and span_id when ctx is within a span, so a line
+// leads to its trace.
+func (h *levelHandler) Handle(ctx context.Context, r slog.Record) error {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		r = r.Clone()
+		r.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+	}
+	return h.h.Handle(ctx, r)
+}
 
 func (h *levelHandler) WithAttrs(as []slog.Attr) slog.Handler {
 	return &levelHandler{h.h.WithAttrs(as), h.level}
