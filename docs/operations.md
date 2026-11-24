@@ -61,6 +61,8 @@ Each scrape reads every plugin's metrics, so core guards it whatever the config:
 
 Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
 
+The plugins' own metrics come with them, each with a `plugin` label. Plugins built on the Go SDK of [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) all serve the same set, named alike in every plugin so one query covers them all: `http_client_request_duration_seconds` for each call a plugin makes, to core or to an engine, IdP or webhook (OpenTelemetry's `http.client.request.duration`); `informer_*` for each cache it keeps of the catalog or the events; `controller_reconcile_*` and `workqueue_*` for its controllers, named as Kubernetes' are; and `tracing_spans_*`. The SDK's README lists them; each plugin's README lists its own, named after it, such as `workflows_gate_answers_total`.
+
 ```yaml
 scrape_configs:
   - job_name: kigumi
@@ -278,6 +280,18 @@ groups:
         expr: increase(kigumi_log_records_dropped_total[15m]) > 0 or increase(kigumi_metrics_exports_failed_total[15m]) > 0
         for: 15m
         annotations: {summary: "core cannot send its logs ({{ $labels.reason }}) or metrics to the collector"}
+      - alert: KigumiPluginUpstreamErrors
+        expr: sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count{error_type!=""}[5m])) / sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count[5m])) > 0.1
+        for: 10m
+        annotations: {summary: "over 10% of {{ $labels.plugin }}'s calls to {{ $labels.server_address }} fail"}
+      - alert: KigumiPluginCacheStale
+        expr: informer_watching == 0 or time() - informer_last_sync_timestamp_seconds > 3600
+        for: 15m
+        annotations: {summary: "{{ $labels.plugin }}'s {{ $labels.informer }} cache is not watching or has not listed for an hour: it acts on what it last saw"}
+      - alert: KigumiPluginReconcileErrors
+        expr: sum by (plugin, controller) (rate(controller_reconcile_total{result="error"}[10m])) > 0
+        for: 15m
+        annotations: {summary: "{{ $labels.plugin }}'s {{ $labels.controller }} keeps failing to reconcile"}
       - alert: KigumiPluginMetricsMissing
         expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
         for: 15m
