@@ -15,6 +15,7 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -22,9 +23,6 @@ const (
 	// pluginScrapeTimeout bounds reading one plugin's metrics, so a slow
 	// plugin only goes missing from core's answer.
 	pluginScrapeTimeout = 2 * time.Second
-	// maxPluginSeries is the most series core takes from a plugin each
-	// scrape; a histogram or summary counts once.
-	maxPluginSeries = 2000
 )
 
 // The reasons a plugin's series are dropped.
@@ -32,17 +30,18 @@ const (
 	dropReserved = "reserved" // a kigumi_ name, which is core's
 	dropConflict = "conflict" // a name another plugin uses as another type
 	dropInvalid  = "invalid"  // a series given twice, or a bad label
-	dropLimit    = "limit"    // past maxPluginSeries
+	dropLimit    = "limit"    // past plugins[].telemetry.metrics.maxSeries
 )
 
 // pluginMetrics adds the metrics of ready or degraded plugins whose
-// manifest says metrics: true to core's, as they are when core's are read,
+// manifest says metrics: true, unless plugins[].telemetry.metrics.enabled is false, to core's, as they are when core's are read,
 // each with a plugin label. A plugin's own plugin label becomes exported_plugin. What
 // would make core's answer fail, such as a series given twice or a name two
 // plugins use as different types, is dropped and counted instead.
 type pluginMetrics struct {
 	reg      *registry.Registry
 	log      *slog.Logger
+	cfg      map[string]*config.PluginMetrics // plugins[].telemetry.metrics; a histogram or summary counts once to maxSeries
 	errors   *prometheus.CounterVec
 	duration *prometheus.HistogramVec
 	dropped  *prometheus.CounterVec
@@ -51,10 +50,11 @@ type pluginMetrics struct {
 	failing map[string]bool // plugins whose last scrape failed, so a failure is logged once
 }
 
-func newPluginMetrics(reg *registry.Registry, log *slog.Logger) *pluginMetrics {
+func newPluginMetrics(reg *registry.Registry, log *slog.Logger, cfg map[string]*config.PluginMetrics) *pluginMetrics {
 	return &pluginMetrics{
 		reg: reg,
 		log: log,
+		cfg: cfg,
 		errors: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_plugin_scrape_errors_total",
 			Help: "Reads of a plugin's metrics that failed or timed out, by plugin.",
@@ -83,7 +83,7 @@ func (p *pluginMetrics) Collect(ch chan<- prometheus.Metric) {
 	for _, st := range p.reg.States() {
 		// Degraded plugins answer, and their metrics may say why.
 		up := st.Status == registry.StatusReady || st.Status == registry.StatusDegraded
-		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.Metrics {
+		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.Metrics && p.cfg[st.Name].On() {
 			names = append(names, st.Name)
 		}
 	}
@@ -146,7 +146,7 @@ func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin string, fams ma
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	series := 0
+	series, limit := 0, p.cfg[plugin].Limit()
 	for _, n := range names {
 		f := fams[n]
 		switch t, ok := seen[n]; {
@@ -169,7 +169,7 @@ func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin string, fams ma
 			case !ok || keys[key]:
 				drop(dropInvalid, 1)
 				continue
-			case series == maxPluginSeries:
+			case series == limit:
 				drop(dropLimit, 1)
 				continue
 			}

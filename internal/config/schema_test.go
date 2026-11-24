@@ -73,14 +73,10 @@ func TestSchemaCoversConfig(t *testing.T) {
 	}
 	walk(Schema(), "")
 	keys := coreKeys()
-	for _, k := range navKeys {
-		keys = append(keys, "plugins[].nav."+k)
-	}
-	for _, k := range pluginLog {
-		keys = append(keys, "plugins[].log."+k)
-	}
-	for _, k := range identKeys {
-		keys = append(keys, "plugins[].identity."+k)
+	for name, sub := range pluginObjects {
+		for _, k := range sub {
+			keys = append(keys, "plugins[]."+name+"."+k)
+		}
 	}
 	for _, k := range keys {
 		if !inSchema[k] {

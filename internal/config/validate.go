@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"regexp"
@@ -218,6 +219,28 @@ func (c *Config) validate() Errors {
 				add(field("log"), p.Line, "is for managed plugins (run): an external plugin's logging is its own")
 			case !ValidLogLevel(l.Level):
 				add(field("log.level"), p.Line, "must be debug, info, warn or error, got %q", l.Level)
+			}
+		}
+		if m := p.TelemetryMetrics(); m != nil && (m.MaxSeries < 0 || m.MaxSeries > MaxPluginSeries) {
+			add(field("telemetry.metrics.maxSeries"), p.Line, "must be 1 to %d, got %d", MaxPluginSeries, m.MaxSeries)
+		}
+		if tr := p.TelemetryTracing(); tr != nil {
+			switch {
+			case p.Run == "":
+				add(field("telemetry.tracing"), p.Line, "is for managed plugins (run): an external plugin's tracing is set where it runs")
+			case tr.SampleRatio != nil && (*tr.SampleRatio < 0 || *tr.SampleRatio > 1):
+				add(field("telemetry.tracing.sampleRatio"), p.Line, "must be 0 to 1, got %v", *tr.SampleRatio)
+			}
+		}
+		if len(p.Env) > 0 && p.Run == "" {
+			add(field("env"), p.Line, "is for managed plugins (run): an external plugin's environment is set where it runs")
+		}
+		for _, k := range slices.Sorted(maps.Keys(p.Env)) {
+			switch {
+			case !EnvName.MatchString(k):
+				add(field("env."+k), p.Line, "must be a variable name matching %s", EnvName)
+			case strings.HasPrefix(k, "KIGUMI_"):
+				add(field("env."+k), p.Line, "is core's to set: KIGUMI_* variables connect the plugin to core")
 			}
 		}
 		if p.Title != strings.TrimSpace(p.Title) || utf8.RuneCountInString(p.Title) > maxTitle {

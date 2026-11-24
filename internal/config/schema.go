@@ -64,6 +64,20 @@ func Schema() map[string]any {
 		"log": object("Managed plugins only: this plugin's own logging", map[string]any{
 			"level": level,
 		}),
+		"telemetry": object("This plugin's own telemetry", map[string]any{
+			"metrics": object("This plugin's metrics, when its manifest says metrics: true", map[string]any{
+				"enabled":   map[string]any{"type": "boolean", "default": true, "description": "false stops core reading them, as for a plugin whose series grow without bound"},
+				"maxSeries": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxPluginSeries, "default": DefaultPluginSeries, "description": "The most series core takes from the plugin each scrape; the rest are dropped and counted in kigumi_plugin_scrape_dropped_total{reason=\"limit\"}"},
+			}),
+			"tracing": object("Managed plugins only: this plugin's own spans, while telemetry.tracing is on", map[string]any{
+				"enabled":     map[string]any{"type": "boolean", "default": true, "description": "false gives the plugin none of the OTEL_* settings that send its spans to the collector"},
+				"sampleRatio": map[string]any{"type": "number", "minimum": 0, "maximum": 1, "description": "The share of the traces the plugin starts itself, such as its background work, that it keeps; default telemetry.tracing.sampleRatio. A trace core started keeps core's choice"},
+			}),
+		}),
+		"env": map[string]any{"type": "object",
+			"description":          "Managed plugins only: environment variables for the plugin, over the OTEL_* ones core sets, such as OTEL_EXPORTER_OTLP_HEADERS: ${PLUGIN_OTLP_HEADERS} or OTEL_SDK_DISABLED: \"true\". KIGUMI_* are core's. Take secrets from core's environment with ${NAME}",
+			"propertyNames":        map[string]any{"pattern": EnvName.String(), "not": map[string]any{"pattern": "^KIGUMI_"}},
+			"additionalProperties": map[string]any{"type": "string"}},
 		"config": map[string]any{"type": "object",
 			"description": "The plugin's options, checked against its manifest's configSchema; see the plugin's README"},
 	})

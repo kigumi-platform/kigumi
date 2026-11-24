@@ -6,11 +6,11 @@ Setting up kigumi's traces, metrics and logs with an OpenTelemetry Collector, an
 
 | Signal | How it leaves core | Settings |
 |---|---|---|
-| Traces | Core pushes spans over OTLP/HTTP to `<endpoint>/v1/traces` | [`telemetry.tracing`](configuration.md) |
+| Traces | Core pushes spans over OTLP/HTTP to `<endpoint>/v1/traces`, and each managed plugin its own, to the same collector | [`telemetry.tracing`](configuration.md), [`plugins[].telemetry.tracing`](configuration.md) |
 | Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label | [`server.metrics`](configuration.md) |
 | Logs | Core writes JSON lines to stderr and, with `log.file`, to files an agent reads; plugins' lines come through core's | [`log`](configuration.md) |
 
-The three share their keys: log lines and exemplars carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace without plugins tracing. Plugins send no spans of their own yet; when they do, they will send them to the collector directly, not through core.
+The three share their keys: log lines and exemplars carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace even without plugins tracing. Managed plugins built with the SDK add their own spans to it, sent to the collector directly, never through core: core gives them the collector's address as `OTEL_*` variables ([plugins' own spans](operations.md#plugins-own-spans)), each plugin is its own service, named for it, and the collector's or Tempo's service graph shows `kigumi` calling each plugin. Core never passes on the collector's credentials: run the collector next to kigumi without them, as here, or give one plugin its own with `plugins[].env`.
 
 ## kigumi.yml
 
@@ -191,6 +191,7 @@ and put `journald` in place of `file_log` in the logs pipeline. The collector's 
 |---|---|
 | Any OTLP backend (Grafana Cloud, Honeycomb, Datadog, New Relic, Dynatrace, Elastic APM) | One `otlp_http` exporter, `endpoint: https://<their OTLP endpoint>` and `headers: {authorization: "Bearer ${env:OTLP_TOKEN}"}` as they say, in all three pipelines; for a backend that wants metrics pushed rather than scraped this sends the scraped metrics on as OTLP |
 | Prometheus alone, no collector | Prometheus scrapes core itself, below; no traces or logs |
+| A plugin with more series than core should carry | `plugins[].telemetry.metrics.maxSeries` raises its limit (default 2000); or `enabled: false` stops core reading its metrics, and Prometheus scrapes the plugin where it serves them itself, an external plugin's own business |
 | Elasticsearch, logs | Filebeat, below, rather than the collector |
 | OpenSearch, logs | Logstash with OpenSearch's `logstash-output-opensearch` plugin: current Filebeat refuses to talk to OpenSearch, and the last that does, Filebeat OSS 7.12.1, predates the `filestream` parsers below |
 

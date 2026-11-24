@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
@@ -18,13 +19,14 @@ import (
 
 // TestPluginMetrics: core serves the metrics of ready plugins that declare
 // them, labelled with the plugin; what would break its answer is dropped
-// and counted; a slow or failing plugin is counted and left out.
+// and counted; a slow or failing plugin is counted and left out;
+// plugins[].telemetry.metrics turns one off or changes its limit.
 func TestPluginMetrics(t *testing.T) {
 	many := strings.Builder{}
-	for i := range maxPluginSeries + 1 {
+	for i := range config.DefaultPluginSeries + 1 {
 		fmt.Fprintf(&many, "many_total{n=\"%d\"} 1\n", i)
 	}
-	var plainHits atomic.Int32
+	var plainHits, offHits atomic.Int32
 	plugins := []struct {
 		name    string
 		metrics bool
@@ -62,7 +64,10 @@ beta_up{__bad="x"} 1
 		}},
 		{"plain", false, true, func(w http.ResponseWriter, _ *http.Request) { plainHits.Add(1); text("plain_x 1\n")(w, nil) }},
 		{"down", true, false, text("down_x 1\n")},
+		{"capped", true, true, text("capped_x{n=\"1\"} 1\ncapped_x{n=\"2\"} 1\ncapped_x{n=\"3\"} 1\n")},
+		{"off", true, true, func(w http.ResponseWriter, _ *http.Request) { offHits.Add(1); text("off_x 1\n")(w, nil) }},
 	}
+	off := false
 	var nodes []graph.Node
 	for _, p := range plugins {
 		nodes = append(nodes, graph.Node{Name: p.name, Mount: "/" + p.name})
@@ -82,7 +87,9 @@ beta_up{__bad="x"} 1
 		reg.SetHealth(p.name, p.ready, nil)
 	}
 	signer, _ := identity.GenerateSigner()
-	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), PluginMetrics: map[string]*config.PluginMetrics{
+		"capped": {MaxSeries: 2}, "off": {Enabled: &off},
+	}})
 
 	start := time.Now()
 	rec := do(h, "GET", "/_kigumi/metrics", nil)
@@ -105,6 +112,8 @@ beta_up{__bad="x"} 1
 		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="conflict"} 2`,
 		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="invalid"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="many",reason="limit"} 1`,
+		`capped_x{n="2",plugin="capped"} 1`,
+		`kigumi_plugin_scrape_dropped_total{plugin="capped",reason="limit"} 1`,
 		`kigumi_plugin_scrape_errors_total{plugin="broken"} 1`,
 		`kigumi_plugin_scrape_errors_total{plugin="garbled"} 1`,
 		`kigumi_plugin_scrape_errors_total{plugin="slow"} 1`,
@@ -114,7 +123,7 @@ beta_up{__bad="x"} 1
 			t.Errorf("missing %s", want)
 		}
 	}
-	for _, bad := range []string{`kigumi_requests_total 9`, `alpha_jobs_total{plugin="beta"}`, `beta_up`, `plain_x`, `down_x`, `many_total{n="2000"`} {
+	for _, bad := range []string{`kigumi_requests_total 9`, `alpha_jobs_total{plugin="beta"}`, `beta_up`, `plain_x`, `down_x`, `many_total{n="2000"`, `capped_x{n="3"`, `off_x`} {
 		if strings.Contains(body, bad) {
 			t.Errorf("served %s", bad)
 		}
@@ -122,8 +131,8 @@ beta_up{__bad="x"} 1
 	if !strings.Contains(body, "# HELP shared \n") && !strings.Contains(body, "# HELP shared\n") {
 		t.Error("shared does not keep the first plugin's help")
 	}
-	if plainHits.Load() != 0 {
-		t.Error("read the metrics of a plugin that does not declare them")
+	if plainHits.Load() != 0 || offHits.Load() != 0 {
+		t.Error("read the metrics of a plugin that does not declare them, or whose plugins[].telemetry.metrics.enabled is false")
 	}
 	if t.Failed() {
 		t.Log(body)

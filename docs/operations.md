@@ -180,6 +180,22 @@ With [`telemetry.tracing`](configuration.md) core sends OpenTelemetry spans over
 
 The plugin is told of its span in `traceparent`, so a plugin that traces continues the trace, and its own capability calls, sent with its `traceparent`, continue it through core to the provider. Core trusts trace context only from plugins: a browser's or any other caller's `traceparent` is linked, not continued, so nobody outside picks core's trace ids or which of its traces are kept; behind a gateway that traces, set `trustIncoming`. `tracestate` from a caller is dropped and `baggage` is never passed on. With tracing off, a plugin's trace context still passes through core, and nobody else's.
 
+### Plugins' own spans
+
+A managed plugin sends its own spans to the same collector, as its own service, so a trace shows core, each plugin and the calls they make as one, and the collector's service graph shows `kigumi` calling each plugin. While `telemetry.tracing` is on, core gives each managed plugin the standard OpenTelemetry environment (its own `OTEL_*` variables never reach plugins otherwise):
+
+| Variable | Value |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `telemetry.tracing.endpoint`, or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` as core has it |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_TRACES_EXPORTER` | `http/protobuf`, `otlp` |
+| `OTEL_SERVICE_NAME` | the plugin's name |
+| `OTEL_RESOURCE_ATTRIBUTES` | `service.namespace=kigumi`, `kigumi.plugin=<name>`, and core's own `OTEL_RESOURCE_ATTRIBUTES` but `service.*`, such as `deployment.environment.name` |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio`, `plugins[].telemetry.tracing.sampleRatio` or `telemetry.tracing.sampleRatio`: a trace core started keeps core's choice; the ratio is for traces the plugin starts itself, such as its background work |
+| `OTEL_PROPAGATORS` | `tracecontext`: no baggage, as core passes none on |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE`, `_COMPRESSION`, `_TIMEOUT` (and their `_TRACES_` forms) | as core has them |
+
+Core never passes on `OTEL_EXPORTER_OTLP_HEADERS` or a client certificate and key, the collector's credentials: run a collector next to kigumi that needs none and forwards to the one that does, as is usual, or give one plugin its own with `plugins[].env` (`OTEL_EXPORTER_OTLP_HEADERS: ${CATALOG_OTLP_HEADERS}`, read from core's environment). `plugins[].telemetry.tracing.enabled: false` gives a plugin none of it; `plugins[].env` has the last word over every variable. An external plugin is given the same variables where it runs. A Go plugin calls `sdk/go/tracing`'s `Setup`, which makes `logs.Middleware` record a server span for each request, named for the route the plugin names (`GET /workflows/{namespace}/{name}`), `logs.Transport` a client span for each call, and `sdk/go/controller` a span for each reconcile (`reconcile <controller>`); spans the plugin cannot send are dropped and counted in `<plugin>_tracing_spans_failed_total`, and never slow it.
+
 Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops. A collector config and Grafana's links from traces to logs and metrics are in [observability.md](observability.md).
 
 ## Suggested alerts

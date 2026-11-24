@@ -411,7 +411,11 @@ func (c *Core) boot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	opts := server.Options{MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Server.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
+	pluginMetrics := map[string]*config.PluginMetrics{}
+	for _, ref := range c.cfg.Plugins {
+		pluginMetrics[ref.Name] = ref.TelemetryMetrics()
+	}
+	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Server.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
 	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, proc: "/proc"})
@@ -497,6 +501,25 @@ func (c *Core) boot(ctx context.Context) error {
 	return nil
 }
 
+// managedEnv is the environment core sets for the managed plugin ref,
+// besides what plugin.Process sets.
+func (c *Core) managedEnv(ref config.PluginRef, dataDir, level string, getenv func(string) string) map[string]string {
+	env := map[string]string{}
+	// Its own spans go where core's do, as plugins[].telemetry.tracing says;
+	// plugins[].env has the last word.
+	if pt := ref.TelemetryTracing(); pt.On() {
+		tr := c.cfg.Telemetry.Tracing
+		if pt != nil && pt.SampleRatio != nil {
+			tr.SampleRatio = pt.SampleRatio
+		}
+		maps.Copy(env, tracing.PluginEnv(tr, getenv, ref.Name))
+	}
+	maps.Copy(env, ref.Env)
+	maps.Copy(env, map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_LOG_LEVEL": level})
+	maps.Copy(env, c.extraEnv[ref.Name])
+	return env
+}
+
 func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDir, token string) (*plugin.Client, error) {
 	if c.isStopped() {
 		return nil, errShuttingDown
@@ -509,10 +532,7 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 		return nil, fmt.Errorf("plugin %s: set data dir mode: %w", ref.Name, err)
 	}
 	level := c.cfg.PluginLogLevel(ref)
-	env := map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_LOG_LEVEL": level}
-	for k, v := range c.extraEnv[ref.Name] {
-		env[k] = v
-	}
+	env := c.managedEnv(ref, dataDir, level, os.Getenv)
 	sock := filepath.Join(runtimeDir, ref.Name+".sock")
 	starts := 0
 	p := plugin.NewProcess(plugin.ProcessOptions{

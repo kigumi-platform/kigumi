@@ -3,6 +3,7 @@ package tracing
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -247,5 +248,44 @@ func TestOTLP(t *testing.T) {
 	}
 	if n := testutil.ToFloat64(tr.exported); n != 1 {
 		t.Errorf("exported %v", n)
+	}
+}
+
+// TestPluginEnv: a managed plugin sends its spans where core does, as its
+// own service in core's resource, sampled as core samples; never with
+// core's credentials; nothing when tracing is off.
+func TestPluginEnv(t *testing.T) {
+	ratio := 0.25
+	env := map[string]string{
+		"OTEL_RESOURCE_ATTRIBUTES":       "deployment.environment=prod, service.name=kigumi-eu,service.version=9,kigumi.plugin=x",
+		"OTEL_EXPORTER_OTLP_HEADERS":     "authorization=Bearer secret",
+		"OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ca.pem",
+		"OTEL_EXPORTER_OTLP_CLIENT_KEY":  "/etc/client.key",
+	}
+	getenv := func(k string) string { return env[k] }
+	got := PluginEnv(config.Tracing{Endpoint: "http://collector:4318/", SampleRatio: &ratio}, getenv, "catalog")
+	want := map[string]string{
+		"OTEL_SERVICE_NAME":              "catalog",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    "http://collector:4318",
+		"OTEL_EXPORTER_OTLP_PROTOCOL":    "http/protobuf",
+		"OTEL_TRACES_EXPORTER":           "otlp",
+		"OTEL_PROPAGATORS":               "tracecontext",
+		"OTEL_TRACES_SAMPLER":            "parentbased_traceidratio",
+		"OTEL_TRACES_SAMPLER_ARG":        "0.25",
+		"OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ca.pem",
+		"OTEL_RESOURCE_ATTRIBUTES":       "service.namespace=kigumi,kigumi.plugin=catalog,deployment.environment=prod",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	// The endpoint from core's environment, the traces one as it is.
+	env = map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "https://c:4318/custom/traces"}
+	got = PluginEnv(config.Tracing{}, getenv, "catalog")
+	if got["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] != "https://c:4318/custom/traces" || got["OTEL_EXPORTER_OTLP_ENDPOINT"] != "" || got["OTEL_TRACES_SAMPLER_ARG"] != "1" {
+		t.Errorf("from the environment: %v", got)
+	}
+	env = map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318", "OTEL_SDK_DISABLED": "true"}
+	if got := PluginEnv(config.Tracing{}, getenv, "catalog"); got != nil {
+		t.Errorf("tracing off: %v", got)
 	}
 }

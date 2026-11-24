@@ -41,6 +41,9 @@ type Options struct {
 	// MetricsElsewhere serves the metrics only through Metrics, on an
 	// address of their own: core's own listener answers 404 for them.
 	MetricsElsewhere bool
+	// PluginMetrics is plugins[].telemetry.metrics by plugin name: whose metrics core
+	// reads, and how many series of each.
+	PluginMetrics map[string]*config.PluginMetrics
 
 	Registry *registry.Registry
 	Signer   *identity.Signer
@@ -173,7 +176,7 @@ func New(opts Options) http.Handler {
 		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
-	promReg.MustRegister(newPluginMetrics(s.reg, s.log))
+	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.PluginMetrics))
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere

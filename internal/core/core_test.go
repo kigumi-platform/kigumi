@@ -739,3 +739,32 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 		t.Errorf("/_kigumi/health after boot = %d, want 200", resp.StatusCode)
 	}
 }
+
+// TestManagedEnv: a managed plugin's spans go where core's do, as
+// plugins[].telemetry.tracing says, with plugins[].env last; KIGUMI_* stay core's.
+func TestManagedEnv(t *testing.T) {
+	cfg := parseConfig(t, t.TempDir(), "telemetry:\n  tracing: {endpoint: http://collector:4318, sampleRatio: 0.5}\n"+guestPlugins(t))
+	c := newCore(t, cfg)
+	getenv := func(string) string { return "" }
+	ratio, off := 0.1, false
+	env := c.managedEnv(config.PluginRef{Name: "catalog", Telemetry: &config.PluginTelemetry{Tracing: &config.PluginTracing{SampleRatio: &ratio}},
+		Env: map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "authorization=x", "OTEL_SERVICE_NAME": "my-catalog"}}, "/d", "info", getenv)
+	for k, want := range map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318", "OTEL_TRACES_SAMPLER_ARG": "0.1",
+		"OTEL_EXPORTER_OTLP_HEADERS": "authorization=x", "OTEL_SERVICE_NAME": "my-catalog",
+		"KIGUMI_DATA_DIR": "/d", "KIGUMI_LOG_LEVEL": "info",
+	} {
+		if env[k] != want {
+			t.Errorf("%s = %q, want %q", k, env[k], want)
+		}
+	}
+	env = c.managedEnv(config.PluginRef{Name: "catalog", Telemetry: &config.PluginTelemetry{Tracing: &config.PluginTracing{Enabled: &off}}}, "/d", "info", getenv)
+	for k := range env {
+		if strings.HasPrefix(k, "OTEL_") {
+			t.Errorf("tracing.enabled false, yet %s", k)
+		}
+	}
+	if env := c.managedEnv(config.PluginRef{Name: "catalog"}, "/d", "info", getenv); env["OTEL_TRACES_SAMPLER_ARG"] != "0.5" || env["OTEL_SERVICE_NAME"] != "catalog" {
+		t.Errorf("defaults: %v", env)
+	}
+}

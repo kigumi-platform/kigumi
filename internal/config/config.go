@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -335,6 +336,75 @@ type PluginLog struct {
 	Level string `yaml:"level"`
 }
 
+// MaxPluginSeries is the most plugins[].telemetry.metrics.maxSeries may be, and
+// DefaultPluginSeries what it is when unset.
+const (
+	DefaultPluginSeries = 2000
+	MaxPluginSeries     = 100000
+)
+
+// PluginTelemetry is a plugin's own telemetry, plugins[].telemetry.
+type PluginTelemetry struct {
+	// Metrics changes how core reads the plugin's metrics, nil for as the
+	// manifest says.
+	Metrics *PluginMetrics `yaml:"metrics"`
+	// Tracing changes a managed plugin's own spans, nil for as
+	// telemetry.tracing says.
+	Tracing *PluginTracing `yaml:"tracing"`
+}
+
+// TelemetryMetrics is p's plugins[].telemetry.metrics, nil when unset.
+func (p PluginRef) TelemetryMetrics() *PluginMetrics {
+	if p.Telemetry == nil {
+		return nil
+	}
+	return p.Telemetry.Metrics
+}
+
+// TelemetryTracing is p's plugins[].telemetry.tracing, nil when unset.
+func (p PluginRef) TelemetryTracing() *PluginTracing {
+	if p.Telemetry == nil {
+		return nil
+	}
+	return p.Telemetry.Tracing
+}
+
+// PluginMetrics changes how core reads one plugin's metrics, for any plugin
+// whose manifest says metrics: true.
+type PluginMetrics struct {
+	// Enabled false stops core reading them; nil or true reads them.
+	Enabled *bool `yaml:"enabled"`
+	// MaxSeries is the most series core takes from it each scrape, 0 for
+	// DefaultPluginSeries.
+	MaxSeries int `yaml:"maxSeries"`
+}
+
+// On reports whether core reads the plugin's metrics.
+func (m *PluginMetrics) On() bool { return m == nil || m.Enabled == nil || *m.Enabled }
+
+// Limit is the most series core takes from the plugin each scrape.
+func (m *PluginMetrics) Limit() int {
+	if m == nil || m.MaxSeries == 0 {
+		return DefaultPluginSeries
+	}
+	return m.MaxSeries
+}
+
+// PluginTracing changes a managed plugin's own spans, while
+// telemetry.tracing is on.
+type PluginTracing struct {
+	// Enabled false gives the plugin none of the OTEL_* settings that send
+	// its spans; nil or true gives them.
+	Enabled *bool `yaml:"enabled"`
+	// SampleRatio is the share of the traces the plugin starts itself that
+	// it keeps, 0 to 1, nil for telemetry.tracing.sampleRatio. A trace core
+	// started keeps core's choice.
+	SampleRatio *float64 `yaml:"sampleRatio"`
+}
+
+// On reports whether the plugin sends its own spans.
+func (t *PluginTracing) On() bool { return t == nil || t.Enabled == nil || *t.Enabled }
+
 // Auth holds authentication settings.
 type Auth struct {
 	Users string `yaml:"users"` // "auth" (default): identity as the auth plugin returned it; "catalog": groups and profile from the catalog User entity
@@ -453,9 +523,16 @@ type PluginRef struct {
 	// plugin, nil for as the plugin names them.
 	Identity *PluginIdentity `yaml:"identity"`
 	// Log changes a managed plugin's log level, nil for log.level.
-	Log    *PluginLog     `yaml:"log"`
-	Config map[string]any `yaml:"config"`
-	Line   int            `yaml:"-"` // line of the list item, for errors
+	Log *PluginLog `yaml:"log"`
+	// Telemetry changes the plugin's metrics and spans, nil for as core's
+	// say.
+	Telemetry *PluginTelemetry `yaml:"telemetry"`
+	// Env is a managed plugin's environment variables, set over what core
+	// sets from telemetry.tracing and Telemetry.Tracing; KIGUMI_* are
+	// core's and refused. Values are never logged.
+	Env    map[string]string `yaml:"env"`
+	Config map[string]any    `yaml:"config"`
+	Line   int               `yaml:"-"` // line of the list item, for errors
 }
 
 // PluginIdentity is how core names an auth plugin's users and groups.
@@ -466,6 +543,9 @@ type PluginIdentity struct {
 	// directory's, such as partners signing in with Google.
 	Prefix string `yaml:"prefix"`
 }
+
+// EnvName is a plugins[].env variable name.
+var EnvName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 // IdentityPrefix matches an identity prefix: no dots, so the first dot of a
 // prefixed name ends it.
@@ -579,6 +659,12 @@ var (
 	navKeys    = keysOf[Nav]()
 	pluginLog  = keysOf[PluginLog]()
 	identKeys  = keysOf[PluginIdentity]()
+	// pluginObjects are the keys of each object under a plugins[] item, by
+	// its dotted path there.
+	pluginObjects = map[string][]string{
+		"nav": navKeys, "log": pluginLog, "identity": identKeys,
+		"telemetry": keysOf[PluginTelemetry](), "telemetry.metrics": keysOf[PluginMetrics](), "telemetry.tracing": keysOf[PluginTracing](),
+	}
 	pickerKeys = keysOf[Picker]()
 	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
@@ -693,14 +779,17 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			for i, item := range pl.Content {
 				if item.Kind == yaml.MappingNode {
 					errs = append(errs, checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys)...)
-					if nv := mapValue(item, "nav"); nv != nil && nv.Kind == yaml.MappingNode {
-						errs = append(errs, checkKeys(nv, fmt.Sprintf("plugins[%d].nav", i), navKeys)...)
-					}
-					if lv := mapValue(item, "log"); lv != nil && lv.Kind == yaml.MappingNode {
-						errs = append(errs, checkKeys(lv, fmt.Sprintf("plugins[%d].log", i), pluginLog)...)
-					}
-					if iv := mapValue(item, "identity"); iv != nil && iv.Kind == yaml.MappingNode {
-						errs = append(errs, checkKeys(iv, fmt.Sprintf("plugins[%d].identity", i), identKeys)...)
+					for _, name := range slices.Sorted(maps.Keys(pluginObjects)) {
+						v := item
+						for step := range strings.SplitSeq(name, ".") {
+							if v = mapValue(v, step); v == nil || v.Kind != yaml.MappingNode {
+								v = nil
+								break
+							}
+						}
+						if v != nil {
+							errs = append(errs, checkKeys(v, fmt.Sprintf("plugins[%d].%s", i, name), pluginObjects[name])...)
+						}
 					}
 				}
 			}
