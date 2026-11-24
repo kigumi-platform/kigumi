@@ -648,6 +648,62 @@ func TestMetricsGuard(t *testing.T) {
 	}
 }
 
+// TestScrapeLimits: a scrape beyond maxScrapes at once is refused, and an
+// address that sent too many wrong tokens is refused before its token is
+// looked at, until it may try again; others are not.
+func TestScrapeLimits(t *testing.T) {
+	g, _ := graph.Resolve(nil)
+	reg := registry.New(g)
+	signer, _ := identity.GenerateSigner()
+	const tok = "scrape-token-0123456789"
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), MetricsToken: tok})
+	s := h.(*handler).s
+	now := time.Now()
+	s.scrapeFails.now = func() time.Time { return now }
+	scrape := func(ip, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/_kigumi/metrics", nil)
+		r.RemoteAddr = ip + ":1234"
+		r.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+
+	for range maxScrapes {
+		s.scrapes <- struct{}{}
+	}
+	if rec := scrape("192.0.2.1", tok); rec.Code != 429 || rec.Header().Get("Retry-After") != "1" {
+		t.Errorf("a scrape beyond maxScrapes: %d %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	for range maxScrapes {
+		<-s.scrapes
+	}
+
+	for i := range scrapeTokenFailures.Burst {
+		if rec := scrape("192.0.2.9", "wrong"); rec.Code != 401 {
+			t.Fatalf("wrong token %d: %d", i, rec.Code)
+		}
+	}
+	for _, token := range []string{"wrong", tok} {
+		if rec := scrape("192.0.2.9", token); rec.Code != 429 || rec.Header().Get("Retry-After") != "6" {
+			t.Errorf("%s from an address over its wrong tokens: %d %q", token, rec.Code, rec.Header().Get("Retry-After"))
+		}
+	}
+	if rec := scrape("192.0.2.1", tok); rec.Code != 200 {
+		t.Errorf("another address: %d", rec.Code)
+	}
+	now = now.Add(6 * time.Second)
+	if rec := scrape("192.0.2.9", tok); rec.Code != 200 {
+		t.Errorf("once it may try again: %d", rec.Code)
+	}
+	body := scrape("192.0.2.1", tok).Body.String()
+	for _, want := range []string{`kigumi_rate_limited_total{kind="metrics"} 1`, `kigumi_rate_limited_total{kind="metrics_token"} 2`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
 func TestBadPath(t *testing.T) {
 	h, _ := setup(t, nil, spec{name: "alpha", mount: "/alpha"}, spec{name: "beta", mount: "/beta"})
 	for _, p := range []string{

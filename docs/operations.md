@@ -55,7 +55,11 @@ The event window and publish rate are settings: [`server.events`](configuration.
 
 ## Metrics
 
-`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `telemetry.metrics.listen` (as `/metrics` there), ask for a bearer token with `telemetry.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
+`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `telemetry.metrics.listen` (as `/metrics` there), ask for a bearer token with `telemetry.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts.
+
+Each scrape reads every plugin's metrics, so core guards it whatever the config: scrapes at the same time share one read of the plugins, so more scrapers (an HA pair of Prometheus, a collector) are not more calls to plugins; more than 8 scrapes at once are answered `429` with `Retry-After: 1` rather than queued; and with a token, an address that sent 10 wrong ones within a minute is answered `429` before its token is looked at, until it may try again, and core logs `too many wrong metrics tokens` once. Behind a proxy, set `server.trustedProxies` so core tells scrapers apart; without it, wrong tokens are not limited by address. Refusals count in `kigumi_rate_limited_total`.
+
+Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
 
 ```yaml
 scrape_configs:
@@ -71,7 +75,7 @@ scrape_configs:
 | `kigumi_http_requests_total` | counter | `route`, `code` | Every request core took, by core's own route pattern, such as `GET /_kigumi/me`, `/_kigumi/cap/` (capability calls) or `/` (plugin traffic), its own answers included |
 | `kigumi_http_request_duration_seconds` | histogram | `route` | How long core took to answer, streams left out |
 | `kigumi_cap_requests_total` | counter | `capability`, `caller`, `provider`, `code` | Capability calls that reached a provider: who called which capability of whom, the edges of the plugins' service graph. `caller` is a plugin or `browser` |
-| `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`) | Requests refused over `server.rateLimit` |
+| `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`, `metrics`, `metrics_token`) | Requests refused over `server.rateLimit` (`user`, `anonymous`), scrapes beyond 8 at once (`metrics`), and scrapes from an address over its wrong tokens (`metrics_token`) |
 | `kigumi_build_info` | gauge | `version`, `goversion` | 1, labelled with core's version and the Go it was built with: join on it to see which version answered |
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |

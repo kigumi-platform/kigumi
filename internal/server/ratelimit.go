@@ -101,6 +101,25 @@ func (l *limiter) takeN(key string, n int) (retry time.Duration, started bool) {
 	return time.Duration((float64(n) - b.tokens) / l.perSecond * float64(time.Second)), started
 }
 
+// peek answers how long until key has a request to spend, 0 when it has
+// one now, spending nothing. A nil limiter is no limit.
+func (l *limiter) peek(key string) time.Duration {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		return 0
+	}
+	tokens := min(l.burst, b.tokens+l.now().Sub(b.last).Seconds()*l.perSecond)
+	if tokens >= 1 {
+		return 0
+	}
+	return time.Duration((1 - tokens) / l.perSecond * float64(time.Second))
+}
+
 // sweep forgets, once a minute, the callers whose buckets have refilled:
 // they are as if never seen.
 func (l *limiter) sweep(now time.Time) {

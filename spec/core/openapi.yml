@@ -164,10 +164,13 @@ paths:
       operationId: getMetrics
       summary: Prometheus metrics
       description: >
-        Open to anyone unless server.metrics says otherwise: with
-        server.metrics.tokenFile the scraper sends that bearer token; with
-        server.metrics.listen the metrics are served on that address only,
-        and core's own listener answers 404.
+        Open to anyone unless telemetry.metrics says otherwise: with
+        telemetry.metrics.tokenFile the scraper sends that bearer token;
+        with telemetry.metrics.listen the metrics are served on that address
+        only, and core's own listener answers 404. Each scrape reads every
+        plugin's metrics, and scrapes at the same time share one read; more
+        than 8 at once, and an address that sent 10 wrong tokens within a
+        minute, are answered 429 with Retry-After.
       security: []
       responses:
         "200":
@@ -182,6 +185,7 @@ paths:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /_kigumi/permissions:
     get:
       operationId: listDeclaredPermissions

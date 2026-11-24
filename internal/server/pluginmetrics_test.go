@@ -2,12 +2,16 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
@@ -143,5 +147,71 @@ func text(s string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(s))
+	}
+}
+
+// TestPluginMetricsShared: scrapes at the same time share one read of the
+// plugins.
+func TestPluginMetricsShared(t *testing.T) {
+	var hits atomic.Int32
+	release := make(chan struct{})
+	g, _ := graph.Resolve([]graph.Node{{Name: "slow", Mount: "/slow"}})
+	reg := registry.New(g)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-release
+		text("slow_x 1\n")(w, r)
+	}))
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(srv.Close)
+	t.Cleanup(free) // before srv.Close, which waits for the plugin's answers
+	c, _ := plugin.NewURLClient("slow", srv.URL, "t")
+	reg.Add(&registry.Entry{Name: "slow", Mount: "/slow", Client: c, Manifest: &manifest.Manifest{Version: "1.0.0", Metrics: true}})
+	reg.SetHealth("slow", true, nil)
+	p := newPluginMetrics(reg, slog.New(slog.DiscardHandler), nil)
+
+	const scrapes = 3
+	got := make(chan int, scrapes)
+	for range scrapes {
+		go func() {
+			ch := make(chan prometheus.Metric, 100)
+			p.Collect(ch)
+			close(ch)
+			n := 0
+			for m := range ch {
+				if strings.Contains(m.Desc().String(), `"slow_x"`) {
+					n++
+				}
+			}
+			got <- n
+		}()
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		p.mu.Lock()
+		joined := p.reading != nil && p.reading.joined == scrapes-1
+		p.mu.Unlock()
+		if joined {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scrapes did not share the read")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	free()
+	for range scrapes {
+		if n := <-got; n != 1 {
+			t.Errorf("a scrape sent slow_x %d times", n)
+		}
+	}
+	if n := hits.Load(); n != 1 {
+		t.Errorf("the plugin was read %d times", n)
+	}
+	// The next scrape reads again.
+	ch := make(chan prometheus.Metric, 100)
+	p.Collect(ch)
+	if n := hits.Load(); n != 2 {
+		t.Errorf("a later scrape did not read again: %d", n)
 	}
 }

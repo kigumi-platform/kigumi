@@ -48,6 +48,16 @@ type pluginMetrics struct {
 
 	mu      sync.Mutex
 	failing map[string]bool // plugins whose last scrape failed, so a failure is logged once
+	reading *pluginRead     // the read in flight, which scrapes that come meanwhile share
+}
+
+// pluginRead is one read of every plugin's metrics; done is closed once
+// names and fams are set.
+type pluginRead struct {
+	done   chan struct{}
+	joined int // scrapes that shared it besides the first
+	names  []string
+	fams   []map[string]*dto.MetricFamily
 }
 
 func newPluginMetrics(reg *registry.Registry, log *slog.Logger, cfg map[string]*config.PluginMetrics) *pluginMetrics {
@@ -77,8 +87,39 @@ func (p *pluginMetrics) Describe(chan<- *prometheus.Desc) {}
 
 // Collect reads every plugin's metrics at once and sends them in the order
 // of the plugins' names, so the first to use a name decides its type, then
-// the scrape's own metrics, this scrape included.
+// the scrape's own metrics, this scrape included. Scrapes at the same time
+// share one read, so more scrapers do not mean more calls to plugins.
 func (p *pluginMetrics) Collect(ch chan<- prometheus.Metric) {
+	rd := p.read()
+	seen := map[string]dto.MetricType{} // the names sent, and their types
+	help := map[string]string{}
+	for i, name := range rd.names {
+		p.send(ch, name, rd.fams[i], seen, help)
+	}
+	p.errors.Collect(ch)
+	p.duration.Collect(ch)
+	p.dropped.Collect(ch)
+}
+
+// read is the read in flight, or a new one; send only reads what it read,
+// so scrapes can share it.
+func (p *pluginMetrics) read() *pluginRead {
+	p.mu.Lock()
+	if rd := p.reading; rd != nil {
+		rd.joined++
+		p.mu.Unlock()
+		<-rd.done
+		return rd
+	}
+	rd := &pluginRead{done: make(chan struct{})}
+	p.reading = rd
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.reading = nil
+		p.mu.Unlock()
+		close(rd.done)
+	}()
 	var names []string
 	for _, st := range p.reg.States() {
 		// Degraded plugins answer, and their metrics may say why.
@@ -88,20 +129,13 @@ func (p *pluginMetrics) Collect(ch chan<- prometheus.Metric) {
 		}
 	}
 	slices.Sort(names)
-	read := make([]map[string]*dto.MetricFamily, len(names))
+	rd.names, rd.fams = names, make([]map[string]*dto.MetricFamily, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
-		wg.Go(func() { read[i] = p.scrape(name) })
+		wg.Go(func() { rd.fams[i] = p.scrape(name) })
 	}
 	wg.Wait()
-	seen := map[string]dto.MetricType{} // the names sent, and their types
-	help := map[string]string{}
-	for i, name := range names {
-		p.send(ch, name, read[i], seen, help)
-	}
-	p.errors.Collect(ch)
-	p.duration.Collect(ch)
-	p.dropped.Collect(ch)
+	return rd
 }
 
 // scrape reads one plugin's metrics; nil when they cannot be read.

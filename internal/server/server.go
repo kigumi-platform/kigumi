@@ -100,6 +100,10 @@ type server struct {
 	routeLabels      routeLabels
 	metricsToken     string
 	metricsElsewhere bool
+	// scrapes holds a place for each scrape answering; scrapeFails counts
+	// wrong metrics tokens by address.
+	scrapes     chan struct{}
+	scrapeFails *limiter
 
 	reg    *registry.Registry
 	signer *identity.Signer
@@ -180,6 +184,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
+	s.scrapes, s.scrapeFails = make(chan struct{}, maxScrapes), newLimiter(scrapeTokenFailures, time.Now)
 	s.accessLog, s.accessMode = cmp.Or(opts.AccessLog, s.log), cmp.Or(opts.AccessMode, accessAll)
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()
@@ -203,7 +208,9 @@ func Metrics(h http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
 	mux.HandleFunc("GET /_kigumi/metrics", s.serveMetrics)
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, withClient(r, s.trustedProxies))
+	})
 }
 
 // route is a single entry of core's HTTP surface. Patterns use net/http's

@@ -45,7 +45,7 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 		}, []string{"plugin", "route"}),
 		rateLimited: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_rate_limited_total",
-			Help: "Requests refused over a rate limit, by kind of caller (user or anonymous).",
+			Help: "Requests refused over a rate limit, by kind: user, anonymous, metrics (scrapes beyond those at once) or metrics_token (wrong scrape tokens).",
 		}, []string{"kind"}),
 		capRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_cap_requests_total",
@@ -241,16 +241,48 @@ func (w *codeWriter) Flush() {
 // Unwrap lets http.ResponseController reach the connection.
 func (w *codeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// The guard on the scrape, which reads every plugin's metrics: at most
+// maxScrapes at once, and few wrong tokens from an address.
+const maxScrapes = 8
+
+var scrapeTokenFailures = Rate{PerMinute: 10, Burst: 10}
+
 // serveMetrics answers the Prometheus scrape, with the bearer token when
-// one is set.
+// one is set. An address that sent too many wrong tokens is refused before
+// its token is looked at, so it cannot go on guessing; a scrape beyond
+// maxScrapes at once is refused rather than queued, as its scraper will
+// come again.
 func (s *server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.metricsToken != "" {
+		c := clientFrom(r)
+		key := "ip:" + c.ip
+		if c.unknownProxy {
+			key = "" // every caller behind the proxy has its address
+		}
+		if retry := s.scrapeFails.peek(key); retry > 0 {
+			s.metrics.rateLimited.WithLabelValues("metrics_token").Inc()
+			writeRateLimited(w, &errRateLimited{retry})
+			return
+		}
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.metricsToken)) != 1 {
+			if key != "" {
+				if _, started := s.scrapeFails.take(key); started {
+					s.log.Warn("too many wrong metrics tokens", "ip", c.ip)
+				}
+			}
 			w.Header().Set("WWW-Authenticate", `Bearer realm="kigumi metrics"`)
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "metrics need the scrape token")
 			return
 		}
+	}
+	select {
+	case s.scrapes <- struct{}{}:
+		defer func() { <-s.scrapes }()
+	default:
+		s.metrics.rateLimited.WithLabelValues("metrics").Inc()
+		writeRateLimited(w, &errRateLimited{time.Second})
+		return
 	}
 	s.promH.ServeHTTP(w, r)
 }
