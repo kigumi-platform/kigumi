@@ -42,7 +42,7 @@ Credentials for a collector that asks for them go in `OTEL_EXPORTER_OTLP_HEADERS
 
 ## The collector
 
-A complete config for the [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib) distribution (`otelcol-contrib`), whose `filelog`, `journald`, `prometheus`, `resource` and `prometheusremotewrite` components the core distribution lacks. It sends to the Grafana stack: traces to Tempo, metrics to Prometheus or Mimir, logs to Loki. [Other backends](#other-backends) change only the exporters.
+A complete config for the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), 0.160 or later: the core distribution (`otelcol`) has every component it uses, and the contrib one (`otelcol-contrib`) also has `journald`, [below](#journald-instead-of-files). Component names follow the collector's current snake case (`file_log`, `otlp_http`, `prometheus_remote_write`); the old `filelog`, `otlphttp` and `prometheusremotewrite` still work, as deprecated aliases. It sends to the Grafana stack: traces to Tempo, metrics to Prometheus or Mimir, logs to Loki. [Other backends](#other-backends) change only the exporters.
 
 ```yaml
 receivers:
@@ -63,13 +63,13 @@ receivers:
           authorization:
             credentials_file: /etc/kigumi/metrics-token   # server.metrics.tokenFile
 
-  filelog:
+  file_log:
     include: [/var/log/kigumi/kigumi.log, /var/log/kigumi/access.log]
     start_at: end
     operators:
       - type: json_parser
         timestamp:
-          parse_from: attributes.time
+          parse_from: attributes.time       # RFC 3339 with up to nanoseconds and the zone offset
           layout_type: gotime
           layout: "2006-01-02T15:04:05.999999999Z07:00"
         severity:
@@ -79,13 +79,19 @@ receivers:
           parse_from: attributes.trace_id
         span_id:
           parse_from: attributes.span_id
-      - type: move
-        from: attributes.msg
-        to: body
+      - type: remove                        # now the record's own trace context
+        if: '"trace_id" in attributes'
+        field: attributes.trace_id
       - type: remove
+        if: '"span_id" in attributes'
+        field: attributes.span_id
+      - type: remove                        # parsed into time and severity; collectors after 0.165.1 can say drop_field: true there instead
         field: attributes.time
       - type: remove
         field: attributes.level
+      - type: move
+        from: attributes.msg
+        to: body
 
 processors:
   memory_limiter:
@@ -94,22 +100,25 @@ processors:
     spike_limit_percentage: 20
   resource:
     attributes:
-      - key: service.name
-        value: kigumi
-        action: upsert
-      - key: deployment.environment
+      - key: deployment.environment.name
         value: production
         action: upsert
+  resource/logs:                            # the files are core's; spans and metrics name their own service
+    attributes:
+      - key: service.name
+        value: kigumi
+        action: insert
   batch: {}
 
 exporters:
-  otlphttp/tempo:
+  otlp_http/tempo:
     endpoint: http://tempo:4318
-  prometheusremotewrite:
-    endpoint: http://prometheus:9090/api/v1/write   # Mimir: http://mimir:9009/api/v1/push
-    resource_to_telemetry_conversion:
-      enabled: true                 # service.name and deployment.environment as labels
-  otlphttp/loki:
+  prometheus_remote_write:
+    http:
+      endpoint: http://prometheus:9090/api/v1/write # Mimir: http://mimir:9009/api/v1/push
+    resource_constant_labels:
+      included: [deployment.environment.name]  # as deployment_environment_name; service.name is already job
+  otlp_http/loki:
     endpoint: http://loki:3100/otlp # Loki's own OTLP endpoint (Loki 3)
 
 service:
@@ -117,25 +126,28 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlphttp/tempo]
+      exporters: [otlp_http/tempo]
     metrics:
       receivers: [prometheus]
       processors: [memory_limiter, resource, batch]
-      exporters: [prometheusremotewrite]
+      exporters: [prometheus_remote_write]
     logs:
-      receivers: [filelog]
-      processors: [memory_limiter, resource, batch]
-      exporters: [otlphttp/loki]
+      receivers: [file_log]
+      processors: [memory_limiter, resource, resource/logs, batch]
+      exporters: [otlp_http/loki]
 ```
 
 - **Order of processors**: `memory_limiter` first, so a flood is refused before it is held, and `batch` last.
-- **The `filelog` receiver** reads both files and follows them across rotation, whether core or logrotate rotates them. It needs JSON lines with `schema: otel`: `text`, or `ecs`'s other names, do not parse with these operators. The `trace_parser` makes `trace_id` and `span_id` the log record's own trace context, which Loki keeps as structured metadata of that name, so Grafana finds a trace's lines by it. Lines without a trace keep none. The access lines' other fields, such as `http.route`, `user.id` and `http.response.status_code`, stay as the record's attributes with their names from the [log schema](operations.md#log-schema).
+- **`service.name`** is set only on the logs: core's spans say `kigumi` and each managed plugin's its own name, and the scrape names its job, so setting it on every pipeline would make all plugins one service.
+- **The `file_log` receiver** reads both files and follows them across rotation, whether core or logrotate rotates them. It needs JSON lines with `schema: otel`: `text`, or `ecs`'s other names, do not parse with these operators. The `trace_parser` makes `trace_id` and `span_id` the log record's own trace context, which Loki keeps as structured metadata of that name, so Grafana finds a trace's lines by it; the `remove`s keep them from being stored a second time as attributes. Lines without a trace keep none. The access lines' other fields, such as `http.route`, `user.id` and `http.response.status_code`, stay as the record's attributes with their names from the [log schema](operations.md#log-schema); Loki keeps them as structured metadata with `_` for `.` (`http_route`, `user_id`, `http_response_status_code`), and makes `service.name` and `deployment.environment.name` the stream's labels `service_name` and `deployment_environment_name`.
+- **Tempo** listens for OTLP only on `localhost` unless told otherwise: give it `distributor.receivers.otlp.protocols.http.endpoint: 0.0.0.0:4318` for the collector to reach it as `tempo:4318`.
+- **Loki** takes OTLP at `/otlp` from Loki 3 on, with structured metadata on (`limits_config.allow_structured_metadata`, the default since 3.0).
 - **Prometheus or Mimir** must accept remote writes (Prometheus: `--web.enable-remote-write-receiver`) and keep exemplars (Prometheus: `--enable-feature=exemplar-storage`; Mimir: `max_global_exemplars_per_user` above 0).
 - **Without `server.metrics.listen`**, scrape core's own address with `metrics_path: /_kigumi/metrics`.
 
 ### journald instead of files
 
-Under systemd, with no `log.file`, read core's stderr from the journal instead. `log.format` must be `json`, the default:
+Under systemd, with no `log.file`, read core's stderr from the journal instead, with the contrib distribution (`otelcol-contrib`), whose `journald` receiver runs `journalctl`. `log.format` must be `json`, the default:
 
 ```yaml
 receivers:
@@ -156,20 +168,31 @@ receivers:
           parse_from: attributes.trace_id
         span_id:
           parse_from: attributes.span_id
+      - type: remove
+        if: '"trace_id" in attributes'
+        field: attributes.trace_id
+      - type: remove
+        if: '"span_id" in attributes'
+        field: attributes.span_id
+      - type: remove                        # parsed into time and severity; collectors after 0.165.1 can say drop_field: true there instead
+        field: attributes.time
+      - type: remove
+        field: attributes.level
       - type: move
         from: attributes.msg
-        to: body
+        to: body                      # in place of the journal entry's fields
 ```
 
-and put `journald` in place of `filelog` in the logs pipeline. The collector's user must be able to read the journal (the `systemd-journal` group).
+and put `journald` in place of `file_log` in the logs pipeline. The collector's user must be able to read the journal (the `systemd-journal` group).
 
 ### Other backends
 
 | Backend | Change |
 |---|---|
-| Any OTLP backend (Grafana Cloud, Honeycomb, Datadog, New Relic, Dynatrace, Elastic APM) | One `otlphttp` exporter, `endpoint: https://<their OTLP endpoint>` and `headers: {authorization: "Bearer ${env:OTLP_TOKEN}"}` as they say, in all three pipelines; for a backend that wants metrics pushed rather than scraped this sends the scraped metrics on as OTLP |
+| Any OTLP backend (Grafana Cloud, Honeycomb, Datadog, New Relic, Dynatrace, Elastic APM) | One `otlp_http` exporter, `endpoint: https://<their OTLP endpoint>` and `headers: {authorization: "Bearer ${env:OTLP_TOKEN}"}` as they say, in all three pipelines; for a backend that wants metrics pushed rather than scraped this sends the scraped metrics on as OTLP |
 | Prometheus alone, no collector | Prometheus scrapes core itself, below; no traces or logs |
-| Elasticsearch or OpenSearch, logs | Filebeat, below, rather than the collector |
+| Elasticsearch, logs | Filebeat, below, rather than the collector |
+| OpenSearch, logs | Logstash with OpenSearch's `logstash-output-opensearch` plugin: current Filebeat refuses to talk to OpenSearch, and the last that does, Filebeat OSS 7.12.1, predates the `filestream` parsers below |
 
 **Prometheus alone** scrapes core as the collector does; start it with `--enable-feature=exemplar-storage` to keep the exemplars:
 
@@ -178,10 +201,10 @@ scrape_configs:
   - job_name: kigumi
     scrape_protocols: [OpenMetricsText1.0.0, PrometheusText0.0.4]
     static_configs: [{targets: ["127.0.0.1:9100"]}]
-    authorization: {credentials_file: /etc/prometheus/kigumi-metrics-token}
+    authorization: {credentials_file: /etc/prometheus/kigumi-token}
 ```
 
-**Elastic and OpenSearch** take the Elastic Common Schema as it is. Set `log.file.schema: ecs` (and `format: json`), and Filebeat ships the files with no ingest pipeline; `trace.id` then matches the trace in Elastic APM, which takes core's spans over OTLP:
+**Elasticsearch** takes the Elastic Common Schema as it is. Set `log.file.schema: ecs` (and `format: json`), and Filebeat ships the files with no ingest pipeline; `trace.id` then matches the trace in Elastic APM, which takes core's spans over OTLP:
 
 ```yaml
 filebeat.inputs:
@@ -189,12 +212,16 @@ filebeat.inputs:
     id: kigumi
     paths: [/var/log/kigumi/kigumi.log, /var/log/kigumi/access.log]
     parsers:
-      - ndjson: {target: "", add_error_key: true}
+      - ndjson:
+          target: ""
+          overwrite_keys: true      # the line's @timestamp, not the time Filebeat read it
+          expand_keys: true         # log.level as {log: {level: ...}}, as for an ECS logger
+          add_error_key: true
 output.elasticsearch:
   hosts: ["https://elasticsearch:9200"]
 ```
 
-With `schema: ecs` the collector's `filelog` operators above do not apply: send the files through Filebeat, or point the operators at `@timestamp`, `log.level`, `message`, `trace.id` and `span.id`.
+With `schema: ecs` the collector's `file_log` operators above do not apply: send the files through Filebeat, or point the operators at `@timestamp`, `log.level`, `message`, `trace.id` and `span.id`.
 
 ## Linking them in Grafana
 
@@ -218,11 +245,10 @@ datasources:
     jsonData:
       tracesToLogsV2:
         datasourceUid: loki
-        filterByTraceID: true
         spanStartTimeShift: -1m
         spanEndTimeShift: 1m
         customQuery: true
-        query: '{service_name="kigumi"} | trace_id="$${__trace.traceId}"'
+        query: '{service_name="kigumi"} | trace_id="$${__trace.traceId}"'  # trace_id is structured metadata, not in the line
   - name: Loki
     uid: loki
     type: loki
@@ -239,7 +265,7 @@ datasources:
 - **Metric → trace**: on a latency panel, such as `histogram_quantile(0.95, sum by (plugin, route, le) (rate(kigumi_request_duration_seconds_bucket[5m])))`, turn on *Exemplars*: each dot is one sampled request in that bucket, and opens its trace in Tempo.
 - **Trace → logs**: a span's *Logs for this span* opens Loki's lines with its `trace_id`: core's access line for the request and every line core and the plugins wrote while serving it.
 - **Log → trace**: a Loki line with `trace_id` has a link to its trace.
-- **Metrics ↔ logs** share `plugin` and the route: filter both by `plugin="catalog"`, or a metric's `route` and an access line's `kigumi.route`.
+- **Metrics ↔ logs** share the plugin and its route: a metric's `plugin` and `route` are an access line's `kigumi_plugin` and `kigumi_route` in Loki, and a plugin's own lines carry `plugin`, so filter both by `plugin="catalog"` (`kigumi_plugin="catalog"` for access lines).
 
 `$$` is how Grafana's provisioning files write a literal `$`.
 
@@ -247,11 +273,11 @@ datasources:
 
 | Look at | Expect |
 |---|---|
-| Tempo, search `service.name = kigumi` | Server spans named for core's routes (`GET /_kigumi/me`, `POST /_kigumi/cap/`) or a plugin's (`catalog GET /entities`); none for `/_kigumi/health` or `/_kigumi/metrics` |
+| Tempo, TraceQL `{resource.service.name="kigumi"}` | Server spans named for core's routes (`GET /_kigumi/me`, `POST /_kigumi/cap/`) or a plugin's (`catalog GET /entities`); none for `/_kigumi/health` or `/_kigumi/metrics` |
 | A trace of a page | The server span, and under it client spans named `<method> <plugin>`, such as `GET catalog` for the forward and one for each auth plugin core asked; a plugin's capability calls appear as server spans of the same trace |
 | Prometheus, `kigumi_plugin_up` | 1 for each plugin; `kigumi_tracing_spans_failed_total` stays 0 |
 | A latency panel with *Exemplars* on | Dots once traced requests came in |
-| Loki, `{service_name="kigumi"} \|= "access"` | An access line for each request, sampled ones with `trace_id` |
+| Loki, `{service_name="kigumi"} \|~ "^access$"` | An access line for each request, sampled ones with `trace_id` |
 | Core's log | No `cannot send spans to the collector`; `kigumi_log_write_errors_total` stays 0 |
 
-When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `server.metrics.listen` is set; and `filelog` reads only files its user may read (core makes them `0640`).
+When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `server.metrics.listen` is set; and `file_log` reads only files its user may read (core makes them `0640`).
