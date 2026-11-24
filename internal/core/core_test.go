@@ -20,6 +20,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
 	"kigumi.sadman.xyz/kigumi/internal/testplugin"
@@ -151,6 +152,31 @@ func TestBootConfiguresInDependencyOrder(t *testing.T) {
 	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/_kigumi/plugins", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"provider"`) {
 		t.Errorf("plugins endpoint: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestRetry: a bad manifest is asked for once; a deadline that cuts a call
+// short does not hide why the calls before it failed.
+func TestRetry(t *testing.T) {
+	c := newCore(t, parseConfig(t, t.TempDir(), guestPlugins(t)))
+	calls := 0
+	bad := &plugin.BadManifestError{}
+	once, cancelOnce := context.WithTimeout(context.Background(), time.Second) // a retried one fails, not hangs
+	defer cancelOnce()
+	if err := c.retry(once, func() error { calls++; return fmt.Errorf("wrapped: %w", bad) }); !errors.As(err, &bad) || calls != 1 {
+		t.Errorf("bad manifest: %v after %d calls, want it after 1", err, calls)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err := c.retry(ctx, func() error {
+		if dl, _ := ctx.Deadline(); time.Until(dl) < 30*time.Millisecond {
+			<-ctx.Done() // a call still out when the deadline comes
+			return fmt.Errorf("get manifest: %w", ctx.Err())
+		}
+		return errors.New("connection refused")
+	})
+	if err == nil || err.Error() != "connection refused" {
+		t.Errorf("cut short: %v, want connection refused", err)
 	}
 }
 

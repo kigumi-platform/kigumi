@@ -224,10 +224,17 @@ func TestManifestInvalid(t *testing.T) {
 			w.Write([]byte(body))
 		}))
 		c, _ := NewURLClient("x", srv.URL, "")
-		if _, err := c.Manifest(context.Background()); err == nil {
-			t.Errorf("%s: want error", name)
+		var bad *BadManifestError
+		if _, err := c.Manifest(context.Background()); !errors.As(err, &bad) {
+			t.Errorf("%s: error %v, want a *BadManifestError", name, err)
 		}
 		srv.Close()
+	}
+	// Not reaching the plugin is no bad manifest: it is worth asking again.
+	c, _ := NewURLClient("x", "http://127.0.0.1:1", "")
+	var bad *BadManifestError
+	if _, err := c.Manifest(context.Background()); err == nil || errors.As(err, &bad) {
+		t.Errorf("unreachable: %v", err)
 	}
 }
 

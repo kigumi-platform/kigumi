@@ -556,9 +556,12 @@ func (c *Core) isStopped() bool {
 }
 
 // retry calls fn every pollInterval until it succeeds or ctx ends, in which
-// case it returns the last error from fn. It gives up with errShuttingDown
-// once Shutdown has started.
+// case it returns the last error from fn that ctx ending did not cause, so
+// the reason is not lost to a call the deadline cut short. A manifest the
+// plugin cannot fix by being asked again (*plugin.BadManifestError) is not
+// retried. It gives up with errShuttingDown once Shutdown has started.
 func (c *Core) retry(ctx context.Context, fn func() error) error {
+	var last error
 	for {
 		err := fn()
 		if err == nil {
@@ -567,9 +570,15 @@ func (c *Core) retry(ctx context.Context, fn func() error) error {
 		if c.isStopped() {
 			return errShuttingDown
 		}
+		if bad := (*plugin.BadManifestError)(nil); errors.As(err, &bad) {
+			return err
+		}
+		if ctx.Err() == nil || last == nil {
+			last = err
+		}
 		select {
 		case <-ctx.Done():
-			return err
+			return last
 		case <-time.After(c.pollInterval):
 		}
 	}

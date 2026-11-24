@@ -93,7 +93,16 @@ func (c *Client) WrapTransport(wrap func(http.RoundTripper) http.RoundTripper) {
 	c.http.Transport = wrap(c.http.Transport)
 }
 
-// Manifest fetches, parses and validates the plugin manifest.
+// BadManifestError is a manifest the plugin served but core cannot use: it
+// does not parse or is invalid. Asking again gets the same answer, so it is
+// not retried.
+type BadManifestError struct{ err error }
+
+func (e *BadManifestError) Error() string { return e.err.Error() }
+func (e *BadManifestError) Unwrap() error { return e.err }
+
+// Manifest fetches, parses and validates the plugin manifest. A manifest
+// that does not parse or is invalid is a *BadManifestError.
 func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 	body, err := c.do(ctx, http.MethodGet, "/_kigumi/manifest", nil)
 	if err != nil {
@@ -101,10 +110,10 @@ func (c *Client) Manifest(ctx context.Context) (*manifest.Manifest, error) {
 	}
 	m, err := manifest.Parse(body)
 	if err != nil {
-		return nil, fmt.Errorf("plugin %s: parse manifest: %w", c.name, err)
+		return nil, &BadManifestError{fmt.Errorf("plugin %s: parse manifest: %w", c.name, err)}
 	}
 	if err := m.Validate(); err != nil {
-		return nil, fmt.Errorf("plugin %s: invalid manifest: %w", c.name, err)
+		return nil, &BadManifestError{fmt.Errorf("plugin %s: invalid manifest: %w", c.name, err)}
 	}
 	return m, nil
 }
