@@ -14,12 +14,11 @@ import (
 // Loggers made from it with WithLevel may go down to floor, the lowest level
 // any of them uses.
 func New(w io.Writer, text bool, level, floor slog.Level) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: min(level, floor)}
-	var h slog.Handler = slog.NewJSONHandler(w, opts)
+	format := FormatJSON
 	if text {
-		h = slog.NewTextHandler(w, opts)
+		format = FormatText
 	}
-	return slog.New(&levelHandler{h, level})
+	return slog.New(&levelHandler{handler(w, format, SchemaOTel, &slog.HandlerOptions{Level: min(level, floor)}), level})
 }
 
 // WithLevel is l at level instead of its own, as far down as the floor l was

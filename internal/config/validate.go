@@ -123,6 +123,10 @@ func (c *Config) validate() Errors {
 	if c.Log.Format != LogJSON && c.Log.Format != LogText {
 		add("log.format", c.line("log", 1), "must be json or text, got %q", c.Log.Format)
 	}
+	if c.Log.Schema != SchemaOTel && c.Log.Schema != SchemaECS {
+		add("log.schema", c.line("log", 1), "must be otel or ecs, got %q", c.Log.Schema)
+	}
+	errs = append(errs, c.validateLogFiles()...)
 	switch {
 	case c.Auth.UnknownUsers != "deny" && c.Auth.UnknownUsers != "claims":
 		add("auth.unknownUsers", c.line("auth", 1), "must be deny or claims, got %q", c.Auth.UnknownUsers)
@@ -289,6 +293,53 @@ func (c *Config) validatePickers(plugins map[string]bool) Errors {
 				add(path, "values must be at most %d bytes", maxPickerValue)
 			}
 		}
+	}
+	return errs
+}
+
+// Bounds of log.file's rotation.
+const (
+	minLogSize  = 1 << 20   // 1MB
+	maxLogSize  = 100 << 30 // 100GB
+	maxLogFiles = 1000
+)
+
+func (c *Config) validateLogFiles() Errors {
+	var errs Errors
+	add := func(path, format string, args ...any) {
+		errs = append(errs, FieldError{Path: path, Line: c.line(path, c.line("log", 1)), Msg: fmt.Sprintf(format, args...)})
+	}
+	f, a := c.Log.File, c.Log.Access
+	if f.Format != LogJSON && f.Format != LogText {
+		add("log.file.format", "must be json or text, got %q", f.Format)
+	}
+	if f.Schema != SchemaOTel && f.Schema != SchemaECS {
+		add("log.file.schema", "must be otel or ecs, got %q", f.Schema)
+	}
+	if n, err := parseSize(f.MaxSize); err != nil {
+		add("log.file.maxSize", "%v", err)
+	} else if f.MaxSize != "" && (n < minLogSize || n > maxLogSize) {
+		add("log.file.maxSize", "must be 1MB to 100GB, got %s", f.MaxSize)
+	}
+	switch {
+	case f.MaxSize == "" && f.MaxFiles != 0:
+		add("log.file.maxFiles", "needs maxSize: without it core never rotates the file")
+	case f.MaxFiles < 0 || f.MaxFiles > maxLogFiles:
+		add("log.file.maxFiles", "must be 1 to %d, got %d", maxLogFiles, f.MaxFiles)
+	}
+	if f.Path == "" && a.File == "" && f.MaxSize != "" {
+		add("log.file.maxSize", "rotates log.file.path and log.access.file, and neither is set")
+	}
+	switch a.Mode {
+	case AccessAll, AccessErrors, AccessOff:
+	default:
+		add("log.access.mode", "must be all, errors or off, got %q", a.Mode)
+	}
+	if a.File != "" && a.File == f.Path {
+		add("log.access.file", "must differ from log.file.path: the access lines go to one or the other")
+	}
+	if a.File != "" && a.Mode == AccessOff {
+		add("log.access.file", "is never written while log.access.mode is off")
 	}
 	return errs
 }

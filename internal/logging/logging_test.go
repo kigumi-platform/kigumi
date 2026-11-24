@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/trace"
+
+	"kigumi.sadman.xyz/kigumi/internal/config"
 )
 
 func TestLevels(t *testing.T) {
@@ -55,5 +57,15 @@ func TestTraceIDs(t *testing.T) {
 	l.InfoContext(context.Background(), "out")
 	if strings.Contains(buf.String(), "trace_id") {
 		t.Errorf("ids outside a span: %s", buf.String())
+	}
+}
+
+// TestFormatsMatchConfig: the formats and schemas the config takes are
+// the ones Open writes.
+func TestFormatsMatchConfig(t *testing.T) {
+	for _, c := range [][2]string{{config.LogJSON, FormatJSON}, {config.LogText, FormatText}, {config.SchemaOTel, SchemaOTel}, {config.SchemaECS, SchemaECS}} {
+		if c[0] != c[1] {
+			t.Errorf("config %q, logging %q", c[0], c[1])
+		}
 	}
 }

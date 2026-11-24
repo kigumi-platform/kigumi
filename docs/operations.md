@@ -13,7 +13,8 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | Live events, who watches and how far behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
 | Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`server.metrics`](configuration.md) |
-| What happened | Core's log, which carries every plugin's output, with `plugin=<name>` | the host |
+| What happened | Core's log, which carries every plugin's output, with `plugin=<name>`, on stderr and in [`log.file`](#logs) | the host |
+| Who called what | The access log: an `access` line for each request ([Logs](#logs)) | the host |
 | Where one request went and what was slow | Its trace, by the `trace_id` on its log lines ([Tracing](#tracing)) | your tracing backend |
 
 Core logs these when something breaks or heals: `plugin status changed` (with `from` and `to`), `plugin exited, restarting`, `plugin restart failed`, `plugin stopped answering its health checks; restarting it`, `plugin ignored SIGTERM, killing` and `plugin unreachable`. A refused request says why in its answer: `503 plugin_unavailable` (not ready, or its breaker is open, with `Retry-After`), `503 plugin_busy` (too many in flight) and `504 plugin_timeout`.
@@ -85,11 +86,82 @@ scrape_configs:
 | `kigumi_events_gone_total` | counter | | Watches answered `410`, so the watcher relisted |
 | `kigumi_tracing_spans_exported_total` | counter | | Spans sent to the collector ([Tracing](#tracing)) |
 | `kigumi_tracing_spans_failed_total` | counter | | Spans the collector did not take, and so lost |
+| `kigumi_log_write_errors_total` | counter | `file` (`log`, `access`) | Lines that could not be written to a log file, such as on a full disk; they still reach stderr ([Logs](#logs)) |
 | `kigumi_plugin_scrape_errors_total` | counter | `plugin` | Reads of a plugin's own metrics that failed or took over 2 s; its metrics are missing from that answer |
 | `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading a plugin's own metrics takes |
 | `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | A plugin's series core left out, each scrape: `reserved` (a `kigumi_` name), `conflict` (a name an earlier plugin, by name, serves as another type), `invalid` (a series given twice or a bad label), `limit` (past 2,000 series) |
 
 A plugin whose manifest says `metrics: true` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. Go plugins use the SDK's `metrics` package, which names them `<plugin>_...`.
+
+## Logs
+
+Core writes its log, with every managed plugin's lines (`plugin=<name>`), to stderr, as `log.format` says: JSON by default, or text for a terminal. Under systemd, Docker or Kubernetes that is all you need: journald, the container runtime or the kubelet keep and rotate it, and an agent reading them ships it.
+
+For hosts where an agent such as Filebeat or Splunk's forwarder reads files, set [`log.file`](configuration.md): core then writes the same lines to that file too, in its own format and [schema](#log-schema) (JSON with OpenTelemetry's names by default; `schema: ecs` for Elastic), creating it with mode `0640`. Its directory must exist, or core does not start.
+
+- **logrotate** moves the file and tells core to open it again; use `postrotate`, not `copytruncate`, which can lose lines:
+
+  ```
+  /var/log/kigumi/*.log {
+      daily
+      rotate 14
+      compress
+      delaycompress
+      missingok
+      notifempty
+      postrotate
+          systemctl kill -s HUP kigumi.service
+      endscript
+  }
+  ```
+
+- **Without logrotate**, as in a container whose log directory a Filebeat sidecar shares, set `log.file.maxSize` (and `maxFiles`): core rotates the file itself to `<path>.1` … `<path>.<maxFiles>`.
+- **Filebeat** reads the JSON lines as they are:
+
+  ```yaml
+  filebeat.inputs:
+    - type: filestream
+      id: kigumi
+      paths: [/var/log/kigumi/kigumi.log, /var/log/kigumi/access.log]
+      parsers:
+        - ndjson: {target: "", add_error_key: true}
+  ```
+
+When a file cannot be written, such as on a full disk, core keeps serving: the lines still reach stderr, `kigumi_log_write_errors_total` counts those lost to the file, and stderr says so once a minute. Each write tries the file again, so it heals once there is room.
+
+### Access log
+
+Core logs an `access` line for each request it takes, its own endpoints and those it forwards to plugins, one line a request, with who made it, from where, its route, status, size and duration; its fields are in the [log schema](#log-schema). `log.access.mode` is `all`, `errors` (answers of 400 and up) or `off`; health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. With `log.access.file` the access lines go to that file alone, as nginx's `access.log`; otherwise they go with the rest of the log.
+
+The access log names people and their addresses. Keep it as your rules for personal data say, such as rotating it out after a set time. It is for running kigumi, not an audit trail: lines can be lost, as on a full disk.
+
+### Log schema
+
+A line's fields are named as `log.schema` (stderr) and `log.file.schema` (the files) say: `otel`, the default, follows OpenTelemetry's semantic conventions, with kigumi's own under `kigumi.`; `ecs` names the same fields as the Elastic Common Schema does and adds `ecs.version` and `service.name: kigumi`, for Filebeat and Elasticsearch to take as they are. The schema is apart from the format: `json` or `text` either way. Tests fail when the access line has a field this table does not list, or `ecs` names one otherwise than it says.
+
+| `otel` name | `ecs` name | Type | Meaning | In |
+|---|---|---|---|---|
+| `time` | `@timestamp` | time | When the line was written | all |
+| `level` | `log.level` | string | `DEBUG`, `INFO`, `WARN` or `ERROR` (lower case in ECS) | all |
+| `msg` | `message` | string | What happened: `access` for an access line | all |
+| `plugin` | `kigumi.plugin` | string | The plugin a relayed line is from; a field the plugin itself named `plugin` becomes `plugin_field` | plugin |
+| `error` | `error.message` | string | What went wrong | errors |
+| `request_id` | `http.request.id` | string | The request's id: the `X-Request-Id` core sends plugins and answers with, which plugins log too | access, request |
+| `trace_id` | `trace.id` | string | The trace, with tracing on | access, span |
+| `span_id` | `span.id` | string | The span within it | access, span |
+| `http.request.method` | `http.request.method` | string | `GET`, `POST` and so on | access |
+| `url.path` | `url.path` | string | The path; never the query, which may hold codes and tokens | access |
+| `http.route` | `http.route` | string | Core's route pattern, such as `GET /_kigumi/me`, or `/` for a plugin's traffic | access |
+| `kigumi.plugin` | `kigumi.plugin` | string | The plugin core forwarded the request to | access |
+| `kigumi.route` | `kigumi.route` | string | That plugin's route, as its `X-Kigumi-Route` named it | access |
+| `user.id` | `user.id` | string | Who made it: `user:default/alice`, `serviceaccount:default/deploy-bot`, or `plugin:<name>` for a plugin's own call; absent for nobody signed in | access |
+| `client.address` | `client.address` | string | Where it came from, past [`server.trustedProxies`](configuration.md) | access |
+| `http.response.status_code` | `http.response.status_code` | integer | The answer's status | access |
+| `http.response.body.size` | `http.response.body.bytes` | integer | The bytes of the answer's body | access |
+| `http.server.request.duration` | `event.duration` | number | How long the answer took, in seconds (nanoseconds in ECS) | access |
+| `user_agent.original` | `user_agent.original` | string | The client's `User-Agent`, at most 256 bytes | access |
+
+Other lines carry fields of their own, such as `from` and `to` on `plugin status changed`; they keep their names in either schema.
 
 ## Tracing
 

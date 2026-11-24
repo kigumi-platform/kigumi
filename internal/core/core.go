@@ -72,6 +72,9 @@ type Core struct {
 
 	// version is core's, for its spans; tracing is made by Start.
 	version string
+	// logs are core's log outputs, from SetLogs: the access logger and the
+	// files' write errors.
+	logs    *logging.Outputs
 	tracing *tracing.Tracing
 
 	mu          sync.Mutex
@@ -181,6 +184,11 @@ func (c *Core) SetListenAddr(a net.Addr) {
 		c.internalURL = u
 	}
 }
+
+// SetLogs tells core of its log outputs, whose Access logger takes the
+// access lines and whose files' failed writes core counts. Call it before
+// Start; without it the access lines go to core's logger.
+func (c *Core) SetLogs(o *logging.Outputs) { c.logs = o }
 
 // SetVersion tells core its version, for service.version on its spans.
 // Call it before Start.
@@ -404,6 +412,11 @@ func (c *Core) boot(ctx context.Context) error {
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
+	}
+	opts.AccessMode = c.cfg.Log.Access.Mode
+	if c.logs != nil {
+		opts.AccessLog = c.logs.Access
+		opts.Collectors = append(opts.Collectors, c.logs.Collector())
 	}
 	if c.cfg.Permissions.PluginAccessOn(permProvided) {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)

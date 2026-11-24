@@ -200,12 +200,40 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	for _, p := range cfg.Plugins {
 		floor = min(floor, config.LogLevel(cfg.PluginLogLevel(p)))
 	}
-	logger := logging.New(stderr, cfg.Log.Format == config.LogText, level, floor)
+	lf := cfg.Log.File
+	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: cfg.Log.Format, Schema: cfg.Log.Schema, Level: level, Floor: floor,
+		File:       logging.FileOptions{Path: lf.Path, Format: lf.Format, Schema: lf.Schema, MaxSize: lf.MaxSizeBytes(), MaxFiles: lf.MaxFiles},
+		AccessFile: cfg.Log.Access.File})
+	if err != nil {
+		fmt.Fprintln(stderr, "error: log file:", err)
+		return 1
+	}
+	defer logs.Close()
+	logger := logs.Logger
+	// kill -HUP opens the log files again, as after logrotate moved them.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hup:
+			}
+			if err := logs.Reopen(); err != nil {
+				logger.Error("cannot open the log files again", "error", err)
+				continue
+			}
+			logger.Info("log files opened again")
+		}
+	}()
 	c, err := core.New(cfg, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	c.SetLogs(logs)
 	// Listen before Start so a busy port fails fast and plugins can reach
 	// core while they are configured; the handler answers 503 until ready.
 	ln, err := net.Listen("tcp", cfg.Server.Listen)

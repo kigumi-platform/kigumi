@@ -139,7 +139,19 @@ func Schema() map[string]any {
 			}),
 			"log": object("Logging", map[string]any{
 				"level":  level,
-				"format": enum("json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
+				"format": enum("How stderr's lines are written: json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
+				"schema": enum("What stderr's lines' fields are named: otel, OpenTelemetry's semantic conventions, or ecs, the Elastic Common Schema; with either format", SchemaOTel, SchemaOTel, SchemaECS),
+				"file": object("A log file core writes as well as stderr, plugins' lines included, for an agent such as Filebeat; kill -HUP opens it again after logrotate moved it", map[string]any{
+					"path":     map[string]any{"type": "string", "minLength": 1, "description": "The file, created with mode 0640 if need be; its directory must exist. Relative to the config file"},
+					"format":   enum("json, one object per line, or text; whatever log.format is", LogJSON, LogJSON, LogText),
+					"schema":   enum("otel, OpenTelemetry's field names, or ecs, the Elastic Common Schema's, for Filebeat and Elasticsearch to take as they are; whatever log.schema is", SchemaOTel, SchemaOTel, SchemaECS),
+					"maxSize":  map[string]any{"type": "string", "pattern": `^[0-9]+([KMGkmg](i?[Bb])?)?$`, "description": "Rotate the file when it would pass this size, such as 100MB (K, M and G are powers of 1024), 1MB to 100GB; none by default, for logrotate to rotate it"},
+					"maxFiles": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "How many rotated files to keep, as <path>.1 (newest) to <path>.<maxFiles>; needs maxSize"},
+				}),
+				"access": object("The access log: a line for each request core takes, with who made it, from where, its route, status, size and duration", map[string]any{
+					"mode": enum("all requests, errors (answers of 400 and up) or off; health checks and metrics scrapes are logged at debug", AccessAll, AccessAll, AccessErrors, AccessOff),
+					"file": map[string]any{"type": "string", "minLength": 1, "description": "A file of the access lines alone, as nginx's access.log, formatted and rotated as log.file says; else they go with the rest of the log. Relative to the config file"},
+				}),
 			}),
 			"telemetry": object("What core tells of itself beyond logs and metrics", map[string]any{
 				"tracing": object("OpenTelemetry spans of each request core serves and each call it makes to a plugin, over OTLP/HTTP; on when endpoint, OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set", map[string]any{

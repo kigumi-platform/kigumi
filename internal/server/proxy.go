@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -96,17 +95,13 @@ func (s *server) observe(w http.ResponseWriter, r *http.Request) (sw *statusWrit
 		if sw.capability != "" {
 			s.metrics.capRequests.WithLabelValues(sw.capability, sw.caller, *label, strconv.Itoa(code)).Inc()
 		}
-		level := slog.LevelInfo
-		if sw.system && code < 400 { // routine plugin chatter; errors stay visible
-			level = slog.LevelDebug
+		if a := access(r.Context()); a != nil {
+			a.plugin, a.pluginRoute, a.system = *label, sw.route, sw.system
 		}
 		tracing.Annotate(r.Context(), attribute.String("kigumi.plugin", *label), attribute.String("kigumi.request_id", rid))
 		if sw.route != "" {
 			tracing.PluginRoute(r.Context(), *label, sw.route)
 		}
-		s.log.Log(r.Context(), level, "proxied request",
-			"method", r.Method, "path", r.URL.Path, "plugin", *label,
-			"status", code, "duration", d, "request_id", rid)
 	}
 	return sw, rid, label, finish
 }

@@ -140,6 +140,9 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 	if err := s.limit(r, id); err != nil {
 		return nil, err
 	}
+	if id != nil {
+		noteSubject(r, id.Subject)
+	}
 	return id, nil
 }
 

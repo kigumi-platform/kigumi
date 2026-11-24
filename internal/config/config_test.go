@@ -666,3 +666,50 @@ func TestPickerErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLogFiles(t *testing.T) {
+	tests := []struct {
+		name, log, wantErr string
+		check              func(*testing.T, Log)
+	}{
+		{name: "default", check: func(t *testing.T, l Log) {
+			if l.File != (LogFile{Format: LogJSON, Schema: SchemaOTel}) || l.Access != (AccessLog{Mode: AccessAll}) || l.Schema != SchemaOTel {
+				t.Errorf("%+v", l)
+			}
+		}},
+		{name: "set", log: "log:\n  schema: ecs\n  file: {path: logs/k.log, format: text, schema: ecs, maxSize: 100MB}\n  access: {mode: errors, file: /var/log/a.log}\n", check: func(t *testing.T, l Log) {
+			if l.File.Path != "/d/logs/k.log" || l.File.MaxSizeBytes() != 100<<20 || l.File.MaxFiles != 10 || l.Access.File != "/var/log/a.log" || l.File.Schema != SchemaECS || l.Schema != SchemaECS {
+				t.Errorf("%+v", l)
+			}
+		}},
+		{name: "sizes", log: "log:\n  file: {path: k.log, maxSize: 2GiB, maxFiles: 3}\n", check: func(t *testing.T, l Log) {
+			if l.File.MaxSizeBytes() != 2<<30 || l.File.MaxFiles != 3 {
+				t.Errorf("%+v", l.File)
+			}
+		}},
+		{name: "bad format", log: "log:\n  file: {path: k.log, format: ecs}\n", wantErr: "log.file.format: must be json or text"},
+		{name: "bad schema", log: "log:\n  schema: elastic\n", wantErr: "log.schema: must be otel or ecs"},
+		{name: "bad file schema", log: "log:\n  file: {path: k.log, schema: elastic}\n", wantErr: "log.file.schema: must be otel or ecs"},
+		{name: "bad size", log: "log:\n  file: {path: k.log, maxSize: big}\n", wantErr: "log.file.maxSize: not a size"},
+		{name: "tiny size", log: "log:\n  file: {path: k.log, maxSize: 10K}\n", wantErr: "log.file.maxSize: must be 1MB to 100GB"},
+		{name: "files without size", log: "log:\n  file: {path: k.log, maxFiles: 3}\n", wantErr: "log.file.maxFiles: needs maxSize"},
+		{name: "size without file", log: "log:\n  file: {maxSize: 10MB}\n", wantErr: "log.file.maxSize: rotates log.file.path and log.access.file, and neither is set"},
+		{name: "same file", log: "log:\n  file: {path: k.log}\n  access: {file: k.log}\n", wantErr: "log.access.file: must differ from log.file.path"},
+		{name: "off with file", log: "log:\n  access: {mode: off, file: a.log}\n", wantErr: "log.access.file: is never written"},
+		{name: "bad mode", log: "log:\n  access: {mode: some}\n", wantErr: "log.access.mode: must be all, errors or off"},
+		{name: "unknown key", log: "log:\n  file: {pth: k.log}\n", wantErr: "log.file.pth"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse([]byte("apiVersion: kigumi/v1\n"+tc.log+okPlugin), "/d", env(nil))
+			if tc.wantErr != "" {
+				assertErrContains(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, cfg.Log)
+		})
+	}
+}

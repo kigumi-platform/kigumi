@@ -221,7 +221,79 @@ func internalURL(host, port string) string {
 // Log holds logging settings.
 type Log struct {
 	Level  string `yaml:"level"`  // LogDebug, LogInfo (default), LogWarn or LogError
-	Format string `yaml:"format"` // LogJSON (default) or LogText
+	Format string `yaml:"format"` // LogJSON (default) or LogText, on stderr
+	Schema string `yaml:"schema"` // SchemaOTel (default) or SchemaECS, on stderr
+	// File is a log file core writes as well as stderr, with plugins'
+	// lines, for an agent such as Filebeat to read.
+	File LogFile `yaml:"file"`
+	// Access says which requests core logs, and where.
+	Access AccessLog `yaml:"access"`
+}
+
+// LogFile is a log file: its path, format and rotation.
+type LogFile struct {
+	// Path is the file; relative paths resolve against the config
+	// directory, which must exist. None by default.
+	Path string `yaml:"path"`
+	// Format is LogJSON (default) or LogText, whatever log.format is.
+	Format string `yaml:"format"`
+	// Schema is SchemaOTel (default) or SchemaECS, whatever log.schema is.
+	Schema string `yaml:"schema"`
+	// MaxSize, such as 100MB, rotates the file when it would grow past
+	// it; none by default, for logrotate to rotate it.
+	MaxSize string `yaml:"maxSize"`
+	// MaxFiles is how many rotated files are kept; default 10.
+	MaxFiles int `yaml:"maxFiles"`
+}
+
+// AccessLog says which requests core logs a line of, and where.
+type AccessLog struct {
+	// Mode is AccessAll (default), AccessErrors or AccessOff.
+	Mode string `yaml:"mode"`
+	// File, when set, holds the access lines alone, formatted and rotated
+	// as log.file says; relative paths resolve against the config
+	// directory. Else they go with the rest of the log.
+	File string `yaml:"file"`
+}
+
+// Access log modes.
+const (
+	AccessAll    = "all"
+	AccessErrors = "errors" // answers of 400 and up
+	AccessOff    = "off"
+)
+
+// MaxSizeBytes is MaxSize in bytes, which validate has checked; 0 when
+// unset.
+func (f LogFile) MaxSizeBytes() int64 {
+	n, _ := parseSize(f.MaxSize)
+	return n
+}
+
+// parseSize reads a size such as 100MB, 512K or 1GiB: K, M and G, with or
+// without B or iB, are powers of 1024, as logrotate's are.
+func parseSize(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	num := strings.TrimRight(s, "KMGiBkmgb")
+	unit := strings.ToUpper(strings.TrimSuffix(strings.TrimSuffix(s[len(num):], "B"), "i"))
+	n, err := strconv.ParseInt(num, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("not a size such as 100MB: %q", s)
+	}
+	switch unit {
+	case "K":
+		n <<= 10
+	case "M":
+		n <<= 20
+	case "G":
+		n <<= 30
+	case "":
+	default:
+		return 0, fmt.Errorf("not a size such as 100MB: %q", s)
+	}
+	return n, nil
 }
 
 // Log levels and formats.
@@ -232,6 +304,11 @@ const (
 	LogError = "error"
 	LogJSON  = "json"
 	LogText  = "text"
+
+	// SchemaOTel and SchemaECS name a line's fields: OpenTelemetry's
+	// semantic conventions, or the Elastic Common Schema's.
+	SchemaOTel = "otel"
+	SchemaECS  = "ecs"
 )
 
 // LogLevel is the slog level of a valid level name.
@@ -487,6 +564,8 @@ var (
 	telemKeys  = keysOf[Telemetry]()
 	traceKeys  = keysOf[Tracing]()
 	logKeys    = keysOf[Log]()
+	logFile    = keysOf[LogFile]()
+	accessKeys = keysOf[AccessLog]()
 	serverKeys = keysOf[Server]()
 	eventKeys  = keysOf[Events]()
 	metricKeys = keysOf[Metrics]()
@@ -603,6 +682,12 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		}
 		if lg := mapValue(root, "log"); lg != nil && lg.Kind == yaml.MappingNode {
 			errs = append(errs, checkKeys(lg, "log", logKeys)...)
+			if f := mapValue(lg, "file"); f != nil && f.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(f, "log.file", logFile)...)
+			}
+			if a := mapValue(lg, "access"); a != nil && a.Kind == yaml.MappingNode {
+				errs = append(errs, checkKeys(a, "log.access", accessKeys)...)
+			}
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
@@ -721,6 +806,19 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Log.Format == "" {
 		c.Log.Format = LogJSON
+	}
+	lf := &c.Log.File
+	c.Log.Schema = cmp.Or(c.Log.Schema, SchemaOTel)
+	lf.Format = cmp.Or(lf.Format, LogJSON)
+	lf.Schema = cmp.Or(lf.Schema, SchemaOTel)
+	if lf.MaxSize != "" {
+		lf.MaxFiles = cmp.Or(lf.MaxFiles, 10)
+	}
+	c.Log.Access.Mode = cmp.Or(c.Log.Access.Mode, AccessAll)
+	for _, p := range []*string{&lf.Path, &c.Log.Access.File} {
+		if *p != "" && !filepath.IsAbs(*p) {
+			*p = filepath.Join(c.Dir, *p)
+		}
 	}
 	if c.Server.Listen == "" {
 		c.Server.Listen = ":8080"

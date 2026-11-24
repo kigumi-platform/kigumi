@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"html/template"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/trace"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
@@ -28,6 +30,11 @@ import (
 
 // Options configures the server.
 type Options struct {
+	// AccessLog takes the access lines; nil is Logger. AccessMode is
+	// log.access.mode: all (default), errors or off.
+	AccessLog  *slog.Logger
+	AccessMode string
+
 	// MetricsToken, when set, is the bearer token /_kigumi/metrics wants.
 	MetricsToken string
 	// MetricsElsewhere serves the metrics only through Metrics, on an
@@ -82,6 +89,9 @@ type Options struct {
 }
 
 type server struct {
+	accessLog  *slog.Logger
+	accessMode string
+
 	// routeLabels are the plugin routes the metrics count apart.
 	routeLabels      routeLabels
 	metricsToken     string
@@ -164,6 +174,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
+	s.accessLog, s.accessMode = cmp.Or(opts.AccessLog, s.log), cmp.Or(opts.AccessMode, accessAll)
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()
 	for _, rt := range s.routes() {
@@ -289,24 +300,39 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	// One request id for the access line, the plugins and the answer.
+	rid := r.Header.Get("X-Request-Id")
+	if !requestIDPattern.MatchString(rid) {
+		rid = newRequestID()
+		r.Header.Set("X-Request-Id", rid)
+	}
+	w.Header().Set("X-Request-Id", rid)
+	info := &accessInfo{}
+	r = withClient(r.WithContext(context.WithValue(r.Context(), accessKey{}, info)), s.trustedProxies)
+	aw := &accessWriter{ResponseWriter: w, info: info}
 	start := time.Now()
-	cw := &codeWriter{ResponseWriter: w}
+	defer s.logAccess(r, pattern, rid, aw, start)
+	cw := &codeWriter{ResponseWriter: aw}
+	caller, fromPlugin := s.callerFromToken(r)
+	if fromPlugin {
+		info.subject = "plugin:" + caller.Name // until it forwards a user's identity
+	}
 	span := pattern
 	if !strings.Contains(span, " ") {
 		span = r.Method + " " + span
 	}
+	// Counted within the span, so the latency's exemplar is its trace.
 	serve := func(w http.ResponseWriter, r *http.Request) {
 		defer s.countHTTP(pattern, r, cw, start)
+		info.trace = trace.SpanContextFromContext(r.Context())
 		s.mux.ServeHTTP(w, r)
 	}
 	if untraced[pattern] {
-		serve(cw, withClient(r, s.trustedProxies))
+		serve(cw, r)
 		return
 	}
 	// A plugin's trace is continued; anyone else's only linked.
-	_, fromPlugin := s.callerFromToken(r)
-	// Counted within the span, so the latency's exemplar is its trace.
-	s.tracing.Serve(cw, withClient(r, s.trustedProxies), span, fromPlugin, http.HandlerFunc(serve))
+	s.tracing.Serve(cw, r, span, fromPlugin, http.HandlerFunc(serve))
 }
 
 var errNoIdentity = errors.New("no identity")

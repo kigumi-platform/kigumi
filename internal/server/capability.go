@@ -126,6 +126,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 			writeError(sw, http.StatusUnauthorized, "invalid_identity", "invalid identity")
 			return
 		}
+		noteSubject(r, id.Subject)
 		if spec.chain, ok = extendChain(sw, s.chains.get(id.TokenID), capability); !ok {
 			return
 		}

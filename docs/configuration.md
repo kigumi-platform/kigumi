@@ -53,7 +53,17 @@ permissions:
 
 log:
   level: info                    # debug, info (default), warn or error; kigumi run --log-level overrides it
-  format: json                   # json (default) or text
+  format: json                   # json (default) or text, on stderr
+  schema: otel                   # field names: otel (default) or ecs, on stderr
+  file:                          # a log file as well as stderr, for Filebeat and logrotate; none by default
+    path: /var/log/kigumi/kigumi.log
+    format: json                 # json (default) or text, whatever format is
+    schema: otel                 # otel (default) or ecs, whatever schema is
+    maxSize: 100MB               # rotate at this size, keeping maxFiles; none by default (logrotate's job)
+    maxFiles: 10
+  access:                        # a line for each request core takes
+    mode: all                    # all (default), errors (400 and up) or off
+    file: /var/log/kigumi/access.log # the access lines alone; with the rest of the log by default
 
 telemetry:
   tracing:                       # off unless endpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set
@@ -134,7 +144,17 @@ pickers:                         # optional: named pickers pages ask for by role
 | `telemetry.tracing.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
 | `telemetry.tracing.sampleRatio` | `1` | The share of new traces kept, `0` to `1`. A trace a plugin started keeps that plugin's choice. |
 | `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. |
-| `log.format` | `json` | `json` writes one JSON object per line; `text` is easier to read in a terminal. Plugins' lines come out in the same format. |
+| `log.format` | `json` | How stderr's lines are written: `json`, one JSON object per line, or `text`, easier to read in a terminal. Plugins' lines come out in the same format. |
+| `log.schema` | `otel` | What stderr's lines' fields are named: `otel`, OpenTelemetry's semantic conventions, or `ecs`, the Elastic Common Schema (`@timestamp`, `log.level`, `message`, `trace.id`, `event.duration` and so on, with `ecs.version` and `service.name`). Either goes with either format. See the [log schema](operations.md#log-schema).
+| `log.file` | | A log file core writes as well as stderr, with every plugin's lines, for an agent such as Filebeat or Splunk's forwarder to read, and logrotate or core to rotate. See [operations](operations.md#logs). |
+| `log.file.path` | none | The file. Core creates it with mode `0640` if need be; its directory must exist, or core does not start. `kill -HUP <core>` closes and opens it again, as logrotate's `postrotate` does after moving it. Relative to the config file. |
+| `log.file.format` | `json` | `json` or `text`, whatever `log.format` is, so the terminal can have text and the file JSON. |
+| `log.file.schema` | `otel` | `otel` or `ecs`, whatever `log.schema` is: with `ecs` (and `json`), Filebeat and Elasticsearch take the file's lines as they are. |
+| `log.file.maxSize` | none | Rotates the file when a line would take it past this size, such as `100MB` (`K`, `M` and `G`, with or without `B`, are powers of 1024, as logrotate's), 1MB to 100GB: it becomes `<path>.1`, the older ones move up and the oldest past `maxFiles` is removed. For hosts and containers without logrotate; with logrotate, leave it unset. Rotates `log.access.file` too. |
+| `log.file.maxFiles` | `10` | How many rotated files to keep, 1 to 1000; needs `maxSize`. |
+| `log.access` | | The access log: a line, `access`, for each request core takes, its own endpoints and those it forwards to plugins: method, path (never the query), `route` (core's pattern), `plugin` and `plugin_route` (the plugin's, from `X-Kigumi-Route`), `subject` (the user, service account or plugin that made it), `client_ip` (see `server.trustedProxies`), `status`, `bytes`, `duration`, `user_agent`, `request_id` and, with tracing, `trace_id`. It names people and addresses: keep it as your retention rules for personal data say. Health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. |
+| `log.access.mode` | `all` | `all`, `errors` (answers of 400 and up) or `off`. |
+| `log.access.file` | none | A file of the access lines alone, as nginx's `access.log`, formatted and rotated as `log.file` says; otherwise they go with the rest of the log, to stderr and `log.file.path`. Relative to the config file. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].title` | its nav label, else the manifest's `title` | Its name for people wherever core names it: in a capability's providers (`/_kigumi/providers/<capability>`), which pages use to name the plugin that answered, such as the workflow engine a workflow runs on or the source of a calendar layer, and in the API docs. At most 60 characters. Set it to tell two of one plugin apart, such as `Dagu (prod)` and `Dagu (staging)`. It does not change the nav label, which `nav.label` does. |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
