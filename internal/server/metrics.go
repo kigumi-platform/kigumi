@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	"kigumi.sadman.xyz/kigumi/internal/session"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
@@ -27,6 +28,8 @@ type metrics struct {
 	// core's own route pattern.
 	httpRequests *prometheus.CounterVec
 	httpDuration *prometheus.HistogramVec
+	// signins counts the sign-ins core saw through to a session, or not.
+	signins *prometheus.CounterVec
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
@@ -57,8 +60,12 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Help:    "How long core took to answer by its route pattern, streams apart.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"route"}),
+		signins: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_auth_signins_total",
+			Help: "Sign-ins handed to core by auth plugins with auth.sessions: core, by plugin and result: success (a session started), refused (core would not take it) or error (core could not).",
+		}, []string{"provider", "result"}),
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.signins, &upCollector{reg})
 	return m
 }
 
@@ -77,6 +84,55 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 		ch <- prometheus.MustNewConstMetric(upDesc, prometheus.GaugeValue, v, st.Name)
 	}
+}
+
+// Sign-in results, for kigumi_auth_signins_total.
+const (
+	signinSuccess = "success"
+	signinRefused = "refused"
+	signinError   = "error"
+)
+
+// signin counts a sign-in through provider; "" is one core cannot tie to
+// a plugin, such as an expired ticket.
+func (s *server) signin(provider, result string) {
+	if provider == "" {
+		provider = "unknown"
+	}
+	s.metrics.signins.WithLabelValues(provider, result).Inc()
+}
+
+// restartCollector reports the plugins' process restarts at scrape time.
+type restartCollector struct{ reg *registry.Registry }
+
+var restartsDesc = prometheus.NewDesc("kigumi_plugin_restarts_total",
+	"Restarts of a managed plugin's process by reason: Exited (it ended by itself) or LivenessFailed (core ended it for not answering its health checks).",
+	[]string{"plugin", "reason"}, nil)
+
+func (c *restartCollector) Describe(ch chan<- *prometheus.Desc) { ch <- restartsDesc }
+
+func (c *restartCollector) Collect(ch chan<- prometheus.Metric) {
+	var ms []prometheus.Metric
+	c.reg.RestartsByReason(func(plugin, reason string, n int) {
+		ms = append(ms, prometheus.MustNewConstMetric(restartsDesc, prometheus.CounterValue, float64(n), plugin, reason))
+	})
+	for _, m := range ms {
+		ch <- m
+	}
+}
+
+// sessionsCollector reports the sessions in force at scrape time.
+type sessionsCollector struct{ store *session.Store }
+
+var sessionsDesc = prometheus.NewDesc("kigumi_sessions_active", "Sign-in sessions core keeps that are in force.", nil, nil)
+
+func (c *sessionsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- sessionsDesc }
+
+func (c *sessionsCollector) Collect(ch chan<- prometheus.Metric) {
+	if c.store == nil { // no auth plugin keeps its sessions with core
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(sessionsDesc, prometheus.GaugeValue, float64(c.store.Active()))
 }
 
 // routeHeader is the response header a plugin names the route pattern that

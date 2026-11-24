@@ -154,6 +154,10 @@ func TestCoreSessionSignIn(t *testing.T) {
 		t.Fatalf("me %+v", me)
 	}
 
+	if text := scrape(t, e.h); !strings.Contains(text, "kigumi_sessions_active 1\n") {
+		t.Error("the session is not counted")
+	}
+
 	// Signing out ends it, from this site only.
 	if rec := do(e.h, "POST", "/_kigumi/logout", map[string]string{"Cookie": cookie["Cookie"], "Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusForbidden {
 		t.Errorf("cross-site sign-out: %d", rec.Code)
@@ -173,6 +177,12 @@ func TestCoreSessionSignIn(t *testing.T) {
 	}
 	if rec := do(e.h, "GET", "/api/app/x", map[string]string{"Cookie": c.Name + "=" + c.Value}); rec.Code != http.StatusUnauthorized {
 		t.Errorf("after sign-out: %d", rec.Code)
+	}
+	text := scrape(t, e.h)
+	for _, want := range []string{`kigumi_auth_signins_total{provider="sso",result="success"} 1`, "kigumi_sessions_active 0"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s", want)
+		}
 	}
 }
 
@@ -212,6 +222,16 @@ func TestCoreSessionTickets(t *testing.T) {
 		rec := do(e.h, "GET", out.Redirect, map[string]string{"Cookie": cookie})
 		if rec.Code != http.StatusBadRequest || cookieOf(rec, sessionCookie) != nil {
 			t.Errorf("cookie %q: %d", cookie, rec.Code)
+		}
+	}
+
+	text := scrape(t, e.h)
+	for _, want := range []string{
+		`kigumi_auth_signins_total{provider="sso",result="refused"} 3`,     // three bad identities
+		`kigumi_auth_signins_total{provider="unknown",result="refused"} 2`, // a ticket from another browser
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %s in\n%s", want, text)
 		}
 	}
 

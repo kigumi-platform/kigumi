@@ -150,6 +150,9 @@ func (p *Process) current() *child {
 	return p.child
 }
 
+// PID is the current child's pid, or 0 when none is alive.
+func (p *Process) PID() int { return p.pid() }
+
 // pid returns the current child's pid, or 0 when none is alive.
 func (p *Process) pid() int {
 	if c := p.current(); c != nil {

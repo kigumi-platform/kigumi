@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/trace"
 
@@ -168,6 +169,8 @@ func New(opts Options) http.Handler {
 	s.hub = opts.Events.h
 	promReg := prometheus.NewRegistry()
 	s.metrics = newMetrics(promReg, s.reg)
+	promReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log))

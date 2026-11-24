@@ -180,10 +180,12 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	id, err := sessionIdentity(r.Context(), in.Identity, s.identityPrefixes.lane(caller.Name), s.groupMap, caller.Name)
 	switch {
 	case errors.Is(err, ErrAuthUnavailable):
+		s.signin(caller.Name, signinError)
 		s.log.Warn("sign-in handed over but not taken", "plugin", caller.Name, "error", err)
 		writeError(w, http.StatusServiceUnavailable, "catalog_unavailable", "cannot map the identity provider's groups now; try again shortly")
 		return
 	case err != nil:
+		s.signin(caller.Name, signinRefused)
 		writeError(w, http.StatusBadRequest, "bad_identity", err.Error())
 		return
 	case len(in.ExternalID) > maxExternalID:
@@ -249,12 +251,18 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		provider := "" // an expired, spent or foreign ticket names none
+		if x != nil {
+			provider = x.Provider
+		}
+		s.signin(provider, signinRefused)
 		s.log.Info("sign-in refused", "error", err)
 		writeError(w, http.StatusBadRequest, "login_failed", "this sign-in has expired, was already used or was started in another browser; sign in again")
 		return
 	}
 	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, x.AuthTime, clientIP(r), truncateUA(r.UserAgent()), sessionToken(r))
 	if err != nil {
+		s.signin(x.Provider, signinError)
 		s.log.Error("start session", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
@@ -267,6 +275,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		Name: sessionCookieName(r), Value: token, Path: "/", Expires: sess.Expires,
 		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
+	s.signin(sess.Provider, signinSuccess)
 	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP, "reauth", x.Reauth)
 	s.observers.tell("signin", sess.Provider, sess.Identity)
 	if x.Reauth && !s.recent(sess.AuthTime) {

@@ -1,6 +1,6 @@
 # Operations
 
-Running kigumi: what to watch, what each failure looks like and how kigumi recovers from it, which limits are fixed, and what to alert on. How it works is [architecture.md](architecture.md#health-and-self-healing); every setting is [configuration.md](configuration.md).
+Running kigumi: what to watch, what each failure looks like and how kigumi recovers from it, which limits are fixed, and what to alert on. How it works is [architecture.md](architecture.md#health-and-self-healing); every setting is [configuration.md](configuration.md); sending traces, metrics and logs to an OpenTelemetry Collector and Grafana is [observability.md](observability.md).
 
 kigumi runs as one core process that starts and supervises its plugins on the same host. Everything below holds for that. Several cores behind a load balancer need a shared store; see [Single host and HA](#single-host-and-ha).
 
@@ -55,7 +55,7 @@ The event window and publish rate are settings: [`server.events`](configuration.
 
 ## Metrics
 
-`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `server.metrics.listen` (as `/metrics` there), ask for a bearer token with `server.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. A test in core fails when core registers a metric this table does not list.
+`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `server.metrics.listen` (as `/metrics` there), ask for a bearer token with `server.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
 
 ```yaml
 scrape_configs:
@@ -72,7 +72,14 @@ scrape_configs:
 | `kigumi_http_request_duration_seconds` | histogram | `route` | How long core took to answer, streams left out |
 | `kigumi_cap_requests_total` | counter | `capability`, `caller`, `provider`, `code` | Capability calls that reached a provider: who called which capability of whom, the edges of the plugins' service graph. `caller` is a plugin or `browser` |
 | `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`) | Requests refused over `server.rateLimit` |
+| `kigumi_build_info` | gauge | `version`, `goversion` | 1, labelled with core's version and the Go it was built with: join on it to see which version answered |
+| `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
+| `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` (`Exited`, `LivenessFailed`) | Restarts of a managed plugin's process: it ended by itself, or core ended it for not answering its health checks |
+| `kigumi_plugin_cpu_seconds_total` | counter | `plugin` | CPU a managed plugin's process has used, user and system, since it last started; read from `/proc` (Linux only), not counting processes it starts |
+| `kigumi_plugin_resident_memory_bytes` | gauge | `plugin` | Resident memory of a managed plugin's process, from `/proc` (Linux only) |
+| `kigumi_auth_signins_total` | counter | `provider`, `result` (`success`, `refused`, `error`) | Sign-ins of auth plugins with `auth.sessions: core`: a session started, core would not take it (a bad identity, or an expired, spent or foreign ticket, whose `provider` is `unknown`), or core could not (the catalog down, the session store failing). Plugins that keep their own sessions count their own |
+| `kigumi_sessions_active` | gauge | | Sessions core keeps that are in force; absent when no auth plugin keeps its sessions with core |
 | `kigumi_plugin_breaker_trips_total` | counter | `plugin` | Times a plugin's circuit breaker opened |
 | `kigumi_plugin_requests_refused_total` | counter | `plugin`, `reason` (`open`, `busy`) | Requests core answered `503` without calling the plugin |
 | `kigumi_contract_violations_total` | counter | `plugin`, `document` | Plugin answers that break their contracts (`server.contractCheck`) |
@@ -90,6 +97,8 @@ scrape_configs:
 | `kigumi_plugin_scrape_errors_total` | counter | `plugin` | Reads of a plugin's own metrics that failed or took over 2 s; its metrics are missing from that answer |
 | `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading a plugin's own metrics takes |
 | `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | A plugin's series core left out, each scrape: `reserved` (a `kigumi_` name), `conflict` (a name an earlier plugin, by name, serves as another type), `invalid` (a series given twice or a bad label), `limit` (past 2,000 series) |
+
+Core also serves the Go runtime's `go_*` metrics (goroutines, heap, GC pauses) and its own process's `process_*` (CPU, resident memory, open file descriptors against their limit, start time), as every Go service does; dashboards built for those work unchanged.
 
 A plugin whose manifest says `metrics: true` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. Go plugins use the SDK's `metrics` package, which names them `<plugin>_...`.
 
@@ -126,6 +135,8 @@ For hosts where an agent such as Filebeat or Splunk's forwarder reads files, set
       parsers:
         - ndjson: {target: "", add_error_key: true}
   ```
+
+Shipping the files or the journal with an OpenTelemetry Collector, with each line's `trace_id` linking it to its trace, is in [observability.md](observability.md).
 
 When a file cannot be written, such as on a full disk, core keeps serving: the lines still reach stderr, `kigumi_log_write_errors_total` counts those lost to the file, and stderr says so once a minute. Each write tries the file again, so it heals once there is room.
 
@@ -169,7 +180,7 @@ With [`telemetry.tracing`](configuration.md) core sends OpenTelemetry spans over
 
 The plugin is told of its span in `traceparent`, so a plugin that traces continues the trace, and its own capability calls, sent with its `traceparent`, continue it through core to the provider. Core trusts trace context only from plugins: a browser's or any other caller's `traceparent` is linked, not continued, so nobody outside picks core's trace ids or which of its traces are kept; behind a gateway that traces, set `trustIncoming`. `tracestate` from a caller is dropped and `baggage` is never passed on. With tracing off, a plugin's trace context still passes through core, and nobody else's.
 
-Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops.
+Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops. A collector config and Grafana's links from traces to logs and metrics are in [observability.md](observability.md).
 
 ## Suggested alerts
 
@@ -181,6 +192,21 @@ groups:
         expr: kigumi_plugin_up == 0
         for: 5m
         annotations: {summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi status shows why"}
+      - alert: KigumiPluginRestarting
+        expr: increase(kigumi_plugin_restarts_total[15m]) > 3
+        annotations: {summary: "{{ $labels.plugin }} restarted {{ $value }} times in 15 minutes ({{ $labels.reason }}): its log says why"}
+      - alert: KigumiPluginMemory
+        expr: kigumi_plugin_resident_memory_bytes > 1e9
+        for: 15m
+        annotations: {summary: "{{ $labels.plugin }} holds over 1 GB"}
+      - alert: KigumiSignInsFailing
+        expr: sum by (provider) (rate(kigumi_auth_signins_total{result!="success"}[10m])) / sum by (provider) (rate(kigumi_auth_signins_total[10m])) > 0.5
+        for: 15m
+        annotations: {summary: "most sign-ins through {{ $labels.provider }} fail: core's log says why"}
+      - alert: KigumiFileDescriptors
+        expr: process_open_fds{job="kigumi"} / process_max_fds{job="kigumi"} > 0.8
+        for: 10m
+        annotations: {summary: "core has used over 80% of its file descriptors: raise LimitNOFILE"}
       - alert: KigumiPluginFlapping
         expr: increase(kigumi_plugin_breaker_trips_total[15m]) > 3
         annotations: {summary: "{{ $labels.plugin }} keeps failing requests; its breaker opened {{ $value }} times"}

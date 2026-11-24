@@ -234,6 +234,20 @@ func (s *Store) Delete(token string) (*Session, error) {
 	return x, s.writeLocked()
 }
 
+// Active is how many sessions are in force.
+func (s *Store) Active() int {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, x := range s.byHash {
+		if s.live(x, now) {
+			n++
+		}
+	}
+	return n
+}
+
 // List returns subject's sessions in force, most recently used first.
 func (s *Store) List(subject string) []Session {
 	now := s.now()

@@ -70,8 +70,11 @@ type Core struct {
 	contracts   *contractcheck.Checker
 	contractReg atomic.Pointer[registry.Registry] // what contracts looks plugins up in
 
-	// version is core's, for its spans; tracing is made by Start.
+	// version is core's, for its spans and kigumi_build_info; tracing is
+	// made by Start.
 	version string
+	// created is when New made core, for kigumi_start_time_seconds.
+	created time.Time
 	// logs are core's log outputs, from SetLogs: the access logger and the
 	// files' write errors.
 	logs    *logging.Outputs
@@ -101,6 +104,7 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 		return nil, fmt.Errorf("generate signing key: %w", err)
 	}
 	c := &Core{
+		created:         time.Now(),
 		cfg:             cfg,
 		logger:          logger,
 		signer:          signer,
@@ -410,6 +414,7 @@ func (c *Core) boot(ctx context.Context) error {
 	opts := server.Options{MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Server.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
+	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, proc: "/proc"})
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}

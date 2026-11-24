@@ -560,6 +560,13 @@ func TestMonitorLiveness(t *testing.T) {
 	if d := r.Details()[0]; d.Restarts != 1 || d.LivenessRestarts != 1 || d.LastRestartReason != "LivenessFailed" || d.LastRestart.IsZero() {
 		t.Errorf("restart detail %+v", d)
 	}
+	r.MarkRestarted("a") // ended by itself
+	r.MarkRestarted("a")
+	by := map[string]int{}
+	r.RestartsByReason(func(plugin, reason string, n int) { by[plugin+"/"+reason] = n })
+	if len(by) != 2 || by["a/LivenessFailed"] != 1 || by["a/Exited"] != 2 {
+		t.Errorf("restarts by reason %v", by)
+	}
 	moves.mu.Lock()
 	got := strings.Join(moves.names, ",")
 	moves.mu.Unlock()

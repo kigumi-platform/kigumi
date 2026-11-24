@@ -118,6 +118,8 @@ type health struct {
 	restarts, livenessKills int
 	lastRestart             time.Time
 	lastRestartReason       string
+	// restartsBy counts its restarts by reason, as lastRestartReason says.
+	restartsBy map[string]int
 	// status is the status the monitor last saw, since when.
 	status Status
 	since  time.Time
@@ -506,6 +508,19 @@ func (r *Registry) resync(name string, resync func(string)) {
 	}()
 }
 
+// RestartsByReason calls fn with each plugin's process restarts so far by
+// reason: Exited (it ended by itself) or LivenessFailed (core ended it for
+// not answering its health checks).
+func (r *Registry) RestartsByReason(fn func(plugin, reason string, n int)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, h := range r.health {
+		for reason, n := range h.restartsBy {
+			fn(name, reason, n)
+		}
+	}
+}
+
 // MarkRestarted records that name's process was restarted, so that the
 // monitor resyncs it once it answers: a restarted binary may have changed, and
 // one that comes up healthy at once would otherwise never be resynced.
@@ -520,6 +535,10 @@ func (r *Registry) MarkRestarted(name string) {
 		if h.killed {
 			h.lastRestartReason = "LivenessFailed"
 		}
+		if h.restartsBy == nil {
+			h.restartsBy = map[string]int{}
+		}
+		h.restartsBy[h.lastRestartReason]++
 		h.killed, h.up, h.misses = false, false, 0
 	}
 }
