@@ -179,7 +179,7 @@ Plugins connect in two ways, both plain HTTP:
 - **Contracts.** Plugins provide and require versioned capabilities such as `catalog.v1`, each defined as an OpenAPI file. Core checks that every requirement is met at startup and routes each call to the provider, so any plugin can be swapped for another that honours the same contract.
 - **Host APIs.** Core serves a small, stable set of endpoints plugins call directly: list providers, verify identities, read declared permissions, the signed-in user and navigation. They only ever grow, and plugins detect features instead of checking versions.
 
-See [Architecture](docs/architecture.md) for diagrams of sign-in, permission checks, boot, capability calls, events and self-healing, and [Operations](docs/operations.md) for running it: what to watch, failures and recovery, metrics and alerts.
+See [Architecture](docs/architecture.md) for diagrams of sign-in, permission checks, boot, capability calls, events and self-healing, [Operations](docs/operations.md) for running it (what to watch, failures and recovery, metrics and alerts), and [Observability](docs/observability.md) for sending its traces, metrics and logs to a collector.
 
 ## CLI
 
@@ -205,6 +205,7 @@ See [Architecture](docs/architecture.md) for diagrams of sign-in, permission che
 - [Configuration](docs/configuration.md): every `kigumi.yml` option
 - [Architecture](docs/architecture.md): requests, boot, capabilities, events, self-healing and entity status
 - [Operations](docs/operations.md): what to watch, failures and recovery, limits, metrics and alerts
+- [Observability](docs/observability.md): setting up traces, metrics and logs with an OpenTelemetry Collector, and linking them in Grafana
 - [Writing a plugin](docs/plugin-development.md): the plugin protocol, manifest and environment
 - [Contracts](spec): the OpenAPI documents for core, the plugin protocol and each capability
 - [Catalog entities](docs/catalog-entities.md): every entity kind, as a whole document with every field and each field described, made from the entity contract's schemas

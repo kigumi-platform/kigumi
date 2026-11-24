@@ -1,6 +1,6 @@
 # Architecture
 
-How kigumi fits together: the plugins and their contracts, how a request is routed and signed, how permissions are checked, how core boots plugins, how changes travel as events, and how kigumi heals itself. Running it in production is [operations.md](operations.md).
+How kigumi fits together: the plugins and their contracts, how a request is routed and signed, how permissions are checked, how core boots plugins, how changes travel as events, and how kigumi heals itself. Running it in production is [operations.md](operations.md), and sending its traces, metrics and logs to a collector [observability.md](observability.md).
 
 ## Platform map
 
