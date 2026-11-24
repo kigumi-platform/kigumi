@@ -67,9 +67,10 @@ type Options struct {
 	Exporter sdktrace.SpanExporter
 }
 
-// Enabled reports whether cfg or the environment turns tracing on.
+// Enabled reports whether cfg or the environment turns tracing on; cfg is
+// config.Telemetry.TracingConfig, with the shared endpoint.
 func Enabled(cfg config.Tracing, getenv func(string) string) bool {
-	if strings.EqualFold(getenv("OTEL_SDK_DISABLED"), "true") {
+	if strings.EqualFold(getenv("OTEL_SDK_DISABLED"), "true") || (cfg.Enabled != nil && !*cfg.Enabled) {
 		return false
 	}
 	return cfg.Endpoint != "" || getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" || getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != ""
@@ -96,6 +97,11 @@ func New(ctx context.Context, cfg config.Tracing, opts Options) (*Tracing, error
 			Help: "Spans core could not send to the collector, and dropped.",
 		}),
 	}
+	// The SDK's own complaints, such as a full span queue, or a failed
+	// send of the logs or metrics, which their exporters count and tell of
+	// themselves; set whether tracing is on or not, or they would go to
+	// stderr as they are.
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { opts.Logger.Debug("opentelemetry", "error", err) }))
 	exp := opts.Exporter
 	if exp == nil {
 		if !Enabled(cfg, opts.Getenv) {
@@ -119,9 +125,6 @@ func New(ctx context.Context, cfg config.Tracing, opts Options) (*Tracing, error
 	if err != nil {
 		return nil, fmt.Errorf("tracing: resource: %w", err)
 	}
-	// The SDK's own complaints, such as a full span queue; failed exports
-	// are counted and logged by countingExporter.
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { opts.Logger.Debug("opentelemetry", "error", err) }))
 	t.sdk = sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(&countingExporter{SpanExporter: exp, t: t, log: opts.Logger}),
 		sdktrace.WithResource(res),

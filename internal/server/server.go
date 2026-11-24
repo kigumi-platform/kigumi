@@ -100,6 +100,7 @@ type server struct {
 	routeLabels      routeLabels
 	metricsToken     string
 	metricsElsewhere bool
+	gatherer         prometheus.Gatherer
 	// scrapes holds a place for each scrape answering; scrapeFails counts
 	// wrong metrics tokens by address.
 	scrapes     chan struct{}
@@ -183,6 +184,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.PluginMetrics))
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
+	s.gatherer = promReg
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
 	s.scrapes, s.scrapeFails = make(chan struct{}, maxScrapes), newLimiter(scrapeTokenFailures, time.Now)
 	s.accessLog, s.accessMode = cmp.Or(opts.AccessLog, s.log), cmp.Or(opts.AccessMode, accessAll)
@@ -212,6 +214,10 @@ func Metrics(h http.Handler) http.Handler {
 		mux.ServeHTTP(w, withClient(r, s.trustedProxies))
 	})
 }
+
+// Gatherer is what h, a handler New made, serves as metrics, for sending
+// them elsewhere as well.
+func Gatherer(h http.Handler) prometheus.Gatherer { return h.(*handler).s.gatherer }
 
 // route is a single entry of core's HTTP surface. Patterns use net/http's
 // syntax, whose wildcards are OpenAPI's path templates, so a test checks the

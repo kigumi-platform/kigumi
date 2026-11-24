@@ -148,6 +148,7 @@ func Schema() map[string]any {
 				"required":     map[string]any{"type": "boolean", "default": false, "description": "Refuse to start without a permission.v1 provider"},
 			}),
 			"telemetry": object("What core tells of itself and of its plugins: its logs, metrics and spans", map[string]any{
+				"endpoint": map[string]any{"type": "string", "format": "uri", "description": "The OpenTelemetry collector's OTLP/HTTP base URL, such as http://otel-collector:4318, for the logs (log.otlp), metrics (metrics.otlp) and spans (tracing) that go there and name no endpoint of their own; it turns tracing on unless tracing.enabled is false. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
 				"log": object("Core's log lines, and plugins' through it: stderr always, and a file and an access log if set", map[string]any{
 					"level":  level,
 					"format": enum("How stderr's lines are written: json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
@@ -163,13 +164,23 @@ func Schema() map[string]any {
 						"mode": enum("all requests, errors (answers of 400 and up) or off; health checks and metrics scrapes are logged at debug", AccessAll, AccessAll, AccessErrors, AccessOff),
 						"file": map[string]any{"type": "string", "minLength": 1, "description": "A file of the access lines alone, as nginx's access.log, formatted and rotated as telemetry.log.file says; else they go with the rest of the log. Relative to the config file"},
 					}),
+					"otlp": object("Send the lines, plugins' and the access lines included, to an OpenTelemetry collector over OTLP/HTTP as well as to stderr and the files; on when set. They wait in a queue of 2048 lines, the oldest dropped when it is full and counted, so a collector that is down never holds core up", map[string]any{
+						"enabled":  map[string]any{"type": "boolean", "default": true, "description": "false stops sending them, leaving the rest as it is"},
+						"endpoint": map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL; the lines go to its /v1/logs. Default telemetry.endpoint, else OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_ENDPOINT"},
+					}),
 				}),
 				"metrics": object("Who may read core's Prometheus metrics; with neither key set they are open at /_kigumi/metrics to anyone who reaches core", map[string]any{
 					"listen":    map[string]any{"type": "string", "minLength": 1, "description": "A host:port of its own serving /metrics and /_kigumi/metrics only, such as 127.0.0.1:9100 for a scraper on the same host or :9100 for every interface; core's own listener then has no metrics"},
 					"tokenFile": map[string]any{"type": "string", "minLength": 1, "description": "A file holding the bearer token, at least 16 characters, a scraper must send; relative to the config file"},
+					"otlp": object("Send the metrics, plugins' included, to an OpenTelemetry collector over OTLP/HTTP as well as serving them to scrapers; on when set", map[string]any{
+						"enabled":  map[string]any{"type": "boolean", "default": true, "description": "false stops sending them, leaving the scrape as it is"},
+						"endpoint": map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL; the metrics go to its /v1/metrics. Default telemetry.endpoint, else OTEL_EXPORTER_OTLP_METRICS_ENDPOINT or OTEL_EXPORTER_OTLP_ENDPOINT"},
+						"interval": duration("How often they are sent, 10s to 1h", "60s"),
+					}),
 				}),
-				"tracing": object("OpenTelemetry spans of each request core serves and each call it makes to a plugin, over OTLP/HTTP; on when endpoint, OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set", map[string]any{
-					"endpoint":      map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL, such as http://otel-collector:4318; spans go to its /v1/traces. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
+				"tracing": object("OpenTelemetry spans of each request core serves and each call it makes to a plugin, over OTLP/HTTP; on when endpoint, telemetry.endpoint, OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set", map[string]any{
+					"enabled":       map[string]any{"type": "boolean", "default": true, "description": "false keeps tracing off whatever endpoint is set, as when telemetry.endpoint is there for logs or metrics alone"},
+					"endpoint":      map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL, such as http://otel-collector:4318; spans go to its /v1/traces. Default telemetry.endpoint. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
 					"sampleRatio":   map[string]any{"type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "The share of new traces kept; a trace a plugin started keeps that plugin's choice"},
 					"trustIncoming": map[string]any{"type": "boolean", "default": false, "description": "Continue the trace a caller sends (traceparent), as behind a gateway that traces; by default only plugins' are, and anyone else's starts a new trace linked to theirs"},
 				}),

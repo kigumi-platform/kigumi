@@ -110,9 +110,21 @@ func (c *Config) validate() Errors {
 			add(fmt.Sprintf("server.trustedProxies[%d]", i), c.line("server", 1), "want an address or CIDR range, such as 10.0.0.0/8, got %q", p)
 		}
 	}
-	if e := c.Telemetry.Tracing.Endpoint; e != "" {
-		if u, err := url.Parse(e); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-			add("telemetry.tracing.endpoint", c.line("telemetry", 1), "must be the collector's http(s) base URL, such as http://otel-collector:4318, got %q", e)
+	endpoints := map[string]string{"telemetry.endpoint": c.Telemetry.Endpoint, "telemetry.tracing.endpoint": c.Telemetry.Tracing.Endpoint}
+	if o := c.Telemetry.Log.OTLP; o != nil {
+		endpoints["telemetry.log.otlp.endpoint"] = o.Endpoint
+	}
+	if o := c.Telemetry.Metrics.OTLP; o != nil {
+		endpoints["telemetry.metrics.otlp.endpoint"] = o.Endpoint
+		if d, err := time.ParseDuration(o.Interval); o.Interval != "" && (err != nil || d < 10*time.Second || d > time.Hour) {
+			add("telemetry.metrics.otlp.interval", c.line("telemetry.metrics.otlp.interval", c.line("telemetry", 1)), "must be a Go duration of 10s to 1h, got %q", o.Interval)
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(endpoints)) {
+		if e := endpoints[path]; e != "" {
+			if u, err := url.Parse(e); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+				add(path, c.line(path, c.line("telemetry", 1)), "must be the collector's http(s) base URL, such as http://otel-collector:4318, got %q", e)
+			}
 		}
 	}
 	if r := c.Telemetry.Tracing.Ratio(); !(r >= 0 && r <= 1) {

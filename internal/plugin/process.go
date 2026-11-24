@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"kigumi.sadman.xyz/kigumi/internal/logging"
 )
 
 const (
@@ -329,12 +331,13 @@ func (p *Process) pump(wg *sync.WaitGroup, r io.Reader, stderr bool) {
 	defer wg.Done()
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), maxLogLine)
+	ctx := logging.PluginLine(context.Background(), p.opts.Name)
 	for sc.Scan() {
 		level, msg, attrs := slog.LevelInfo, sc.Text(), []slog.Attr(nil)
 		if stderr {
 			level, msg, attrs = logLine(sc.Text())
 		}
-		p.logger.LogAttrs(context.Background(), level, msg, attrs...)
+		p.logger.LogAttrs(ctx, level, msg, attrs...)
 	}
 	if err := sc.Err(); err != nil {
 		p.logger.Warn("plugin log capture stopped", "error", err)

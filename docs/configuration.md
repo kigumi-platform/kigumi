@@ -49,6 +49,7 @@ permissions:
   required: false                # true: refuse to start without a permission.v1 provider
 
 telemetry:
+  endpoint: http://otel-collector:4318  # OTLP/HTTP, for logs, metrics and spans that name no endpoint of their own
   log:
     level: info                  # debug, info (default), warn or error; kigumi run --log-level overrides it
     format: json                 # json (default) or text, on stderr
@@ -62,10 +63,16 @@ telemetry:
     access:                      # a line for each request core takes
       mode: all                  # all (default), errors (400 and up) or off
       file: /var/log/kigumi/access.log # the access lines alone; with the rest of the log by default
+    otlp:                        # send the lines to the collector as well; on when set
+      enabled: true              # default true
   metrics:                       # who may read /_kigumi/metrics; open to anyone when neither is set
     listen: 127.0.0.1:9100       # an address of its own for the scrape; none by default
     tokenFile: metrics-token     # the bearer token a scraper sends; none by default
-  tracing:                       # off unless endpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set
+    otlp:                        # send the metrics to the collector as well; on when set
+      enabled: true              # default true
+      interval: 60s              # 10s to 1h; default 60s
+  tracing:                       # off unless an endpoint, telemetry.endpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set
+    enabled: true                # false keeps it off whatever endpoint is set; default true
     endpoint: http://otel-collector:4318  # OTLP/HTTP; spans go to its /v1/traces
     sampleRatio: 0.2             # share of new traces kept; default 1
     trustIncoming: false         # continue callers' traceparent; default only plugins'
@@ -143,6 +150,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
 | `telemetry` | | What core tells of itself and of its plugins: its log lines (`log`), its metrics (`metrics`) and its spans (`tracing`), each with where it goes. |
+| `telemetry.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL, such as `http://otel-collector:4318`, for the logs (`log.otlp`), metrics (`metrics.otlp`) and spans (`tracing`) that name no endpoint of their own. It turns tracing on, unless `telemetry.tracing.enabled` is `false`. Credentials go in `OTEL_EXPORTER_OTLP_HEADERS`, never in the file. |
 | `telemetry.log` | | Core's log lines, and the plugins' through it: on stderr always, and to a file and an access log when set. |
 | `telemetry.log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
 | `telemetry.log.format` | `json` | How stderr's lines are written: `json`, one JSON object per line, or `text`, easier to read in a terminal. Plugins' lines come out in the same format. |
@@ -156,11 +164,19 @@ pickers:                         # optional: named pickers pages ask for by role
 | `telemetry.log.access` | | The access log: a line, `access`, for each request core takes, its own endpoints and those it forwards to plugins: who made it, from where, the method, path (never the query), core's and the plugin's route, the status, size and duration, and the request's id and trace. Its fields are in the [log schema](operations.md#log-schema), with their OpenTelemetry and ECS names; the client's address follows `server.trustedProxies`. It names people and addresses: keep it as your retention rules for personal data say. Health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. |
 | `telemetry.log.access.mode` | `all` | `all`, `errors` (answers of 400 and up) or `off`. |
 | `telemetry.log.access.file` | none | A file of the access lines alone, as nginx's `access.log`, formatted and rotated as `telemetry.log.file` says; otherwise they go with the rest of the log, to stderr and `telemetry.log.file.path`. Relative to the config file. |
+| `telemetry.log.otlp` | off | Sends the lines, plugins' and the access lines included, to the collector over OTLP/HTTP as well as to stderr and the files; on when set. A plugin's own lines go as its service (`service.name: <plugin>`), as its spans do; `trace_id` and `span_id` become the record's trace context. Lines wait in a queue of 2048, the oldest dropped when it is full; a collector that is down never holds core up, and the files stay the durable record ([operations](operations.md#sending-logs-and-metrics-over-otlp)). Core does not start when no endpoint is set anywhere. |
+| `telemetry.log.otlp.enabled` | `true` | `false` stops sending them, leaving the rest as it is. |
+| `telemetry.log.otlp.endpoint` | `telemetry.endpoint` | The collector's OTLP/HTTP base URL; the lines go to its `/v1/logs`. Unset with no `telemetry.endpoint`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | `telemetry.metrics` | | Who may read core's Prometheus metrics (see [operations](operations.md#metrics)), which name every plugin, event type and route and how busy each is. With neither key set they are at `/_kigumi/metrics` for anyone who reaches core, and core warns when it starts: set one in production. |
 | `telemetry.metrics.listen` | none | A `host:port` of its own serving the metrics at `/metrics` and `/_kigumi/metrics`, and nothing else, such as one only the scraper reaches. Core's own listener then answers `404` for them. It must differ from `server.listen`. |
 | `telemetry.metrics.tokenFile` | none | A file holding the bearer token (at least 16 characters; surrounding whitespace is trimmed) a scraper must send as `Authorization: Bearer <token>`, on whichever listener serves the metrics; `401` otherwise. Core reads it when it starts. Prometheus sends it with `authorization: {credentials_file: ...}`. |
+| `telemetry.metrics.otlp` | off | Sends the metrics, plugins' included, to the collector over OTLP/HTTP every `interval`, as well as serving them to scrapers; on when set. A send reads the plugins as a scrape does, and shares the read with scrapes at the same time. Core does not start when no endpoint is set anywhere. |
+| `telemetry.metrics.otlp.enabled` | `true` | `false` stops sending them, leaving the scrape as it is. |
+| `telemetry.metrics.otlp.endpoint` | `telemetry.endpoint` | The collector's OTLP/HTTP base URL; the metrics go to its `/v1/metrics`. Unset with no `telemetry.endpoint`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. |
+| `telemetry.metrics.otlp.interval` | `60s` | How often they are sent, `10s` to `1h`. |
 | `telemetry.tracing` | | OpenTelemetry tracing: a span for each request core serves and each call it makes to a plugin, with the W3C `traceparent` passed on to the plugin. Off by default. |
-| `telemetry.tracing.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
+| `telemetry.tracing.enabled` | `true` | `false` keeps tracing off whatever endpoint is set, as when `telemetry.endpoint` is there for logs or metrics alone. |
+| `telemetry.tracing.endpoint` | `telemetry.endpoint` | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this, `telemetry.endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
 | `telemetry.tracing.sampleRatio` | `1` | The share of new traces kept, `0` to `1`. A trace a plugin started keeps that plugin's choice. |
 | `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |

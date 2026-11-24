@@ -66,11 +66,17 @@ type Metrics struct {
 	// TokenFile holds the bearer token a scraper must send; relative
 	// paths resolve against the config directory.
 	TokenFile string `yaml:"tokenFile"`
+	// OTLP sends the metrics to an OpenTelemetry collector as well.
+	OTLP *MetricsOTLP `yaml:"otlp"`
 }
 
 // Telemetry is what core tells of itself, and of its plugins: its logs,
 // its metrics and its spans.
 type Telemetry struct {
+	// Endpoint is the OpenTelemetry collector's OTLP/HTTP base URL, such
+	// as http://otel-collector:4318, for whichever of logs, metrics and
+	// spans go there and do not name their own.
+	Endpoint string `yaml:"endpoint"`
 	// Log is where core's log lines go, and how they are written.
 	Log Log `yaml:"log"`
 	// Metrics says who may read core's Prometheus metrics.
@@ -79,10 +85,74 @@ type Telemetry struct {
 	Tracing Tracing `yaml:"tracing"`
 }
 
+// TracingConfig is Tracing with its endpoint telemetry.endpoint when it
+// names none.
+func (t Telemetry) TracingConfig() Tracing {
+	tr := t.Tracing
+	tr.Endpoint = cmp.Or(tr.Endpoint, t.Endpoint)
+	return tr
+}
+
+// LogOTLP sends core's log lines, plugins' and the access lines included,
+// to an OpenTelemetry collector over OTLP/HTTP, as well as to stderr and
+// the files. It is on when set, unless Enabled is false.
+type LogOTLP struct {
+	Enabled *bool `yaml:"enabled"`
+	// Endpoint is the collector's OTLP/HTTP base URL, the lines going to
+	// its /v1/logs; telemetry.endpoint by default, else
+	// OTEL_EXPORTER_OTLP_LOGS_ENDPOINT or OTEL_EXPORTER_OTLP_ENDPOINT.
+	Endpoint string `yaml:"endpoint"`
+}
+
+// On reports whether the lines are sent; a nil *LogOTLP is off.
+func (o *LogOTLP) On() bool { return o != nil && (o.Enabled == nil || *o.Enabled) }
+
+// MetricsOTLP sends core's metrics, plugins' included, to an OpenTelemetry
+// collector over OTLP/HTTP every Interval, as well as serving them to
+// scrapers. It is on when set, unless Enabled is false.
+type MetricsOTLP struct {
+	Enabled *bool `yaml:"enabled"`
+	// Endpoint is the collector's OTLP/HTTP base URL, the metrics going
+	// to its /v1/metrics; telemetry.endpoint by default, else
+	// OTEL_EXPORTER_OTLP_METRICS_ENDPOINT or OTEL_EXPORTER_OTLP_ENDPOINT.
+	Endpoint string `yaml:"endpoint"`
+	// Interval is how often they are sent, 10s to 1h; default 60s.
+	Interval string `yaml:"interval"`
+}
+
+// On reports whether the metrics are sent; a nil *MetricsOTLP is off.
+func (o *MetricsOTLP) On() bool { return o != nil && (o.Enabled == nil || *o.Enabled) }
+
+// DefaultOTLPInterval is how often metrics are sent by default.
+const DefaultOTLPInterval = time.Minute
+
+// Every is Interval as a duration, DefaultOTLPInterval when unset.
+func (o *MetricsOTLP) Every() time.Duration {
+	if o == nil || o.Interval == "" {
+		return DefaultOTLPInterval
+	}
+	d, _ := time.ParseDuration(o.Interval)
+	return d
+}
+
+// OTLPURL is the URL a signal goes to: base, else shared, with path, such
+// as /v1/logs; "" when neither is set, for the OTEL_EXPORTER_OTLP_*
+// variables to say.
+func OTLPURL(base, shared, path string) string {
+	if b := cmp.Or(base, shared); b != "" {
+		return strings.TrimRight(b, "/") + path
+	}
+	return ""
+}
+
 // Tracing sends a span for each request core serves and each call it
-// makes to a plugin, over OTLP/HTTP. It is on when Endpoint is set, or
-// OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is.
+// makes to a plugin, over OTLP/HTTP. It is on when an endpoint is set,
+// its own or telemetry.endpoint, or OTEL_EXPORTER_OTLP_ENDPOINT or
+// OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is, unless Enabled is false.
 type Tracing struct {
+	// Enabled false keeps tracing off whatever endpoint is set, as when
+	// telemetry.endpoint is there for logs or metrics alone.
+	Enabled *bool `yaml:"enabled"`
 	// Endpoint is the collector's OTLP/HTTP base URL, such as
 	// http://otel-collector:4318; core sends to its /v1/traces.
 	Endpoint string `yaml:"endpoint"`
@@ -231,6 +301,8 @@ type Log struct {
 	File LogFile `yaml:"file"`
 	// Access says which requests core logs, and where.
 	Access AccessLog `yaml:"access"`
+	// OTLP sends the lines to an OpenTelemetry collector as well.
+	OTLP *LogOTLP `yaml:"otlp"`
 }
 
 // LogFile is a log file: its path, format and rotation.
@@ -687,7 +759,7 @@ var (
 		{"", rootKeys}, {"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys},
 		{"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys},
 		{"telemetry", telemKeys}, {"telemetry.log", logKeys}, {"telemetry.log.file", logFile}, {"telemetry.log.access", accessKeys},
-		{"telemetry.metrics", metricKeys}, {"telemetry.tracing", traceKeys},
+		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
 		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
 	}
 	// movedKeys are keys that moved, and where to: an old config is told,

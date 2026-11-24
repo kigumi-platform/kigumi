@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
 )
 
 const (
@@ -53,6 +55,8 @@ kigumi help <command>, or kigumi <command> --help, shows a command's flags.
 	defaultAddr   = "http://127.0.0.1:8080"
 	httpGrace     = 10 * time.Second
 	stopGrace     = 60 * time.Second // bounds stopping all plugins on shutdown
+	// logExportGrace bounds sending the last log lines on shutdown.
+	logExportGrace = 5 * time.Second
 )
 
 func main() {
@@ -200,16 +204,47 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	for _, p := range cfg.Plugins {
 		floor = min(floor, config.LogLevel(cfg.PluginLogLevel(p)))
 	}
-	lf := cfg.Telemetry.Log.File
-	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: cfg.Telemetry.Log.Format, Schema: cfg.Telemetry.Log.Schema, Level: level, Floor: floor,
+	tm := cfg.Telemetry
+	if mo := tm.Metrics.OTLP; mo.On() {
+		if err := otlpexport.CheckEndpoint("telemetry.metrics.otlp", config.OTLPURL(mo.Endpoint, tm.Endpoint, "/v1/metrics"), "METRICS", os.Getenv); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+	}
+	var logExport *otlpexport.Logs
+	var sinks []slog.Handler
+	if lo := tm.Log.OTLP; lo.On() {
+		url := config.OTLPURL(lo.Endpoint, tm.Endpoint, "/v1/logs")
+		if err := otlpexport.CheckEndpoint("telemetry.log.otlp", url, "LOGS", os.Getenv); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		var err error
+		if logExport, err = otlpexport.NewLogs(ctx, otlpexport.LogsOptions{URL: url, Version: version}); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		sinks = append(sinks, logExport.Handler())
+	}
+	lf := tm.Log.File
+	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: tm.Log.Format, Schema: tm.Log.Schema, Level: level, Floor: floor,
 		File:       logging.FileOptions{Path: lf.Path, Format: lf.Format, Schema: lf.Schema, MaxSize: lf.MaxSizeBytes(), MaxFiles: lf.MaxFiles},
-		AccessFile: cfg.Telemetry.Log.Access.File})
+		AccessFile: tm.Log.Access.File, Sinks: sinks})
 	if err != nil {
 		fmt.Fprintln(stderr, "error: log file:", err)
 		return 1
 	}
 	defer logs.Close()
 	logger := logs.Logger
+	logExport.SetLogger(logger)
+	// Last, so the lines of the shutdown are sent too.
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), logExportGrace)
+		defer cancel()
+		if err := logExport.Shutdown(ctx); err != nil {
+			fmt.Fprintln(stderr, "error: cannot send the last log lines:", err)
+		}
+	}()
 	// kill -HUP opens the log files again, as after logrotate moved them.
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
@@ -234,6 +269,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	c.SetLogs(logs)
+	c.SetLogExport(logExport)
 	// Listen before Start so a busy port fails fast and plugins can reach
 	// core while they are configured; the handler answers 503 until ready.
 	ln, err := net.Listen("tcp", cfg.Server.Listen)

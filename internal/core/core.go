@@ -27,6 +27,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/naming"
+	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
@@ -79,6 +80,11 @@ type Core struct {
 	// files' write errors.
 	logs    *logging.Outputs
 	tracing *tracing.Tracing
+	// logExport sends the log lines when telemetry.log.otlp is on, nil
+	// when off; metricsExport sends the metrics, when
+	// telemetry.metrics.otlp is on.
+	logExport     *otlpexport.Logs
+	metricsExport *otlpexport.Metrics
 
 	mu          sync.Mutex
 	hub         *server.EventHub
@@ -194,6 +200,10 @@ func (c *Core) SetListenAddr(a net.Addr) {
 // Start; without it the access lines go to core's logger.
 func (c *Core) SetLogs(o *logging.Outputs) { c.logs = o }
 
+// SetLogExport tells core the export sending its log lines, nil when
+// telemetry.log.otlp is off, for its counters. Call it before Start.
+func (c *Core) SetLogExport(l *otlpexport.Logs) { c.logExport = l }
+
 // SetVersion tells core its version, for service.version on its spans.
 // Call it before Start.
 func (c *Core) SetVersion(v string) { c.version = v }
@@ -215,7 +225,7 @@ func (c *Core) Start(ctx context.Context) error {
 	stopped := c.stopped
 	c.mu.Unlock()
 
-	t, err := tracing.New(ctx, c.cfg.Telemetry.Tracing, tracing.Options{Version: c.version, Logger: c.logger})
+	t, err := tracing.New(ctx, c.cfg.Telemetry.TracingConfig(), tracing.Options{Version: c.version, Logger: c.logger})
 	if err != nil {
 		return err
 	}
@@ -250,6 +260,15 @@ func (c *Core) Shutdown(ctx context.Context) error {
 	c.mu.Unlock()
 	if hub != nil {
 		hub.Close()
+	}
+	// Before the plugins stop, so the last send has their metrics.
+	c.mu.Lock()
+	me := c.metricsExport
+	c.mu.Unlock()
+	if me != nil {
+		if merr := me.Shutdown(ctx); merr != nil {
+			c.logger.Warn("cannot send the metrics a last time", "error", merr)
+		}
 	}
 	err := c.teardown(ctx)
 	// After the plugins, so the spans of their last calls are sent too.
@@ -383,6 +402,12 @@ func (c *Core) boot(ctx context.Context) error {
 		return err
 	}
 	reg := registry.New(g)
+	c.logExport.SetVersions(func(name string) string {
+		if e, ok := reg.Get(name); ok && e.Manifest != nil {
+			return e.Manifest.Version
+		}
+		return ""
+	})
 	c.mu.Lock()
 	c.order, c.reg = g.Order, reg
 	c.contractReg.Store(reg)
@@ -418,6 +443,9 @@ func (c *Core) boot(ctx context.Context) error {
 	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
+	metricsExport := otlpexport.NewMetrics()
+	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
+	opts.Collectors = append(opts.Collectors, c.logExport.Collectors()...)
 	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, proc: "/proc"})
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
@@ -497,6 +525,16 @@ func (c *Core) boot(ctx context.Context) error {
 		})
 	}()
 
+	if mo := c.cfg.Telemetry.Metrics.OTLP; mo.On() {
+		url := config.OTLPURL(mo.Endpoint, c.cfg.Telemetry.Endpoint, "/v1/metrics")
+		// Not the boot's context: the sends go on until Shutdown.
+		if err := metricsExport.Start(context.WithoutCancel(ctx), server.Gatherer(h), otlpexport.MetricsOptions{URL: url, Interval: mo.Every(), Version: c.version, Logger: c.logger}); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		c.metricsExport = metricsExport
+		c.mu.Unlock()
+	}
 	c.ready.Store(true)
 	return nil
 }
@@ -508,7 +546,7 @@ func (c *Core) managedEnv(ref config.PluginRef, dataDir, level string, getenv fu
 	// Its own spans go where core's do, as plugins[].telemetry.tracing says;
 	// plugins[].env has the last word.
 	if pt := ref.TelemetryTracing(); pt.On() {
-		tr := c.cfg.Telemetry.Tracing
+		tr := c.cfg.Telemetry.TracingConfig()
 		if pt != nil && pt.SampleRatio != nil {
 			tr.SampleRatio = pt.SampleRatio
 		}

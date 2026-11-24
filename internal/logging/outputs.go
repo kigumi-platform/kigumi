@@ -22,6 +22,9 @@ type Options struct {
 	// AccessFile is a file of the access lines alone, formatted and
 	// rotated as File says.
 	AccessFile string
+	// Sinks take every line as well, the access lines included, such as
+	// the OTLP export's.
+	Sinks []slog.Handler
 }
 
 // FileOptions are a log file's path, format and rotation.
@@ -57,6 +60,7 @@ func Open(o Options) (*Outputs, error) {
 		out.files["log"] = f
 		sinks = append(sinks, &fileHandler{handler(f, o.File.Format, o.File.Schema, hopts), f, stderr})
 	}
+	sinks = append(sinks, o.Sinks...)
 	var main slog.Handler = sinks[0]
 	if len(sinks) > 1 {
 		main = fanout(sinks)
@@ -70,7 +74,11 @@ func Open(o Options) (*Outputs, error) {
 			return nil, err
 		}
 		out.files["access"] = f
-		out.Access = slog.New(&levelHandler{&fileHandler{handler(f, o.File.Format, o.File.Schema, hopts), f, stderr}, o.Level})
+		var access slog.Handler = &fileHandler{handler(f, o.File.Format, o.File.Schema, hopts), f, stderr}
+		if len(o.Sinks) > 0 {
+			access = fanout(append([]slog.Handler{access}, o.Sinks...))
+		}
+		out.Access = slog.New(&levelHandler{access, o.Level})
 	}
 	return out, nil
 }

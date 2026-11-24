@@ -97,6 +97,10 @@ scrape_configs:
 | `kigumi_events_gone_total` | counter | | Watches answered `410`, so the watcher relisted |
 | `kigumi_tracing_spans_exported_total` | counter | | Spans sent to the collector ([Tracing](#tracing)) |
 | `kigumi_tracing_spans_failed_total` | counter | | Spans the collector did not take, and so lost |
+| `kigumi_log_records_exported_total` | counter | | Log lines sent to the collector ([`telemetry.log.otlp`](#sending-logs-and-metrics-over-otlp)) |
+| `kigumi_log_records_dropped_total` | counter | `reason` (`queue_full`, `export_failed`) | Log lines not sent to the collector: the oldest when lines came faster than they went, or those the collector did not take; they still reach stderr and the files |
+| `kigumi_metrics_exports_total` | counter | | Sends of the metrics to the collector ([`telemetry.metrics.otlp`](#sending-logs-and-metrics-over-otlp)) |
+| `kigumi_metrics_exports_failed_total` | counter | | Sends the collector did not take; the next send has every metric again |
 | `kigumi_log_write_errors_total` | counter | `file` (`log`, `access`) | Lines that could not be written to a log file, such as on a full disk; they still reach stderr ([Logs](#logs)) |
 | `kigumi_plugin_scrape_errors_total` | counter | `plugin` | Reads of a plugin's own metrics that failed or took over 2 s; its metrics are missing from that answer |
 | `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading a plugin's own metrics takes |
@@ -178,6 +182,23 @@ A line's fields are named as `telemetry.log.schema` (stderr) and `telemetry.log.
 
 Other lines carry fields of their own, such as `from` and `to` on `plugin status changed`; they keep their names in either schema.
 
+## Sending logs and metrics over OTLP
+
+Besides stderr, the files and the scrape, core can send its logs and metrics to an OpenTelemetry collector over OTLP/HTTP, as it sends its spans: set `telemetry.endpoint` once, and `telemetry.log.otlp` and `telemetry.metrics.otlp` to turn each on.
+
+```yaml
+telemetry:
+  endpoint: http://otel-collector:4318   # also turns tracing on; tracing.enabled: false keeps it off
+  log:
+    otlp: {}                             # every line to /v1/logs
+  metrics:
+    otlp: {interval: 30s}                # every metric to /v1/metrics every 30s
+```
+
+- **Logs** are every line core logs: its own, the access lines and each managed plugin's. A plugin's own lines go as its service (`service.name: <plugin>`, `service.namespace: kigumi`, its version), as its spans do, so Loki or Elastic group them with its traces; core's lines, its lines about plugins included, go as `kigumi`. `trace_id` and `span_id` become the record's trace context rather than fields. Lines wait in a queue of 2048 and go in batches of up to 512 every second; when lines come faster than they go, the oldest are dropped and counted in `kigumi_log_records_dropped_total{reason="queue_full"}`, and a collector that does not take them loses them, counted with `reason="export_failed"` and logged once until it takes them again. Logging never waits on the collector, and stderr and the files have every line, so keep them as the durable record where lines must not be lost.
+- **Metrics** are what the scrape serves, plugins' metrics included, read through OpenTelemetry's Prometheus bridge every `interval`: counters stay cumulative, and histograms keep their buckets and exemplars. A send reads the plugins as a scrape does, and shares the read with scrapes at the same time. The scrape stays as it is, so Prometheus and the collector can both take them while you move.
+- **Where to**: each signal's own `endpoint`, else `telemetry.endpoint`, else `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`; core does not start when a signal is on with none of them. Credentials, TLS and compression come from the `OTEL_EXPORTER_OTLP_*` variables, such as `OTEL_EXPORTER_OTLP_HEADERS`, which plugins are never given. Core sends what is left when it stops: the last metrics before its plugins stop, the last lines after.
+
 ## Tracing
 
 With [`telemetry.tracing`](configuration.md) core sends OpenTelemetry spans over OTLP/HTTP to a collector: a server span for each request it serves, named for its route (`GET /_kigumi/me`, `POST /_kigumi/cap/`), or for a plugin's traffic for the route the plugin names in `X-Kigumi-Route` (`workflows GET /workflows/{namespace}/{name}/gate`, with `kigumi.route`; else `GET /`), and under it a client span for each call it makes to a plugin while serving it, such as asking the auth plugin who the caller is and forwarding to the plugin. Spans carry `kigumi.plugin`, `kigumi.request_id` and, for capability calls, `kigumi.capability` and `kigumi.caller`; the path but never the query, which may hold codes and tokens, and nothing about the user. Calls core makes on its own, such as health checks, are not traced, nor are `/_kigumi/health` and `/_kigumi/metrics`, which load balancers and scrapers poll all the time. The latency histograms carry the trace of a sampled request as an exemplar (served in the OpenMetrics format, which Prometheus asks for), so a slow bucket on a dashboard opens a trace that fell in it.
@@ -253,6 +274,10 @@ groups:
         expr: increase(kigumi_tracing_spans_failed_total[15m]) > 0
         for: 15m
         annotations: {summary: "core cannot send spans to the collector"}
+      - alert: KigumiTelemetryLost
+        expr: increase(kigumi_log_records_dropped_total[15m]) > 0 or increase(kigumi_metrics_exports_failed_total[15m]) > 0
+        for: 15m
+        annotations: {summary: "core cannot send its logs ({{ $labels.reason }}) or metrics to the collector"}
       - alert: KigumiPluginMetricsMissing
         expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
         for: 15m

@@ -48,14 +48,22 @@ func PluginEnv(cfg config.Tracing, getenv func(string) string, name string) map[
 			env[k] = v
 		}
 	}
+	env["OTEL_RESOURCE_ATTRIBUTES"] = strings.Join(PluginAttributes(getenv, name), ",")
+	return env
+}
+
+// PluginAttributes are the resource attributes of the plugin named name, as
+// key=value: kigumi's namespace, the plugin, and core's own from
+// OTEL_RESOURCE_ATTRIBUTES (deployment.environment and the like) but not
+// core's service.*, as the plugin is its own service.
+func PluginAttributes(getenv func(string) string, name string) []string {
 	attrs := []string{"service.namespace=kigumi", "kigumi.plugin=" + name}
 	for kv := range strings.SplitSeq(getenv("OTEL_RESOURCE_ATTRIBUTES"), ",") {
 		k, _, ok := strings.Cut(strings.TrimSpace(kv), "=")
 		if !ok || strings.HasPrefix(k, "service.") || k == "kigumi.plugin" {
-			continue // core's own; the plugin is its own service
+			continue
 		}
 		attrs = append(attrs, strings.TrimSpace(kv))
 	}
-	env["OTEL_RESOURCE_ATTRIBUTES"] = strings.Join(attrs, ",")
-	return env
+	return attrs
 }
