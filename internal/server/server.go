@@ -32,7 +32,7 @@ import (
 // Options configures the server.
 type Options struct {
 	// AccessLog takes the access lines; nil is Logger. AccessMode is
-	// log.access.mode: all (default), errors or off.
+	// telemetry.log.access.mode: all (default), errors or off.
 	AccessLog  *slog.Logger
 	AccessMode string
 

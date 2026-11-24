@@ -7,8 +7,8 @@ Setting up kigumi's traces, metrics and logs with an OpenTelemetry Collector, an
 | Signal | How it leaves core | Settings |
 |---|---|---|
 | Traces | Core pushes spans over OTLP/HTTP to `<endpoint>/v1/traces`, and each managed plugin its own, to the same collector | [`telemetry.tracing`](configuration.md), [`plugins[].telemetry.tracing`](configuration.md) |
-| Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label | [`server.metrics`](configuration.md) |
-| Logs | Core writes JSON lines to stderr and, with `log.file`, to files an agent reads; plugins' lines come through core's | [`log`](configuration.md) |
+| Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label | [`telemetry.metrics`](configuration.md) |
+| Logs | Core writes JSON lines to stderr and, with `telemetry.log.file`, to files an agent reads; plugins' lines come through core's | [`telemetry.log`](configuration.md) |
 
 The three share their keys: log lines and exemplars carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace even without plugins tracing. Managed plugins built with the SDK add their own spans to it, sent to the collector directly, never through core: core gives them the collector's address as `OTEL_*` variables ([plugins' own spans](operations.md#plugins-own-spans)), each plugin is its own service, named for it, and the collector's or Tempo's service graph shows `kigumi` calling each plugin. Core never passes on the collector's credentials: run the collector next to kigumi without them, as here, or give one plugin its own with `plugins[].env`.
 
@@ -17,22 +17,19 @@ The three share their keys: log lines and exemplars carry `trace_id`, log lines 
 All three on, with the collector on the same host:
 
 ```yaml
-server:
+telemetry:
+  log:
+    file:
+      path: /var/log/kigumi/kigumi.log
+      format: json                  # the collector parses JSON
+      schema: otel
+      maxSize: 100MB                # or leave rotation to logrotate
+      maxFiles: 10
+    access:
+      file: /var/log/kigumi/access.log
   metrics:
     listen: 127.0.0.1:9100          # the collector scrapes http://127.0.0.1:9100/metrics
     tokenFile: /etc/kigumi/metrics-token
-
-log:
-  file:
-    path: /var/log/kigumi/kigumi.log
-    format: json                    # the collector parses JSON
-    schema: otel
-    maxSize: 100MB                  # or leave rotation to logrotate
-    maxFiles: 10
-  access:
-    file: /var/log/kigumi/access.log
-
-telemetry:
   tracing:
     endpoint: http://127.0.0.1:4318 # the collector's OTLP/HTTP receiver
     sampleRatio: 0.2                # keep a fifth of new traces; 1 keeps all
@@ -59,9 +56,9 @@ receivers:
           # OpenMetrics first: exemplars only come in it.
           scrape_protocols: [OpenMetricsText1.0.0, PrometheusText0.0.4]
           static_configs:
-            - targets: ["127.0.0.1:9100"]   # server.metrics.listen
+            - targets: ["127.0.0.1:9100"]   # telemetry.metrics.listen
           authorization:
-            credentials_file: /etc/kigumi/metrics-token   # server.metrics.tokenFile
+            credentials_file: /etc/kigumi/metrics-token   # telemetry.metrics.tokenFile
 
   file_log:
     include: [/var/log/kigumi/kigumi.log, /var/log/kigumi/access.log]
@@ -143,11 +140,11 @@ service:
 - **Tempo** listens for OTLP only on `localhost` unless told otherwise: give it `distributor.receivers.otlp.protocols.http.endpoint: 0.0.0.0:4318` for the collector to reach it as `tempo:4318`.
 - **Loki** takes OTLP at `/otlp` from Loki 3 on, with structured metadata on (`limits_config.allow_structured_metadata`, the default since 3.0).
 - **Prometheus or Mimir** must accept remote writes (Prometheus: `--web.enable-remote-write-receiver`) and keep exemplars (Prometheus: `--enable-feature=exemplar-storage`; Mimir: `max_global_exemplars_per_user` above 0).
-- **Without `server.metrics.listen`**, scrape core's own address with `metrics_path: /_kigumi/metrics`.
+- **Without `telemetry.metrics.listen`**, scrape core's own address with `metrics_path: /_kigumi/metrics`.
 
 ### journald instead of files
 
-Under systemd, with no `log.file`, read core's stderr from the journal instead, with the contrib distribution (`otelcol-contrib`), whose `journald` receiver runs `journalctl`. `log.format` must be `json`, the default:
+Under systemd, with no `telemetry.log.file`, read core's stderr from the journal instead, with the contrib distribution (`otelcol-contrib`), whose `journald` receiver runs `journalctl`. `telemetry.log.format` must be `json`, the default:
 
 ```yaml
 receivers:
@@ -205,7 +202,7 @@ scrape_configs:
     authorization: {credentials_file: /etc/prometheus/kigumi-token}
 ```
 
-**Elasticsearch** takes the Elastic Common Schema as it is. Set `log.file.schema: ecs` (and `format: json`), and Filebeat ships the files with no ingest pipeline; `trace.id` then matches the trace in Elastic APM, which takes core's spans over OTLP:
+**Elasticsearch** takes the Elastic Common Schema as it is. Set `telemetry.log.file.schema: ecs` (and `format: json`), and Filebeat ships the files with no ingest pipeline; `trace.id` then matches the trace in Elastic APM, which takes core's spans over OTLP:
 
 ```yaml
 filebeat.inputs:
@@ -281,4 +278,4 @@ datasources:
 | Loki, `{service_name="kigumi"} \|~ "^access$"` | An access line for each request, sampled ones with `trace_id` |
 | Core's log | No `cannot send spans to the collector`; `kigumi_log_write_errors_total` stays 0 |
 
-When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `server.metrics.listen` is set; and `file_log` reads only files its user may read (core makes them `0640`).
+When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `telemetry.metrics.listen` is set; and `file_log` reads only files its user may read (core makes them `0640`).

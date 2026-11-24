@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Access log modes, as log.access.mode.
+// Access log modes, as telemetry.log.access.mode.
 const (
 	accessAll    = "all"
 	accessErrors = "errors"
@@ -78,7 +78,7 @@ func (w *accessWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 var quietRoutes = map[string]bool{"GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
 
 // logAccess writes the access line of a request core took under its
-// route pattern, as log.access.mode says.
+// route pattern, as telemetry.log.access.mode says.
 func (s *server) logAccess(r *http.Request, pattern, rid string, w *accessWriter, start time.Time) {
 	code := w.code
 	if code == 0 {

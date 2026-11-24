@@ -179,7 +179,7 @@ func configFlag(fs *flag.FlagSet, value, help string) *string {
 func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	path := configFlag(fs, defaultConfig, "config file")
-	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: log.level)")
+	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: telemetry.log.level)")
 	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
 		return code
 	}
@@ -193,17 +193,17 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *logLevel != "" {
-		cfg.Log.Level = *logLevel
+		cfg.Telemetry.Log.Level = *logLevel
 	}
-	level := config.LogLevel(cfg.Log.Level)
+	level := config.LogLevel(cfg.Telemetry.Log.Level)
 	floor := level
 	for _, p := range cfg.Plugins {
 		floor = min(floor, config.LogLevel(cfg.PluginLogLevel(p)))
 	}
-	lf := cfg.Log.File
-	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: cfg.Log.Format, Schema: cfg.Log.Schema, Level: level, Floor: floor,
+	lf := cfg.Telemetry.Log.File
+	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: cfg.Telemetry.Log.Format, Schema: cfg.Telemetry.Log.Schema, Level: level, Floor: floor,
 		File:       logging.FileOptions{Path: lf.Path, Format: lf.Format, Schema: lf.Schema, MaxSize: lf.MaxSizeBytes(), MaxFiles: lf.MaxFiles},
-		AccessFile: cfg.Log.Access.File})
+		AccessFile: cfg.Telemetry.Log.Access.File})
 	if err != nil {
 		fmt.Fprintln(stderr, "error: log file:", err)
 		return 1
@@ -248,10 +248,10 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())
 	var msrv *http.Server
-	if addr := cfg.Server.Metrics.Listen; addr != "" {
+	if addr := cfg.Telemetry.Metrics.Listen; addr != "" {
 		mln, err := net.Listen("tcp", addr)
 		if err != nil {
-			fmt.Fprintln(stderr, "error: server.metrics.listen:", err)
+			fmt.Fprintln(stderr, "error: telemetry.metrics.listen:", err)
 			srv.Close()
 			return 1
 		}

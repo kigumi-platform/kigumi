@@ -206,13 +206,13 @@ Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, 
 | `KIGUMI_TOKEN` | The plugin's bearer token. |
 | `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |
 | `KIGUMI_DATA_DIR` | Absolute path of the plugin's private data directory. Keep durable state here. |
-| `KIGUMI_LOG_LEVEL` | `debug`, `info`, `warn` or `error`: the level to log at (`log.level`, or the plugin's `log.level`). |
+| `KIGUMI_LOG_LEVEL` | `debug`, `info`, `warn` or `error`: the level to log at (`telemetry.log.level`, or the plugin's `plugins[].telemetry.log.level`). |
 
 A plugin has a default name, but reports `KIGUMI_PLUGIN_NAME` when it is set, and uses it wherever it names itself, such as `/_kigumi/login?provider=<name>`. Then one binary runs as several plugins, such as two `auth-oidc` instances for two identity providers, each with its own `mount`.
 
 ## Logging
 
-Write logs to stderr, one JSON object per line, at the level in `KIGUMI_LOG_LEVEL`. Core reads each line as a record: its `level` (`DEBUG`, `INFO`, `WARN`, `ERROR`), its `msg` and its other fields, and logs it in core's format (`log.format`) with the plugin's name as `plugin`. Core stamps the time itself, so `time` is dropped, and a field of your own named `plugin` becomes `plugin_field`. Any other line, and anything on stdout, is logged as text at `INFO`. Go's `slog.NewJSONHandler(os.Stderr, …)` writes exactly this.
+Write logs to stderr, one JSON object per line, at the level in `KIGUMI_LOG_LEVEL`. Core reads each line as a record: its `level` (`DEBUG`, `INFO`, `WARN`, `ERROR`), its `msg` and its other fields, and logs it in core's format (`telemetry.log.format`) with the plugin's name as `plugin`. Core stamps the time itself, so `time` is dropped, and a field of your own named `plugin` becomes `plugin_field`. Any other line, and anything on stdout, is logged as text at `INFO`. Go's `slog.NewJSONHandler(os.Stderr, …)` writes exactly this.
 
 Put `request_id`, from the `X-Request-Id` core sends with each request, on the logs of a request, so it can be followed from core's log line into yours. Never log tokens, cookies, `X-Kigumi-Identity` or secrets from your config.
 

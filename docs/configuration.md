@@ -31,9 +31,6 @@ server:
     publishRate:                 # each plugin's publishes
       perMinute: 60000
       burst: 10000
-  metrics:                       # who may read /_kigumi/metrics; open to anyone when neither is set
-    listen: 127.0.0.1:9100       # an address of its own for the scrape; none by default
-    tokenFile: metrics-token     # the bearer token a scraper sends; none by default
 
 auth:
   users: auth                    # "auth" (default) or "catalog"
@@ -51,21 +48,23 @@ permissions:
   pluginAccess: true             # default: on when a plugin provides permission.v1
   required: false                # true: refuse to start without a permission.v1 provider
 
-log:
-  level: info                    # debug, info (default), warn or error; kigumi run --log-level overrides it
-  format: json                   # json (default) or text, on stderr
-  schema: otel                   # field names: otel (default) or ecs, on stderr
-  file:                          # a log file as well as stderr, for Filebeat and logrotate; none by default
-    path: /var/log/kigumi/kigumi.log
-    format: json                 # json (default) or text, whatever format is
-    schema: otel                 # otel (default) or ecs, whatever schema is
-    maxSize: 100MB               # rotate at this size, keeping maxFiles; none by default (logrotate's job)
-    maxFiles: 10
-  access:                        # a line for each request core takes
-    mode: all                    # all (default), errors (400 and up) or off
-    file: /var/log/kigumi/access.log # the access lines alone; with the rest of the log by default
-
 telemetry:
+  log:
+    level: info                  # debug, info (default), warn or error; kigumi run --log-level overrides it
+    format: json                 # json (default) or text, on stderr
+    schema: otel                 # field names: otel (default) or ecs, on stderr
+    file:                        # a log file as well as stderr, for Filebeat and logrotate; none by default
+      path: /var/log/kigumi/kigumi.log
+      format: json               # json (default) or text, whatever format is
+      schema: otel               # otel (default) or ecs, whatever schema is
+      maxSize: 100MB             # rotate at this size, keeping maxFiles; none by default (logrotate's job)
+      maxFiles: 10
+    access:                      # a line for each request core takes
+      mode: all                  # all (default), errors (400 and up) or off
+      file: /var/log/kigumi/access.log # the access lines alone; with the rest of the log by default
+  metrics:                       # who may read /_kigumi/metrics; open to anyone when neither is set
+    listen: 127.0.0.1:9100       # an address of its own for the scrape; none by default
+    tokenFile: metrics-token     # the bearer token a scraper sends; none by default
   tracing:                       # off unless endpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set
     endpoint: http://otel-collector:4318  # OTLP/HTTP; spans go to its /v1/traces
     sampleRatio: 0.2             # share of new traces kept; default 1
@@ -86,9 +85,9 @@ plugins:                         # at least one
       icon: list                 # one of the shell's icons
       order: 10                  # lower comes first
       # hidden: true             # leave the entry out; its pages stay reachable
-    log:                         # managed only: this plugin's log level instead of log.level
-      level: debug
     telemetry:                   # this plugin's own telemetry
+      log:                       # managed only: this plugin's log level instead of telemetry.log.level
+        level: debug
       metrics:                   # when its manifest says metrics: true
         maxSeries: 5000          # more than the default 2000 series each scrape
       tracing:                   # managed only: its own spans, while telemetry.tracing is on
@@ -130,9 +129,6 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.events.publishRate` | | How fast each plugin may publish; over it core answers `429 rate_limited` with `Retry-After` and counts refusals in `kigumi_events_refused_total`. |
 | `server.events.publishRate.perMinute` | `60000` | Events a minute on average; `0` is no limit. |
 | `server.events.publishRate.burst` | `10000` | Events at once, at least 500 (a whole publish). |
-| `server.metrics` | | Who may read core's Prometheus metrics (see [operations](operations.md#metrics)), which name every plugin, event type and route and how busy each is. With neither key set they are at `/_kigumi/metrics` for anyone who reaches core, and core warns when it starts: set one in production. |
-| `server.metrics.listen` | none | A `host:port` of its own serving the metrics at `/metrics` and `/_kigumi/metrics`, and nothing else, such as one only the scraper reaches. Core's own listener then answers `404` for them. It must differ from `server.listen`. |
-| `server.metrics.tokenFile` | none | A file holding the bearer token (at least 16 characters; surrounding whitespace is trimmed) a scraper must send as `Authorization: Bearer <token>`, on whichever listener serves the metrics; `401` otherwise. Core reads it when it starts. Prometheus sends it with `authorization: {credentials_file: ...}`. |
 | `server.trustedProxies` | none | Addresses or CIDR ranges (`10.0.0.0/8`, `192.168.1.7`, `fd00::/64`) of the proxies in front of core, such as an ingress or load balancer. A request from one of them comes from the address its `X-Forwarded-For` names, read from the right past every trusted proxy, so a caller cannot choose their address by sending the header. That address is the session's on the devices page, the API token's last use, the anonymous rate limit's, and what plugins get as `X-Forwarded-For`, such as auth-basic to limit failed sign-ins by address. Behind a proxy, set it: otherwise every caller has the proxy's address there. List only proxies that set `X-Forwarded-For` themselves. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |
@@ -146,22 +142,27 @@ pickers:                         # optional: named pickers pages ask for by role
 | `auth.credentials.ownerRefresh` | `1h` | When what core knows of the owner is older than this and their auth plugin answers `auth.v1 user` (manifest `auth.lookup`), core asks it who they are now: new groups apply, and a user it no longer knows has their credentials refused. At least `1m`, no longer than `ownerMaxIdle`. |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
-| `log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
+| `telemetry` | | What core tells of itself and of its plugins: its log lines (`log`), its metrics (`metrics`) and its spans (`tracing`), each with where it goes. |
+| `telemetry.log` | | Core's log lines, and the plugins' through it: on stderr always, and to a file and an access log when set. |
+| `telemetry.log.level` | `info` | What core logs, and the level managed plugins are given in `KIGUMI_LOG_LEVEL`. `kigumi run --log-level debug` overrides it for one run. |
+| `telemetry.log.format` | `json` | How stderr's lines are written: `json`, one JSON object per line, or `text`, easier to read in a terminal. Plugins' lines come out in the same format. |
+| `telemetry.log.schema` | `otel` | What stderr's lines' fields are named: `otel`, OpenTelemetry's semantic conventions, or `ecs`, the Elastic Common Schema (`@timestamp`, `telemetry.log.level`, `message`, `trace.id`, `event.duration` and so on, with `ecs.version` and `service.name`). Either goes with either format. See the [log schema](operations.md#log-schema).
+| `telemetry.log.file` | | A log file core writes as well as stderr, with every plugin's lines, for an agent such as Filebeat or Splunk's forwarder to read, and logrotate or core to rotate. See [operations](operations.md#logs). |
+| `telemetry.log.file.path` | none | The file. Core creates it with mode `0640` if need be; its directory must exist, or core does not start. `kill -HUP <core>` closes and opens it again, as logrotate's `postrotate` does after moving it. Relative to the config file. |
+| `telemetry.log.file.format` | `json` | `json` or `text`, whatever `telemetry.log.format` is, so the terminal can have text and the file JSON. |
+| `telemetry.log.file.schema` | `otel` | `otel` or `ecs`, whatever `telemetry.log.schema` is: with `ecs` (and `json`), Filebeat and Elasticsearch take the file's lines as they are. |
+| `telemetry.log.file.maxSize` | none | Rotates the file when a line would take it past this size, such as `100MB` (`K`, `M` and `G`, with or without `B`, are powers of 1024, as logrotate's), 1MB to 100GB: it becomes `<path>.1`, the older ones move up and the oldest past `maxFiles` is removed. For hosts and containers without logrotate; with logrotate, leave it unset. Rotates `telemetry.log.access.file` too. |
+| `telemetry.log.file.maxFiles` | `10` | How many rotated files to keep, 1 to 1000; needs `maxSize`. |
+| `telemetry.log.access` | | The access log: a line, `access`, for each request core takes, its own endpoints and those it forwards to plugins: who made it, from where, the method, path (never the query), core's and the plugin's route, the status, size and duration, and the request's id and trace. Its fields are in the [log schema](operations.md#log-schema), with their OpenTelemetry and ECS names; the client's address follows `server.trustedProxies`. It names people and addresses: keep it as your retention rules for personal data say. Health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. |
+| `telemetry.log.access.mode` | `all` | `all`, `errors` (answers of 400 and up) or `off`. |
+| `telemetry.log.access.file` | none | A file of the access lines alone, as nginx's `access.log`, formatted and rotated as `telemetry.log.file` says; otherwise they go with the rest of the log, to stderr and `telemetry.log.file.path`. Relative to the config file. |
+| `telemetry.metrics` | | Who may read core's Prometheus metrics (see [operations](operations.md#metrics)), which name every plugin, event type and route and how busy each is. With neither key set they are at `/_kigumi/metrics` for anyone who reaches core, and core warns when it starts: set one in production. |
+| `telemetry.metrics.listen` | none | A `host:port` of its own serving the metrics at `/metrics` and `/_kigumi/metrics`, and nothing else, such as one only the scraper reaches. Core's own listener then answers `404` for them. It must differ from `server.listen`. |
+| `telemetry.metrics.tokenFile` | none | A file holding the bearer token (at least 16 characters; surrounding whitespace is trimmed) a scraper must send as `Authorization: Bearer <token>`, on whichever listener serves the metrics; `401` otherwise. Core reads it when it starts. Prometheus sends it with `authorization: {credentials_file: ...}`. |
 | `telemetry.tracing` | | OpenTelemetry tracing: a span for each request core serves and each call it makes to a plugin, with the W3C `traceparent` passed on to the plugin. Off by default. |
 | `telemetry.tracing.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
 | `telemetry.tracing.sampleRatio` | `1` | The share of new traces kept, `0` to `1`. A trace a plugin started keeps that plugin's choice. |
 | `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. |
-| `log.format` | `json` | How stderr's lines are written: `json`, one JSON object per line, or `text`, easier to read in a terminal. Plugins' lines come out in the same format. |
-| `log.schema` | `otel` | What stderr's lines' fields are named: `otel`, OpenTelemetry's semantic conventions, or `ecs`, the Elastic Common Schema (`@timestamp`, `log.level`, `message`, `trace.id`, `event.duration` and so on, with `ecs.version` and `service.name`). Either goes with either format. See the [log schema](operations.md#log-schema).
-| `log.file` | | A log file core writes as well as stderr, with every plugin's lines, for an agent such as Filebeat or Splunk's forwarder to read, and logrotate or core to rotate. See [operations](operations.md#logs). |
-| `log.file.path` | none | The file. Core creates it with mode `0640` if need be; its directory must exist, or core does not start. `kill -HUP <core>` closes and opens it again, as logrotate's `postrotate` does after moving it. Relative to the config file. |
-| `log.file.format` | `json` | `json` or `text`, whatever `log.format` is, so the terminal can have text and the file JSON. |
-| `log.file.schema` | `otel` | `otel` or `ecs`, whatever `log.schema` is: with `ecs` (and `json`), Filebeat and Elasticsearch take the file's lines as they are. |
-| `log.file.maxSize` | none | Rotates the file when a line would take it past this size, such as `100MB` (`K`, `M` and `G`, with or without `B`, are powers of 1024, as logrotate's), 1MB to 100GB: it becomes `<path>.1`, the older ones move up and the oldest past `maxFiles` is removed. For hosts and containers without logrotate; with logrotate, leave it unset. Rotates `log.access.file` too. |
-| `log.file.maxFiles` | `10` | How many rotated files to keep, 1 to 1000; needs `maxSize`. |
-| `log.access` | | The access log: a line, `access`, for each request core takes, its own endpoints and those it forwards to plugins: who made it, from where, the method, path (never the query), core's and the plugin's route, the status, size and duration, and the request's id and trace. Its fields are in the [log schema](operations.md#log-schema), with their OpenTelemetry and ECS names; the client's address follows `server.trustedProxies`. It names people and addresses: keep it as your retention rules for personal data say. Health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. |
-| `log.access.mode` | `all` | `all`, `errors` (answers of 400 and up) or `off`. |
-| `log.access.file` | none | A file of the access lines alone, as nginx's `access.log`, formatted and rotated as `log.file` says; otherwise they go with the rest of the log, to stderr and `log.file.path`. Relative to the config file. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].title` | its nav label, else the manifest's `title` | Its name for people wherever core names it: in a capability's providers (`/_kigumi/providers/<capability>`), which pages use to name the plugin that answered, such as the workflow engine a workflow runs on or the source of a calendar layer, and in the API docs. At most 60 characters. Set it to tell two of one plugin apart, such as `Dagu (prod)` and `Dagu (staging)`. It does not change the nav label, which `nav.label` does. |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |
@@ -173,8 +174,8 @@ pickers:                         # optional: named pickers pages ask for by role
 | `plugins[].isolation` | `kit` | How other plugins' pages embed this plugin's UI extensions (catalog entity tabs and cards). `kit` and `frame` run them sandboxed, able to call only the plugin's own API: `kit` has the page draw them with its UI kit, as part of itself, `frame` shows them in a frame of their own (and is used for extensions not made of the kit). `native` puts them in the page with the user's whole session; use it only for plugins you trust as much as core. |
 | `plugins[].nav` | the manifest's `ui.nav` | Changes the plugin's entry in the navigation (`/_kigumi/nav`), so the operator decides what the sidebar shows and in which order. Each of `label` (at most 40 characters), `icon` (a name of the shell's icons) and `order` (lower first; ties by label) replaces the manifest's; `hidden: true` leaves the entry out, though its pages stay reachable, and cannot be set with the others. A plugin with pages but no entry of its own gets one with `label`; `nav` on a plugin without pages fails boot. The label also names the plugin in the API docs. |
 | `plugins[].identity` | none | Auth plugins only. `prefix` (lowercase letters, digits and `-`, at most 16 characters, no dots) is put before every user and group name the plugin hands over, as `<prefix>.<name>`: with `prefix: partner`, the plugin's `carol` is `user:default/partner.carol` and its group `dev` is `group:default/partner.dev`. Use it when a sign-in plugin's users are not the main directory's, such as partners signing in with Google: they can then never be taken for a user or group of the main directory, nor of another prefixed plugin, whatever the plugin sends. The main directory's plugins keep no prefix; one that hands over a name starting with any configured prefix and a dot is refused. Two plugins with the same prefix, or both with none, share their users: the same name is the same person, so give them the same prefix only when both sign in people of one directory, by a name the directory sets and never reuses (not `preferred_username`). Users are always in the `default` namespace: core refuses users and groups in any other from any auth plugin. A prefixed plugin cannot hand over delegated credentials (API tokens). Changing a prefix renames that plugin's users: their sessions, tokens and catalog entries no longer match. |
-| `plugins[].log` | `log.level` | `level` sets one managed plugin's level, to debug it alone. Not allowed with `url`: an external plugin's logging is its own. |
-| `plugins[].telemetry` | | The plugin's own telemetry: `metrics` and `tracing`, below. |
+| `plugins[].telemetry` | | The plugin's own telemetry: `log`, `metrics` and `tracing`, below. |
+| `plugins[].telemetry.log` | `telemetry.log.level` | `level` sets one managed plugin's level, to debug it alone. Not allowed with `url`: an external plugin's logging is its own. |
 | `plugins[].telemetry.metrics` | read, 2000 series | For a plugin whose manifest says `metrics: true`, managed or external. `enabled: false` stops core reading its metrics, as for one whose series grow without bound, or one Prometheus scrapes itself. `maxSeries` (1 to 100000) is the most series core takes from it each scrape; the rest are dropped and counted in `kigumi_plugin_scrape_dropped_total{reason="limit"}`. |
 | `plugins[].telemetry.tracing` | on, `telemetry.tracing.sampleRatio` | While `telemetry.tracing` is on, core gives a managed plugin the `OTEL_*` settings that send its own spans to the same collector ([plugins' own spans](operations.md#plugins-own-spans)). `enabled: false` gives it none. `sampleRatio` (0 to 1) is the share kept of the traces the plugin starts itself, such as its background work; a trace core started keeps core's choice. Not allowed with `url`: an external plugin's tracing is set where it runs. |
 | `plugins[].env` | none | Environment variables for a managed plugin, as `NAME: value`. Names are `[A-Z_][A-Z0-9_]*`; `KIGUMI_*` are core's and refused. They go over the `OTEL_*` settings core gives the plugin while `telemetry.tracing` is on ([plugins' own spans](operations.md#plugins-own-spans)), such as `OTEL_EXPORTER_OTLP_HEADERS` for a collector that wants credentials, which core keeps to itself. A plugin otherwise gets only `PATH`, `HOME`, `USER`, `LANG`, `TZ`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `LC_*` of core's environment, so put secrets here as `${NAME}`, read from core's, not in the file. Core never logs the values. Not allowed with `url`: an external plugin's environment is set where it runs. |

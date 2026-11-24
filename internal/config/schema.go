@@ -61,10 +61,10 @@ func Schema() map[string]any {
 			"prefix": map[string]any{"type": "string", "pattern": IdentityPrefix.String(),
 				"description": "Put before every user and group name the plugin hands over, as <prefix>.<name>, so they can never be taken for another auth plugin's. Set it on a plugin whose users are not the main directory's, such as partners signing in with Google"},
 		}),
-		"log": object("Managed plugins only: this plugin's own logging", map[string]any{
-			"level": level,
-		}),
 		"telemetry": object("This plugin's own telemetry", map[string]any{
+			"log": object("Managed plugins only: this plugin's own logging", map[string]any{
+				"level": level,
+			}),
 			"metrics": object("This plugin's metrics, when its manifest says metrics: true", map[string]any{
 				"enabled":   map[string]any{"type": "boolean", "default": true, "description": "false stops core reading them, as for a plugin whose series grow without bound"},
 				"maxSeries": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxPluginSeries, "default": DefaultPluginSeries, "description": "The most series core takes from the plugin each scrape; the rest are dropped and counted in kigumi_plugin_scrape_dropped_total{reason=\"limit\"}"},
@@ -128,10 +128,6 @@ func Schema() map[string]any {
 					"maxEvents":   map[string]any{"type": "integer", "minimum": 1000, "maximum": 10000000, "default": 50000, "description": "The most events the window holds, in core's memory"},
 					"publishRate": limit("How fast each plugin may publish events; over it core answers 429 rate_limited with Retry-After. Burst at least 500, a whole publish", 60000),
 				}),
-				"metrics": object("Who may read core's Prometheus metrics; with neither key set they are open at /_kigumi/metrics to anyone who reaches core", map[string]any{
-					"listen":    map[string]any{"type": "string", "minLength": 1, "description": "A host:port of its own serving /metrics and /_kigumi/metrics only, such as 127.0.0.1:9100 for a scraper on the same host or :9100 for every interface; core's own listener then has no metrics"},
-					"tokenFile": map[string]any{"type": "string", "minLength": 1, "description": "A file holding the bearer token, at least 16 characters, a scraper must send; relative to the config file"},
-				}),
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),
@@ -151,23 +147,27 @@ func Schema() map[string]any {
 				"pluginAccess": map[string]any{"type": "boolean", "description": "Check plugin.access with the permission.v1 provider before each plugin and when building the nav; default on when a plugin provides permission.v1"},
 				"required":     map[string]any{"type": "boolean", "default": false, "description": "Refuse to start without a permission.v1 provider"},
 			}),
-			"log": object("Logging", map[string]any{
-				"level":  level,
-				"format": enum("How stderr's lines are written: json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
-				"schema": enum("What stderr's lines' fields are named: otel, OpenTelemetry's semantic conventions, or ecs, the Elastic Common Schema; with either format", SchemaOTel, SchemaOTel, SchemaECS),
-				"file": object("A log file core writes as well as stderr, plugins' lines included, for an agent such as Filebeat; kill -HUP opens it again after logrotate moved it", map[string]any{
-					"path":     map[string]any{"type": "string", "minLength": 1, "description": "The file, created with mode 0640 if need be; its directory must exist. Relative to the config file"},
-					"format":   enum("json, one object per line, or text; whatever log.format is", LogJSON, LogJSON, LogText),
-					"schema":   enum("otel, OpenTelemetry's field names, or ecs, the Elastic Common Schema's, for Filebeat and Elasticsearch to take as they are; whatever log.schema is", SchemaOTel, SchemaOTel, SchemaECS),
-					"maxSize":  map[string]any{"type": "string", "pattern": `^[0-9]+([KMGkmg](i?[Bb])?)?$`, "description": "Rotate the file when it would pass this size, such as 100MB (K, M and G are powers of 1024), 1MB to 100GB; none by default, for logrotate to rotate it"},
-					"maxFiles": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "How many rotated files to keep, as <path>.1 (newest) to <path>.<maxFiles>; needs maxSize"},
+			"telemetry": object("What core tells of itself and of its plugins: its logs, metrics and spans", map[string]any{
+				"log": object("Core's log lines, and plugins' through it: stderr always, and a file and an access log if set", map[string]any{
+					"level":  level,
+					"format": enum("How stderr's lines are written: json, one object per line, or text, easier to read in a terminal", LogJSON, LogJSON, LogText),
+					"schema": enum("What stderr's lines' fields are named: otel, OpenTelemetry's semantic conventions, or ecs, the Elastic Common Schema; with either format", SchemaOTel, SchemaOTel, SchemaECS),
+					"file": object("A log file core writes as well as stderr, plugins' lines included, for an agent such as Filebeat; kill -HUP opens it again after logrotate moved it", map[string]any{
+						"path":     map[string]any{"type": "string", "minLength": 1, "description": "The file, created with mode 0640 if need be; its directory must exist. Relative to the config file"},
+						"format":   enum("json, one object per line, or text; whatever telemetry.log.format is", LogJSON, LogJSON, LogText),
+						"schema":   enum("otel, OpenTelemetry's field names, or ecs, the Elastic Common Schema's, for Filebeat and Elasticsearch to take as they are; whatever telemetry.log.schema is", SchemaOTel, SchemaOTel, SchemaECS),
+						"maxSize":  map[string]any{"type": "string", "pattern": `^[0-9]+([KMGkmg](i?[Bb])?)?$`, "description": "Rotate the file when it would pass this size, such as 100MB (K, M and G are powers of 1024), 1MB to 100GB; none by default, for logrotate to rotate it"},
+						"maxFiles": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "How many rotated files to keep, as <path>.1 (newest) to <path>.<maxFiles>; needs maxSize"},
+					}),
+					"access": object("The access log: a line for each request core takes, with who made it, from where, its route, status, size and duration", map[string]any{
+						"mode": enum("all requests, errors (answers of 400 and up) or off; health checks and metrics scrapes are logged at debug", AccessAll, AccessAll, AccessErrors, AccessOff),
+						"file": map[string]any{"type": "string", "minLength": 1, "description": "A file of the access lines alone, as nginx's access.log, formatted and rotated as telemetry.log.file says; else they go with the rest of the log. Relative to the config file"},
+					}),
 				}),
-				"access": object("The access log: a line for each request core takes, with who made it, from where, its route, status, size and duration", map[string]any{
-					"mode": enum("all requests, errors (answers of 400 and up) or off; health checks and metrics scrapes are logged at debug", AccessAll, AccessAll, AccessErrors, AccessOff),
-					"file": map[string]any{"type": "string", "minLength": 1, "description": "A file of the access lines alone, as nginx's access.log, formatted and rotated as log.file says; else they go with the rest of the log. Relative to the config file"},
+				"metrics": object("Who may read core's Prometheus metrics; with neither key set they are open at /_kigumi/metrics to anyone who reaches core", map[string]any{
+					"listen":    map[string]any{"type": "string", "minLength": 1, "description": "A host:port of its own serving /metrics and /_kigumi/metrics only, such as 127.0.0.1:9100 for a scraper on the same host or :9100 for every interface; core's own listener then has no metrics"},
+					"tokenFile": map[string]any{"type": "string", "minLength": 1, "description": "A file holding the bearer token, at least 16 characters, a scraper must send; relative to the config file"},
 				}),
-			}),
-			"telemetry": object("What core tells of itself beyond logs and metrics", map[string]any{
 				"tracing": object("OpenTelemetry spans of each request core serves and each call it makes to a plugin, over OTLP/HTTP; on when endpoint, OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set", map[string]any{
 					"endpoint":      map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL, such as http://otel-collector:4318; spans go to its /v1/traces. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
 					"sampleRatio":   map[string]any{"type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "The share of new traces kept; a trace a plugin started keeps that plugin's choice"},

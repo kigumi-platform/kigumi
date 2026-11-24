@@ -27,7 +27,6 @@ type Config struct {
 	Server      Server      `yaml:"server"`
 	Auth        Auth        `yaml:"auth"`
 	Permissions Permissions `yaml:"permissions"`
-	Log         Log         `yaml:"log"`
 	Telemetry   Telemetry   `yaml:"telemetry"`
 	Plugins     []PluginRef `yaml:"plugins"`
 	// Pickers are the named pickers pages ask for by role, such as user,
@@ -54,8 +53,6 @@ type Server struct {
 	TrustedProxies []string `yaml:"trustedProxies"`
 	// Events sizes core's event hub.
 	Events Events `yaml:"events"`
-	// Metrics says who may read core's Prometheus metrics.
-	Metrics Metrics `yaml:"metrics"`
 }
 
 // Metrics guards /_kigumi/metrics, which names plugins, event types and
@@ -71,8 +68,13 @@ type Metrics struct {
 	TokenFile string `yaml:"tokenFile"`
 }
 
-// Telemetry is what core tells of itself beyond logs and metrics.
+// Telemetry is what core tells of itself, and of its plugins: its logs,
+// its metrics and its spans.
 type Telemetry struct {
+	// Log is where core's log lines go, and how they are written.
+	Log Log `yaml:"log"`
+	// Metrics says who may read core's Prometheus metrics.
+	Metrics Metrics `yaml:"metrics"`
 	// Tracing sends core's spans to an OpenTelemetry collector.
 	Tracing Tracing `yaml:"tracing"`
 }
@@ -236,9 +238,9 @@ type LogFile struct {
 	// Path is the file; relative paths resolve against the config
 	// directory, which must exist. None by default.
 	Path string `yaml:"path"`
-	// Format is LogJSON (default) or LogText, whatever log.format is.
+	// Format is LogJSON (default) or LogText, whatever telemetry.log.format is.
 	Format string `yaml:"format"`
-	// Schema is SchemaOTel (default) or SchemaECS, whatever log.schema is.
+	// Schema is SchemaOTel (default) or SchemaECS, whatever telemetry.log.schema is.
 	Schema string `yaml:"schema"`
 	// MaxSize, such as 100MB, rotates the file when it would grow past
 	// it; none by default, for logrotate to rotate it.
@@ -252,7 +254,7 @@ type AccessLog struct {
 	// Mode is AccessAll (default), AccessErrors or AccessOff.
 	Mode string `yaml:"mode"`
 	// File, when set, holds the access lines alone, formatted and rotated
-	// as log.file says; relative paths resolve against the config
+	// as telemetry.log.file says; relative paths resolve against the config
 	// directory. Else they go with the rest of the log.
 	File string `yaml:"file"`
 }
@@ -331,7 +333,7 @@ func ValidLogLevel(name string) bool {
 }
 
 // PluginLog is a managed plugin's own logging: its level, instead of
-// log.level.
+// telemetry.log.level.
 type PluginLog struct {
 	Level string `yaml:"level"`
 }
@@ -345,12 +347,23 @@ const (
 
 // PluginTelemetry is a plugin's own telemetry, plugins[].telemetry.
 type PluginTelemetry struct {
+	// Log changes a managed plugin's log level, nil for
+	// telemetry.log.level.
+	Log *PluginLog `yaml:"log"`
 	// Metrics changes how core reads the plugin's metrics, nil for as the
 	// manifest says.
 	Metrics *PluginMetrics `yaml:"metrics"`
 	// Tracing changes a managed plugin's own spans, nil for as
 	// telemetry.tracing says.
 	Tracing *PluginTracing `yaml:"tracing"`
+}
+
+// TelemetryLog is p's plugins[].telemetry.log, nil when unset.
+func (p PluginRef) TelemetryLog() *PluginLog {
+	if p.Telemetry == nil {
+		return nil
+	}
+	return p.Telemetry.Log
 }
 
 // TelemetryMetrics is p's plugins[].telemetry.metrics, nil when unset.
@@ -522,8 +535,6 @@ type PluginRef struct {
 	// Identity changes how core names the users and groups of an auth
 	// plugin, nil for as the plugin names them.
 	Identity *PluginIdentity `yaml:"identity"`
-	// Log changes a managed plugin's log level, nil for log.level.
-	Log *PluginLog `yaml:"log"`
 	// Telemetry changes the plugin's metrics and spans, nil for as core's
 	// say.
 	Telemetry *PluginTelemetry `yaml:"telemetry"`
@@ -621,10 +632,10 @@ func (p PluginRef) ManifestFile() string {
 
 // PluginLogLevel is the level a managed plugin logs at.
 func (c *Config) PluginLogLevel(p PluginRef) string {
-	if p.Log != nil && p.Log.Level != "" {
-		return p.Log.Level
+	if l := p.TelemetryLog(); l != nil && l.Level != "" {
+		return l.Level
 	}
-	return c.Log.Level
+	return c.Telemetry.Log.Level
 }
 
 // Nav is the operator's change to a plugin's navigation entry: each field
@@ -662,11 +673,29 @@ var (
 	// pluginObjects are the keys of each object under a plugins[] item, by
 	// its dotted path there.
 	pluginObjects = map[string][]string{
-		"nav": navKeys, "log": pluginLog, "identity": identKeys,
-		"telemetry": keysOf[PluginTelemetry](), "telemetry.metrics": keysOf[PluginMetrics](), "telemetry.tracing": keysOf[PluginTracing](),
+		"nav": navKeys, "identity": identKeys,
+		"telemetry": keysOf[PluginTelemetry](), "telemetry.log": pluginLog, "telemetry.metrics": keysOf[PluginMetrics](), "telemetry.tracing": keysOf[PluginTracing](),
 	}
 	pickerKeys = keysOf[Picker]()
-	envRef     = regexp.MustCompile(`\$\{([^}]*)\}`)
+	// configObjects are the objects of the config whose keys are checked,
+	// by dotted path ("" the top level); plugins and pickers are lists and
+	// maps, checked apart.
+	configObjects = []struct {
+		path string
+		keys []string
+	}{
+		{"", rootKeys}, {"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys},
+		{"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys},
+		{"telemetry", telemKeys}, {"telemetry.log", logKeys}, {"telemetry.log.file", logFile}, {"telemetry.log.access", accessKeys},
+		{"telemetry.metrics", metricKeys}, {"telemetry.tracing", traceKeys},
+		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
+	}
+	// movedKeys are keys that moved, and where to: an old config is told,
+	// not read as before.
+	movedKeys = map[string]string{
+		"log": "telemetry.log", "server.metrics": "telemetry.metrics", "plugins[].log": "plugins[].telemetry.log",
+	}
+	envRef = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
 // keysOf lists the yaml keys of T's fields, in their order.
@@ -722,63 +751,38 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 		if root.Kind != yaml.MappingNode {
 			return nil, errors.New("parse config: top level must be a mapping")
 		}
-		errs = append(errs, checkKeys(root, "", rootKeys)...)
-		if sv := mapValue(root, "server"); sv != nil && sv.Kind == yaml.MappingNode {
-			errs = append(errs, checkKeys(sv, "server", serverKeys)...)
-			if rl := mapValue(sv, "rateLimit"); rl != nil && rl.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(rl, "server.rateLimit", rateKeys)...)
-				for _, k := range rateKeys {
-					if l := mapValue(rl, k); l != nil && l.Kind == yaml.MappingNode {
-						errs = append(errs, checkKeys(l, "server.rateLimit."+k, limitKeys)...)
-					}
+		for _, o := range configObjects {
+			v := root
+			for step := range strings.SplitSeq(o.path, ".") {
+				if step == "" {
+					continue
+				}
+				if v = mapValue(v, step); v == nil || v.Kind != yaml.MappingNode {
+					v = nil
+					break
 				}
 			}
-			if ev := mapValue(sv, "events"); ev != nil && ev.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(ev, "server.events", eventKeys)...)
-				if l := mapValue(ev, "publishRate"); l != nil && l.Kind == yaml.MappingNode {
-					errs = append(errs, checkKeys(l, "server.events.publishRate", limitKeys)...)
-				}
+			if v == nil {
+				continue
 			}
-			if m := mapValue(sv, "metrics"); m != nil && m.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(m, "server.metrics", metricKeys)...)
-			}
-		}
-		if tm := mapValue(root, "telemetry"); tm != nil && tm.Kind == yaml.MappingNode {
-			errs = append(errs, checkKeys(tm, "telemetry", telemKeys)...)
-			if tr := mapValue(tm, "tracing"); tr != nil && tr.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(tr, "telemetry.tracing", traceKeys)...)
-			}
-		}
-		if au := mapValue(root, "auth"); au != nil && au.Kind == yaml.MappingNode {
-			for _, fe := range checkKeys(au, "auth", authKeys) {
+			for _, fe := range checkKeys(v, o.path, o.keys) {
 				if fe.Path == "auth.guest" {
 					fe.Msg = removedGuestMsg
+				} else if to, ok := movedKeys[fe.Path]; ok {
+					fe.Msg = "moved to " + to
 				}
 				errs = append(errs, fe)
-			}
-			if ss := mapValue(au, "sessions"); ss != nil && ss.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(ss, "auth.sessions", sessKeys)...)
-			}
-			if cr := mapValue(au, "credentials"); cr != nil && cr.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(cr, "auth.credentials", credKeys)...)
-			}
-		}
-		if pm := mapValue(root, "permissions"); pm != nil && pm.Kind == yaml.MappingNode {
-			errs = append(errs, checkKeys(pm, "permissions", permKeys)...)
-		}
-		if lg := mapValue(root, "log"); lg != nil && lg.Kind == yaml.MappingNode {
-			errs = append(errs, checkKeys(lg, "log", logKeys)...)
-			if f := mapValue(lg, "file"); f != nil && f.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(f, "log.file", logFile)...)
-			}
-			if a := mapValue(lg, "access"); a != nil && a.Kind == yaml.MappingNode {
-				errs = append(errs, checkKeys(a, "log.access", accessKeys)...)
 			}
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
 				if item.Kind == yaml.MappingNode {
-					errs = append(errs, checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys)...)
+					for _, fe := range checkKeys(item, fmt.Sprintf("plugins[%d]", i), pluginKeys) {
+						if to, ok := movedKeys["plugins[]."+strings.TrimPrefix(fe.Path, fmt.Sprintf("plugins[%d].", i))]; ok {
+							fe.Msg = "moved to " + to
+						}
+						errs = append(errs, fe)
+					}
 					for _, name := range slices.Sorted(maps.Keys(pluginObjects)) {
 						v := item
 						for step := range strings.SplitSeq(name, ".") {
@@ -890,21 +894,21 @@ func (c *Config) applyDefaults() {
 	cr := &c.Auth.Credentials
 	cr.OwnerMaxIdle = cmp.Or(cr.OwnerMaxIdle, "720h")
 	cr.OwnerRefresh = cmp.Or(cr.OwnerRefresh, "1h")
-	if c.Log.Level == "" {
-		c.Log.Level = LogInfo
+	if c.Telemetry.Log.Level == "" {
+		c.Telemetry.Log.Level = LogInfo
 	}
-	if c.Log.Format == "" {
-		c.Log.Format = LogJSON
+	if c.Telemetry.Log.Format == "" {
+		c.Telemetry.Log.Format = LogJSON
 	}
-	lf := &c.Log.File
-	c.Log.Schema = cmp.Or(c.Log.Schema, SchemaOTel)
+	lf := &c.Telemetry.Log.File
+	c.Telemetry.Log.Schema = cmp.Or(c.Telemetry.Log.Schema, SchemaOTel)
 	lf.Format = cmp.Or(lf.Format, LogJSON)
 	lf.Schema = cmp.Or(lf.Schema, SchemaOTel)
 	if lf.MaxSize != "" {
 		lf.MaxFiles = cmp.Or(lf.MaxFiles, 10)
 	}
-	c.Log.Access.Mode = cmp.Or(c.Log.Access.Mode, AccessAll)
-	for _, p := range []*string{&lf.Path, &c.Log.Access.File} {
+	c.Telemetry.Log.Access.Mode = cmp.Or(c.Telemetry.Log.Access.Mode, AccessAll)
+	for _, p := range []*string{&lf.Path, &c.Telemetry.Log.Access.File} {
 		if *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(c.Dir, *p)
 		}
@@ -923,8 +927,8 @@ func (c *Config) applyDefaults() {
 	if !filepath.IsAbs(c.Server.DataDir) {
 		c.Server.DataDir = filepath.Join(c.Dir, c.Server.DataDir)
 	}
-	if f := c.Server.Metrics.TokenFile; f != "" && !filepath.IsAbs(f) {
-		c.Server.Metrics.TokenFile = filepath.Join(c.Dir, f)
+	if f := c.Telemetry.Metrics.TokenFile; f != "" && !filepath.IsAbs(f) {
+		c.Telemetry.Metrics.TokenFile = filepath.Join(c.Dir, f)
 	}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]

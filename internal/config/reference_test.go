@@ -13,13 +13,19 @@ import (
 // coreKeys is every key core reads, as a dotted path.
 func coreKeys() []string {
 	out := append([]string{}, rootKeys...)
-	for _, s := range []struct {
-		path string
-		keys []string
-	}{{"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys}, {"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys}, {"server.metrics", metricKeys}, {"telemetry", telemKeys}, {"telemetry.tracing", traceKeys}, {"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys}, {"log", logKeys}, {"log.file", logFile}, {"log.access", accessKeys}, {"plugins[]", pluginKeys}} {
-		for _, k := range s.keys {
-			out = append(out, s.path+"."+k)
+	for _, o := range configObjects[1:] {
+		for _, k := range o.keys {
+			out = append(out, o.path+"."+k)
 		}
+	}
+	out = append(out, prefixed("plugins[]", pluginKeys)...)
+	return out
+}
+
+func prefixed(path string, keys []string) []string {
+	var out []string
+	for _, k := range keys {
+		out = append(out, path+"."+k)
 	}
 	return out
 }

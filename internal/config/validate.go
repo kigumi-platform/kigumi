@@ -74,11 +74,11 @@ func (c *Config) validate() Errors {
 	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
 		add("server.listen", c.line("server", 1), "invalid listen address: %v", err)
 	}
-	if l := c.Server.Metrics.Listen; l != "" {
+	if l := c.Telemetry.Metrics.Listen; l != "" {
 		if _, _, err := net.SplitHostPort(l); err != nil {
-			add("server.metrics.listen", c.line("server", 1), "invalid listen address: %v", err)
+			add("telemetry.metrics.listen", c.line("server", 1), "invalid listen address: %v", err)
 		} else if l == c.Server.Listen {
-			add("server.metrics.listen", c.line("server", 1), "must differ from server.listen")
+			add("telemetry.metrics.listen", c.line("server", 1), "must differ from server.listen")
 		}
 	}
 	switch c.Server.ContractCheck {
@@ -118,14 +118,14 @@ func (c *Config) validate() Errors {
 	if r := c.Telemetry.Tracing.Ratio(); !(r >= 0 && r <= 1) {
 		add("telemetry.tracing.sampleRatio", c.line("telemetry", 1), "must be 0 to 1, got %v", r)
 	}
-	if !ValidLogLevel(c.Log.Level) {
-		add("log.level", c.line("log", 1), "must be debug, info, warn or error, got %q", c.Log.Level)
+	if !ValidLogLevel(c.Telemetry.Log.Level) {
+		add("telemetry.log.level", c.line("telemetry.log", 1), "must be debug, info, warn or error, got %q", c.Telemetry.Log.Level)
 	}
-	if c.Log.Format != LogJSON && c.Log.Format != LogText {
-		add("log.format", c.line("log", 1), "must be json or text, got %q", c.Log.Format)
+	if c.Telemetry.Log.Format != LogJSON && c.Telemetry.Log.Format != LogText {
+		add("telemetry.log.format", c.line("telemetry.log", 1), "must be json or text, got %q", c.Telemetry.Log.Format)
 	}
-	if c.Log.Schema != SchemaOTel && c.Log.Schema != SchemaECS {
-		add("log.schema", c.line("log", 1), "must be otel or ecs, got %q", c.Log.Schema)
+	if c.Telemetry.Log.Schema != SchemaOTel && c.Telemetry.Log.Schema != SchemaECS {
+		add("telemetry.log.schema", c.line("telemetry.log", 1), "must be otel or ecs, got %q", c.Telemetry.Log.Schema)
 	}
 	errs = append(errs, c.validateLogFiles()...)
 	switch {
@@ -213,12 +213,12 @@ func (c *Config) validate() Errors {
 		if id := p.Identity; id != nil && !IdentityPrefix.MatchString(id.Prefix) {
 			add(field("identity.prefix"), p.Line, "must match %s", IdentityPrefix)
 		}
-		if l := p.Log; l != nil {
+		if l := p.TelemetryLog(); l != nil {
 			switch {
 			case p.Run == "":
-				add(field("log"), p.Line, "is for managed plugins (run): an external plugin's logging is its own")
+				add(field("telemetry.log"), p.Line, "is for managed plugins (run): an external plugin's logging is its own")
 			case !ValidLogLevel(l.Level):
-				add(field("log.level"), p.Line, "must be debug, info, warn or error, got %q", l.Level)
+				add(field("telemetry.log.level"), p.Line, "must be debug, info, warn or error, got %q", l.Level)
 			}
 		}
 		if m := p.TelemetryMetrics(); m != nil && (m.MaxSeries < 0 || m.MaxSeries > MaxPluginSeries) {
@@ -320,7 +320,7 @@ func (c *Config) validatePickers(plugins map[string]bool) Errors {
 	return errs
 }
 
-// Bounds of log.file's rotation.
+// Bounds of telemetry.log.file's rotation.
 const (
 	minLogSize  = 1 << 20   // 1MB
 	maxLogSize  = 100 << 30 // 100GB
@@ -330,39 +330,39 @@ const (
 func (c *Config) validateLogFiles() Errors {
 	var errs Errors
 	add := func(path, format string, args ...any) {
-		errs = append(errs, FieldError{Path: path, Line: c.line(path, c.line("log", 1)), Msg: fmt.Sprintf(format, args...)})
+		errs = append(errs, FieldError{Path: path, Line: c.line(path, c.line("telemetry.log", 1)), Msg: fmt.Sprintf(format, args...)})
 	}
-	f, a := c.Log.File, c.Log.Access
+	f, a := c.Telemetry.Log.File, c.Telemetry.Log.Access
 	if f.Format != LogJSON && f.Format != LogText {
-		add("log.file.format", "must be json or text, got %q", f.Format)
+		add("telemetry.log.file.format", "must be json or text, got %q", f.Format)
 	}
 	if f.Schema != SchemaOTel && f.Schema != SchemaECS {
-		add("log.file.schema", "must be otel or ecs, got %q", f.Schema)
+		add("telemetry.log.file.schema", "must be otel or ecs, got %q", f.Schema)
 	}
 	if n, err := parseSize(f.MaxSize); err != nil {
-		add("log.file.maxSize", "%v", err)
+		add("telemetry.log.file.maxSize", "%v", err)
 	} else if f.MaxSize != "" && (n < minLogSize || n > maxLogSize) {
-		add("log.file.maxSize", "must be 1MB to 100GB, got %s", f.MaxSize)
+		add("telemetry.log.file.maxSize", "must be 1MB to 100GB, got %s", f.MaxSize)
 	}
 	switch {
 	case f.MaxSize == "" && f.MaxFiles != 0:
-		add("log.file.maxFiles", "needs maxSize: without it core never rotates the file")
+		add("telemetry.log.file.maxFiles", "needs maxSize: without it core never rotates the file")
 	case f.MaxFiles < 0 || f.MaxFiles > maxLogFiles:
-		add("log.file.maxFiles", "must be 1 to %d, got %d", maxLogFiles, f.MaxFiles)
+		add("telemetry.log.file.maxFiles", "must be 1 to %d, got %d", maxLogFiles, f.MaxFiles)
 	}
 	if f.Path == "" && a.File == "" && f.MaxSize != "" {
-		add("log.file.maxSize", "rotates log.file.path and log.access.file, and neither is set")
+		add("telemetry.log.file.maxSize", "rotates telemetry.log.file.path and telemetry.log.access.file, and neither is set")
 	}
 	switch a.Mode {
 	case AccessAll, AccessErrors, AccessOff:
 	default:
-		add("log.access.mode", "must be all, errors or off, got %q", a.Mode)
+		add("telemetry.log.access.mode", "must be all, errors or off, got %q", a.Mode)
 	}
 	if a.File != "" && a.File == f.Path {
-		add("log.access.file", "must differ from log.file.path: the access lines go to one or the other")
+		add("telemetry.log.access.file", "must differ from telemetry.log.file.path: the access lines go to one or the other")
 	}
 	if a.File != "" && a.Mode == AccessOff {
-		add("log.access.file", "is never written while log.access.mode is off")
+		add("telemetry.log.access.file", "is never written while telemetry.log.access.mode is off")
 	}
 	return errs
 }

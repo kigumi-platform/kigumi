@@ -304,12 +304,15 @@ func TestValidation(t *testing.T) {
 		{"env core's", hdr + "plugins:\n  - name: a\n    run: ./a\n    env: {KIGUMI_TOKEN: y}\n", []string{`plugins[0].env.KIGUMI_TOKEN: is core's to set`}},
 		{"isolation value", hdr + "plugins:\n  - name: a\n    run: ./a\n    isolation: none\n", []string{`plugins[0].isolation: must be kit, frame or native, got "none"`}},
 		{"nav unknown key", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {title: A}\n", []string{"plugins[0].nav.title:"}},
-		{"log level", hdr + "log: {level: verbose}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.level: must be debug, info, warn or error"}},
-		{"log format", hdr + "log: {format: xml}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.format: must be json or text"}},
-		{"log key", hdr + "log: {color: true}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.color"}},
-		{"plugin log level", hdr + "plugins:\n  - name: a\n    run: ./a\n    log: {level: loud}\n", []string{"plugins[0].log.level: must be debug"}},
-		{"plugin log key", hdr + "plugins:\n  - name: a\n    run: ./a\n    log: {format: text}\n", []string{"plugins[0].log.format"}},
-		{"plugin log external", hdr + "plugins:\n  - name: a\n    url: http://a\n    token: t\n    log: {level: debug}\n", []string{"plugins[0].log: is for managed plugins"}},
+		{"log moved", hdr + "log: {level: debug}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log: moved to telemetry.log"}},
+		{"metrics moved", hdr + "server: {metrics: {listen: 127.0.0.1:9100}}\nplugins:\n  - name: a\n    run: ./a\n", []string{"server.metrics: moved to telemetry.metrics"}},
+		{"plugin log moved", hdr + "plugins:\n  - name: a\n    run: ./a\n    log: {level: debug}\n", []string{"plugins[0].log: moved to plugins[].telemetry.log"}},
+		{"log level", hdr + "telemetry: {log: {level: verbose}}\nplugins:\n  - name: a\n    run: ./a\n", []string{"telemetry.log.level: must be debug, info, warn or error"}},
+		{"log format", hdr + "telemetry: {log: {format: xml}}\nplugins:\n  - name: a\n    run: ./a\n", []string{"telemetry.log.format: must be json or text"}},
+		{"log key", hdr + "telemetry: {log: {color: true}}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log.color"}},
+		{"plugin log level", hdr + "plugins:\n  - name: a\n    run: ./a\n    telemetry: {log: {level: loud}}\n", []string{"plugins[0].telemetry.log.level: must be debug"}},
+		{"plugin log key", hdr + "plugins:\n  - name: a\n    run: ./a\n    telemetry: {log: {format: text}}\n", []string{"plugins[0].telemetry.log.format"}},
+		{"plugin log external", hdr + "plugins:\n  - name: a\n    url: http://a\n    token: t\n    telemetry: {log: {level: debug}}\n", []string{"plugins[0].telemetry.log: is for managed plugins"}},
 		{"nav hidden and label", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {hidden: true, label: A}\n", []string{"plugins[0].nav: hidden leaves the entry out"}},
 		{"nav label spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: \" A\"}\n", []string{"plugins[0].nav.label:"}},
 		{"nav label long", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {label: " + strings.Repeat("x", 41) + "}\n", []string{"plugins[0].nav.label: must be at most 40"}},
@@ -345,15 +348,15 @@ func TestLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Log.Level != "info" || c.Log.Format != "json" || c.PluginLogLevel(c.Plugins[0]) != "info" {
-		t.Errorf("defaults %+v", c.Log)
+	if c.Telemetry.Log.Level != "info" || c.Telemetry.Log.Format != "json" || c.PluginLogLevel(c.Plugins[0]) != "info" {
+		t.Errorf("defaults %+v", c.Telemetry.Log)
 	}
-	c, err = Parse([]byte("apiVersion: kigumi/v1\nlog: {level: warn, format: text}\nplugins:\n  - name: a\n    run: ./a\n  - name: b\n    run: ./b\n    log: {level: debug}\n"), "/d", env(nil))
+	c, err = Parse([]byte("apiVersion: kigumi/v1\ntelemetry: {log: {level: warn, format: text}}\nplugins:\n  - name: a\n    run: ./a\n  - name: b\n    run: ./b\n    telemetry: {log: {level: debug}}\n"), "/d", env(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Log.Format != "text" || c.PluginLogLevel(c.Plugins[0]) != "warn" || c.PluginLogLevel(c.Plugins[1]) != "debug" {
-		t.Errorf("set %+v", c.Log)
+	if c.Telemetry.Log.Format != "text" || c.PluginLogLevel(c.Plugins[0]) != "warn" || c.PluginLogLevel(c.Plugins[1]) != "debug" {
+		t.Errorf("set %+v", c.Telemetry.Log)
 	}
 	if LogLevel("debug") != slog.LevelDebug || LogLevel("error") != slog.LevelError || LogLevel("info") != slog.LevelInfo {
 		t.Errorf("levels")
@@ -684,27 +687,27 @@ func TestLogFiles(t *testing.T) {
 				t.Errorf("%+v", l)
 			}
 		}},
-		{name: "set", log: "log:\n  schema: ecs\n  file: {path: logs/k.log, format: text, schema: ecs, maxSize: 100MB}\n  access: {mode: errors, file: /var/log/a.log}\n", check: func(t *testing.T, l Log) {
+		{name: "set", log: "telemetry:\n  log:\n    schema: ecs\n    file: {path: logs/k.log, format: text, schema: ecs, maxSize: 100MB}\n    access: {mode: errors, file: /var/log/a.log}\n", check: func(t *testing.T, l Log) {
 			if l.File.Path != "/d/logs/k.log" || l.File.MaxSizeBytes() != 100<<20 || l.File.MaxFiles != 10 || l.Access.File != "/var/log/a.log" || l.File.Schema != SchemaECS || l.Schema != SchemaECS {
 				t.Errorf("%+v", l)
 			}
 		}},
-		{name: "sizes", log: "log:\n  file: {path: k.log, maxSize: 2GiB, maxFiles: 3}\n", check: func(t *testing.T, l Log) {
+		{name: "sizes", log: "telemetry:\n  log:\n    file: {path: k.log, maxSize: 2GiB, maxFiles: 3}\n", check: func(t *testing.T, l Log) {
 			if l.File.MaxSizeBytes() != 2<<30 || l.File.MaxFiles != 3 {
 				t.Errorf("%+v", l.File)
 			}
 		}},
-		{name: "bad format", log: "log:\n  file: {path: k.log, format: ecs}\n", wantErr: "log.file.format: must be json or text"},
-		{name: "bad schema", log: "log:\n  schema: elastic\n", wantErr: "log.schema: must be otel or ecs"},
-		{name: "bad file schema", log: "log:\n  file: {path: k.log, schema: elastic}\n", wantErr: "log.file.schema: must be otel or ecs"},
-		{name: "bad size", log: "log:\n  file: {path: k.log, maxSize: big}\n", wantErr: "log.file.maxSize: not a size"},
-		{name: "tiny size", log: "log:\n  file: {path: k.log, maxSize: 10K}\n", wantErr: "log.file.maxSize: must be 1MB to 100GB"},
-		{name: "files without size", log: "log:\n  file: {path: k.log, maxFiles: 3}\n", wantErr: "log.file.maxFiles: needs maxSize"},
-		{name: "size without file", log: "log:\n  file: {maxSize: 10MB}\n", wantErr: "log.file.maxSize: rotates log.file.path and log.access.file, and neither is set"},
-		{name: "same file", log: "log:\n  file: {path: k.log}\n  access: {file: k.log}\n", wantErr: "log.access.file: must differ from log.file.path"},
-		{name: "off with file", log: "log:\n  access: {mode: off, file: a.log}\n", wantErr: "log.access.file: is never written"},
-		{name: "bad mode", log: "log:\n  access: {mode: some}\n", wantErr: "log.access.mode: must be all, errors or off"},
-		{name: "unknown key", log: "log:\n  file: {pth: k.log}\n", wantErr: "log.file.pth"},
+		{name: "bad format", log: "telemetry:\n  log:\n    file: {path: k.log, format: ecs}\n", wantErr: "telemetry.log.file.format: must be json or text"},
+		{name: "bad schema", log: "telemetry:\n  log:\n    schema: elastic\n", wantErr: "telemetry.log.schema: must be otel or ecs"},
+		{name: "bad file schema", log: "telemetry:\n  log:\n    file: {path: k.log, schema: elastic}\n", wantErr: "telemetry.log.file.schema: must be otel or ecs"},
+		{name: "bad size", log: "telemetry:\n  log:\n    file: {path: k.log, maxSize: big}\n", wantErr: "telemetry.log.file.maxSize: not a size"},
+		{name: "tiny size", log: "telemetry:\n  log:\n    file: {path: k.log, maxSize: 10K}\n", wantErr: "telemetry.log.file.maxSize: must be 1MB to 100GB"},
+		{name: "files without size", log: "telemetry:\n  log:\n    file: {path: k.log, maxFiles: 3}\n", wantErr: "telemetry.log.file.maxFiles: needs maxSize"},
+		{name: "size without file", log: "telemetry:\n  log:\n    file: {maxSize: 10MB}\n", wantErr: "telemetry.log.file.maxSize: rotates telemetry.log.file.path and telemetry.log.access.file, and neither is set"},
+		{name: "same file", log: "telemetry:\n  log:\n    file: {path: k.log}\n    access: {file: k.log}\n", wantErr: "telemetry.log.access.file: must differ from telemetry.log.file.path"},
+		{name: "off with file", log: "telemetry:\n  log:\n    access: {mode: off, file: a.log}\n", wantErr: "telemetry.log.access.file: is never written"},
+		{name: "bad mode", log: "telemetry:\n  log:\n    access: {mode: some}\n", wantErr: "telemetry.log.access.mode: must be all, errors or off"},
+		{name: "unknown key", log: "telemetry:\n  log:\n    file: {pth: k.log}\n", wantErr: "telemetry.log.file.pth"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -716,7 +719,7 @@ func TestLogFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.check(t, cfg.Log)
+			tc.check(t, cfg.Telemetry.Log)
 		})
 	}
 }

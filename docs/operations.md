@@ -12,8 +12,8 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, admin), `kigumi status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read` |
 | Live events, who watches and how far behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
-| Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`server.metrics`](configuration.md) |
-| What happened | Core's log, which carries every plugin's output, with `plugin=<name>`, on stderr and in [`log.file`](#logs) | the host |
+| Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`telemetry.metrics`](configuration.md) |
+| What happened | Core's log, which carries every plugin's output, with `plugin=<name>`, on stderr and in [`telemetry.log.file`](#logs) | the host |
 | Who called what | The access log: an `access` line for each request ([Logs](#logs)) | the host |
 | Where one request went and what was slow | Its trace, by the `trace_id` on its log lines ([Tracing](#tracing)) | your tracing backend |
 
@@ -55,13 +55,13 @@ The event window and publish rate are settings: [`server.events`](configuration.
 
 ## Metrics
 
-`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `server.metrics.listen` (as `/metrics` there), ask for a bearer token with `server.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
+`GET /_kigumi/metrics` serves Prometheus metrics. They name every plugin, event type and route, so keep them from anyone but the scraper: serve them on an address of their own with `telemetry.metrics.listen` (as `/metrics` there), ask for a bearer token with `telemetry.metrics.tokenFile`, or both. With neither they are open to anyone who reaches core, and core warns when it starts. Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
 
 ```yaml
 scrape_configs:
   - job_name: kigumi
-    static_configs: [{targets: ["127.0.0.1:9100"]}]   # server.metrics.listen
-    authorization: {credentials_file: /etc/prometheus/kigumi-token}   # server.metrics.tokenFile
+    static_configs: [{targets: ["127.0.0.1:9100"]}]   # telemetry.metrics.listen
+    authorization: {credentials_file: /etc/prometheus/kigumi-token}   # telemetry.metrics.tokenFile
 ```
 
 | Metric | Type | Labels | Meaning |
@@ -104,9 +104,9 @@ A plugin whose manifest says `metrics: true` serves its own at its `GET /_kigumi
 
 ## Logs
 
-Core writes its log, with every managed plugin's lines (`plugin=<name>`), to stderr, as `log.format` says: JSON by default, or text for a terminal. Under systemd, Docker or Kubernetes that is all you need: journald, the container runtime or the kubelet keep and rotate it, and an agent reading them ships it.
+Core writes its log, with every managed plugin's lines (`plugin=<name>`), to stderr, as `telemetry.log.format` says: JSON by default, or text for a terminal. Under systemd, Docker or Kubernetes that is all you need: journald, the container runtime or the kubelet keep and rotate it, and an agent reading them ships it.
 
-For hosts where an agent such as Filebeat or Splunk's forwarder reads files, set [`log.file`](configuration.md): core then writes the same lines to that file too, in its own format and [schema](#log-schema) (JSON with OpenTelemetry's names by default; `schema: ecs` for Elastic), creating it with mode `0640`. Its directory must exist, or core does not start.
+For hosts where an agent such as Filebeat or Splunk's forwarder reads files, set [`telemetry.log.file`](configuration.md): core then writes the same lines to that file too, in its own format and [schema](#log-schema) (JSON with OpenTelemetry's names by default; `schema: ecs` for Elastic), creating it with mode `0640`. Its directory must exist, or core does not start.
 
 - **logrotate** moves the file and tells core to open it again; use `postrotate`, not `copytruncate`, which can lose lines:
 
@@ -124,7 +124,7 @@ For hosts where an agent such as Filebeat or Splunk's forwarder reads files, set
   }
   ```
 
-- **Without logrotate**, as in a container whose log directory a Filebeat sidecar shares, set `log.file.maxSize` (and `maxFiles`): core rotates the file itself to `<path>.1` … `<path>.<maxFiles>`.
+- **Without logrotate**, as in a container whose log directory a Filebeat sidecar shares, set `telemetry.log.file.maxSize` (and `maxFiles`): core rotates the file itself to `<path>.1` … `<path>.<maxFiles>`.
 - **Filebeat** reads the JSON lines as they are:
 
   ```yaml
@@ -142,13 +142,13 @@ When a file cannot be written, such as on a full disk, core keeps serving: the l
 
 ### Access log
 
-Core logs an `access` line for each request it takes, its own endpoints and those it forwards to plugins, one line a request, with who made it, from where, its route, status, size and duration; its fields are in the [log schema](#log-schema). `log.access.mode` is `all`, `errors` (answers of 400 and up) or `off`; health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. With `log.access.file` the access lines go to that file alone, as nginx's `access.log`; otherwise they go with the rest of the log.
+Core logs an `access` line for each request it takes, its own endpoints and those it forwards to plugins, one line a request, with who made it, from where, its route, status, size and duration; its fields are in the [log schema](#log-schema). `telemetry.log.access.mode` is `all`, `errors` (answers of 400 and up) or `off`; health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. With `telemetry.log.access.file` the access lines go to that file alone, as nginx's `access.log`; otherwise they go with the rest of the log.
 
 The access log names people and their addresses. Keep it as your rules for personal data say, such as rotating it out after a set time. It is for running kigumi, not an audit trail: lines can be lost, as on a full disk.
 
 ### Log schema
 
-A line's fields are named as `log.schema` (stderr) and `log.file.schema` (the files) say: `otel`, the default, follows OpenTelemetry's semantic conventions, with kigumi's own under `kigumi.`; `ecs` names the same fields as the Elastic Common Schema does and adds `ecs.version` and `service.name: kigumi`, for Filebeat and Elasticsearch to take as they are. The schema is apart from the format: `json` or `text` either way. Tests fail when the access line has a field this table does not list, or `ecs` names one otherwise than it says.
+A line's fields are named as `telemetry.log.schema` (stderr) and `telemetry.log.file.schema` (the files) say: `otel`, the default, follows OpenTelemetry's semantic conventions, with kigumi's own under `kigumi.`; `ecs` names the same fields as the Elastic Common Schema does and adds `ecs.version` and `service.name: kigumi`, for Filebeat and Elasticsearch to take as they are. The schema is apart from the format: `json` or `text` either way. Tests fail when the access line has a field this table does not list, or `ecs` names one otherwise than it says.
 
 | `otel` name | `ecs` name | Type | Meaning | In |
 |---|---|---|---|---|

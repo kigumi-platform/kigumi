@@ -28,9 +28,6 @@ server:
     publishRate:                        # each plugin's publishes; over it core answers 429
       perMinute: 60000                  # default 60000; 0 is no limit
       burst: 10000                      # events at once, at least 500. Default 10000
-  metrics:                              # who may read core's Prometheus metrics; open to anyone at /_kigumi/metrics when neither is set
-    listen: 127.0.0.1:9100              # an address of their own, /metrics there; :9100 for every interface. None by default
-    tokenFile: metrics-token            # bearer token a scraper sends; relative to this file. None by default
 
 auth:
   users: catalog                        # "auth" (default) or "catalog": groups and profile come from the catalog User entity
@@ -48,21 +45,23 @@ permissions:
   pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1
   required: true                        # refuse to start without a permission.v1 provider. Default false
 
-log:
-  level: info                           # debug, info (default), warn or error; kigumi run --log-level overrides it
-  format: json                          # json (default) or text, easier to read in a terminal; on stderr
-  schema: otel                          # field names: otel (default, OpenTelemetry's) or ecs (Elastic Common Schema); on stderr
-  file:                                 # a log file as well as stderr, with plugins' lines; none by default
-    path: logs/kigumi.log               # relative to this file; the directory must exist. kill -HUP reopens it
-    format: json                        # json (default) or text, whatever format is
-    schema: otel                        # otel (default) or ecs, whatever schema is
-    maxSize: 100MB                      # rotate at this size; none by default, for logrotate
-    maxFiles: 10                        # rotated files kept, as kigumi.log.1 to .10. Default 10
-  access:                               # a line for each request core takes: who, from where, route, status, size, duration
-    mode: all                           # all (default), errors (400 and up) or off
-    file: logs/access.log               # the access lines alone; with the rest of the log by default
-
 telemetry:
+  log:
+    level: info                         # debug, info (default), warn or error; kigumi run --log-level overrides it
+    format: json                        # json (default) or text, easier to read in a terminal; on stderr
+    schema: otel                        # field names: otel (default, OpenTelemetry's) or ecs (Elastic Common Schema); on stderr
+    file:                               # a log file as well as stderr, with plugins' lines; none by default
+      path: logs/kigumi.log             # relative to this file; the directory must exist. kill -HUP reopens it
+      format: json                      # json (default) or text, whatever format is
+      schema: otel                      # otel (default) or ecs, whatever schema is
+      maxSize: 100MB                    # rotate at this size; none by default, for logrotate
+      maxFiles: 10                      # rotated files kept, as kigumi.log.1 to .10. Default 10
+    access:                             # a line for each request core takes: who, from where, route, status, size, duration
+      mode: all                         # all (default), errors (400 and up) or off
+      file: logs/access.log             # the access lines alone; with the rest of the log by default
+  metrics:                              # who may read core's Prometheus metrics; open to anyone at /_kigumi/metrics when neither is set
+    listen: 127.0.0.1:9100              # an address of their own, /metrics there; :9100 for every interface. None by default
+    tokenFile: metrics-token            # bearer token a scraper sends; relative to this file. None by default
   tracing:                              # OpenTelemetry spans over OTLP/HTTP; off without an endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT)
     endpoint: http://localhost:4318     # the collector; spans go to its /v1/traces
     sampleRatio: 1                      # share of new traces kept, 0 to 1. Default 1
@@ -85,8 +84,8 @@ plugins:                                # at least one auth plugin (auth.v1)
     mount: /catalog                     # default: the manifest's mount, else /<name>
     isolation: kit                      # kit (default), frame or native: how other pages embed its UI extensions
     nav: {label: Software, order: 10}   # change its sidebar entry: label, icon, order (lower first), or hidden: true
-    log: {level: debug}                 # managed only: its own log level instead of log.level
     telemetry:                          # this plugin's own telemetry
+      log: {level: debug}               # managed only: its own log level instead of telemetry.log.level
       metrics: {enabled: true, maxSeries: 2000}  # when its manifest says metrics: true: false stops core reading them
       tracing: {enabled: true, sampleRatio: 0.1} # managed only: its own spans; the ratio is for traces it starts itself
     env:                                # managed only: its environment, last over core's OTEL_* settings; KIGUMI_* are core's
