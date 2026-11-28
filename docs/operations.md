@@ -312,6 +312,14 @@ groups:
         expr: sum(rate(auth_basic_password_checks_total{result=~"wrong_password|unknown_user"}[10m])) > 1 or increase(auth_basic_lockouts_total{by="address"}[1h]) > 0
         for: 5m
         annotations: {summary: "failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords"}
+      - alert: KigumiGitSourceStale
+        expr: time() - catalog_source_git_last_fetch_success_timestamp_seconds > 3600
+        for: 10m
+        annotations: {summary: "{{ $labels.plugin }} has not fetched its repository for an hour: the catalog serves an old commit"}
+      - alert: KigumiDiagramsSaturated
+        expr: rate(diagram_d2_renders_total{result=~"busy|timeout"}[15m]) > 0.05
+        for: 15m
+        annotations: {summary: "diagrams are refused as busy or time out: more are asked for than {{ $labels.plugin }} can draw"}
       - alert: KigumiPluginMetricsMissing
         expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
         for: 15m
