@@ -31,7 +31,8 @@ ui:
     icon: list
     order: 10
 
-metrics: true                         # serves GET /_kigumi/metrics
+telemetry:
+  metrics: {prefix: catalog_fs}       # serves GET /_kigumi/metrics
 
 configSchema:                         # JSON Schema
   type: object
@@ -54,7 +55,7 @@ func TestSpecExample(t *testing.T) {
 	if err := m.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if m.Name != "catalog-fs" || m.Version != "0.1.0" || m.Mount != "/catalog" || !m.Runtime.LocalFS || !m.Metrics {
+	if m.Name != "catalog-fs" || m.Version != "0.1.0" || m.Mount != "/catalog" || !m.Runtime.LocalFS || !m.ServesMetrics() || m.OwnMetrics("x") != "catalog_fs" {
 		t.Errorf("unexpected fields: %+v", m)
 	}
 	if !reflect.DeepEqual(m.Provides, []string{"catalog.v1"}) || len(m.Requires) != 0 {
@@ -75,7 +76,7 @@ func TestParseJSON(t *testing.T) {
 	if m.UI.Entry != "/" {
 		t.Errorf("ui.entry = %q, want default /", m.UI.Entry)
 	}
-	if m.Metrics {
+	if m.ServesMetrics() {
 		t.Error("metrics without the key")
 	}
 	got, err := m.ResolveConfig(nil)
@@ -169,6 +170,10 @@ func TestValidate(t *testing.T) {
 			m.Optional = []string{"a.v1"}
 		}, `"a.v1" is in both provides and optional`},
 		{"optional ok", func(m *Manifest) { m.Optional = []string{"permission.v1"} }, ""},
+		{"metrics prefix", func(m *Manifest) { m.Telemetry = metricsPrefix("workflow_dagu") }, ""},
+		{"metrics prefix of a shared family", func(m *Manifest) { m.Telemetry = metricsPrefix("workflow") }, `telemetry.metrics.prefix: metrics prefix "workflow" could name workflow.v1`},
+		{"metrics prefix reserved", func(m *Manifest) { m.Telemetry = metricsPrefix("kigumi_x") }, `could name core's metrics (kigumi_*)`},
+		{"bad metrics prefix", func(m *Manifest) { m.Telemetry = metricsPrefix("Work-flow") }, "is not lower-case words joined by _"},
 		{"many-provider in provides and requires", func(m *Manifest) {
 			m.Provides = []string{"calendar-source.v1"}
 			m.Requires = []string{"calendar-source.v1"}
@@ -697,5 +702,42 @@ func TestEventData(t *testing.T) {
 	var none *Events
 	if none.MaySubscribe("a.b.v1") {
 		t.Error("no events subscribes to nothing")
+	}
+}
+
+func metricsPrefix(p string) *Telemetry { return &Telemetry{Metrics: &TelemetryMetrics{Prefix: p}} }
+
+// TestServesMetrics: telemetry.metrics says the plugin serves metrics, and
+// the metrics: true it replaced is refused, not read as unknown.
+func TestServesMetrics(t *testing.T) {
+	for _, c := range []struct {
+		m    Manifest
+		want bool
+		own  string
+	}{
+		{Manifest{}, false, "billing"},
+		{Manifest{Telemetry: &Telemetry{}}, false, "billing"},
+		{Manifest{Telemetry: &Telemetry{Metrics: &TelemetryMetrics{}}}, true, "billing"},
+		{Manifest{Telemetry: metricsPrefix("invoices")}, true, "invoices"},
+	} {
+		if got := c.m.ServesMetrics(); got != c.want {
+			t.Errorf("%+v: ServesMetrics %v", c.m, got)
+		}
+		if got := c.m.OwnMetrics("billing"); got != c.own {
+			t.Errorf("%+v: OwnMetrics %q, want %q", c.m, got, c.own)
+		}
+	}
+	m, err := Parse([]byte(`{"apiVersion": "kigumi/v1", "name": "b", "version": "1.0.0", "telemetry": {"metrics": {"prefix": "invoices"}}}`))
+	if err != nil || !m.ServesMetrics() || m.OwnMetrics("b") != "invoices" {
+		t.Errorf("parsed %+v %v", m, err)
+	}
+	for _, old := range []string{"true", "false"} {
+		m, err := Parse([]byte(`{"apiVersion": "kigumi/v1", "name": "b", "version": "1.0.0", "metrics": ` + old + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "metrics: replaced by telemetry.metrics") {
+			t.Errorf("metrics: %s: %v", old, err)
+		}
 	}
 }

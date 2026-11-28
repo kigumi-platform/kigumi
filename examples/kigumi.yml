@@ -95,7 +95,7 @@ plugins:                                # at least one auth plugin (auth.v1)
     nav: {label: Software, order: 10}   # change its sidebar entry: label, icon, order (lower first), or hidden: true
     telemetry:                          # this plugin's own telemetry
       log: {level: debug}               # managed only: its own log level instead of telemetry.log.level
-      metrics: {enabled: true, maxSeries: 2000}  # when its manifest says metrics: true: false stops core reading them
+      metrics: {enabled: true, maxSeries: 2000}  # when its manifest has telemetry.metrics: false stops core reading them
       tracing: {enabled: true, sampleRatio: 0.1} # managed only: its own spans; the ratio is for traces it starts itself
     env:                                # managed only: its environment, last over core's OTEL_* settings; KIGUMI_* are core's
       OTEL_EXPORTER_OTLP_COMPRESSION: gzip  # secrets as ${NAME}, from core's environment, never in this file

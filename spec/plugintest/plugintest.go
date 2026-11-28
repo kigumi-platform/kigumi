@@ -12,6 +12,10 @@
 //   - an API document that falls short of openapitest's Lint;
 //   - a permission in a manifest a test fetched whose verb, its last
 //     segment, is not one of spec.PermissionVerbs;
+//   - a metric a test fetched from /_kigumi/metrics that is not the
+//     plugin's to serve (see spec/metrics), or its own names without a
+//     telemetry.metrics.prefix in the manifest, which a plugin run under
+//     another name needs to keep them;
 //   - with Config, an option of the manifest's configSchema that the README
 //     does not document, or a documented one the schema does not have, or an
 //     option at any depth without a description.
@@ -29,6 +33,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	pathpkg "path"
@@ -40,6 +45,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/spec"
 	"kigumi.sadman.xyz/kigumi/spec/contract"
+	specmetrics "kigumi.sadman.xyz/kigumi/spec/metrics"
 	"kigumi.sadman.xyz/kigumi/spec/openapitest"
 )
 
@@ -53,14 +59,15 @@ type Suite struct {
 
 	mu       sync.Mutex
 	errs     map[string]bool
-	manifest []byte // the last manifest a test fetched
+	manifest []byte          // the last manifest a test fetched
+	metrics  map[string]bool // the metric names tests fetched
 }
 
 // New returns a suite with the plugin protocol. token is the plugin token the
 // tests send; requests without it are left out, since a plugin answers them
 // 401 before any document applies.
 func New(token string) *Suite {
-	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}}
+	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}}
 }
 
 // Provides names the capabilities the plugin provides, whose operations its
@@ -154,6 +161,13 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 		s.manifest = bytes.Clone(body)
 		s.mu.Unlock()
 	}
+	if r.Method == http.MethodGet && path == "/_kigumi/metrics" && code == http.StatusOK {
+		s.mu.Lock()
+		for _, n := range metricNames(body) {
+			s.metrics[n] = true
+		}
+		s.mu.Unlock()
+	}
 	doc, err := s.checker.Check(contract.Exchange{
 		Method: r.Method, Path: path, API: s.apiFor(r), Provides: s.provides,
 		Status: code, ContentType: contentType, Body: body,
@@ -215,6 +229,7 @@ func (s *Suite) Main(m *testing.M) int {
 		}
 	}
 	bad = append(bad, s.permissionVerbs()...)
+	bad = append(bad, s.metricsOwned()...)
 	if s.readme != "" {
 		bad = append(bad, s.configDocumented()...)
 	}
@@ -255,6 +270,59 @@ func (s *Suite) permissionVerbs() []string {
 		if verb := p.Name[strings.LastIndex(p.Name, ".")+1:]; !slices.Contains(spec.PermissionVerbs, verb) {
 			bad = append(bad, fmt.Sprintf("permissions: %s ends in %q, not one of %s", p.Name, verb, strings.Join(spec.PermissionVerbs, ", ")))
 		}
+	}
+	return bad
+}
+
+// metricNames are the names of the samples in a Prometheus text answer.
+func metricNames(body []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if i := strings.IndexAny(line, "{ "); i > 0 {
+			out = append(out, line[:i])
+		}
+	}
+	return out
+}
+
+// metricsOwned reports the metrics tests fetched that are not the plugin's
+// to serve, and own names served without a telemetry.metrics.prefix in the
+// manifest;
+// none when no test fetched both the metrics and the manifest.
+func (s *Suite) metricsOwned() []string {
+	s.mu.Lock()
+	manifest, names := s.manifest, slices.Sorted(maps.Keys(s.metrics))
+	s.mu.Unlock()
+	var m struct {
+		Name      string `json:"name"`
+		Telemetry struct {
+			Metrics struct {
+				Prefix string `json:"prefix"`
+			} `json:"metrics"`
+		} `json:"telemetry"`
+	}
+	if manifest == nil || len(names) == 0 || json.Unmarshal(manifest, &m) != nil {
+		return nil
+	}
+	prefix := m.Telemetry.Metrics.Prefix
+	own := specmetrics.Prefix(m.Name, prefix)
+	var bad []string
+	needsPrefix := false
+	for _, n := range names {
+		ok, why := specmetrics.Allowed(own, n)
+		switch {
+		case !ok:
+			bad = append(bad, fmt.Sprintf("metrics: %s is not the plugin's to serve (%s): its own start %s_, besides the shared families of spec/metrics", n, why, own))
+		case strings.HasPrefix(n, own+"_"):
+			needsPrefix = true
+		}
+	}
+	if needsPrefix && prefix == "" {
+		bad = append(bad, fmt.Sprintf("manifest: telemetry.metrics.prefix: say %q, so the plugin keeps its metrics' names when it runs under another name", own))
 	}
 	return bad
 }

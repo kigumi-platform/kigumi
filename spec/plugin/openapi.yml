@@ -66,12 +66,18 @@ paths:
       summary: Prometheus metrics
       x-optional: true
       description: >
-        Served by a plugin whose manifest says `metrics: true`. Core reads
+        Served by a plugin whose manifest has `telemetry.metrics`. Core reads
         it from the plugin, with a 2 second timeout, each time core's own
         GET /_kigumi/metrics is read, and serves what it reads there with a
-        plugin label added. Names starting kigumi_ are core's and are
-        dropped, as is everything past 2000 series; answer quickly and with
-        what is already counted.
+        plugin label added. A plugin serves names starting with its prefix
+        (the manifest's telemetry.metrics.prefix, else the name it is
+        configured as, with - as _) and _,
+        and the shared families every plugin may serve: controller_,
+        http_client_, informer_, notify_channel_, tracing_, workflow_run_,
+        workflow_runs_ and workqueue_. Core drops any other name, those of
+        the reserved families kigumi_, go_, process_, promhttp_ and scrape_
+        among them, and everything past 2000 series; answer quickly and
+        with what is already counted.
       responses:
         "200":
           description: Metrics in the Prometheus text format.
@@ -363,11 +369,29 @@ components:
               maxItems: 32
               description: The types the plugin may watch, each a type or a prefix of types ending in .*.
               items: { type: string, maxLength: 128, examples: ["catalog.*"] }
-        metrics:
-          type: boolean
-          description: >
-            The plugin serves Prometheus metrics at GET /_kigumi/metrics, which
-            core adds to its own, each labelled with the plugin's name.
+        telemetry:
+          type: object
+          description: What the plugin tells core of itself.
+          properties:
+            metrics:
+              type: object
+              description: >
+                The plugin serves Prometheus metrics at GET /_kigumi/metrics,
+                which core adds to its own, each labelled with the plugin's
+                name.
+              properties:
+                prefix:
+                  type: string
+                  pattern: "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+                  maxLength: 64
+                  examples: [workflow_dagu]
+                  description: >
+                    Starts the names of the plugin's own metrics, before _;
+                    without one, the name the plugin is configured as, with -
+                    as _. A plugin that may run under another name says its
+                    own, so its names stay the same. It must not start, or be
+                    started by, a shared or reserved family (see GET
+                    /_kigumi/metrics).
         configSchema:
           type: object
           description: A JSON Schema for the plugin's config.

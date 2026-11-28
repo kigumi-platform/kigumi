@@ -65,7 +65,7 @@ func Schema() map[string]any {
 			"log": object("Managed plugins only: this plugin's own logging", map[string]any{
 				"level": level,
 			}),
-			"metrics": object("This plugin's metrics, when its manifest says metrics: true", map[string]any{
+			"metrics": object("This plugin's metrics, when its manifest has telemetry.metrics", map[string]any{
 				"enabled":   map[string]any{"type": "boolean", "default": true, "description": "false stops core reading them, as for a plugin whose series grow without bound"},
 				"maxSeries": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxPluginSeries, "default": DefaultPluginSeries, "description": "The most series core takes from the plugin each scrape; the rest are dropped and counted in kigumi_plugin_scrape_dropped_total{reason=\"limit\"}"},
 			}),

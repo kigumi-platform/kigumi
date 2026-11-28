@@ -97,3 +97,43 @@ func TestHandlerPassesTheResponseThrough(t *testing.T) {
 		t.Errorf("health still untested: %q", u)
 	}
 }
+
+// TestMetricsOwned: a plugin's tests fail on a metric not its to serve,
+// and on its own names without a telemetry.metrics.prefix.
+func TestMetricsOwned(t *testing.T) {
+	text := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+			w.Write([]byte(body))
+		}
+	}
+	manifest := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(body))
+		}
+	}
+	metrics := "# TYPE billing_jobs_total counter\nbilling_jobs_total{kind=\"a\"} 1\nworkqueue_depth 0\ncatalog_entities 3\ngo_goroutines 4\n"
+	for _, c := range []struct {
+		manifest string
+		want     []string
+	}{
+		{`{"apiVersion": "kigumi/v1", "name": "billing", "version": "1.0.0", "telemetry": {"metrics": {"prefix": "billing"}}}`,
+			[]string{"metrics: catalog_entities is not the plugin's to serve (foreign)", "metrics: go_goroutines is not the plugin's to serve (reserved)"}},
+		{`{"apiVersion": "kigumi/v1", "name": "billing", "version": "1.0.0", "telemetry": {"metrics": {}}}`,
+			[]string{`manifest: telemetry.metrics.prefix: say "billing"`}},
+	} {
+		s := New("tok")
+		serve(s, manifest(c.manifest), "GET", "/_kigumi/manifest", nil)
+		serve(s, text(metrics), "GET", "/_kigumi/metrics", nil)
+		got := strings.Join(s.metricsOwned(), "\n")
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: lacks %q:\n%s", c.manifest, w, got)
+			}
+		}
+		if strings.Contains(got, "workqueue_depth") || strings.Contains(got, "billing_jobs_total is not") {
+			t.Errorf("refused a name the plugin may serve:\n%s", got)
+		}
+	}
+}

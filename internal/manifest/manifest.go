@@ -4,6 +4,7 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	specmetrics "kigumi.sadman.xyz/kigumi/spec/metrics"
 	"os"
 	"regexp"
 	"slices"
@@ -50,11 +51,52 @@ type Manifest struct {
 	// Events are the event types the plugin publishes through core's
 	// event hub and the ones it watches.
 	Events *Events `yaml:"events" json:"events,omitempty"`
+	// Replaced is the keys the manifest no longer takes, kept only to
+	// refuse them: read silently as unknown keys, they would turn off
+	// what they asked for.
+	Replaced replaced `yaml:",inline" json:"-"`
+	// Telemetry is what the plugin tells core of itself.
+	Telemetry    *Telemetry     `yaml:"telemetry" json:"telemetry,omitempty"`
+	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
+}
+
+// Telemetry is what a plugin tells core of itself.
+type Telemetry struct {
 	// Metrics says the plugin serves Prometheus metrics, in the text
 	// format, at GET /_kigumi/metrics. Core adds them to its own
 	// /_kigumi/metrics, each labelled with the plugin's name.
-	Metrics      bool           `yaml:"metrics" json:"metrics,omitempty"`
-	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
+	Metrics *TelemetryMetrics `yaml:"metrics" json:"metrics,omitempty"`
+}
+
+// TelemetryMetrics is how the plugin's metrics are named.
+type TelemetryMetrics struct {
+	// Prefix starts the names of the plugin's own metrics, before _;
+	// without one, the name it is configured as with - as _. A plugin
+	// that may run under another name says its own, so its names stay the
+	// same. Core drops a name that is neither the plugin's nor a shared
+	// family's (see spec/metrics).
+	Prefix string `yaml:"prefix" json:"prefix,omitempty"`
+}
+
+// replaced are the keys the manifest took once, with what took their
+// place.
+type replaced struct {
+	Metrics any `yaml:"metrics,omitempty"` // telemetry.metrics
+}
+
+// ServesMetrics says the plugin serves metrics: it has telemetry.metrics.
+func (m *Manifest) ServesMetrics() bool {
+	return m.Telemetry != nil && m.Telemetry.Metrics != nil
+}
+
+// OwnMetrics is the prefix of the plugin's own metrics, before _, when it
+// is configured as name.
+func (m *Manifest) OwnMetrics(name string) string {
+	p := ""
+	if m.Telemetry != nil && m.Telemetry.Metrics != nil {
+		p = m.Telemetry.Metrics.Prefix
+	}
+	return specmetrics.Prefix(name, p)
 }
 
 // NotificationTopic is one kind of notification a plugin sends, such as
@@ -597,6 +639,15 @@ func (m *Manifest) Validate() error {
 			} else if slices.Index(m.Auth.Cookies, c) < i {
 				add("auth.cookies[%d]: duplicate cookie name %q", i, c)
 			}
+		}
+	}
+
+	if m.Replaced.Metrics != nil {
+		add("metrics: replaced by telemetry.metrics; say telemetry: {metrics: {}} instead")
+	}
+	if t := m.Telemetry; t != nil && t.Metrics != nil && t.Metrics.Prefix != "" {
+		if err := specmetrics.CheckPrefix(t.Metrics.Prefix); err != nil {
+			add("telemetry.metrics.prefix: %v", err)
 		}
 	}
 

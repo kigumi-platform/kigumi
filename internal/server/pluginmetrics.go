@@ -3,7 +3,9 @@ package server
 import (
 	"bytes"
 	"context"
+	specmetrics "kigumi.sadman.xyz/kigumi/spec/metrics"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -27,14 +29,15 @@ const (
 
 // The reasons a plugin's series are dropped.
 const (
-	dropReserved = "reserved" // a kigumi_ name, which is core's
-	dropConflict = "conflict" // a name another plugin uses as another type
-	dropInvalid  = "invalid"  // a series given twice, or a bad label
-	dropLimit    = "limit"    // past plugins[].telemetry.metrics.maxSeries
+	dropReserved = specmetrics.NotReserved // a reserved family's name, such as kigumi_ (core's) or go_
+	dropForeign  = specmetrics.NotOwn      // neither the plugin's prefix nor a shared family's
+	dropConflict = "conflict"              // a name another plugin uses as another type
+	dropInvalid  = "invalid"               // a series given twice, or a bad label
+	dropLimit    = "limit"                 // past plugins[].telemetry.metrics.maxSeries
 )
 
 // pluginMetrics adds the metrics of ready or degraded plugins whose
-// manifest says metrics: true, unless plugins[].telemetry.metrics.enabled is false, to core's, as they are when core's are read,
+// manifest has telemetry.metrics, unless plugins[].telemetry.metrics.enabled is false, to core's, as they are when core's are read,
 // each with a plugin label. A plugin's own plugin label becomes exported_plugin. What
 // would make core's answer fail, such as a series given twice or a name two
 // plugins use as different types, is dropped and counted instead.
@@ -48,6 +51,7 @@ type pluginMetrics struct {
 
 	mu      sync.Mutex
 	failing map[string]bool // plugins whose last scrape failed, so a failure is logged once
+	foreign map[string]bool // plugins that served names not theirs, so that is logged once
 	reading *pluginRead     // the read in flight, which scrapes that come meanwhile share
 }
 
@@ -57,6 +61,7 @@ type pluginRead struct {
 	done   chan struct{}
 	joined int // scrapes that shared it besides the first
 	names  []string
+	own    []string // each plugin's metrics prefix, before _
 	fams   []map[string]*dto.MetricFamily
 }
 
@@ -76,9 +81,10 @@ func newPluginMetrics(reg *registry.Registry, log *slog.Logger, cfg map[string]*
 		}, []string{"plugin"}),
 		dropped: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_plugin_scrape_dropped_total",
-			Help: "Series of a plugin's metrics core left out, by plugin and reason (reserved, conflict, invalid, limit).",
+			Help: "Series of a plugin's metrics core left out, by plugin and reason (reserved, foreign, conflict, invalid, limit).",
 		}, []string{"plugin", "reason"}),
 		failing: map[string]bool{},
+		foreign: map[string]bool{},
 	}
 }
 
@@ -94,7 +100,7 @@ func (p *pluginMetrics) Collect(ch chan<- prometheus.Metric) {
 	seen := map[string]dto.MetricType{} // the names sent, and their types
 	help := map[string]string{}
 	for i, name := range rd.names {
-		p.send(ch, name, rd.fams[i], seen, help)
+		p.send(ch, name, rd.own[i], rd.fams[i], seen, help)
 	}
 	p.errors.Collect(ch)
 	p.duration.Collect(ch)
@@ -120,16 +126,19 @@ func (p *pluginMetrics) read() *pluginRead {
 		p.mu.Unlock()
 		close(rd.done)
 	}()
-	var names []string
+	own := map[string]string{}
 	for _, st := range p.reg.States() {
 		// Degraded plugins answer, and their metrics may say why.
 		up := st.Status == registry.StatusReady || st.Status == registry.StatusDegraded
-		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.Metrics && p.cfg[st.Name].On() {
-			names = append(names, st.Name)
+		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.ServesMetrics() && p.cfg[st.Name].On() {
+			own[st.Name] = e.Manifest.OwnMetrics(st.Name)
 		}
 	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(own))
 	rd.names, rd.fams = names, make([]map[string]*dto.MetricFamily, len(names))
+	for _, n := range names {
+		rd.own = append(rd.own, own[n])
+	}
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Go(func() { rd.fams[i] = p.scrape(name) })
@@ -169,7 +178,7 @@ func (p *pluginMetrics) scrape(name string) map[string]*dto.MetricFamily {
 }
 
 // send sends one plugin's metrics that core's answer can take.
-func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin string, fams map[string]*dto.MetricFamily, seen map[string]dto.MetricType, help map[string]string) {
+func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin, own string, fams map[string]*dto.MetricFamily, seen map[string]dto.MetricType, help map[string]string) {
 	drop := func(reason string, n int) {
 		if n > 0 {
 			p.dropped.WithLabelValues(plugin, reason).Add(float64(n))
@@ -183,9 +192,11 @@ func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin string, fams ma
 	series, limit := 0, p.cfg[plugin].Limit()
 	for _, n := range names {
 		f := fams[n]
+		allowed, why := specmetrics.Allowed(own, n)
 		switch t, ok := seen[n]; {
-		case strings.HasPrefix(n, "kigumi_"):
-			drop(dropReserved, len(f.Metric))
+		case !allowed:
+			drop(why, len(f.Metric))
+			p.warnForeign(plugin, own, n, why)
 			continue
 		case ok && t != f.GetType(), !ok && collides(n, f.GetType(), seen):
 			drop(dropConflict, len(f.Metric))
@@ -291,4 +302,17 @@ func (m *pluginMetric) Write(out *dto.Metric) error {
 	out.Counter, out.Gauge, out.Untyped = m.m.Counter, m.m.Gauge, m.m.Untyped
 	out.Histogram, out.Summary = m.m.Histogram, m.m.Summary
 	return nil
+}
+
+// warnForeign logs, once a plugin, that it served name, which is not its
+// to serve: why is reserved or foreign.
+func (p *pluginMetrics) warnForeign(plugin, own, name, why string) {
+	p.mu.Lock()
+	was := p.foreign[plugin]
+	p.foreign[plugin] = true
+	p.mu.Unlock()
+	if !was {
+		p.log.Warn("dropping plugin metrics that are not the plugin's to serve; it serves names starting "+own+"_ and the shared families (see the plugin protocol's GET /_kigumi/metrics)",
+			"plugin", plugin, "metric", name, "reason", why)
+	}
 }

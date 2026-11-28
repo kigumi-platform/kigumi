@@ -46,15 +46,24 @@ alpha_seconds_bucket{le="+Inf"} 2
 alpha_seconds_sum 1.5
 alpha_seconds_count 2
 kigumi_requests_total 9
-shared 1
+workqueue_shared 1
+# TYPE workqueue_jobs_total counter
+workqueue_jobs_total 3
+# TYPE workqueue_seconds histogram
+workqueue_seconds_bucket{le="+Inf"} 1
+workqueue_seconds_sum 1
+workqueue_seconds_count 1
 `)},
-		{"beta", true, true, text(`# HELP shared Other help.
-# TYPE alpha_jobs_total gauge
-alpha_jobs_total 1
-# TYPE alpha_seconds_count counter
-alpha_seconds_count 1
-# TYPE shared untyped
-shared 2
+		{"beta", true, true, text(`# HELP workqueue_shared Other help.
+# TYPE workqueue_jobs_total gauge
+workqueue_jobs_total 1
+# TYPE workqueue_seconds_count counter
+workqueue_seconds_count 1
+# TYPE workqueue_shared untyped
+workqueue_shared 2
+alpha_jobs_total 7
+go_goroutines 5
+unprefixed_total 1
 beta_up{__bad="x"} 1
 `)},
 		{"many", true, true, text(many.String())},
@@ -87,7 +96,7 @@ beta_up{__bad="x"} 1
 		srv := httptest.NewServer(mux)
 		t.Cleanup(srv.Close)
 		c, _ := plugin.NewURLClient(p.name, srv.URL, "t")
-		reg.Add(&registry.Entry{Name: p.name, Mount: "/" + p.name, Client: c, Manifest: &manifest.Manifest{Version: "1.0.0", Metrics: p.metrics}})
+		reg.Add(&registry.Entry{Name: p.name, Mount: "/" + p.name, Client: c, Manifest: testManifest(p.metrics)})
 		reg.SetHealth(p.name, p.ready, nil)
 	}
 	signer, _ := identity.GenerateSigner()
@@ -109,11 +118,13 @@ beta_up{__bad="x"} 1
 		`alpha_jobs_total{exported_plugin="x",kind="a",plugin="alpha"} 3`,
 		`alpha_seconds_count{plugin="alpha"} 2`,
 		`alpha_seconds_bucket{plugin="alpha",le="+Inf"} 2`,
-		`shared{plugin="alpha"} 1`,
-		`shared{plugin="beta"} 2`,
+		`workqueue_shared{plugin="alpha"} 1`,
+		`workqueue_shared{plugin="beta"} 2`,
 		`many_total{n="1999",plugin="many"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="alpha",reason="reserved"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="conflict"} 2`,
+		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="foreign"} 2`,
+		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="reserved"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="beta",reason="invalid"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="many",reason="limit"} 1`,
 		`capped_x{n="2",plugin="capped"} 1`,
@@ -127,12 +138,12 @@ beta_up{__bad="x"} 1
 			t.Errorf("missing %s", want)
 		}
 	}
-	for _, bad := range []string{`kigumi_requests_total 9`, `alpha_jobs_total{plugin="beta"}`, `beta_up`, `plain_x`, `down_x`, `many_total{n="2000"`, `capped_x{n="3"`, `off_x`} {
+	for _, bad := range []string{`kigumi_requests_total 9`, `alpha_jobs_total{plugin="beta"}`, `go_goroutines{plugin="beta"}`, `unprefixed_total`, `beta_up`, `plain_x`, `down_x`, `many_total{n="2000"`, `capped_x{n="3"`, `off_x`} {
 		if strings.Contains(body, bad) {
 			t.Errorf("served %s", bad)
 		}
 	}
-	if !strings.Contains(body, "# HELP shared \n") && !strings.Contains(body, "# HELP shared\n") {
+	if !strings.Contains(body, "# HELP workqueue_shared \n") && !strings.Contains(body, "# HELP workqueue_shared\n") {
 		t.Error("shared does not keep the first plugin's help")
 	}
 	if plainHits.Load() != 0 || offHits.Load() != 0 {
@@ -167,7 +178,7 @@ func TestPluginMetricsShared(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(free) // before srv.Close, which waits for the plugin's answers
 	c, _ := plugin.NewURLClient("slow", srv.URL, "t")
-	reg.Add(&registry.Entry{Name: "slow", Mount: "/slow", Client: c, Manifest: &manifest.Manifest{Version: "1.0.0", Metrics: true}})
+	reg.Add(&registry.Entry{Name: "slow", Mount: "/slow", Client: c, Manifest: testManifest(true)})
 	reg.SetHealth("slow", true, nil)
 	p := newPluginMetrics(reg, slog.New(slog.DiscardHandler), nil)
 
@@ -214,4 +225,41 @@ func TestPluginMetricsShared(t *testing.T) {
 	if n := hits.Load(); n != 2 {
 		t.Errorf("a later scrape did not read again: %d", n)
 	}
+}
+
+// TestPluginMetricsPrefix: a plugin serves names starting with its
+// manifest's telemetry.metrics.prefix, not its configured name, when it
+// has one.
+func TestPluginMetricsPrefix(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{{Name: "invoices", Mount: "/invoices"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	mux := http.NewServeMux()
+	mux.Handle("GET /_kigumi/metrics", text("billing_jobs_total 1\ninvoices_jobs_total 1\n"))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c, _ := plugin.NewURLClient("invoices", srv.URL, "t")
+	reg.Add(&registry.Entry{Name: "invoices", Mount: "/invoices", Client: c, Manifest: &manifest.Manifest{Version: "1.0.0", Telemetry: &manifest.Telemetry{Metrics: &manifest.TelemetryMetrics{Prefix: "billing"}}}})
+	reg.SetHealth("invoices", true, nil)
+	signer, _ := identity.GenerateSigner()
+	body := do(New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)}), "GET", "/_kigumi/metrics", nil).Body.String()
+	for _, want := range []string{`billing_jobs_total{plugin="invoices"} 1`, `kigumi_plugin_scrape_dropped_total{plugin="invoices",reason="foreign"} 1`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "invoices_jobs_total") {
+		t.Error("served the configured name's invoices_jobs_total")
+	}
+}
+
+// testManifest is a manifest that serves metrics or not.
+func testManifest(metrics bool) *manifest.Manifest {
+	m := &manifest.Manifest{Version: "1.0.0"}
+	if metrics {
+		m.Telemetry = &manifest.Telemetry{Metrics: &manifest.TelemetryMetrics{}}
+	}
+	return m
 }

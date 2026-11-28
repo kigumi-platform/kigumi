@@ -106,11 +106,11 @@ scrape_configs:
 | `kigumi_log_write_errors_total` | counter | `file` (`log`, `access`) | Lines that could not be written to a log file, such as on a full disk; they still reach stderr ([Logs](#logs)) |
 | `kigumi_plugin_scrape_errors_total` | counter | `plugin` | Reads of a plugin's own metrics that failed or took over 2 s; its metrics are missing from that answer |
 | `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading a plugin's own metrics takes |
-| `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | A plugin's series core left out, each scrape: `reserved` (a `kigumi_` name), `conflict` (a name an earlier plugin, by name, serves as another type), `invalid` (a series given twice or a bad label), `limit` (past 2,000 series) |
+| `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | A plugin's series core left out, each scrape: `reserved` (a name of a reserved family: `kigumi_`, which is core's, `go_`, `process_`, `promhttp_`, `scrape_`), `foreign` (neither the plugin's prefix nor a shared family's: another plugin's names, say), `conflict` (a name an earlier plugin, by name, serves as another type), `invalid` (a series given twice or a bad label), `limit` (past 2,000 series) |
 
 Core also serves the Go runtime's `go_*` metrics (goroutines, heap, GC pauses) and its own process's `process_*` (CPU, resident memory, open file descriptors against their limit, start time), as every Go service does; dashboards built for those work unchanged.
 
-A plugin whose manifest says `metrics: true` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. Go plugins use the SDK's `metrics` package, which names them `<plugin>_...`.
+A plugin whose manifest has `telemetry.metrics` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. A plugin serves names starting its prefix (`telemetry.metrics.prefix`, else its name with `-` as `_`) and the shared families every plugin may serve, such as `http_client_` and `workflow_runs_`; core drops any other ([plugin development](plugin-development.md#metrics)). Go plugins use the SDK's `metrics` package, which names them so.
 
 ## Logs
 

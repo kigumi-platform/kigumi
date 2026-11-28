@@ -455,7 +455,7 @@ func (p PluginRef) TelemetryTracing() *PluginTracing {
 }
 
 // PluginMetrics changes how core reads one plugin's metrics, for any plugin
-// whose manifest says metrics: true.
+// whose manifest has telemetry.metrics.
 type PluginMetrics struct {
 	// Enabled false stops core reading them; nil or true reads them.
 	Enabled *bool `yaml:"enabled"`
