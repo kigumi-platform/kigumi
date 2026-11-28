@@ -22,13 +22,11 @@ subcommands:
           kubectl get events --watch; reconnects by itself
   types   list the event types the plugins publish
 
-They call the kigumi at --server, else the one kigumi login signed in to
-last, with the API token in KIGUMI_API_TOKEN, else in the file
-KIGUMI_API_TOKEN_FILE names, else the one kigumi login stored for it.
-Without --all, watch shows the events addressed to you, as
-your browser hears them, without data; --all shows every event with its
-data, for users with core.events.watch.
-`
+Without --all, watch shows the events addressed to you, as your browser
+hears them, without data; --all shows every event with its data, for
+users with core.events.watch.
+
+` + connectNote
 
 // eventsCmd runs kigumi events <subcommand>.
 func eventsCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -56,33 +54,6 @@ func (m *multiFlag) Set(v string) error {
 	return nil
 }
 
-// eventsServer is the server and token the events commands call: --server
-// or the default login, and KIGUMI_API_TOKEN or the stored token.
-func eventsServer(flagServer string, stderr io.Writer) (server, token string, err error) {
-	server = flagServer
-	if server == "" {
-		c, err := loadCredentials()
-		if err != nil {
-			return "", "", err
-		}
-		if server = c.Default; server == "" {
-			return "", "", errors.New("no --server, and not logged in to any kigumi; sign in with: kigumi login <url>")
-		}
-	}
-	if server, err = normalizeServer(server); err != nil {
-		return "", "", err
-	}
-	if token, err = envToken(); err != nil {
-		return "", "", err
-	}
-	if token == "" {
-		if token, err = storedToken(server, stderr); err != nil {
-			return "", "", err
-		}
-	}
-	return server, token, nil
-}
-
 // watchedEvent is a CloudEvent as the hub sends it.
 type watchedEvent struct {
 	ID              string          `json:"id"`
@@ -99,7 +70,7 @@ var errWatchGone = errors.New("gone")
 
 func eventsWatch(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("events watch", flag.ContinueOnError)
-	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
+	server := serverFlag(fs)
 	var types multiFlag
 	fs.Var(&types, "type", "only events of this `type`, or of types starting with a prefix ending in .*; repeatable")
 	source := fs.String("source", "", "only events from this `plugin` (kigumi for core's own)")
@@ -113,7 +84,7 @@ func eventsWatch(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		fmt.Fprint(stderr, eventsUsage)
 		return 2
 	}
-	base, token, err := eventsServer(*server, stderr)
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -273,21 +244,22 @@ func responseError(resp *http.Response, base string) error {
 	_ = json.Unmarshal(raw, &e)
 	out := &apiError{Status: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("%w (sign in with kigumi login %s, or set KIGUMI_API_TOKEN to an API token)", out, base)
+		return fmt.Errorf("%w (sign in with kigumi auth login --server %s, or set KIGUMI_API_TOKEN to an API token)", out, base)
 	}
 	return out
 }
 
 func eventTypes(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("events types", flag.ContinueOnError)
-	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
+	server := serverFlag(fs)
+	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parse(fs, args, eventsUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	} else if fs.NArg() > 0 {
 		fmt.Fprint(stderr, eventsUsage)
 		return 2
 	}
-	base, token, err := eventsServer(*server, stderr)
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -310,6 +282,11 @@ func eventTypes(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if err := doJSON(r, &out); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
+	}
+	if *asJSON {
+		b, _ := json.Marshal(out)
+		stdout.Write(append(b, '\n'))
+		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "TYPE\tPUBLISHER\tVISIBILITY\tSUBSCRIBERS\tDESCRIPTION")

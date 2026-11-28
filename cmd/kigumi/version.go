@@ -7,7 +7,7 @@ import (
 
 // version is set at build time via -ldflags "-X main.version=...". Left
 // as dev, it is taken from what Go records in the binary (buildVersion),
-// so the version a tool reports, such as in kigumi login's User-Agent,
+// so the version a tool reports, such as in kigumi auth login's User-Agent,
 // always says which build it is.
 var version = "dev"
 

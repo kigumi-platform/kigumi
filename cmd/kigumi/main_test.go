@@ -191,7 +191,7 @@ func coreStub(t *testing.T, authStatus string) *httptest.Server {
 func TestPluginsList(t *testing.T) {
 	srv := coreStub(t, "ready")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"plugins", "list", "--addr", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"plugins", "list", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code = %d, stderr %s", code, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -214,7 +214,7 @@ func TestPluginsListUnreachable(t *testing.T) {
 	addr := srv.URL
 	srv.Close()
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"plugins", "list", "--addr", addr}, &stdout, &stderr); code != 1 {
+	if code := run([]string{"plugins", "list", "--server", addr}, &stdout, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if stderr.Len() == 0 {
@@ -239,7 +239,7 @@ func TestPluginsListBadAnswer(t *testing.T) {
 			}))
 			defer srv.Close()
 			var stdout, stderr bytes.Buffer
-			if code := run([]string{"plugins", "list", "--addr", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.want) {
+			if code := run([]string{"plugins", "list", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.want) {
 				t.Errorf("exit %d, stderr %q, want %q", code, stderr.String(), tt.want)
 			}
 		})
@@ -269,7 +269,7 @@ func TestPluginsHealth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := coreStub(t, tt.authStatus)
 			var stdout, stderr bytes.Buffer
-			if code := run([]string{"plugins", "health", "--addr", srv.URL}, &stdout, &stderr); code != tt.wantCode {
+			if code := run([]string{"plugins", "health", "--server", srv.URL}, &stdout, &stderr); code != tt.wantCode {
 				t.Fatalf("code = %d, want %d, stderr %s", code, tt.wantCode, stderr.String())
 			}
 			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -288,7 +288,7 @@ func TestPluginsHealth(t *testing.T) {
 		addr := srv.URL
 		srv.Close()
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"plugins", "health", "--addr", addr}, &stdout, &stderr); code != 1 {
+		if code := run([]string{"plugins", "health", "--server", addr}, &stdout, &stderr); code != 1 {
 			t.Errorf("code = %d, want 1", code)
 		}
 		if stderr.Len() == 0 {
@@ -308,17 +308,14 @@ func TestResolveAddr(t *testing.T) {
 		return p
 	}
 	tests := []struct {
-		name, addr, cfg, want string
+		name, cfg, want string
 	}{
-		{"default", "", "", "http://127.0.0.1:8080"},
-		{"explicit", "http://h:1", "", "http://h:1"},
-		{"config empty host", "", write(":9090"), "http://127.0.0.1:9090"},
-		{"config with host", "", write("10.0.0.5:9091"), "http://10.0.0.5:9091"},
-		{"explicit wins over config", "http://h:1", write(":9090"), "http://h:1"},
+		{"config empty host", write(":9090"), "http://127.0.0.1:9090"},
+		{"config with host", write("10.0.0.5:9091"), "http://10.0.0.5:9091"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := resolveAddr(tt.addr, tt.cfg)
+			got, err := resolveAddr(tt.cfg)
 			if err != nil || got != tt.want {
 				t.Errorf("resolveAddr = %q, %v; want %q", got, err, tt.want)
 			}

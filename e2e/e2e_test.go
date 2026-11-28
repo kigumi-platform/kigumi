@@ -313,7 +313,7 @@ plugins:
 		}
 		return string(out)
 	}
-	list := cli("plugins", "list", "--addr", base)
+	list := cli("plugins", "list", "--server", base)
 	for _, name := range []string{"alpha", "beta"} {
 		found := false
 		for _, line := range strings.Split(list, "\n") {

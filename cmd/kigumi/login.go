@@ -25,11 +25,13 @@ import (
 	"unicode/utf8"
 )
 
-const loginUsage = `usage: kigumi login [--device] [--scope S]... [--full-access] [--days N] <url>
+const loginUsage = `usage: kigumi auth login [--server URL] [--device] [--scope S]... [--full-access] [--days N]
 
-login signs this machine in to the kigumi at <url> as you: you approve the
-request in your browser, where you are signed in, and kigumi keeps the API
-token it gets for that server only, for the --server commands. The kigumi
+auth login signs this machine in to the kigumi at --server, else
+KIGUMI_SERVER, else the one it signed in to last, as you: you approve the
+request in your browser, where you are signed in, and kigumi keeps the
+API token it gets for that kigumi only, for the commands that call it;
+the last one signed in to is the one they call by default. The kigumi
 needs a plugin providing cli-login.v1, usually the one that keeps API
 tokens; without one, make a token in its web UI and export it as
 KIGUMI_API_TOKEN.
@@ -55,21 +57,32 @@ user's configuration directory's kigumi (such as ~/.config/kigumi), mode
 0600; kigumi refuses the file when others may read it.
 `
 
-const logoutUsage = `usage: kigumi logout [--local] [<url>]
+const logoutUsage = `usage: kigumi auth logout [--server URL] [--local]
 
-logout ends the token kigumi login stored for <url>, by default the server
-of the last login, and forgets it. When the server cannot be reached or
+auth logout ends the token kigumi auth login stored for the kigumi at
+--server, else KIGUMI_SERVER, else the one signed in to last, and forgets
+it. When the server cannot be reached or
 refuses, the login is kept; --local forgets it here without ending it, so
 the token works until it expires or you end it in the web UI.
 KIGUMI_API_TOKEN is never touched.
 `
 
-const authUsage = `usage: kigumi auth status [<url>]
+const authUsage = `usage: kigumi auth <subcommand> [flags]
 
-auth status shows the login kigumi login stored for <url>, by default the
-server of the last login: the token's name, scopes and expiry, and who the
-server says it acts as. Exits 1 when there is no login or the token no
-longer works.
+subcommands:
+  login   sign this machine in to a kigumi as you, for the commands that call it
+  logout  end a login's token and forget it
+  status  show a login and whether its token works
+
+kigumi auth <subcommand> --help shows its flags.
+`
+
+const authStatusUsage = `usage: kigumi auth status [--server URL] [--json]
+
+auth status shows the login kigumi auth login stored for the kigumi at
+--server, else KIGUMI_SERVER, else the one signed in to last: the token's
+name, scopes and expiry, and who the kigumi says it acts as. Exits 1 when
+there is no login or the token no longer works.
 `
 
 // loginCapability is the cli-login.v1 browser API below a server's URL.
@@ -263,9 +276,10 @@ func resolveOnServer(base, ref string) (string, error) {
 	return out.String(), nil
 }
 
-// login runs kigumi login.
+// login runs kigumi auth login.
 func login(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	fs := flag.NewFlagSet("auth login", flag.ContinueOnError)
+	serverName := serverFlag(fs)
 	device := fs.Bool("device", false, "show a code to enter on any device instead of opening a browser here")
 	var scopes scopeFlags
 	fs.Var(&scopes, "scope", "what the token may call, repeatable: <plugin>:read or <plugin>:write, the plugin core or * also (default *:read)")
@@ -275,7 +289,7 @@ func login(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() > 0 {
 		fmt.Fprint(stderr, loginUsage)
 		return 2
 	}
@@ -287,7 +301,7 @@ func login(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: --days must be at least 1")
 		return 2
 	}
-	server, err := normalizeServer(fs.Arg(0))
+	server, err := targetServer(*serverName)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 2
@@ -467,7 +481,7 @@ func loopbackLogin(ctx context.Context, server string, req loginStart, verifier 
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-wait.C:
-		return errors.New("the sign-in expired before it was authorized; run kigumi login again")
+		return errors.New("the sign-in expired before it was authorized; run kigumi auth login again")
 	case a = <-answers:
 	}
 	switch {
@@ -538,7 +552,7 @@ func deviceLogin(ctx context.Context, server string, req loginStart, verifier st
 	fmt.Fprintf(stdout, "The code works until %s.\nWaiting for you to authorize it… (Ctrl-C to cancel)\n\n", deadline.Format("15:04"))
 	for {
 		if time.Now().After(deadline) {
-			return errors.New("the sign-in expired before it was authorized; run kigumi login again")
+			return errors.New("the sign-in expired before it was authorized; run kigumi auth login again")
 		}
 		t := time.NewTimer(interval)
 		select {
@@ -587,7 +601,7 @@ func daysLeft(t, now time.Time) int {
 func expiryNotice(server string, l *storedLogin, now time.Time) string {
 	date := l.Expires.Local().Format("2006-01-02")
 	if !l.Expires.After(now) {
-		return fmt.Sprintf("error: your kigumi sign-in for %s expired on %s; run kigumi login %s to sign in again", server, date, server)
+		return fmt.Sprintf("error: your kigumi sign-in for %s expired on %s; run kigumi auth login --server %s to sign in again", server, date, server)
 	}
 	days := daysLeft(l.Expires, now)
 	if days >= expiryWarn {
@@ -600,7 +614,7 @@ func expiryNotice(server string, l *storedLogin, now time.Time) string {
 	case 1:
 		when = "tomorrow"
 	}
-	return fmt.Sprintf("warning: your kigumi sign-in for %s expires %s (%s); run kigumi login %s to renew", server, when, date, server)
+	return fmt.Sprintf("warning: your kigumi sign-in for %s expires %s (%s); run kigumi auth login --server %s to renew", server, when, date, server)
 }
 
 // tokenError says what a refused token request means for the person.
@@ -613,9 +627,9 @@ func tokenError(err error) error {
 	case "access_denied":
 		return errors.New("the sign-in was denied")
 	case "expired_token":
-		return errors.New("the sign-in expired before it was authorized; run kigumi login again")
+		return errors.New("the sign-in expired before it was authorized; run kigumi auth login again")
 	case "invalid_grant":
-		return errors.New("the server no longer knows this sign-in (it ended, or was answered already); run kigumi login again")
+		return errors.New("the server no longer knows this sign-in (it ended, or was answered already); run kigumi auth login again")
 	}
 	if e.Message != "" {
 		return fmt.Errorf("the sign-in failed: %s (%s)", e.Message, e.Code)
@@ -623,22 +637,23 @@ func tokenError(err error) error {
 	return err
 }
 
-// logout runs kigumi logout.
+// logout runs kigumi auth logout.
 func logout(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
+	fs := flag.NewFlagSet("auth logout", flag.ContinueOnError)
+	serverName := serverFlag(fs)
 	local := fs.Bool("local", false, "only forget the login here, leaving its token working")
 	code, ok := parse(fs, args, logoutUsage, stdout, stderr)
 	if !ok {
 		return code
 	}
-	if fs.NArg() > 1 {
+	if fs.NArg() > 0 {
 		fmt.Fprint(stderr, logoutUsage)
 		return 2
 	}
 	if envTokenSet() {
-		fmt.Fprintln(stderr, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set; logout only ends logins kigumi login stored, never that token")
+		fmt.Fprintln(stderr, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set; logout only ends logins kigumi auth login stored, never that token")
 	}
-	c, server, l, code := storedLoginFor(fs.Args(), stderr)
+	c, server, l, code := storedLoginFor(*serverName, stderr)
 	if l == nil {
 		return code
 	}
@@ -648,7 +663,7 @@ func logout(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			Revoked bool `json:"revoked"`
 		}
 		if err := postJSON(ctx, server+loginCapability+"logout", map[string]string{"token": l.Token}, &out); err != nil {
-			fmt.Fprintf(stderr, "error: cannot end the token at %s: %v\nThe login is kept. kigumi logout --local %s forgets it here only; the token then works until it expires or you end it in the web UI.\n", server, err, server)
+			fmt.Fprintf(stderr, "error: cannot end the token at %s: %v\nThe login is kept. kigumi auth logout --local --server %s forgets it here only; the token then works until it expires or you end it in the web UI.\n", server, err, server)
 			return 1
 		}
 		revoked = out.Revoked
@@ -676,25 +691,23 @@ func logout(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// storedLoginFor finds the login for args' one server, or the default
-// one. With none, it says so and answers the exit code.
-func storedLoginFor(args []string, stderr io.Writer) (c *credentials, server string, l *storedLogin, code int) {
+// storedLoginFor finds the login for the kigumi targetServer names.
+// With none, it says so and answers the exit code.
+func storedLoginFor(flag string, stderr io.Writer) (c *credentials, server string, l *storedLogin, code int) {
 	c, err := loadCredentials()
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return nil, "", nil, 1
 	}
-	if len(args) == 1 {
-		if server, err = normalizeServer(args[0]); err != nil {
-			fmt.Fprintln(stderr, "error:", err)
-			return nil, "", nil, 2
-		}
-	} else if server = c.Default; server == "" {
-		fmt.Fprintln(stderr, "Not logged in to any kigumi. Sign in with: kigumi login <url>")
+	if server, err = targetServer(flag); errors.Is(err, errNoServer) {
+		fmt.Fprintln(stderr, "Not logged in to any kigumi. Sign in with: kigumi auth login --server <url>")
 		return nil, "", nil, 1
+	} else if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return nil, "", nil, 2
 	}
 	if l = c.Servers[server]; l == nil {
-		fmt.Fprintf(stderr, "Not logged in to %s. Sign in with: kigumi login %s\n", server, server)
+		fmt.Fprintf(stderr, "Not logged in to %s. Sign in with: %s\n", server, signInHint(server))
 		return nil, "", nil, 1
 	}
 	return c, server, l, 0
@@ -702,8 +715,15 @@ func storedLoginFor(args []string, stderr io.Writer) (c *credentials, server str
 
 // authCmd runs kigumi auth <subcommand>.
 func authCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "status" {
-		return authStatus(ctx, args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "login":
+			return login(ctx, args[1:], stdout, stderr)
+		case "logout":
+			return logout(ctx, args[1:], stdout, stderr)
+		case "status":
+			return authStatus(ctx, args[1:], stdout, stderr)
+		}
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(stdout, authUsage)
@@ -717,36 +737,62 @@ func authCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // still works, as the server's /_kigumi/me says.
 func authStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("auth status", flag.ContinueOnError)
-	code, ok := parse(fs, args, authUsage, stdout, stderr)
+	serverName := serverFlag(fs)
+	asJSON := fs.Bool("json", false, "print the login as JSON (never the token itself)")
+	code, ok := parse(fs, args, authStatusUsage, stdout, stderr)
 	if !ok {
 		return code
 	}
-	if fs.NArg() > 1 {
-		fmt.Fprint(stderr, authUsage)
+	if fs.NArg() > 0 {
+		fmt.Fprint(stderr, authStatusUsage)
 		return 2
 	}
 	if envTokenSet() {
-		fmt.Fprintln(stdout, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set, so the --server commands use it instead of a stored login")
+		fmt.Fprintln(stderr, "note: KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set, so the commands that call a kigumi use it instead of a stored login")
 	}
-	_, server, l, code := storedLoginFor(fs.Args(), stderr)
+	_, server, l, code := storedLoginFor(*serverName, stderr)
 	if l == nil {
 		return code
 	}
 	now := time.Now()
+	// out is the answer, as --json prints it; it never holds the token.
+	out := struct {
+		Server      string    `json:"server"`
+		TokenID     string    `json:"tokenId"`
+		TokenName   string    `json:"tokenName"`
+		Scopes      []string  `json:"scopes"`
+		Permissions []string  `json:"permissions"`
+		Expires     time.Time `json:"expires"`
+		Works       bool      `json:"works"`
+		User        string    `json:"user,omitempty"`
+		UserName    string    `json:"userName,omitempty"`
+	}{Server: server, TokenID: l.ID, TokenName: l.Name, Scopes: append([]string{}, l.Scopes...), Permissions: append([]string{}, l.Permissions...), Expires: l.Expires}
+	print := func() {
+		if *asJSON {
+			b, _ := json.Marshal(out)
+			stdout.Write(append(b, '\n'))
+		}
+	}
+	text := func(format string, a ...any) {
+		if !*asJSON {
+			fmt.Fprintf(stdout, format, a...)
+		}
+	}
 	expires := l.Expires.Local().Format("2006-01-02")
 	if days := daysLeft(l.Expires, now); l.Expires.After(now) {
 		expires += fmt.Sprintf(" (%s left)", count(days, "day", "days"))
 	} else {
 		expires += " (expired)"
 	}
-	fmt.Fprintf(stdout, "Server:  %s\nToken:   %s (%s)\nScopes:  %s\n", server, l.Name, l.ID, scopeText(l.Scopes))
+	text("Server:  %s\nToken:   %s (%s)\nScopes:  %s\n", server, l.Name, l.ID, scopeText(l.Scopes))
 	if len(l.Permissions) > 0 {
-		fmt.Fprintf(stdout, "Permissions: %s\n", permissionText(l.Permissions))
+		text("Permissions: %s\n", permissionText(l.Permissions))
 	}
-	fmt.Fprintf(stdout, "Expires: %s\n", expires)
+	text("Expires: %s\n", expires)
 	if msg := expiryNotice(server, l, now); msg != "" {
-		fmt.Fprintf(stdout, "\n%s\n\n", msg)
+		text("\n%s\n\n", msg)
 		if !l.Expires.After(now) {
+			print()
 			return 1
 		}
 	}
@@ -768,17 +814,20 @@ func authStatus(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	var e *apiError
 	switch {
 	case errors.As(err, &e) && e.Status == http.StatusUnauthorized, err == nil && (me.User == nil || me.User.Guest):
-		fmt.Fprintf(stdout, "User:    none, the token no longer works. Sign in again with: kigumi login %s\n", server)
+		text("User:    none, the token no longer works. Sign in again with: %s\n", signInHint(server))
+		print()
 		return 1
 	case err != nil:
 		fmt.Fprintf(stderr, "error: cannot ask %s who the token is: %v\n", server, err)
 		return 1
 	}
+	out.Works, out.User, out.UserName = true, me.User.Sub, me.User.Name
 	who := me.User.Sub
 	if me.User.Name != "" {
 		who = me.User.Name + " (" + me.User.Sub + ")"
 	}
-	fmt.Fprintf(stdout, "User:    %s\n", who)
+	text("User:    %s\n", who)
+	print()
 	return 0
 }
 

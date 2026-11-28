@@ -3,7 +3,7 @@ info:
   title: kigumi cli-login.v1
   version: 1.0.0
   description: >
-    Capability for signing a command-line tool, such as `kigumi login`, in
+    Capability for signing a command-line tool, such as `kigumi auth login`, in
     to kigumi as a person: the tool gets an API token without anyone
     copying one from a page. The person approves the request in their
     browser, where they are already signed in, so their identity

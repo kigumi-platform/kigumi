@@ -37,7 +37,7 @@ config, every source's entities and the refs among them, and the rules of
 the plugins that own a kind (entity-validator.v1), such as a notification
 policy routing to another group's webhook. The API token
 is KIGUMI_API_TOKEN, else the contents of the file KIGUMI_API_TOKEN_FILE
-names, else the one kigumi login stored for URL (read scope
+names, else the one kigumi auth login stored for URL (read scope
 on the catalog is enough). An entity the
 catalog already has is a note, or with --new an error: the name is taken.
 When the files hold rules of an entity-defaults provider, such as a
@@ -78,7 +78,7 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
 	kind := flags.String("kind", "", "a kind, such as Component: the schema of its entities only")
-	server := flags.String("server", "", "the contract as the kigumi at `URL` applies it, with the API token in KIGUMI_API_TOKEN")
+	server := liveServerFlag(flags, "the contract as the kigumi at `URL` applies it")
 	var schemas dirs
 	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; repeatable")
 	if code, ok := parse(flags, args, catalogUsage, stdout, stderr); !ok {
@@ -133,7 +133,7 @@ type finding struct {
 func catalogValidate(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog validate", flag.ContinueOnError)
 	strict := flags.Bool("strict", false, "fail on warnings too: what the catalog loads but the entity contract says is wrong")
-	server := flags.String("server", "", "check against the live catalog of the kigumi at `URL`, with the API token in KIGUMI_API_TOKEN")
+	server := liveServerFlag(flags, "check against the live catalog of the kigumi at `URL`")
 	isNew := flags.Bool("new", false, "with --server: an entity the catalog already has is an error, as for files that create entities")
 	var context, schemas dirs
 	flags.Var(&schemas, "extra-kind-schemas", "read the schemas of kinds that are not built in from `dir`, or a file; those kinds load as extra kinds; repeatable")

@@ -18,12 +18,9 @@ Prints every plugin's status in a running kigumi, as core's health monitor
 sees it: since when, the conditions it reports, its restarts and its
 circuit breaker; with PLUGIN, a plugin's name as kigumi.yml names it, that
 plugin's in full, each condition with its message and its last restart
-with why. Needs core.status.read. It calls the kigumi at --server,
-else the one kigumi login signed in to last, with the API token in
-KIGUMI_API_TOKEN, else in the file KIGUMI_API_TOKEN_FILE names, else the
-one kigumi login stored for it. It exits 1
-when a plugin is not ready.
-`
+with why. Needs core.status.read. It exits 1 when a plugin is not ready.
+
+` + connectNote
 
 type statusItem struct {
 	Name, Status, Message string
@@ -42,7 +39,7 @@ type statusItem struct {
 
 func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("plugins status", flag.ContinueOnError)
-	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
+	server := serverFlag(fs)
 	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parse(fs, args, statusUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
@@ -51,7 +48,7 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 2
 	}
 	name := fs.Arg(0) // a plugin, as kigumi.yml names it
-	base, token, err := eventsServer(*server, stderr)
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

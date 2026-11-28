@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// credentials is what kigumi login keeps: a login per server, keyed by the
+// credentials is what kigumi auth login keeps: a login per server, keyed by the
 // server's normalised URL, and the server commands use by default.
 type credentials struct {
 	Default string                  `json:"default,omitempty"`
@@ -244,7 +244,7 @@ func envToken() (string, error) {
 }
 
 // envTokenSet is whether the environment gives an API token, so the
-// --server commands use it rather than a stored login.
+// commands that call a kigumi use it rather than a stored login.
 func envTokenSet() bool {
 	return os.Getenv("KIGUMI_API_TOKEN") != "" || os.Getenv("KIGUMI_API_TOKEN_FILE") != ""
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -60,4 +61,51 @@ func TestOverview(t *testing.T) {
 	if code := overviewCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "kigumi plugins status PLUGIN") {
 		t.Errorf("with a name: %d %s", code, errs.String())
 	}
+}
+
+// With no --server and no login, kigumi status says this CLI's version and
+// how to name a kigumi instead of failing on a missing flag.
+func TestOverviewNoServer(t *testing.T) {
+	t.Setenv("KIGUMI_CONFIG_DIR", t.TempDir())
+	var out, errs bytes.Buffer
+	if code := overviewCmd(context.Background(), nil, &out, &errs); code != 1 || errs.Len() > 0 {
+		t.Errorf("exit %d: %s", code, errs.String())
+	}
+	for _, want := range []string{"cli:      kigumi " + version, "kigumi auth login --server <url>", "--server URL"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	overviewCmd(context.Background(), []string{"--json"}, &out, &errs)
+	if !strings.Contains(out.String(), `"cli":"`+version+`"`) || !strings.Contains(out.String(), `"server":""`) {
+		t.Errorf("json: %s", out.String())
+	}
+}
+
+// plugins list and health find their kigumi as the --server commands do,
+// with --config ahead of a login, and a kigumi on this machine without either.
+func TestLocalServer(t *testing.T) {
+	t.Setenv("KIGUMI_CONFIG_DIR", t.TempDir())
+	cfg := t.TempDir() + "/kigumi.yml"
+	if err := os.WriteFile(cfg, []byte("apiVersion: kigumi/v1\nserver:\n  listen: \":9999\"\nplugins:\n  - name: hello\n    run: ./hello\n    mount: /hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(flag, config, want string) {
+		t.Helper()
+		if got, err := localServer(flag, config); err != nil || got != want {
+			t.Errorf("localServer(%q, %q) = %q, %v; want %q", flag, config, got, err, want)
+		}
+	}
+	check("", "", defaultAddr)
+	check("", cfg, "http://127.0.0.1:9999")
+	check("http://kigumi.example:8080/", cfg, "http://kigumi.example:8080")
+	c := &credentials{Default: "https://kigumi.example", Servers: map[string]*storedLogin{}}
+	if err := c.save(); err != nil {
+		t.Fatal(err)
+	}
+	check("", "", "https://kigumi.example")
+	check("", cfg, "http://127.0.0.1:9999")
+	t.Setenv(serverEnv, "https://env.example")
+	check("", cfg, "https://env.example")
 }

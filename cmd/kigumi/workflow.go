@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -28,13 +27,10 @@ workflow.run.start, and 1 when kigumi cannot answer and --on-error is deny.
 --on-error has no default: say whether a run goes on (allow) or not (deny)
 while kigumi is down. Why is printed either way, for the run's log.
 
-It calls the kigumi at --server, else KIGUMI_SERVER, else the one kigumi
-login signed in to last, with the API token in KIGUMI_API_TOKEN, else in
-the file KIGUMI_API_TOKEN_FILE names, such as a mounted secret, else the
-one kigumi login stored for it: usually a service account's token, which
-needs workflow.gate.use on the Workflow and, with --run,
-workflow.run.read.
-`
+The token is usually a service account's, which needs workflow.gate.use
+on the Workflow and, with --run, workflow.run.read.
+
+` + connectNote
 
 const (
 	gateAttempts = 3
@@ -77,7 +73,7 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	var entities, labels multiFlag
 	fs.Var(&entities, "entity", "an entity the run touches, as kind:namespace/name, for the policy; repeatable")
 	fs.Var(&labels, "label", "a `key=value` label of the run, for the policy, with --trigger; repeatable")
-	server := fs.String("server", "", "the kigumi at `URL` (default KIGUMI_SERVER, else the one kigumi login signed in to last)")
+	server := serverFlag(fs)
 	mount := fs.String("mount", "/workflows", "where the workflows plugin is mounted")
 	timeout := fs.Duration("timeout", 5*time.Second, "how long each of the 3 tries may take")
 	// Flags may come after the Workflow, as in the usage.
@@ -117,10 +113,7 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "kigumi gate: kigumi cannot answer, and --on-error is deny: %v\n", err)
 		return 1
 	}
-	if *server == "" {
-		*server = os.Getenv("KIGUMI_SERVER")
-	}
-	base, token, err := eventsServer(*server, stderr)
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		return cannot(err)
 	}

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,8 +39,8 @@ commands:
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
   catalog validate  check catalog entity files (kigumi catalog --help)
   catalog schema    print the JSON Schema of catalog entity files (--kind: one kind's)
-  login             sign in to a kigumi for the --server commands (kigumi login --help)
-  logout            end and forget a login
+  auth login        sign in to a kigumi for the commands that call it (kigumi auth --help)
+  auth logout       end and forget a login
   auth status       show a login and whether its token works
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
@@ -104,16 +105,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return workflowCmd(ctx, args[1:], stdout, stderr)
-	case "login", "logout", "auth":
+	case "auth":
 		// Ctrl-C ends a login cleanly, its listener closed.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		switch args[0] {
-		case "login":
-			return login(ctx, args[1:], stdout, stderr)
-		case "logout":
-			return logout(ctx, args[1:], stdout, stderr)
-		}
 		return authCmd(ctx, args[1:], stdout, stderr)
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
@@ -434,13 +429,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 
 // resolveAddr returns the core base URL for the plugins commands: addr if
 // set, else derived from the config's server.listen, else the default.
-func resolveAddr(addr, configPath string) (string, error) {
-	if addr != "" {
-		return addr, nil
-	}
-	if configPath == "" {
-		return defaultAddr, nil
-	}
+func resolveAddr(configPath string) (string, error) {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return "", err
@@ -457,17 +446,17 @@ func resolveAddr(addr, configPath string) (string, error) {
 
 func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("plugins "+sub, flag.ContinueOnError)
-	addr := fs.String("addr", "", "core address (default derived from --config, else "+defaultAddr+")")
-	path := configFlag(fs, "", "config file to derive the address from")
+	server := serverFlag(fs)
+	path := configFlag(fs, "", "a config file to take the address from, for the kigumi it runs on this machine, ahead of a login (default without either "+defaultAddr+")")
+	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
 		return code
 	}
-	base, err := resolveAddr(*addr, *path)
+	base, err := localServer(*server, *path)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	base = strings.TrimRight(base, "/")
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(base + "/_kigumi/plugins")
@@ -481,16 +470,31 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: core answered %s\n", resp.Status)
 		return 1
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var states []struct {
 		Name, Mount, Version, Status string
 		Optional                     []string
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&states); err != nil {
+	if err == nil {
+		err = json.Unmarshal(raw, &states)
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, "error: decode response:", err)
 		return 1
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	code := 0
+	if sub == "health" {
+		for _, s := range states {
+			if s.Status != "ready" {
+				code = 1
+			}
+		}
+	}
+	if *asJSON {
+		stdout.Write(append(bytes.TrimSpace(raw), '\n'))
+		return code
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	if sub == "list" {
 		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS\tOPTIONAL")
 	}
@@ -504,13 +508,7 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 		} else {
 			fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
 		}
-		if s.Status != "ready" {
-			code = 1
-		}
 	}
 	tw.Flush()
-	if sub == "list" {
-		return 0
-	}
 	return code
 }

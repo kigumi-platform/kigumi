@@ -19,19 +19,17 @@ its process gracefully and starts it again at once from its executable as
 it is now, so a plugin just rebuilt runs, then pushes its config again.
 Needs core.plugins.restart; waiting for it to be ready again needs
 core.status.read too. A plugin core does not run (plugins[].url) is
-restarted where it is deployed. It calls the kigumi at --server, else the
-one kigumi login signed in to last, with the API token in KIGUMI_API_TOKEN,
-else in the file KIGUMI_API_TOKEN_FILE names, else the one kigumi login
-stored for it. It exits 1 when the plugin did not restart, or was not
-ready again within --timeout.
-`
+restarted where it is deployed. It exits 1 when the plugin did not
+restart, or was not ready again within --timeout.
+
+` + connectNote
 
 // pollEvery is how often restart --wait reads the status.
 var pollEvery = 500 * time.Millisecond
 
 func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("plugins restart", flag.ContinueOnError)
-	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
+	server := serverFlag(fs)
 	wait := fs.Bool("wait", true, "wait until the plugin is ready again")
 	timeout := fs.Duration("timeout", time.Minute, "how long to wait for it")
 	if code, ok := parse(fs, args, restartUsage+"\nflags:\n", stdout, stderr); !ok {
@@ -41,7 +39,7 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return 2
 	}
 	name := fs.Arg(0) // a plugin, as kigumi.yml names it
-	base, token, err := eventsServer(*server, stderr)
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

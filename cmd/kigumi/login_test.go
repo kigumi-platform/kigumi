@@ -239,7 +239,7 @@ func TestLoginLoopback(t *testing.T) {
 	page := loginEnv(t)
 	f, srv := newFakeLogin(t)
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"login", "--scope", "catalog:read", "--scope", "docs:read", "--days", "7", srv.URL + "/"}, &stdout, &stderr)
+	code := run([]string{"auth", "login", "--scope", "catalog:read", "--scope", "docs:read", "--days", "7", "--server", srv.URL + "/"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
@@ -274,7 +274,7 @@ func TestLoginLoopback(t *testing.T) {
 	// A store directory login makes is the user's alone.
 	sub := filepath.Join(t.TempDir(), "new")
 	t.Setenv("KIGUMI_CONFIG_DIR", sub)
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	page()
@@ -312,7 +312,7 @@ func TestLoginLoopbackWrongState(t *testing.T) {
 		return real(u)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	page()
@@ -328,7 +328,7 @@ func TestLoginLoopbackTokenFails(t *testing.T) {
 	f, srv := newFakeLogin(t)
 	f.pending = []string{"too_many_tokens"}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "too_many_tokens happened") {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "too_many_tokens happened") {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 	if got := page(); got != "page: result=failed, query result=failed" {
@@ -341,7 +341,7 @@ func TestLoginLoopbackDenied(t *testing.T) {
 	f, srv := newFakeLogin(t)
 	f.deny = true
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "the sign-in was denied") {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "the sign-in was denied") {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 	if got := page(); got != "page: result=denied, query result=denied" {
@@ -359,7 +359,7 @@ func TestLoginCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	openBrowser = func(string) error { cancel(); return nil }
 	var stdout, stderr bytes.Buffer
-	if code := login(ctx, []string{srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "login canceled") {
+	if code := login(ctx, []string{"--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "login canceled") {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 }
@@ -369,7 +369,7 @@ func TestLoginDevice(t *testing.T) {
 	f, srv := newFakeLogin(t)
 	f.pending = []string{"authorization_pending", "slow_down", "authorization_pending"}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", "--device", "--full-access", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "login", "--device", "--full-access", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	for _, want := range []string{"on any device:\n\n    " + srv.URL + "/tokens/device\n", "    │ WDJB-MJHT │\n", "The code works until ", "Waiting for you to authorize it", srv.URL + "/tokens/device?code=WDJB-MJHT", "Signed in to " + srv.URL + " as Alice"} {
@@ -396,7 +396,7 @@ func TestLoginDeviceDetected(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22")
 	f, srv := newFakeLogin(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 0 || f.start.Flow != "device" {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 0 || f.start.Flow != "device" {
 		t.Errorf("exit %d, flow %q: %s", code, f.start.Flow, stderr.String())
 	}
 	t.Setenv("SSH_CONNECTION", "")
@@ -432,7 +432,7 @@ func TestLoginRefusals(t *testing.T) {
 		f, srv := newFakeLogin(t)
 		f.pending = []string{"authorization_pending", tt.code}
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"login", "--device", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.wantStderr) {
+		if code := run([]string{"auth", "login", "--device", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.wantStderr) {
 			t.Errorf("%s: exit %d: %s", tt.code, code, stderr.String())
 		}
 	}
@@ -443,28 +443,28 @@ func TestLoginRefusals(t *testing.T) {
 	f, srv := newFakeLogin(t)
 	f.noCap = true
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "export it as KIGUMI_API_TOKEN") {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "export it as KIGUMI_API_TOKEN") {
 		t.Errorf("no provider: exit %d: %s", code, stderr.String())
 	}
 	for _, args := range [][]string{
-		{"--scope", "core", srv.URL},
-		{"--scope", "*", srv.URL},
-		{"--scope", "full", srv.URL},
-		{"--scope", "", srv.URL},
-		{"--scope", "catalog:admin", srv.URL},
-		{"http://kigumi.example.com"},
-		{"--full-access", "--scope", "x:read", srv.URL},
-		{"--days", "-1", srv.URL},
-		{"ftp://kigumi.example.com"},
+		{"--scope", "core", "--server", srv.URL},
+		{"--scope", "*", "--server", srv.URL},
+		{"--scope", "full", "--server", srv.URL},
+		{"--scope", "", "--server", srv.URL},
+		{"--scope", "catalog:admin", "--server", srv.URL},
+		{"--server", "http://kigumi.example.com"},
+		{"--full-access", "--scope", "x:read", "--server", srv.URL},
+		{"--days", "-1", "--server", srv.URL},
+		{"--server", "ftp://kigumi.example.com"},
 		{},
 	} {
 		stderr.Reset()
-		if code := run(append([]string{"login"}, args...), &stdout, &stderr); code != 2 {
+		if code := run(append([]string{"auth", "login"}, args...), &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit %d: %s", args, code, stderr.String())
 		}
 	}
 	stderr.Reset()
-	run([]string{"login", "http://kigumi.example.com/"}, &stdout, &stderr)
+	run([]string{"auth", "login", "--server", "http://kigumi.example.com/"}, &stdout, &stderr)
 	if !strings.Contains(stderr.String(), "plain http, which would send the token in clear") {
 		t.Errorf("http: %s", stderr.String())
 	}
@@ -555,7 +555,7 @@ func TestLogout(t *testing.T) {
 	storeLogins(t, srv.URL, other)
 	t.Setenv("KIGUMI_API_TOKEN", "kgm_env")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"logout"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "logout"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if len(f.logouts) != 1 || f.logouts[0] != "kgm_secret" || !strings.Contains(stdout.String(), "Signed out of "+srv.URL+". Token kigumi on laptop ended.") {
@@ -568,7 +568,7 @@ func TestLogout(t *testing.T) {
 		t.Errorf("store = %+v", c)
 	}
 	stderr.Reset()
-	if code := run([]string{"logout", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "Not logged in to "+srv.URL) {
+	if code := run([]string{"auth", "logout", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "Not logged in to "+srv.URL) {
 		t.Errorf("again: exit %d: %s", code, stderr.String())
 	}
 }
@@ -581,7 +581,7 @@ func TestLogoutFails(t *testing.T) {
 	f.logoutErr = 503
 	storeLogins(t, srv.URL)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"logout", srv.URL + "/"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "kigumi logout --local "+srv.URL) {
+	if code := run([]string{"auth", "logout", "--server", srv.URL + "/"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "kigumi auth logout --local --server "+srv.URL) {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 	if readStore(t).Servers[srv.URL] == nil {
@@ -589,10 +589,10 @@ func TestLogoutFails(t *testing.T) {
 	}
 	srv.Close()
 	stderr.Reset()
-	if code := run([]string{"logout", srv.URL}, &stdout, &stderr); code != 1 || readStore(t).Servers[srv.URL] == nil {
+	if code := run([]string{"auth", "logout", "--server", srv.URL}, &stdout, &stderr); code != 1 || readStore(t).Servers[srv.URL] == nil {
 		t.Errorf("unreachable: exit %d: %s", code, stderr.String())
 	}
-	if code := run([]string{"logout", "--local", srv.URL}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "still works until") {
+	if code := run([]string{"auth", "logout", "--local", "--server", srv.URL}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "still works until") {
 		t.Errorf("--local: exit %d: %s", code, stdout.String())
 	}
 	if c := readStore(t); len(c.Servers) != 0 || c.Default != "" {
@@ -621,15 +621,16 @@ func TestAuthStatus(t *testing.T) {
 	for _, broken := range []func(){func() { f.meStatus = 401 }, func() { f.meStatus = 0; f.meUser = "null" }} {
 		broken()
 		stdout.Reset()
-		if code := run([]string{"auth", "status", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stdout.String(), "the token no longer works. Sign in again with: kigumi login "+srv.URL) {
+		if code := run([]string{"auth", "status", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stdout.String(), "the token no longer works. Sign in again with: kigumi auth login --server "+srv.URL) {
 			t.Errorf("exit %d: %s", code, stdout.String())
 		}
 	}
 	t.Setenv("KIGUMI_API_TOKEN", "kgm_env")
 	stdout.Reset()
+	stderr.Reset()
 	run([]string{"auth", "status"}, &stdout, &stderr)
-	if !strings.Contains(stdout.String(), "KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set") {
-		t.Errorf("no note on KIGUMI_API_TOKEN: %s", stdout.String())
+	if !strings.Contains(stderr.String(), "KIGUMI_API_TOKEN or KIGUMI_API_TOKEN_FILE is set") {
+		t.Errorf("no note on KIGUMI_API_TOKEN: %s", stderr.String())
 	}
 }
 
@@ -673,13 +674,13 @@ func TestUserAgent(t *testing.T) {
 	page := loginEnv(t)
 	f, srv := newFakeLogin(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "login", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	page()
 	run([]string{"auth", "status"}, &stdout, &stderr)
 	callServer("GET", srv.URL, "/schema", nil, io.Discard)
-	run([]string{"logout"}, &stdout, &stderr)
+	run([]string{"auth", "logout"}, &stdout, &stderr)
 	want := " kigumi/dev (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
 	paths := map[string]bool{}
 	for _, a := range f.agents {
@@ -706,7 +707,7 @@ func TestLoginNarrowed(t *testing.T) {
 	f.perms = []string{"catalog.entity.read"}
 	f.expires = noonIn(3).UTC().Format(time.RFC3339)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", "--device", "--scope", "catalog:write", "--scope", "core:read", "--days", "30", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"auth", "login", "--device", "--scope", "catalog:write", "--scope", "core:read", "--days", "30", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	for _, want := range []string{
@@ -723,7 +724,7 @@ func TestLoginNarrowed(t *testing.T) {
 	// As asked: no note.
 	_, srv2 := newFakeLogin(t)
 	stdout.Reset()
-	run([]string{"login", "--device", srv2.URL}, &stdout, &stderr)
+	run([]string{"auth", "login", "--device", "--server", srv2.URL}, &stdout, &stderr)
 	if !strings.Contains(stdout.String(), "Scopes:  *:read\nExpires: ") || strings.Contains(stdout.String(), "less than asked") {
 		t.Errorf("as asked:\n%s", stdout.String())
 	}
@@ -736,7 +737,7 @@ func TestLoginTooManyDays(t *testing.T) {
 	f, srv := newFakeLogin(t)
 	f.maxDays = 30
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"login", "--days", "90", srv.URL}, &stdout, &stderr); code != 1 ||
+	if code := run([]string{"auth", "login", "--days", "90", "--server", srv.URL}, &stdout, &stderr); code != 1 ||
 		!strings.Contains(stderr.String(), srv.URL+" refused to start the sign-in: CLI tokens last at most 30 days (bad_request)") {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
@@ -771,7 +772,7 @@ func TestStoredTokenExpiry(t *testing.T) {
 		}
 		want := ""
 		if tt.want != "" {
-			want = "warning: your kigumi sign-in for " + srv.URL + " " + tt.want + " (" + noonIn(tt.days).Format("2006-01-02") + "); run kigumi login " + srv.URL + " to renew\n"
+			want = "warning: your kigumi sign-in for " + srv.URL + " " + tt.want + " (" + noonIn(tt.days).Format("2006-01-02") + "); run kigumi auth login --server " + srv.URL + " to renew\n"
 		}
 		if stderr.String() != want {
 			t.Errorf("%d days: stderr %q, want %q", tt.days, stderr.String(), want)
@@ -782,7 +783,7 @@ func TestStoredTokenExpiry(t *testing.T) {
 	for exp, want := range map[time.Time]string{
 		now.Add(3 * time.Hour):  "expires today (2026-11-22)",
 		now.Add(26 * time.Hour): "expires tomorrow (2026-11-23)",
-		now.Add(-time.Hour):     "error: your kigumi sign-in for https://k.example expired on 2026-11-22; run kigumi login https://k.example",
+		now.Add(-time.Hour):     "error: your kigumi sign-in for https://k.example expired on 2026-11-22; run kigumi auth login --server https://k.example",
 	} {
 		if got := expiryNotice("https://k.example", &storedLogin{Expires: exp}, now); !strings.Contains(got, want) {
 			t.Errorf("%v: %q, want %q", exp, got, want)
@@ -792,7 +793,7 @@ func TestStoredTokenExpiry(t *testing.T) {
 	storeLoginsExpiring(t, time.Now().Add(-time.Hour), srv.URL)
 	auth = nil
 	_, err := callServer("GET", srv.URL, "/schema", nil, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "expired on") || !strings.Contains(err.Error(), "run kigumi login "+srv.URL) || len(auth) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "expired on") || !strings.Contains(err.Error(), "run kigumi auth login --server "+srv.URL) || len(auth) != 0 {
 		t.Errorf("expired: %v, sent %v", err, auth)
 	}
 	// KIGUMI_API_TOKEN is not the stored login: no warning.

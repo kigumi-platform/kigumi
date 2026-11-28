@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,20 +14,20 @@ import (
 
 const overviewUsage = `usage: kigumi status [--server URL] [--json]
 
-Prints a running kigumi at a glance: whether it is healthy, how many of
+Prints this CLI's version and a running kigumi at a glance: whether it is healthy, how many of
 its plugins are ready and which are not, and who you are signed in as.
 It reads only what core answers anyone (GET /_kigumi/health and
 /_kigumi/plugins), and /_kigumi/me with your token; kigumi plugins status
-[PLUGIN] shows the plugins in detail. It calls the kigumi at --server,
-else the one kigumi login signed in to last, with the API token in
-KIGUMI_API_TOKEN, else in the file KIGUMI_API_TOKEN_FILE names, else the
-one kigumi login stored for it. It exits 1 when kigumi is not healthy or
-does not answer.
-`
+[PLUGIN] shows the plugins in detail. With no kigumi to call, it prints
+the version and how to name one. It exits 1 when there is no kigumi to
+look at, or it is not healthy or does not answer.
+
+` + connectNote
 
 // overview is kigumi status's answer.
 type overview struct {
-	Server   string           `json:"server"`
+	CLI      string           `json:"cli"`    // this CLI's version
+	Server   string           `json:"server"` // "" when there is none to look at
 	Healthy  bool             `json:"healthy"`
 	User     string           `json:"user,omitempty"` // the signed-in user's ref, "" when none
 	Plugins  int              `json:"plugins"`
@@ -41,7 +42,7 @@ type overviewPlugin struct {
 
 func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
+	server := serverFlag(fs)
 	asJSON := fs.Bool("json", false, "print the overview as JSON")
 	if code, ok := parse(fs, args, overviewUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
@@ -49,7 +50,17 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		fmt.Fprintln(stderr, "kigumi status takes no arguments; a plugin's status in full is kigumi plugins status PLUGIN")
 		return 2
 	}
-	base, token, err := eventsServer(*server, stderr)
+	if _, err := targetServer(*server); errors.Is(err, errNoServer) {
+		if *asJSON {
+			b, _ := json.Marshal(overview{CLI: version, NotReady: []overviewPlugin{}})
+			stdout.Write(append(b, '\n'))
+		} else {
+			fmt.Fprintf(stdout, "cli:      kigumi %s\n", version)
+			fmt.Fprintln(stdout, "kigumi:   none: sign in to one with kigumi auth login --server <url>, or name it with --server URL or "+serverEnv)
+		}
+		return 1
+	}
+	base, token, err := connect(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -65,7 +76,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 		return (&http.Client{Timeout: 10 * time.Second}).Do(r)
 	}
-	o := overview{Server: base, NotReady: []overviewPlugin{}}
+	o := overview{CLI: version, Server: base, NotReady: []overviewPlugin{}}
 	resp, err := get("/_kigumi/health", false)
 	if err != nil {
 		fmt.Fprintln(stderr, "error: kigumi does not answer:", err)
@@ -116,6 +127,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if !o.Healthy {
 		health = "degraded"
 	}
+	fmt.Fprintf(stdout, "cli:      kigumi %s\n", o.CLI)
 	fmt.Fprintf(stdout, "kigumi:   %s, %s\n", o.Server, health)
 	fmt.Fprintf(stdout, "plugins:  %d of %d ready\n", o.Ready, o.Plugins)
 	if len(o.NotReady) > 0 {
