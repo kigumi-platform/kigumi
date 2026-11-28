@@ -61,7 +61,7 @@ Each scrape reads every plugin's metrics, so core guards it whatever the config:
 
 Scraping them with a collector, and their exemplars in Grafana, is in [observability.md](observability.md). A test in core fails when core registers a metric this table does not list.
 
-The plugins' own metrics come with them, each with a `plugin` label. Plugins built on the Go SDK of [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) all serve the same set, named alike in every plugin so one query covers them all: `http_client_request_duration_seconds` for each call a plugin makes, to core or to an engine, IdP or webhook (OpenTelemetry's `http.client.request.duration`); `informer_*` for each cache it keeps of the catalog or the events; `controller_reconcile_*` and `workqueue_*` for its controllers, named as Kubernetes' are; and `tracing_spans_*`. The SDK's README lists them; each plugin's README lists its own, named after it, such as `workflows_gate_answers_total`.
+The plugins' own metrics come with them, each with a `plugin` label. Plugins built on the Go SDK of [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) all serve the same set, named alike in every plugin so one query covers them all: `http_client_request_duration_seconds` for each call a plugin makes, to core or to an engine, IdP or webhook (OpenTelemetry's `http.client.request.duration`); `informer_*` for each cache it keeps of the catalog or the events; `controller_reconcile_*` and `workqueue_*` for its controllers, named as Kubernetes' are; and `tracing_spans_*`. The SDK's README lists them; each plugin's README lists its own, named after it, such as `workflows_gate_answers_total`. Engines and channels share names too: every workflow.v1 engine serves `workflow_runs_*` (started by trigger, finished by result, how long, how many running), and every notify-channel.v1 channel `notify_channel_*` (deliveries by result, how long sending takes).
 
 ```yaml
 scrape_configs:
@@ -292,6 +292,26 @@ groups:
         expr: sum by (plugin, controller) (rate(controller_reconcile_total{result="error"}[10m])) > 0
         for: 15m
         annotations: {summary: "{{ $labels.plugin }}'s {{ $labels.controller }} keeps failing to reconcile"}
+      - alert: KigumiWorkflowRunsFailing
+        expr: sum by (plugin) (rate(workflow_runs_finished_total{result="failed"}[30m])) / sum by (plugin) (rate(workflow_runs_finished_total{result!="skipped"}[30m])) > 0.2
+        for: 30m
+        annotations: {summary: "over 20% of the runs {{ $labels.plugin }} finished failed"}
+      - alert: KigumiCatalogSourceDown
+        expr: catalog_source_up == 0
+        for: 15m
+        annotations: {summary: "catalog source {{ $labels.source }} has not answered well for 15 minutes: the catalog shows its last good documents"}
+      - alert: KigumiPolicyReloadRejected
+        expr: permission_rbac_policy_problems > 0
+        for: 10m
+        annotations: {summary: "{{ $labels.plugin }} rejected a policy change: the set before is still in force"}
+      - alert: KigumiNotificationsStuck
+        expr: notifications_delivery_oldest_pending_seconds > 1800
+        for: 5m
+        annotations: {summary: "a {{ $labels.channel }} delivery has waited over 30 minutes: its channel is down or refusing"}
+      - alert: KigumiPasswordGuessing
+        expr: sum(rate(auth_basic_password_checks_total{result=~"wrong_password|unknown_user"}[10m])) > 1 or increase(auth_basic_lockouts_total{by="address"}[1h]) > 0
+        for: 5m
+        annotations: {summary: "failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords"}
       - alert: KigumiPluginMetricsMissing
         expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
         for: 15m
