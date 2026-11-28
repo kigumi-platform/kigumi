@@ -193,8 +193,15 @@ func TestProcessKillRestarts(t *testing.T) {
 // Restart ends the process gracefully and starts it again at once, even
 // with a backoff long enough to see, and adds none for a crash after.
 func TestProcessRestartIsImmediate(t *testing.T) {
+	var exits, startsAfterExit atomic.Int32
 	p, c, _ := newEchoProcess(t, func(o *ProcessOptions) {
 		o.BackoffMin, o.BackoffMax = 5*time.Second, 5*time.Second
+		o.OnExit = func() { exits.Add(1) }
+		o.OnStart = func() {
+			if exits.Load() > 0 {
+				startsAfterExit.Add(1)
+			}
+		}
 	})
 	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
 		t.Fatal(err)
@@ -208,6 +215,10 @@ func TestProcessRestartIsImmediate(t *testing.T) {
 	eventually(t, 4*time.Second, "restart", func() bool { return p.Restarts() == 1 && p.pid() != 0 && p.pid() != before })
 	if took := time.Since(start); took > 4*time.Second {
 		t.Errorf("restart took %v: it waited the backoff", took)
+	}
+	// Its end is told before it starts again, once.
+	if exits.Load() != 1 || startsAfterExit.Load() != 1 {
+		t.Errorf("OnExit %d times, OnStart after it %d", exits.Load(), startsAfterExit.Load())
 	}
 	waitHealthy(t, c)
 }

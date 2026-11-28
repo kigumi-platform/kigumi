@@ -35,6 +35,7 @@ type ProcessOptions struct {
 	Env                                    map[string]string // extra env (e.g. KIGUMI_CONFIG)
 	Logger                                 *slog.Logger
 	OnStart                                func() // called after each (re)start once the process is spawned
+	OnExit                                 func() // called each time the process ended and is to start again, before the wait
 
 	// Zero values default to 500ms / 30s / 60s / 10s.
 	BackoffMin, BackoffMax, BackoffReset, StopGrace time.Duration
@@ -437,6 +438,9 @@ func (p *Process) supervise(c *child) {
 		requested := p.requested
 		p.requested = false
 		p.mu.Unlock()
+		if p.opts.OnExit != nil {
+			p.opts.OnExit()
+		}
 		wait := backoff
 		if requested {
 			wait = 0 // asked for, not a crash: no backoff, and none added

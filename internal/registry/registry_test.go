@@ -645,3 +645,48 @@ func TestMonitorStartupLiveness(t *testing.T) {
 	}
 	waitFor(t, "ended after StartupMisses", func() bool { return kills.count("a") == 1 })
 }
+
+// A plugin whose process ended is starting from then, with why, and the
+// move is told at once rather than at the next poll, which a restart
+// quicker than the poll would pass unseen; the next poll that finds it
+// ready makes it ready again, since then.
+func TestMarkExited(t *testing.T) {
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, "http://127.0.0.1:1"))
+	var moves callLog
+	changed := func(n string, from, to Status) { moves.add(string(from) + ">" + string(to)) }
+	r.SetHealth("a", true, nil) // a poll found it ready
+	r.transitions(changed)
+	readySince := r.Details()[0].Since
+	time.Sleep(time.Millisecond)
+
+	r.MarkRequested("a")
+	r.MarkExited("a", changed)
+	d := r.Details()[0]
+	if d.Status != StatusStarting || d.Message != "restarting, as asked" || len(d.Conditions) != 0 || !d.Since.After(readySince) {
+		t.Errorf("after exit %+v", d)
+	}
+	moves.mu.Lock()
+	got := strings.Join(moves.names, ",")
+	moves.mu.Unlock()
+	if got != ">ready,ready>starting" {
+		t.Errorf("moves %s", got)
+	}
+	r.MarkRestarted("a")
+	r.MarkExited("a", changed) // a crash: no move, it is starting already
+	if d := r.Details()[0]; d.Message != "restarting: it exited" {
+		t.Errorf("crash message %q", d.Message)
+	}
+	startingSince := r.Details()[0].Since
+	time.Sleep(time.Millisecond)
+	r.SetProbe("a", plugin.Probe{Answered: true, Ready: true, Status: "ok"})
+	r.transitions(changed)
+	if d := r.Details()[0]; d.Status != StatusReady || d.Message != "ok" || !d.Since.After(startingSince) {
+		t.Errorf("ready again %+v", d)
+	}
+	r.SetStopped("a")
+	r.MarkExited("a", changed)
+	if r.Status("a") != StatusStopped {
+		t.Error("a stopped plugin is starting again")
+	}
+}

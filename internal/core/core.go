@@ -578,6 +578,14 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 		Token: token, Env: env, Logger: logging.WithLevel(c.logger, config.LogLevel(level)),
 		// After a restart the monitor reads the manifest and pushes the config
 		// again, even when the new process comes up healthy at once.
+		OnExit: func() {
+			c.mu.Lock()
+			reg := c.reg
+			c.mu.Unlock()
+			if reg != nil {
+				reg.MarkExited(ref.Name, c.statusChanged)
+			}
+		},
 		OnStart: func() {
 			if starts++; starts > 1 {
 				c.mu.Lock()

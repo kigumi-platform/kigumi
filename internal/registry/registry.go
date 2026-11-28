@@ -559,6 +559,30 @@ func (r *Registry) MarkRestarted(name string) {
 	}
 }
 
+// MarkExited records that name's process ended and its supervisor starts
+// it again: it is starting from now, not from the next poll, which a
+// quick restart would pass as if nothing happened. Its status text says
+// why; changed (if non-nil) hears the move, as after a tick.
+func (r *Registry) MarkExited(name string, changed func(name string, from, to Status)) {
+	r.mu.Lock()
+	h := r.health[name]
+	if h == nil || h.stopped {
+		r.mu.Unlock()
+		return
+	}
+	h.seen, h.healthy, h.conditions, h.lastError = false, false, nil, ""
+	switch {
+	case h.requested:
+		h.text = "restarting, as asked"
+	case h.killed:
+		h.text = "restarting: it stopped answering its health checks"
+	default:
+		h.text = "restarting: it exited"
+	}
+	r.mu.Unlock()
+	r.transitions(changed)
+}
+
 // MarkRequested records that a restart of name was asked for, so that
 // its next start counts as Requested rather than as a crash.
 func (r *Registry) MarkRequested(name string) {
