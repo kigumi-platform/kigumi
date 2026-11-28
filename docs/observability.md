@@ -246,6 +246,8 @@ With `schema: ecs` the collector's `file_log` operators above do not apply: send
 
 ## Linking them in Grafana
 
+For kigumi's own dashboard, import [`monitoring/grafana/kigumi.json`](../monitoring/grafana/kigumi.json) and pick the Prometheus that scrapes core: service level, plugins, catalog, workflows, notifications and access. Its alerts and SLOs are [`monitoring/prometheus/kigumi-rules.yml`](../monitoring/prometheus/kigumi-rules.yml) ([operations](operations.md#alerts-and-slos)).
+
 Three data sources, each pointing at the next by trace id:
 
 ```yaml

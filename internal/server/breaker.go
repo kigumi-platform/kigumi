@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 // Each plugin's traffic passes a circuit breaker and a bulkhead, so one
@@ -30,6 +32,13 @@ const (
 	breakerClosed   = "closed"
 	breakerOpen     = "open"
 	breakerHalfOpen = "half-open"
+)
+
+// The reasons core refuses a request without calling the plugin, for
+// kigumi_plugin_requests_refused_total.
+const (
+	refusedOpen = "open" // its breaker is open
+	refusedBusy = "busy" // too many in flight
 )
 
 type breaker struct {
@@ -108,7 +117,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 		if now.Before(br.until) {
 			wait := br.until.Sub(now)
 			b.mu.Unlock()
-			b.refused.WithLabelValues(name, "open").Inc()
+			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, wait)
 			writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core stopped calling it for a while")
 			return nil
@@ -118,7 +127,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 	case breakerHalfOpen:
 		if br.probing {
 			b.mu.Unlock()
-			b.refused.WithLabelValues(name, "open").Inc()
+			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, time.Second)
 			writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core is trying it again")
 			return nil
@@ -130,7 +139,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 			br.probing = false
 		}
 		b.mu.Unlock()
-		b.refused.WithLabelValues(name, "busy").Inc()
+		b.refused.WithLabelValues(name, refusedBusy).Inc()
 		retryAfter(w, time.Second)
 		writeError(w, http.StatusServiceUnavailable, "plugin_busy", "plugin "+name+" has too many requests in flight")
 		return nil
@@ -228,4 +237,61 @@ func retryAfter(w http.ResponseWriter, d time.Duration) {
 // the link, as a proxy in front of it answers, not the plugin's own.
 func gatewayFailure(code int) bool {
 	return code == http.StatusBadGateway || code == http.StatusGatewayTimeout
+}
+
+var breakerStateDesc = prometheus.NewDesc("kigumi_plugin_breaker_state",
+	"1 for the state of the plugin's circuit breaker, 0 for the others: closed (calls go through), open (core answers 503 without calling) or half_open (one call tries whether it works again).",
+	[]string{"plugin", "state"}, nil)
+
+// breakerStates are a breaker's, as kigumi_plugin_breaker_state names them.
+var breakerStates = []struct{ state, label string }{{breakerClosed, "closed"}, {breakerOpen, "open"}, {breakerHalfOpen, "half_open"}}
+
+// breakerCollector serves the breakers' metrics. Each plugin's trips and
+// refusals start at 0 once core knows the plugin, so an increase() alert
+// sees the first, not only the ones after it.
+type breakerCollector struct {
+	b   *breakers
+	reg *registry.Registry
+}
+
+func (c breakerCollector) Describe(ch chan<- *prometheus.Desc) {
+	c.b.trips.Describe(ch)
+	c.b.refused.Describe(ch)
+	stateCollector{c.b}.Describe(ch)
+}
+
+func (c breakerCollector) Collect(ch chan<- prometheus.Metric) {
+	for _, st := range c.reg.States() {
+		c.b.trips.WithLabelValues(st.Name)
+		for _, reason := range []string{refusedOpen, refusedBusy} {
+			c.b.refused.WithLabelValues(st.Name, reason)
+		}
+	}
+	c.b.trips.Collect(ch)
+	c.b.refused.Collect(ch)
+	stateCollector{c.b}.Collect(ch)
+}
+
+// stateCollector reports each breaker's state at scrape time: a plugin's
+// once core has called it.
+type stateCollector struct{ b *breakers }
+
+func (c stateCollector) Describe(ch chan<- *prometheus.Desc) { ch <- breakerStateDesc }
+
+func (c stateCollector) Collect(ch chan<- prometheus.Metric) {
+	c.b.mu.Lock()
+	states := make(map[string]string, len(c.b.m))
+	for name, br := range c.b.m {
+		states[name] = br.state
+	}
+	c.b.mu.Unlock()
+	for name, st := range states {
+		for _, s := range breakerStates {
+			v := 0.0
+			if st == s.state {
+				v = 1
+			}
+			ch <- prometheus.MustNewConstMetric(breakerStateDesc, prometheus.GaugeValue, v, name, s.label)
+		}
+	}
 }

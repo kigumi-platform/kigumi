@@ -180,7 +180,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
-	promReg.MustRegister(s.breakers.trips, s.breakers.refused)
+	promReg.MustRegister(breakerCollector{s.breakers, s.reg})
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.PluginMetrics))
 	promReg.MustRegister(opts.Collectors...)
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics

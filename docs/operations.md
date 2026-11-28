@@ -81,6 +81,8 @@ scrape_configs:
 | `kigumi_build_info` | gauge | `version`, `goversion` | 1, labelled with core's version and the Go it was built with: join on it to see which version answered |
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
+| `kigumi_plugin_status` | gauge | `plugin`, `status` (`starting`, `ready`, `degraded`, `unhealthy`, `stopped`) | 1 for the plugin's status, 0 for the others, so `degraded` (it answers, and says something is wrong) is told from down |
+| `kigumi_plugin_condition` | gauge | `plugin`, `type`, `status` (`True`, `False`, `Unknown`) | 1 for the status of each condition the plugin reports in its health answer, such as notify-webhook's `Delivering`, 0 for the others; at most 16 conditions a plugin |
 | `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` (`Exited`, `LivenessFailed`) | Restarts of a managed plugin's process: it ended by itself, or core ended it for not answering its health checks |
 | `kigumi_plugin_cpu_seconds_total` | counter | `plugin` | CPU a managed plugin's process has used, user and system, since it last started; read from `/proc` (Linux only), not counting processes it starts |
 | `kigumi_plugin_resident_memory_bytes` | gauge | `plugin` | Resident memory of a managed plugin's process, from `/proc` (Linux only) |
@@ -88,6 +90,7 @@ scrape_configs:
 | `kigumi_sessions_active` | gauge | | Sessions core keeps that are in force; absent when no auth plugin keeps its sessions with core |
 | `kigumi_plugin_breaker_trips_total` | counter | `plugin` | Times a plugin's circuit breaker opened |
 | `kigumi_plugin_requests_refused_total` | counter | `plugin`, `reason` (`open`, `busy`) | Requests core answered `503` without calling the plugin |
+| `kigumi_plugin_breaker_state` | gauge | `plugin`, `state` (`closed`, `open`, `half_open`) | 1 for the state of the plugin's circuit breaker, 0 for the others, once core has called the plugin; an open breaker shows `open` until the next request after its cool-down tries the plugin again |
 | `kigumi_contract_violations_total` | counter | `plugin`, `document` | Plugin answers that break their contracts (`server.contractCheck`) |
 | `kigumi_events_published_total` | counter | `source`, `type` | Events the hub took |
 | `kigumi_events_refused_total` | counter | `source`, `reason` | Publishes refused: `malformed` (not a list of events), `invalid` (such as data that breaks its schema), `not_declared` (a type the manifest does not publish), `rate_limited` |
@@ -225,109 +228,131 @@ Core never passes on `OTEL_EXPORTER_OTLP_HEADERS` or a client certificate and ke
 
 Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops. A collector config and Grafana's links from traces to logs and metrics are in [observability.md](observability.md).
 
-## Suggested alerts
+## Alerts and SLOs
 
-```yaml
-groups:
-  - name: kigumi
-    rules:
-      - alert: KigumiPluginDown
-        expr: kigumi_plugin_up == 0
-        for: 5m
-        annotations: {summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi status shows why"}
-      - alert: KigumiPluginRestarting
-        expr: increase(kigumi_plugin_restarts_total[15m]) > 3
-        annotations: {summary: "{{ $labels.plugin }} restarted {{ $value }} times in 15 minutes ({{ $labels.reason }}): its log says why"}
-      - alert: KigumiPluginMemory
-        expr: kigumi_plugin_resident_memory_bytes > 1e9
-        for: 15m
-        annotations: {summary: "{{ $labels.plugin }} holds over 1 GB"}
-      - alert: KigumiSignInsFailing
-        expr: sum by (provider) (rate(kigumi_auth_signins_total{result!="success"}[10m])) / sum by (provider) (rate(kigumi_auth_signins_total[10m])) > 0.5
-        for: 15m
-        annotations: {summary: "most sign-ins through {{ $labels.provider }} fail: core's log says why"}
-      - alert: KigumiFileDescriptors
-        expr: process_open_fds{job="kigumi"} / process_max_fds{job="kigumi"} > 0.8
-        for: 10m
-        annotations: {summary: "core has used over 80% of its file descriptors: raise LimitNOFILE"}
-      - alert: KigumiPluginFlapping
-        expr: increase(kigumi_plugin_breaker_trips_total[15m]) > 3
-        annotations: {summary: "{{ $labels.plugin }} keeps failing requests; its breaker opened {{ $value }} times"}
-      - alert: KigumiPluginBusy
-        expr: rate(kigumi_plugin_requests_refused_total{reason="busy"}[5m]) > 0
-        for: 10m
-        annotations: {summary: "{{ $labels.plugin }} has too many requests in flight"}
-      - alert: KigumiErrors
-        expr: sum by (plugin) (rate(kigumi_requests_total{code=~"5.."}[5m])) / sum by (plugin) (rate(kigumi_requests_total[5m])) > 0.05
-        for: 10m
-        annotations: {summary: "over 5% of {{ $labels.plugin }}'s requests fail"}
-      - alert: KigumiSlow
-        expr: histogram_quantile(0.95, sum by (plugin, le) (rate(kigumi_request_duration_seconds_bucket[5m]))) > 2   # by (plugin, route, le) for the slow route
-        for: 15m
-        annotations: {summary: "{{ $labels.plugin }} p95 over 2 s"}
-      - alert: KigumiEventsRelisting
-        expr: increase(kigumi_events_gone_total[1h]) > 50 or increase(kigumi_events_watchers_dropped_total[1h]) > 10
-        annotations: {summary: "watchers keep falling out of the event window: raise server.events.retention or look for a slow plugin"}
-      - alert: KigumiCapabilityErrors
-        expr: sum by (caller, capability, provider) (rate(kigumi_cap_requests_total{code=~"5.."}[5m])) > 0.1
-        for: 10m
-        annotations: {summary: "{{ $labels.caller }}'s calls to {{ $labels.capability }} at {{ $labels.provider }} keep failing"}
-      - alert: KigumiTracingLost
-        expr: increase(kigumi_tracing_spans_failed_total[15m]) > 0
-        for: 15m
-        annotations: {summary: "core cannot send spans to the collector"}
-      - alert: KigumiTelemetryLost
-        expr: increase(kigumi_log_records_dropped_total[15m]) > 0 or increase(kigumi_metrics_exports_failed_total[15m]) > 0
-        for: 15m
-        annotations: {summary: "core cannot send its logs ({{ $labels.reason }}) or metrics to the collector"}
-      - alert: KigumiPluginUpstreamErrors
-        expr: sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count{error_type!=""}[5m])) / sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count[5m])) > 0.1
-        for: 10m
-        annotations: {summary: "over 10% of {{ $labels.plugin }}'s calls to {{ $labels.server_address }} fail"}
-      - alert: KigumiPluginCacheStale
-        expr: informer_watching == 0 or time() - informer_last_sync_timestamp_seconds > 3600
-        for: 15m
-        annotations: {summary: "{{ $labels.plugin }}'s {{ $labels.informer }} cache is not watching or has not listed for an hour: it acts on what it last saw"}
-      - alert: KigumiPluginReconcileErrors
-        expr: sum by (plugin, controller) (rate(controller_reconcile_total{result="error"}[10m])) > 0
-        for: 15m
-        annotations: {summary: "{{ $labels.plugin }}'s {{ $labels.controller }} keeps failing to reconcile"}
-      - alert: KigumiWorkflowRunsFailing
-        expr: sum by (plugin) (rate(workflow_runs_finished_total{result="failed"}[30m])) / sum by (plugin) (rate(workflow_runs_finished_total{result!="skipped"}[30m])) > 0.2
-        for: 30m
-        annotations: {summary: "over 20% of the runs {{ $labels.plugin }} finished failed"}
-      - alert: KigumiCatalogSourceDown
-        expr: catalog_source_up == 0
-        for: 15m
-        annotations: {summary: "catalog source {{ $labels.source }} has not answered well for 15 minutes: the catalog shows its last good documents"}
-      - alert: KigumiPolicyReloadRejected
-        expr: permission_rbac_policy_problems > 0
-        for: 10m
-        annotations: {summary: "{{ $labels.plugin }} rejected a policy change: the set before is still in force"}
-      - alert: KigumiNotificationsStuck
-        expr: notifications_delivery_oldest_pending_seconds > 1800
-        for: 5m
-        annotations: {summary: "a {{ $labels.channel }} delivery has waited over 30 minutes: its channel is down or refusing"}
-      - alert: KigumiPasswordGuessing
-        expr: sum(rate(auth_basic_password_checks_total{result=~"wrong_password|unknown_user"}[10m])) > 1 or increase(auth_basic_lockouts_total{by="address"}[1h]) > 0
-        for: 5m
-        annotations: {summary: "failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords"}
-      - alert: KigumiGitSourceStale
-        expr: time() - catalog_source_git_last_fetch_success_timestamp_seconds > 3600
-        for: 10m
-        annotations: {summary: "{{ $labels.plugin }} has not fetched its repository for an hour: the catalog serves an old commit"}
-      - alert: KigumiDiagramsSaturated
-        expr: rate(diagram_d2_renders_total{result=~"busy|timeout"}[15m]) > 0.05
-        for: 15m
-        annotations: {summary: "diagrams are refused as busy or time out: more are asked for than {{ $labels.plugin }} can draw"}
-      - alert: KigumiPluginMetricsMissing
-        expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
-        for: 15m
-        annotations: {summary: "{{ $labels.plugin }}'s own metrics cannot be read or are dropped ({{ $labels.reason }}): core's log says why"}
-      - alert: KigumiContractViolations
-        expr: increase(kigumi_contract_violations_total[1h]) > 0
-        annotations: {summary: "{{ $labels.plugin }} answers outside its contract ({{ $labels.document }})"}
-```
+[`monitoring/prometheus/kigumi-rules.yml`](../monitoring/prometheus/kigumi-rules.yml) holds kigumi's alerts and SLOs as Prometheus rules; load it as it is (`rule_files:`). Every alert has a `severity`: `page` wakes someone, as when users are affected, and `ticket` waits for working hours, as when a cause shows before users feel it. Each alert's `runbook` annotation names its runbook below; prefix it with where you publish these docs. [`monitoring/grafana/kigumi.json`](../monitoring/grafana/kigumi.json) is a Grafana dashboard of the same metrics: import it and pick the Prometheus. Tests check every rule and panel against the metrics core and the plugins serve, and against a running kigumi, so they never name a metric that is not there.
+
+The SLOs are over 30 days, for core as a whole (`job`) and for each plugin's traffic (`plugin`): 99.9% of answers not a `5xx`, and 99% within 1 s. A `5xx` core answers itself, a plugin not ready or its breaker open, counts against core's; streams are counted but not timed. Recording rules keep the ratios over each window, as `job:kigumi_http_requests_errors:ratio_rate1h` and `plugin:kigumi_requests_slow:ratio_rate6h`, and the burn-rate alerts read them with a long window to be sure and a short one to stop once it is over, as in Google's SRE workbook. Each tier carries `long_window` and `short_window` labels, so its alerts stay apart in Alertmanager and say which fired. For other objectives, change the budgets in the file: `0.001` for availability, `0.01` for latency.
+
+### KigumiPluginDown
+
+A plugin has not been ready for 5 minutes, so its pages and the capabilities it provides fail. Severity: page. Look at: `kigumi status` (or the admin status page) shows its status, conditions and last restart; a managed plugin's log says why it ended; an external one, its own host.
+
+### KigumiPluginDegraded
+
+A plugin answers but says, in its health answer, that something is wrong. Severity: ticket. Look at: Its conditions on `kigumi status` say what; the next runbooks of its conditions apply.
+
+### KigumiPluginConditionFalse
+
+A condition a plugin reports of itself has been `False` for 15 minutes. A health condition says what is well (`Synced`, `Configured`), so `False` is the problem. Severity: ticket. Look at: The condition's reason and message on `kigumi status`; the plugin's README says what each of its conditions means.
+
+### KigumiPluginRestarting
+
+A managed plugin keeps ending: `Exited` by itself, or `LivenessFailed`, ended by core for not answering its health checks. Severity: ticket. Look at: Its log before each restart; for `LivenessFailed`, whether it is stuck or starved (`kigumi_plugin_cpu_seconds_total`).
+
+### KigumiPluginMemory
+
+A plugin holds over 1 GB. Severity: ticket. Look at: Whether it grows without end (a leak) or with its data; its README says what it keeps in memory.
+
+### KigumiPluginFlapping
+
+A plugin's breaker keeps opening: it fails requests in a row, recovers, and fails again. Severity: ticket. Look at: Its log and its `5xx` answers in `kigumi_requests_total`; often a dependency it calls (`KigumiPluginUpstreamErrors`).
+
+### KigumiPluginBreakerOpen
+
+Core has stopped calling a plugin, answering `503` for it, after failures in a row; it tries again after a cool-down. Severity: ticket. Look at: Why the plugin fails (`KigumiPluginFlapping`); the breaker closes by itself once a call works.
+
+### KigumiPluginBusy
+
+Core refuses requests to a plugin because 256 are in flight. Severity: ticket. Look at: Whether the plugin is slow (`p95` by plugin on the dashboard) or flooded (its request rate).
+
+### KigumiPluginMetricsMissing
+
+Core cannot read a plugin's metrics, or drops some: `foreign` or `reserved` are names not the plugin's to serve, `limit` past its series, `conflict` a name another plugin serves as another type. Severity: ticket. Look at: Core's log names the plugin and the first name dropped; [plugin development](plugin-development.md#metrics) says which names a plugin serves.
+
+### KigumiContractViolations
+
+A plugin answers outside its contract (`document`). Severity: ticket. Look at: Core's log has the call and what did not match; the plugin needs fixing, or its contract a version that allows the answer.
+
+### KigumiCapabilityErrors
+
+One plugin's calls to a capability another provides keep failing. Severity: ticket. Look at: The provider's log and status; the caller acts on what it last had or fails closed, as its README says.
+
+### KigumiSignInsFailing
+
+Most sign-ins through a provider fail. Severity: ticket. Look at: Core's log for the sign-in; for OIDC, the provider's availability and its client secret; `auth_oidc_callbacks_total` by result says where they fail.
+
+### KigumiFileDescriptors
+
+Core has used over 80% of its file descriptors. Severity: ticket. Look at: raise `LimitNOFILE` in core's unit; look for a plugin that holds streams open.
+
+### KigumiEventsRelisting
+
+Watchers keep falling out of the event window and list everything again. Severity: ticket. Look at: Raise `server.events.retention`, or find the slow plugin by `kigumi_events_watcher_lag_max`.
+
+### KigumiTracingLost
+
+Core cannot send spans to the collector. Severity: ticket. Look at: The collector's availability and `telemetry.tracing.endpoint`.
+
+### KigumiTelemetryLost
+
+Core cannot send its log records or metrics to the collector. Severity: ticket. Look at: The collector and `telemetry.endpoint`; `reason` says whether the queue was full or the export failed.
+
+### KigumiPluginUpstreamErrors
+
+Over 10% of a plugin's calls to a host fail. Severity: ticket. Look at: That host (`server_address`); the plugin's README says what it calls and what it does without it.
+
+### KigumiPluginCacheStale
+
+A plugin's informer is not watching core's events, or has not listed for an hour, so it acts on what it last saw. Severity: ticket. Look at: Core's event hub and the plugin's log; it lists again by itself once it reaches core.
+
+### KigumiPluginReconcileErrors
+
+A plugin's controller keeps failing to reconcile. Severity: ticket. Look at: The plugin's log names the object and the error; the object's Status panel may say more.
+
+### KigumiWorkflowRunsFailing
+
+Over 20% of the runs a workflow engine finished failed. Severity: ticket. Look at: The failed runs on the Workflows page and in the engine (Dagu); often one Workflow.
+
+### KigumiCatalogSourceDown
+
+A catalog source has not answered well for 15 minutes; the catalog keeps serving its last good documents. Severity: ticket. Look at: The source plugin's log and status, and what it reads (a repository, a feed).
+
+### KigumiGitSourceStale
+
+catalog-source-git has not fetched its repository for an hour, so the catalog serves an old commit. Severity: ticket. Look at: Its log: the remote, its credentials, the network.
+
+### KigumiPolicyReloadRejected
+
+permission-rbac rejected a policy change; the policies before it stay in force. Severity: ticket. Look at: permission-rbac's log names the problems; `permission_rbac_last_reload_success_timestamp_seconds` says when the policies in force were loaded.
+
+### KigumiNotificationsStuck
+
+A delivery has waited over 30 minutes: its channel is down or refusing. Notifications can carry security warnings, such as a leaked token, so this pages. Severity: page. Look at: The channel plugin's status and log (notify-email's mail server, notify-webhook's receiver).
+
+### KigumiPasswordGuessing
+
+Failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords. Severity: page. Look at: auth-basic's log names the addresses and users; block the addresses upstream, and move people to single sign-on.
+
+### KigumiDiagramsSaturated
+
+Diagrams are refused as busy or time out. Severity: ticket. Look at: Whether one diagram is too big (its page) or many are asked for at once; diagram-d2 draws half as many at once as there are CPUs.
+
+### KigumiAvailabilityBudgetBurn
+
+Core answers too many `5xx`: at this rate, the 30-day budget of 0.1% runs out early. It pages when 2% of it burns in an hour or 5% in 6 hours, and opens a ticket when 10% burns in a day or in 3 days. Severity: page and ticket. Look at: Which plugin (`KigumiPluginAvailabilityBudgetBurn`, the dashboard's 5xx ratio), then its own alerts.
+
+### KigumiLatencyBudgetBurn
+
+Too many of core's answers take over 1 s, burning the 1% budget, at the same rates. Severity: page and ticket. Look at: Which plugin is slow (`p95` by plugin), then its traces.
+
+### KigumiPluginAvailabilityBudgetBurn
+
+One plugin's traffic burns its own 0.1% budget of `5xx`. Severity: page and ticket. Look at: That plugin's alerts and log; its owners.
+
+### KigumiPluginLatencyBudgetBurn
+
+One plugin's traffic burns its own 1% budget of answers over 1 s. Severity: page and ticket. Look at: Its slow routes (`kigumi_request_duration_seconds` by route) and their traces.
 
 Tune the thresholds to your traffic. Also alert on `/_kigumi/health` from outside the host, which catches the host and core themselves.
 

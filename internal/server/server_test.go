@@ -545,6 +545,7 @@ func TestMetrics(t *testing.T) {
 	do(h, "GET", "/catalog/b", nil)
 	do(h, "GET", "/zzz", nil)
 	e.reg.SetHealth("plain", false, nil)
+	e.reg.SetProbe("catalog", plugin.Probe{Ready: true, Answered: true, Conditions: []plugin.Condition{{Type: "Synced", Status: "False"}}})
 	do(h, "GET", "/plain/a", nil)                  // 503 from core: plugin not available
 	do(h, "GET", "/_kigumi/cap/catalog.v1/x", nil) // 401 from core: no plugin token
 
@@ -554,6 +555,17 @@ func TestMetrics(t *testing.T) {
 		`kigumi_request_duration_seconds_count{plugin="catalog",route=""} 2`,
 		`kigumi_plugin_up{plugin="catalog"} 1`,
 		`kigumi_plugin_up{plugin="plain"} 0`,
+		`kigumi_plugin_status{plugin="catalog",status="ready"} 1`,
+		`kigumi_plugin_status{plugin="catalog",status="degraded"} 0`,
+		`kigumi_plugin_status{plugin="plain",status="ready"} 0`,
+		`kigumi_plugin_condition{plugin="catalog",status="False",type="Synced"} 1`,
+		`kigumi_plugin_condition{plugin="catalog",status="True",type="Synced"} 0`,
+		`kigumi_plugin_condition{plugin="catalog",status="Unknown",type="Synced"} 0`,
+		`kigumi_plugin_breaker_state{plugin="catalog",state="closed"} 1`,
+		`kigumi_plugin_breaker_state{plugin="catalog",state="open"} 0`,
+		// From 0 before anything happens, so increase() sees the first one.
+		`kigumi_plugin_breaker_trips_total{plugin="plain"} 0`,
+		`kigumi_plugin_requests_refused_total{plugin="catalog",reason="busy"} 0`,
 		// Core counts all it takes by its own pattern, its answers too.
 		`kigumi_http_requests_total{code="200",route="/"} 2`,
 		`kigumi_http_requests_total{code="503",route="/"} 1`,

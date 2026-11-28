@@ -69,20 +69,48 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 	return m
 }
 
-// upCollector reports plugin readiness at scrape time.
+// upCollector reports the plugins' state at scrape time: whether each is
+// ready, its status, and the conditions it reports of itself.
 type upCollector struct{ reg *registry.Registry }
 
-var upDesc = prometheus.NewDesc("kigumi_plugin_up", "1 when the plugin is ready.", []string{"plugin"}, nil)
+var (
+	upDesc     = prometheus.NewDesc("kigumi_plugin_up", "1 when the plugin is ready.", []string{"plugin"}, nil)
+	statusDesc = prometheus.NewDesc("kigumi_plugin_status",
+		"1 for the plugin's status, 0 for the others: starting, ready, degraded, unhealthy or stopped.", []string{"plugin", "status"}, nil)
+	conditionDesc = prometheus.NewDesc("kigumi_plugin_condition",
+		"1 for the status of each condition the plugin reports of itself (its health answer), 0 for the others: True, False or Unknown.", []string{"plugin", "type", "status"}, nil)
+)
 
-func (c *upCollector) Describe(ch chan<- *prometheus.Desc) { ch <- upDesc }
+// pluginStatuses are the registry's, for kigumi_plugin_status.
+var pluginStatuses = []registry.Status{registry.StatusStarting, registry.StatusReady, registry.StatusDegraded, registry.StatusUnhealthy, registry.StatusStopped}
+
+// conditionStatuses are a condition's, for kigumi_plugin_condition.
+var conditionStatuses = []string{"True", "False", "Unknown"}
+
+func (c *upCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- upDesc
+	ch <- statusDesc
+	ch <- conditionDesc
+}
 
 func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
-	for _, st := range c.reg.States() {
+	oneHot := func(desc *prometheus.Desc, on bool, labels ...string) {
 		v := 0.0
-		if st.Status == registry.StatusReady {
+		if on {
 			v = 1
 		}
-		ch <- prometheus.MustNewConstMetric(upDesc, prometheus.GaugeValue, v, st.Name)
+		ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, v, labels...)
+	}
+	for _, d := range c.reg.Details() {
+		oneHot(upDesc, d.Status == registry.StatusReady, d.Name)
+		for _, s := range pluginStatuses {
+			oneHot(statusDesc, d.Status == s, d.Name, string(s))
+		}
+		for _, cond := range d.Conditions {
+			for _, s := range conditionStatuses {
+				oneHot(conditionDesc, cond.Status == s, d.Name, cond.Type, s)
+			}
+		}
 	}
 }
 

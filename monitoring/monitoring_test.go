@@ -1,0 +1,224 @@
+package monitoring
+
+import (
+	"bytes"
+	"flag"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// operations is docs/operations.md, whose metrics table core's own test
+// ties to core's code, and whose alert headings are the runbooks.
+func operations(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../docs/operations.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestQueriesParse: every rule's expression and every dashboard query is
+// PromQL.
+func TestQueriesParse(t *testing.T) {
+	qs, err := Queries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) < 50 {
+		t.Fatalf("only %d queries", len(qs))
+	}
+	if _, err := Reads(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCoreMetrics: what the rules and dashboard read of core's is a
+// metric core has; the plugins' are checked in the plugins' repository,
+// and every metric there by a running kigumi.
+func TestCoreMetrics(t *testing.T) {
+	core := map[string]bool{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `(kigumi_[a-z_]+)` \\|").FindAllStringSubmatch(operations(t), -1) {
+		core[m[1]] = true
+	}
+	reads, err := Reads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range reads {
+		switch n := r.Metric; {
+		case strings.HasPrefix(n, "kigumi_"):
+			if !core[n] && !core[Base(n)] {
+				t.Errorf("%s reads %s, which core does not have", r.Where, n)
+			}
+		case n == "":
+			t.Errorf("%s reads a series by labels alone", r.Where)
+		}
+	}
+}
+
+// TestRecordedRead: each recording rule is read by an alert or the
+// dashboard, and each recorded series read is recorded.
+func TestRecordedRead(t *testing.T) {
+	rules, err := Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs, _ := Queries()
+	read := map[string]bool{}
+	for _, q := range qs {
+		ss, _ := Selectors(q.Expr)
+		for _, s := range ss {
+			read[s.Metric] = true
+		}
+	}
+	recorded := map[string]bool{}
+	for _, r := range rules {
+		if r.Record == "" {
+			continue
+		}
+		recorded[r.Record] = true
+		if !read[r.Record] {
+			t.Errorf("%s is recorded but nothing reads it", r.Record)
+		}
+		if !regexp.MustCompile(`^(job|plugin):[a-z_]+:[a-z0-9_]+$`).MatchString(r.Record) {
+			t.Errorf("%s is not named level:metric:operations", r.Record)
+		}
+	}
+	for n := range read {
+		if strings.Contains(n, ":") && !recorded[n] {
+			t.Errorf("%s is read but no rule records it", n)
+		}
+	}
+}
+
+// TestAlerts: each alert routes by severity, says what is wrong, and has
+// its runbook in docs/operations.md, which has none for an alert that is
+// not here.
+// burnWindows finds the windows of the SLO ratios an alert reads.
+var burnWindows = regexp.MustCompile(`:ratio_rate(\d+[mhd])\b`)
+
+func TestAlerts(t *testing.T) {
+	rules, err := Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := operations(t)
+	headings := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^### (Kigumi[A-Za-z]+)$`).FindAllStringSubmatch(doc, -1) {
+		headings[m[1]] = true
+	}
+	alerts := map[string]bool{}
+	seen := map[string]bool{}
+	for _, r := range rules {
+		if r.Alert == "" {
+			continue
+		}
+		alerts[r.Alert] = true
+		// As promtool's lint: two alerts alike in name and labels are one
+		// to Alertmanager, and to whoever is paged.
+		key := r.Alert + fmt.Sprint(r.Labels)
+		if seen[key] {
+			t.Errorf("%s: another alert has its name and labels %v", r.Alert, r.Labels)
+		}
+		seen[key] = true
+		// A burn-rate tier says which windows it reads.
+		if w := burnWindows.FindAllStringSubmatch(r.Expr, -1); len(w) > 0 {
+			if len(w) != 2 || r.Labels["long_window"] != w[0][1] || r.Labels["short_window"] != w[1][1] {
+				t.Errorf("%s: labels long_window %q, short_window %q; its expr reads %v", r.Alert, r.Labels["long_window"], r.Labels["short_window"], w)
+			}
+		}
+		if s := r.Labels["severity"]; s != "page" && s != "ticket" {
+			t.Errorf("%s: severity %q, want page or ticket", r.Alert, s)
+		}
+		if r.Annotations["summary"] == "" {
+			t.Errorf("%s has no summary", r.Alert)
+		}
+		if want := "operations.md#" + strings.ToLower(r.Alert); r.Annotations["runbook"] != want {
+			t.Errorf("%s: runbook %q, want %q", r.Alert, r.Annotations["runbook"], want)
+		}
+		if !headings[r.Alert] {
+			t.Errorf("docs/operations.md has no ### %s, its runbook", r.Alert)
+		}
+		if !regexp.MustCompile(`^Kigumi[A-Z][A-Za-z]+$`).MatchString(r.Alert) {
+			t.Errorf("%s is not named Kigumi<What>", r.Alert)
+		}
+	}
+	for h := range headings {
+		if !alerts[h] {
+			t.Errorf("docs/operations.md has a runbook for %s, which no rule alerts", h)
+		}
+	}
+}
+
+// TestDashboard: the dashboard imports into any Grafana: its Prometheus is
+// a variable, never a uid of one Grafana's, and its panels are laid out.
+func TestDashboard(t *testing.T) {
+	d, err := ReadDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.UID != "kigumi-overview" || d.Title == "" {
+		t.Errorf("uid %q, title %q", d.UID, d.Title)
+	}
+	var vars []string
+	for _, v := range d.Templating.List {
+		vars = append(vars, v.Name)
+	}
+	if !slices.Contains(vars, "datasource") {
+		t.Errorf("no datasource variable: %v", vars)
+	}
+	ids := map[int]bool{}
+	for _, p := range d.Panels {
+		if ids[p.ID] {
+			t.Errorf("panel id %d twice", p.ID)
+		}
+		ids[p.ID] = true
+		if p.GridPos == nil || p.GridPos.W == 0 || p.GridPos.X+p.GridPos.W > 24 {
+			t.Errorf("panel %d (%s): gridPos %+v", p.ID, p.Title, p.GridPos)
+		}
+		if p.Type == "row" {
+			continue
+		}
+		if p.Datasource == nil || p.Datasource.UID != "${datasource}" {
+			t.Errorf("panel %d (%s) does not use ${datasource}", p.ID, p.Title)
+		}
+		if len(p.Targets) == 0 {
+			t.Errorf("panel %d (%s) has no queries", p.ID, p.Title)
+		}
+		for _, tg := range p.Targets {
+			if tg.Datasource.UID != "${datasource}" {
+				t.Errorf("panel %d (%s): a query does not use ${datasource}", p.ID, p.Title)
+			}
+		}
+	}
+}
+
+var update = flag.Bool("update", false, "rewrite reads.json from the rules and the dashboard")
+
+// TestReadsFile: reads.json is what the rules and the dashboard read, so
+// the plugins' repository and smoke check it with no PromQL parser of
+// their own. go test -run ReadsFile -update rewrites it.
+func TestReadsFile(t *testing.T) {
+	reads, err := Reads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := ReadsJSON(reads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *update {
+		if err := os.WriteFile("reads.json", want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile("reads.json")
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("reads.json is not what the rules and dashboard read (%v): go test -run ReadsFile -update", err)
+	}
+}

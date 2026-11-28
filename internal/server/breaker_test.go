@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+
 	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
@@ -56,6 +59,9 @@ func TestBreaker(t *testing.T) {
 	}
 	if v := b.view("p"); v.State != breakerOpen || v.Trips != 1 || !v.Until.Equal(c.t.Add(breakerMinCool)) {
 		t.Fatalf("%+v", v)
+	}
+	if got := breakerStateOf(t, b, "p"); got != "open" {
+		t.Errorf("kigumi_plugin_breaker_state says %q, want open", got)
 	}
 	c.t = c.t.Add(breakerMinCool)
 	probe := b.admit(httptest.NewRecorder(), "p", false)
@@ -188,4 +194,28 @@ func publicPluginHandler(t *testing.T, url string) http.Handler {
 		t.Fatal(err)
 	}
 	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
+}
+
+// breakerStateOf is the state kigumi_plugin_breaker_state gives 1 for
+// plugin.
+func breakerStateOf(t *testing.T, b *breakers, plugin string) string {
+	t.Helper()
+	ch := make(chan prometheus.Metric, 64)
+	stateCollector{b}.Collect(ch)
+	close(ch)
+	on := ""
+	for m := range ch {
+		var d dto.Metric
+		if err := m.Write(&d); err != nil {
+			t.Fatal(err)
+		}
+		labels := map[string]string{}
+		for _, l := range d.Label {
+			labels[l.GetName()] = l.GetValue()
+		}
+		if labels["plugin"] == plugin && d.GetGauge().GetValue() == 1 {
+			on += labels["state"]
+		}
+	}
+	return on
 }

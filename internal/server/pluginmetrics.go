@@ -52,6 +52,7 @@ type pluginMetrics struct {
 	mu      sync.Mutex
 	failing map[string]bool // plugins whose last scrape failed, so a failure is logged once
 	foreign map[string]bool // plugins that served names not theirs, so that is logged once
+	started map[string]bool // plugins whose scrape series start at 0
 	reading *pluginRead     // the read in flight, which scrapes that come meanwhile share
 }
 
@@ -85,6 +86,7 @@ func newPluginMetrics(reg *registry.Registry, log *slog.Logger, cfg map[string]*
 		}, []string{"plugin", "reason"}),
 		failing: map[string]bool{},
 		foreign: map[string]bool{},
+		started: map[string]bool{},
 	}
 }
 
@@ -135,6 +137,17 @@ func (p *pluginMetrics) read() *pluginRead {
 		}
 	}
 	names := slices.Sorted(maps.Keys(own))
+	p.mu.Lock()
+	for _, n := range names {
+		if !p.started[n] { // from 0, so an increase() alert sees the first error or drop
+			p.started[n] = true
+			p.errors.WithLabelValues(n)
+			for _, reason := range []string{dropReserved, dropForeign, dropConflict, dropInvalid, dropLimit} {
+				p.dropped.WithLabelValues(n, reason)
+			}
+		}
+	}
+	p.mu.Unlock()
 	rd.names, rd.fams = names, make([]map[string]*dto.MetricFamily, len(names))
 	for _, n := range names {
 		rd.own = append(rd.own, own[n])

@@ -129,6 +129,8 @@ beta_up{__bad="x"} 1
 		`kigumi_plugin_scrape_dropped_total{plugin="many",reason="limit"} 1`,
 		`capped_x{n="2",plugin="capped"} 1`,
 		`kigumi_plugin_scrape_dropped_total{plugin="capped",reason="limit"} 1`,
+		`kigumi_plugin_scrape_dropped_total{plugin="alpha",reason="foreign"} 0`, // from 0, so increase() sees the first
+		`kigumi_plugin_scrape_errors_total{plugin="alpha"} 0`,
 		`kigumi_plugin_scrape_errors_total{plugin="broken"} 1`,
 		`kigumi_plugin_scrape_errors_total{plugin="garbled"} 1`,
 		`kigumi_plugin_scrape_errors_total{plugin="slow"} 1`,

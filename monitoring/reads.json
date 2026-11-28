@@ -1,0 +1,663 @@
+[
+  {
+    "metric": "ALERTS",
+    "labels": [
+      "alertname",
+      "alertstate"
+    ],
+    "where": [
+      "panel 5 (Budget-burn alerts firing) target 0"
+    ]
+  },
+  {
+    "metric": "auth_basic_lockouts_total",
+    "labels": [
+      "by"
+    ],
+    "where": [
+      "rule KigumiPasswordGuessing"
+    ]
+  },
+  {
+    "metric": "auth_basic_password_checks_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiPasswordGuessing",
+      "panel 38 (Failed password checks) target 0"
+    ]
+  },
+  {
+    "metric": "auth_token_tokens_active",
+    "labels": [],
+    "where": [
+      "panel 40 (API tokens active) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_entities",
+    "labels": [],
+    "where": [
+      "panel 22 (Entities by kind) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_picker_lookup_values_total",
+    "labels": [],
+    "where": [
+      "panel 48 (Looked-up values by state) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_problems",
+    "labels": [],
+    "where": [
+      "panel 23 (Problems) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_search_duration_seconds_bucket",
+    "labels": [],
+    "where": [
+      "panel 49 (Search latency p95) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_search_results_bucket",
+    "labels": [
+      "le"
+    ],
+    "where": [
+      "panel 47 (Searches with no results) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_search_results_count",
+    "labels": [],
+    "where": [
+      "panel 47 (Searches with no results) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_source_git_last_fetch_success_timestamp_seconds",
+    "labels": [],
+    "where": [
+      "rule KigumiGitSourceStale"
+    ]
+  },
+  {
+    "metric": "catalog_source_last_success_timestamp_seconds",
+    "labels": [],
+    "where": [
+      "panel 24 (Sources: since the last good fetch) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_source_up",
+    "labels": [],
+    "where": [
+      "rule KigumiCatalogSourceDown",
+      "panel 25 (Sources up) target 0"
+    ]
+  },
+  {
+    "metric": "catalog_validation_rule_evaluations_total",
+    "labels": [],
+    "where": [
+      "panel 26 (Validation rule evaluations) target 0"
+    ]
+  },
+  {
+    "metric": "controller_reconcile_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiPluginReconcileErrors"
+    ]
+  },
+  {
+    "metric": "diagram_d2_renders_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiDiagramsSaturated"
+    ]
+  },
+  {
+    "metric": "http_client_request_duration_seconds_count",
+    "labels": [
+      "error_type",
+      "plugin"
+    ],
+    "where": [
+      "panel 19 (Calls out failing) target 0"
+    ]
+  },
+  {
+    "metric": "http_client_request_duration_seconds_count",
+    "labels": [
+      "error_type"
+    ],
+    "where": [
+      "rule KigumiPluginUpstreamErrors"
+    ]
+  },
+  {
+    "metric": "http_client_request_duration_seconds_count",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginUpstreamErrors"
+    ]
+  },
+  {
+    "metric": "informer_last_sync_timestamp_seconds",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginCacheStale"
+    ]
+  },
+  {
+    "metric": "informer_watching",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginCacheStale"
+    ]
+  },
+  {
+    "metric": "kigumi_auth_signins_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiSignInsFailing"
+    ]
+  },
+  {
+    "metric": "kigumi_auth_signins_total",
+    "labels": [],
+    "where": [
+      "rule KigumiSignInsFailing",
+      "panel 36 (Sign-ins) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_cap_requests_total",
+    "labels": [
+      "code"
+    ],
+    "where": [
+      "rule KigumiCapabilityErrors",
+      "panel 45 (Capability calls failing) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_contract_violations_total",
+    "labels": [],
+    "where": [
+      "rule KigumiContractViolations"
+    ]
+  },
+  {
+    "metric": "kigumi_events_gone_total",
+    "labels": [],
+    "where": [
+      "rule KigumiEventsRelisting"
+    ]
+  },
+  {
+    "metric": "kigumi_events_watcher_lag_max",
+    "labels": [],
+    "where": [
+      "panel 43 (Event watchers) target 1"
+    ]
+  },
+  {
+    "metric": "kigumi_events_watchers_dropped_total",
+    "labels": [],
+    "where": [
+      "rule KigumiEventsRelisting"
+    ]
+  },
+  {
+    "metric": "kigumi_events_watchers",
+    "labels": [],
+    "where": [
+      "panel 43 (Event watchers) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_http_request_duration_seconds_bucket",
+    "labels": [
+      "le"
+    ],
+    "where": [
+      "rule job:kigumi_http_requests_slow:ratio_rate5m",
+      "rule job:kigumi_http_requests_slow:ratio_rate30m",
+      "rule job:kigumi_http_requests_slow:ratio_rate1h",
+      "rule job:kigumi_http_requests_slow:ratio_rate2h",
+      "rule job:kigumi_http_requests_slow:ratio_rate6h",
+      "rule job:kigumi_http_requests_slow:ratio_rate1d",
+      "rule job:kigumi_http_requests_slow:ratio_rate3d",
+      "panel 4 (Latency budget left) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_http_request_duration_seconds_bucket",
+    "labels": [],
+    "where": [
+      "panel 7 (Latency) target 0",
+      "panel 7 (Latency) target 1",
+      "panel 7 (Latency) target 2"
+    ]
+  },
+  {
+    "metric": "kigumi_http_request_duration_seconds_count",
+    "labels": [],
+    "where": [
+      "rule job:kigumi_http_requests_slow:ratio_rate5m",
+      "rule job:kigumi_http_requests_slow:ratio_rate30m",
+      "rule job:kigumi_http_requests_slow:ratio_rate1h",
+      "rule job:kigumi_http_requests_slow:ratio_rate2h",
+      "rule job:kigumi_http_requests_slow:ratio_rate6h",
+      "rule job:kigumi_http_requests_slow:ratio_rate1d",
+      "rule job:kigumi_http_requests_slow:ratio_rate3d",
+      "panel 4 (Latency budget left) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_http_requests_total",
+    "labels": [
+      "code"
+    ],
+    "where": [
+      "rule job:kigumi_http_requests_errors:ratio_rate5m",
+      "rule job:kigumi_http_requests_errors:ratio_rate30m",
+      "rule job:kigumi_http_requests_errors:ratio_rate1h",
+      "rule job:kigumi_http_requests_errors:ratio_rate2h",
+      "rule job:kigumi_http_requests_errors:ratio_rate6h",
+      "rule job:kigumi_http_requests_errors:ratio_rate1d",
+      "rule job:kigumi_http_requests_errors:ratio_rate3d",
+      "panel 2 (Availability, 30 days) target 0",
+      "panel 3 (Availability budget left) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_http_requests_total",
+    "labels": [],
+    "where": [
+      "rule job:kigumi_http_requests_errors:ratio_rate5m",
+      "rule job:kigumi_http_requests_errors:ratio_rate30m",
+      "rule job:kigumi_http_requests_errors:ratio_rate1h",
+      "rule job:kigumi_http_requests_errors:ratio_rate2h",
+      "rule job:kigumi_http_requests_errors:ratio_rate6h",
+      "rule job:kigumi_http_requests_errors:ratio_rate1d",
+      "rule job:kigumi_http_requests_errors:ratio_rate3d",
+      "panel 2 (Availability, 30 days) target 0",
+      "panel 3 (Availability budget left) target 0",
+      "panel 6 (Requests by status class) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_log_records_dropped_total",
+    "labels": [],
+    "where": [
+      "rule KigumiTelemetryLost",
+      "panel 44 (Telemetry not delivered) target 1"
+    ]
+  },
+  {
+    "metric": "kigumi_metrics_exports_failed_total",
+    "labels": [],
+    "where": [
+      "rule KigumiTelemetryLost",
+      "panel 44 (Telemetry not delivered) target 2"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_breaker_state",
+    "labels": [
+      "plugin",
+      "state"
+    ],
+    "where": [
+      "panel 15 (Refused by core) target 1"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_breaker_state",
+    "labels": [
+      "state"
+    ],
+    "where": [
+      "rule KigumiPluginBreakerOpen"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_breaker_trips_total",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginFlapping"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_condition",
+    "labels": [
+      "plugin",
+      "status"
+    ],
+    "where": [
+      "panel 11 (Conditions not True) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_condition",
+    "labels": [
+      "status"
+    ],
+    "where": [
+      "rule KigumiPluginConditionFalse"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_cpu_seconds_total",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 16 (CPU) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_requests_refused_total",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 15 (Refused by core) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_requests_refused_total",
+    "labels": [
+      "reason"
+    ],
+    "where": [
+      "rule KigumiPluginBusy"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_resident_memory_bytes",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 17 (Memory) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_resident_memory_bytes",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginMemory"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_restarts_total",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 18 (Restarts) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_restarts_total",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginRestarting"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_scrape_dropped_total",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 20 (Metrics dropped) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_scrape_dropped_total",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginMetricsMissing"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_scrape_errors_total",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginMetricsMissing"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_status",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 10 (Status) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_status",
+    "labels": [
+      "status"
+    ],
+    "where": [
+      "rule KigumiPluginDegraded"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_up",
+    "labels": [],
+    "where": [
+      "rule KigumiPluginDown",
+      "variable plugin"
+    ]
+  },
+  {
+    "metric": "kigumi_rate_limited_total",
+    "labels": [],
+    "where": [
+      "panel 41 (Rate limited) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_request_duration_seconds_bucket",
+    "labels": [
+      "le"
+    ],
+    "where": [
+      "rule plugin:kigumi_requests_slow:ratio_rate5m",
+      "rule plugin:kigumi_requests_slow:ratio_rate30m",
+      "rule plugin:kigumi_requests_slow:ratio_rate1h",
+      "rule plugin:kigumi_requests_slow:ratio_rate2h",
+      "rule plugin:kigumi_requests_slow:ratio_rate6h",
+      "rule plugin:kigumi_requests_slow:ratio_rate1d",
+      "rule plugin:kigumi_requests_slow:ratio_rate3d"
+    ]
+  },
+  {
+    "metric": "kigumi_request_duration_seconds_bucket",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 14 (p95 latency) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_request_duration_seconds_count",
+    "labels": [],
+    "where": [
+      "rule plugin:kigumi_requests_slow:ratio_rate5m",
+      "rule plugin:kigumi_requests_slow:ratio_rate30m",
+      "rule plugin:kigumi_requests_slow:ratio_rate1h",
+      "rule plugin:kigumi_requests_slow:ratio_rate2h",
+      "rule plugin:kigumi_requests_slow:ratio_rate6h",
+      "rule plugin:kigumi_requests_slow:ratio_rate1d",
+      "rule plugin:kigumi_requests_slow:ratio_rate3d"
+    ]
+  },
+  {
+    "metric": "kigumi_requests_total",
+    "labels": [
+      "code",
+      "plugin"
+    ],
+    "where": [
+      "panel 13 (5xx ratio) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_requests_total",
+    "labels": [
+      "code"
+    ],
+    "where": [
+      "rule plugin:kigumi_requests_errors:ratio_rate5m",
+      "rule plugin:kigumi_requests_errors:ratio_rate30m",
+      "rule plugin:kigumi_requests_errors:ratio_rate1h",
+      "rule plugin:kigumi_requests_errors:ratio_rate2h",
+      "rule plugin:kigumi_requests_errors:ratio_rate6h",
+      "rule plugin:kigumi_requests_errors:ratio_rate1d",
+      "rule plugin:kigumi_requests_errors:ratio_rate3d"
+    ]
+  },
+  {
+    "metric": "kigumi_requests_total",
+    "labels": [
+      "plugin"
+    ],
+    "where": [
+      "panel 12 (Requests) target 0",
+      "panel 13 (5xx ratio) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_requests_total",
+    "labels": [],
+    "where": [
+      "rule plugin:kigumi_requests_errors:ratio_rate5m",
+      "rule plugin:kigumi_requests_errors:ratio_rate30m",
+      "rule plugin:kigumi_requests_errors:ratio_rate1h",
+      "rule plugin:kigumi_requests_errors:ratio_rate2h",
+      "rule plugin:kigumi_requests_errors:ratio_rate6h",
+      "rule plugin:kigumi_requests_errors:ratio_rate1d",
+      "rule plugin:kigumi_requests_errors:ratio_rate3d"
+    ]
+  },
+  {
+    "metric": "kigumi_sessions_active",
+    "labels": [],
+    "where": [
+      "panel 37 (Sessions) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_tracing_spans_failed_total",
+    "labels": [],
+    "where": [
+      "rule KigumiTracingLost",
+      "panel 44 (Telemetry not delivered) target 0"
+    ]
+  },
+  {
+    "metric": "notifications_deliveries_pending",
+    "labels": [],
+    "where": [
+      "panel 32 (Deliveries waiting) target 0"
+    ]
+  },
+  {
+    "metric": "notifications_delivery_oldest_pending_seconds",
+    "labels": [],
+    "where": [
+      "rule KigumiNotificationsStuck",
+      "panel 33 (Oldest waiting) target 0"
+    ]
+  },
+  {
+    "metric": "notify_channel_deliveries_total",
+    "labels": [],
+    "where": [
+      "panel 34 (Channel deliveries) target 0"
+    ]
+  },
+  {
+    "metric": "permission_rbac_decisions_total",
+    "labels": [],
+    "where": [
+      "panel 39 (Permission decisions) target 0"
+    ]
+  },
+  {
+    "metric": "permission_rbac_policy_problems",
+    "labels": [],
+    "where": [
+      "rule KigumiPolicyReloadRejected"
+    ]
+  },
+  {
+    "metric": "process_max_fds",
+    "labels": [
+      "job"
+    ],
+    "where": [
+      "rule KigumiFileDescriptors"
+    ]
+  },
+  {
+    "metric": "process_open_fds",
+    "labels": [
+      "job"
+    ],
+    "where": [
+      "rule KigumiFileDescriptors"
+    ]
+  },
+  {
+    "metric": "workflow_run_duration_seconds_bucket",
+    "labels": [],
+    "where": [
+      "panel 30 (Run duration p95) target 0"
+    ]
+  },
+  {
+    "metric": "workflow_runs_active",
+    "labels": [],
+    "where": [
+      "panel 29 (Runs active) target 0"
+    ]
+  },
+  {
+    "metric": "workflow_runs_finished_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiWorkflowRunsFailing"
+    ]
+  },
+  {
+    "metric": "workflow_runs_finished_total",
+    "labels": [],
+    "where": [
+      "panel 28 (Runs finished) target 0"
+    ]
+  }
+]
