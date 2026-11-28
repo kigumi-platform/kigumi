@@ -109,6 +109,32 @@
     ]
   },
   {
+    "metric": "container_cpu_usage_seconds_total",
+    "labels": [
+      "container",
+      "container",
+      "container",
+      "namespace"
+    ],
+    "external": "cadvisor",
+    "where": [
+      "panel 16 (CPU) target 0"
+    ]
+  },
+  {
+    "metric": "container_memory_working_set_bytes",
+    "labels": [
+      "container",
+      "container",
+      "container",
+      "namespace"
+    ],
+    "external": "cadvisor",
+    "where": [
+      "panel 17 (Memory) target 0"
+    ]
+  },
+  {
     "metric": "controller_reconcile_total",
     "labels": [
       "result"

@@ -46,6 +46,18 @@
           "value": "$__all"
         },
         "sort": 1
+      },
+      {
+        "name": "k8s_namespace",
+        "label": "Kubernetes namespace",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0,
+        "description": "Where plugins core does not run have their pods, each plugin's container named as the plugin is configured: their CPU and memory then come from cAdvisor. Empty reads none."
       }
     ]
   },
@@ -625,7 +637,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "rate(kigumi_plugin_cpu_seconds_total{plugin=~\"$plugin\"}[$__rate_interval])",
+          "expr": "sum by (plugin) (rate(kigumi_plugin_cpu_seconds_total{plugin=~\"$plugin\"}[$__rate_interval]))\nor sum by (plugin) (label_replace(rate(container_cpu_usage_seconds_total{namespace=\"$k8s_namespace\", container=~\"$plugin\", container!=\"\", container!=\"POD\"}[$__rate_interval]), \"plugin\", \"$1\", \"container\", \"(.+)\"))",
           "legendFormat": "{{plugin}}"
         }
       ],
@@ -639,7 +651,8 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "description": "CPU each plugin uses, in cores: measured by core for the plugins it runs, else cAdvisor's for the plugin's containers in the Kubernetes namespace above, summed over its replicas."
     },
     {
       "id": 17,
@@ -662,7 +675,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "kigumi_plugin_resident_memory_bytes{plugin=~\"$plugin\"}",
+          "expr": "sum by (plugin) (kigumi_plugin_resident_memory_bytes{plugin=~\"$plugin\"})\nor sum by (plugin) (label_replace(container_memory_working_set_bytes{namespace=\"$k8s_namespace\", container=~\"$plugin\", container!=\"\", container!=\"POD\"}, \"plugin\", \"$1\", \"container\", \"(.+)\"))",
           "legendFormat": "{{plugin}}"
         }
       ],
@@ -672,7 +685,8 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "description": "Memory each plugin holds: resident memory measured by core for the plugins it runs, else cAdvisor's working set for the plugin's containers in the Kubernetes namespace above, summed over its replicas."
     },
     {
       "id": 18,

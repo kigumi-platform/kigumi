@@ -282,3 +282,70 @@ func TestReadsFile(t *testing.T) {
 		t.Errorf("reads.json is not what the rules and dashboard read (%v): go test -run ReadsFile -update", err)
 	}
 }
+
+// TestExternal: each external metric is one the dashboard reads, and
+// operations.md says where it comes from.
+func TestExternal(t *testing.T) {
+	reads, err := Reads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := map[string]bool{}
+	for _, r := range reads {
+		read[r.Metric] = true
+	}
+	doc := operations(t)
+	for m, source := range External {
+		if !read[m] {
+			t.Errorf("External lists %s, which nothing reads", m)
+		}
+		if !strings.Contains(doc, "`"+m+"`") || !strings.Contains(strings.ToLower(doc), source) {
+			t.Errorf("docs/operations.md does not name %s and %s, its source", m, source)
+		}
+	}
+}
+
+// TestResources evaluates the dashboard's CPU and memory panels with
+// Prometheus's own engine: core's figure for a plugin it runs, cAdvisor's
+// for one in the namespace given, summed over its replicas; never a pod's
+// own total, a pause container or another namespace's container.
+func TestResources(t *testing.T) {
+	d, err := ReadDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exprs := map[string]string{}
+	for _, p := range d.Panels {
+		if p.Title == "CPU" || p.Title == "Memory" {
+			e := strings.Join(strings.Fields(p.Targets[0].Expr), " ")
+			e = strings.NewReplacer(`$plugin`, `.*`, `$k8s_namespace`, `kigumi`, `$__rate_interval`, `5m`).Replace(e)
+			exprs[p.Title] = e
+		}
+	}
+	if len(exprs) != 2 {
+		t.Fatalf("panels: %v", exprs)
+	}
+	script := `load 1m
+  kigumi_plugin_resident_memory_bytes{plugin="catalog"} 100x10
+  kigumi_plugin_cpu_seconds_total{plugin="catalog"} 0+60x10
+  container_memory_working_set_bytes{namespace="kigumi",pod="docs-a",container="docs"} 30x10
+  container_memory_working_set_bytes{namespace="kigumi",pod="docs-b",container="docs"} 20x10
+  container_memory_working_set_bytes{namespace="kigumi",pod="docs-a",container=""} 999x10
+  container_memory_working_set_bytes{namespace="kigumi",pod="docs-a",container="POD"} 999x10
+  container_memory_working_set_bytes{namespace="other",pod="x",container="docs"} 999x10
+  container_memory_working_set_bytes{namespace="kigumi",pod="catalog-a",container="catalog"} 999x10
+  container_cpu_usage_seconds_total{namespace="kigumi",pod="docs-a",container="docs"} 0+30x10
+  container_cpu_usage_seconds_total{namespace="kigumi",pod="docs-b",container="docs"} 0+30x10
+  container_cpu_usage_seconds_total{namespace="kigumi",pod="docs-a",container=""} 0+999x10
+  container_cpu_usage_seconds_total{namespace="other",pod="x",container="docs"} 0+999x10
+
+eval instant at 10m ` + exprs["Memory"] + `
+  {plugin="catalog"} 100
+  {plugin="docs"} 50
+
+eval instant at 10m ` + exprs["CPU"] + `
+  {plugin="catalog"} 1
+  {plugin="docs"} 1
+`
+	promqltest.RunTest(t, script, promqltest.NewTestEngine(t, false, 0, promqltest.DefaultMaxSamplesPerQuery))
+}

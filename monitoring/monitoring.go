@@ -199,7 +199,17 @@ func Selectors(expr string) ([]Selector, error) {
 // Read is one metric read by the rules or the dashboard, and where.
 type Read struct {
 	Selector
-	Where string
+	Where    string
+	External string // what serves the metric when neither kigumi nor a plugin does, such as cadvisor
+}
+
+// External are the metrics the dashboard reads that neither kigumi nor a
+// plugin serves, by what does: cAdvisor's, which the kubelet serves, for
+// the CPU and memory of plugins core does not run. Exact names, so that a
+// plugin whose prefix is container cannot pass for one.
+var External = map[string]string{
+	"container_cpu_usage_seconds_total":  "cadvisor",
+	"container_memory_working_set_bytes": "cadvisor",
 }
 
 // Reads are every metric the rules and the dashboard read, besides the
@@ -224,7 +234,7 @@ func Reads() ([]Read, error) {
 		}
 		for _, s := range ss {
 			if !recorded[s.Metric] {
-				out = append(out, Read{s, q.Where})
+				out = append(out, Read{s, q.Where, External[s.Metric]})
 			}
 		}
 	}
@@ -246,16 +256,17 @@ var histogramSeries = regexp.MustCompile(`^(.+)_(bucket|count|sum)$`)
 // it is matched on, with where, sorted.
 func ReadsJSON(reads []Read) ([]byte, error) {
 	type entry struct {
-		Metric string   `json:"metric"`
-		Labels []string `json:"labels"`
-		Where  []string `json:"where"`
+		Metric   string   `json:"metric"`
+		Labels   []string `json:"labels"`
+		External string   `json:"external,omitempty"`
+		Where    []string `json:"where"`
 	}
 	byKey := map[string]*entry{}
 	for _, r := range reads {
 		key := r.Metric + "{" + strings.Join(r.Labels, ",") + "}"
 		e := byKey[key]
 		if e == nil {
-			e = &entry{Metric: r.Metric, Labels: append([]string{}, r.Labels...)}
+			e = &entry{Metric: r.Metric, Labels: append([]string{}, r.Labels...), External: r.External}
 			byKey[key] = e
 		}
 		if !slices.Contains(e.Where, r.Where) {

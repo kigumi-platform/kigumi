@@ -115,6 +115,12 @@ Core also serves the Go runtime's `go_*` metrics (goroutines, heap, GC pauses) a
 
 A plugin whose manifest has `telemetry.metrics` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. A plugin serves names starting its prefix (`telemetry.metrics.prefix`, else its name with `-` as `_`) and the shared families every plugin may serve, such as `http_client_` and `workflow_runs_`; core drops any other ([plugin development](plugin-development.md#metrics)). Go plugins use the SDK's `metrics` package, which names them so.
 
+### Plugins' CPU and memory
+
+Core measures the plugins it runs (`run:`) itself, from `/proc` at each scrape: `kigumi_plugin_cpu_seconds_total` and `kigumi_plugin_resident_memory_bytes`. A plugin has no say in them, so they hold for a plugin in any language and one that misbehaves. They need Linux, and count the plugin's own process, not those it starts.
+
+A plugin core reaches by `url:` runs where core cannot see it, so core has no figures for it, and a plugin's own `process_*` metrics are dropped as reserved: a `kigumi_` metric is one core measured. Take them from the platform the plugin runs on. On Kubernetes that is cAdvisor, which the kubelet serves and kube-prometheus and most Prometheus setups scrape already: `container_memory_working_set_bytes` (what the kubelet compares with the container's memory limit) and `container_cpu_usage_seconds_total`. Name each plugin's container as the plugin is configured in core, such as `catalog`, and give the dashboard's Kubernetes namespace: its CPU and memory panels then show core's figure for a plugin core runs and cAdvisor's, summed over replicas, for the others. Left empty, the namespace reads nothing from cAdvisor, so a container of the same name elsewhere is never taken for a plugin. `KigumiPluginMemory` reads core's figure only; for pods, set memory limits and use the platform's alerts on them.
+
 ## Logs
 
 Core writes its log, with every managed plugin's lines (`plugin=<name>`), to stderr, as `telemetry.log.format` says: JSON by default, or text for a terminal. Under systemd, Docker or Kubernetes that is all you need: journald, the container runtime or the kubelet keep and rotate it, and an agent reading them ships it.
