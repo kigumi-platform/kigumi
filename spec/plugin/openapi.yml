@@ -77,13 +77,18 @@ paths:
         workflow_runs_ and workqueue_. Core drops any other name, those of
         the reserved families kigumi_, go_, process_, promhttp_ and scrape_
         among them, and everything past 2000 series; answer quickly and
-        with what is already counted.
+        with what is already counted. Core asks first, in Accept, for
+        Prometheus's delimited protobuf, which keeps exemplars (a
+        histogram's trace_id, linking it to its trace), then for the text
+        format, each with escaping=underscores; a plugin answers either.
       responses:
         "200":
-          description: Metrics in the Prometheus text format.
+          description: Metrics in the Prometheus text format, or in its delimited protobuf when the plugin can.
           content:
             text/plain:
               schema: { type: string }
+            application/vnd.google.protobuf:
+              schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Error" }
   /_kigumi/config:
     put:

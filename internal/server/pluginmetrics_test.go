@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
@@ -264,4 +265,44 @@ func testManifest(metrics bool) *manifest.Manifest {
 		m.Telemetry = &manifest.Telemetry{Metrics: &manifest.TelemetryMetrics{}}
 	}
 	return m
+}
+
+// TestPluginMetricsExemplars: core asks a plugin for protobuf, which keeps
+// exemplars, and serves them on in OpenMetrics, so a slow bucket of a
+// plugin's histogram opens its trace as core's own do.
+func TestPluginMetricsExemplars(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{{Name: "billing", Mount: "/billing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := prometheus.NewRegistry()
+	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "billing_run_seconds", Buckets: []float64{1}}, []string{"op"})
+	pr.MustRegister(h)
+	h.WithLabelValues("charge").(prometheus.ExemplarObserver).ObserveWithExemplar(0.5, prometheus.Labels{"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"})
+	var accept string
+	mux := http.NewServeMux()
+	ph := promhttp.HandlerFor(pr, promhttp.HandlerOpts{})
+	mux.HandleFunc("GET /_kigumi/metrics", func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Get("Accept")
+		ph.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c, _ := plugin.NewURLClient("billing", srv.URL, "t")
+	reg := registry.New(g)
+	reg.Add(&registry.Entry{Name: "billing", Mount: "/billing", Client: c, Manifest: testManifest(true)})
+	reg.SetHealth("billing", true, nil)
+	signer, _ := identity.GenerateSigner()
+	core := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
+	req := httptest.NewRequest("GET", "/_kigumi/metrics", nil)
+	req.Header.Set("Accept", "application/openmetrics-text; version=1.0.0")
+	rec := httptest.NewRecorder()
+	core.ServeHTTP(rec, req)
+	if !strings.Contains(accept, "application/vnd.google.protobuf") {
+		t.Errorf("core asked for %q, not protobuf", accept)
+	}
+	want := `billing_run_seconds_bucket{op="charge",plugin="billing",le="1.0"} 1 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736"} 0.5`
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("no %s in:\n%s", want, rec.Body)
+	}
 }

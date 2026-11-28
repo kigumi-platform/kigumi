@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prometheus/common/expfmt"
+
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
@@ -180,10 +182,17 @@ func (c *Client) GetJSONAs(ctx context.Context, caller, path string, out any) er
 	return nil
 }
 
+// MetricsAccept is what core asks a plugin's metrics in: Prometheus's
+// delimited protobuf, which keeps exemplars, else its text format, which
+// every plugin serves. Names are escaped to the legacy characters in both.
+var MetricsAccept = string(expfmt.NewFormat(expfmt.TypeProtoDelim)) + ";escaping=underscores;q=0.7," +
+	string(expfmt.NewFormat(expfmt.TypeTextPlain)) + ";escaping=underscores;q=0.3"
+
 // Metrics GETs the plugin's Prometheus metrics, which may be larger than a
-// control answer: up to maxMetrics bytes.
-func (c *Client) Metrics(ctx context.Context) ([]byte, error) {
-	return c.send(ctx, "", "", http.MethodGet, "/_kigumi/metrics", nil, true, maxMetrics)
+// control answer: up to maxMetrics bytes, with the Content-Type they came
+// in.
+func (c *Client) Metrics(ctx context.Context) ([]byte, string, error) {
+	return c.sendAccept(ctx, "", "", http.MethodGet, "/_kigumi/metrics", nil, true, maxMetrics, MetricsAccept)
 }
 
 // StatusError is returned when a plugin answers with an unexpected HTTP status.
@@ -206,6 +215,13 @@ func (c *Client) request(ctx context.Context, caller, identity, method, path str
 
 // send is request with the body read up to limit.
 func (c *Client) send(ctx context.Context, caller, identity, method, path string, body []byte, only200 bool, limit int) ([]byte, error) {
+	b, _, err := c.sendAccept(ctx, caller, identity, method, path, body, only200, limit, "")
+	return b, err
+}
+
+// sendAccept is send asking for the answer in accept, when given, and
+// answering its Content-Type too.
+func (c *Client) sendAccept(ctx context.Context, caller, identity, method, path string, body []byte, only200 bool, limit int, accept string) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout) // never extends a shorter parent deadline
 	defer cancel()
 	var rd io.Reader
@@ -214,10 +230,13 @@ func (c *Client) send(ctx context.Context, caller, identity, method, path string
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.target.String()+path, rd)
 	if err != nil {
-		return nil, fmt.Errorf("plugin %s: %w", c.name, err)
+		return nil, "", fmt.Errorf("plugin %s: %w", c.name, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -230,20 +249,20 @@ func (c *Client) send(ctx context.Context, caller, identity, method, path string
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("plugin %s: %s %s: %w", c.name, method, path, err)
+		return nil, "", fmt.Errorf("plugin %s: %s %s: %w", c.name, method, path, err)
 	}
 	defer resp.Body.Close()
 	if (only200 && resp.StatusCode != http.StatusOK) || resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, statusError(c.name, method, path, resp)
+		return nil, "", statusError(c.name, method, path, resp)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
-		return nil, fmt.Errorf("plugin %s: read %s: %w", c.name, path, err)
+		return nil, "", fmt.Errorf("plugin %s: read %s: %w", c.name, path, err)
 	}
 	if len(b) > limit {
-		return nil, fmt.Errorf("plugin %s: %s %s: response larger than %d bytes", c.name, method, path, limit)
+		return nil, "", fmt.Errorf("plugin %s: %s %s: response larger than %d bytes", c.name, method, path, limit)
 	}
-	return b, nil
+	return b, resp.Header.Get("Content-Type"), nil
 }
 
 func statusError(name, method, path string, resp *http.Response) error {

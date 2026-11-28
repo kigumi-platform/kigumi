@@ -7,10 +7,23 @@ Setting up kigumi's traces, metrics and logs with an OpenTelemetry Collector, an
 | Signal | How it leaves core | Settings |
 |---|---|---|
 | Traces | Core pushes spans over OTLP/HTTP to `<endpoint>/v1/traces`, and each managed plugin its own, to the same collector | [`telemetry.tracing`](configuration.md), [`plugins[].telemetry.tracing`](configuration.md) |
-| Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label. Or core pushes them over OTLP/HTTP to `<endpoint>/v1/metrics` | [`telemetry.metrics`](configuration.md), [`telemetry.metrics.otlp`](configuration.md) |
+| Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label and their exemplars. Or core pushes them over OTLP/HTTP to `<endpoint>/v1/metrics` | [`telemetry.metrics`](configuration.md), [`telemetry.metrics.otlp`](configuration.md) |
 | Logs | Core writes JSON lines to stderr and, with `telemetry.log.file`, to files an agent reads; plugins' lines come through core's. Or core pushes them too over OTLP/HTTP to `<endpoint>/v1/logs`, each plugin's as its own service | [`telemetry.log`](configuration.md), [`telemetry.log.otlp`](configuration.md) |
 
-The three share their keys: log lines and exemplars carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace even without plugins tracing. Managed plugins built with the SDK add their own spans to it, sent to the collector directly, never through core: core gives them the collector's address as `OTEL_*` variables ([plugins' own spans](operations.md#plugins-own-spans)), each plugin is its own service, named for it, and the collector's or Tempo's service graph shows `kigumi` calling each plugin. Core never passes on the collector's credentials: run the collector next to kigumi without them, as here, or give one plugin its own with `plugins[].env`.
+The three share their keys: log lines and exemplars, core's and the plugins', carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace even without plugins tracing. Managed plugins built with the SDK add their own spans to it, sent to the collector directly, never through core: core gives them the collector's address as `OTEL_*` variables ([plugins' own spans](operations.md#plugins-own-spans)), each plugin is its own service, named for it, and the collector's or Tempo's service graph shows `kigumi` calling each plugin. Core never passes on the collector's credentials: run the collector next to kigumi without them, as here, or give one plugin its own with `plugins[].env`.
+
+A trace also goes on after the request, into the work it set going later:
+
+| Work | In the trace of | How |
+|---|---|---|
+| An event a plugin publishes while serving a request | The request | The event's `traceparent` (the SDK's `PublishContext`); a plugin that hears it continues it, and core's event list shows it to those who may watch every event |
+| A reconcile an event or a request kicked | What kicked it | An internal span `reconcile <name>` in that trace (the SDK's `controller`, or a loop that keeps the latest kick's trace, as workflow-dagu's status) |
+| Each attempt of a notification's delivery, retries too | The send that made the delivery | A span `deliver <channel>` per attempt, under the send; the channel's span of it under that. A delivery keeps its `traceparent` (see the notifications API); one made before deliveries kept it starts a trace of its own |
+| A workflow run's steps | The request that started the run | The DAG's `TRACEPARENT` param (workflow-dagu's run params), OpenTelemetry's name for a trace in the environment, which OpenTelemetry-aware tools in a step read |
+
+Work no request set going, such as a schedule's run or a catalog source read on its timer, starts a trace of its own.
+
+The browser is not traced: a trace starts at core. To see page loads and the browser's own time too, add a real-user monitoring agent to the pages, such as [Grafana Faro](https://grafana.com/oss/faro/) sending to the collector: it is optional, and nothing in kigumi needs it. Its spans join core's when it sends `traceparent` on the page's calls to kigumi's origin, which core continues; let it send `traceparent` only to that origin, and keep its data, which shows what users do, under the same access rules as the access log.
 
 ## kigumi.yml
 
@@ -303,5 +316,7 @@ datasources:
 | Loki, `{service_name="kigumi"} \|~ "^access$"` | An access line for each request, sampled ones with `trace_id` |
 | Core's log | No `cannot send spans to the collector`, `cannot send log lines` or `cannot send metrics`; `kigumi_log_write_errors_total` and `kigumi_log_records_dropped_total` stay 0 |
 | With `log.otlp`, Loki, `{service_name="catalog"}` | The catalog plugin's own lines, each linked to its trace |
+| A trace of pausing a schedule | workflow-dagu's span of it, `reconcile workflow status` after it, and the plugins' lines; on a latency panel of a plugin's histogram, exemplars that open it |
+| A notification's delivery, by its `kigumi.delivery.id` | A `deliver <channel>` span per attempt, in the send's trace, with the channel plugin's span under it |
 
 When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `telemetry.metrics.listen` is set; and `file_log` reads only files its user may read (core makes them `0640`).

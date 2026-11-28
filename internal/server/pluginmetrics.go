@@ -3,9 +3,13 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	specmetrics "kigumi.sadman.xyz/kigumi/spec/metrics"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -169,11 +173,10 @@ func (p *pluginMetrics) scrape(name string) map[string]*dto.MetricFamily {
 	ctx, cancel := context.WithTimeout(context.Background(), pluginScrapeTimeout)
 	defer cancel()
 	start := time.Now()
-	b, err := e.Client.Metrics(ctx)
+	b, contentType, err := e.Client.Metrics(ctx)
 	var fams map[string]*dto.MetricFamily
 	if err == nil {
-		parser := expfmt.NewTextParser(model.LegacyValidation)
-		fams, err = parser.TextToMetricFamilies(bytes.NewReader(b))
+		fams, err = decodeMetrics(b, contentType)
 	}
 	p.duration.WithLabelValues(name).Observe(time.Since(start).Seconds())
 	p.mu.Lock()
@@ -188,6 +191,33 @@ func (p *pluginMetrics) scrape(name string) map[string]*dto.MetricFamily {
 		return nil
 	}
 	return fams
+}
+
+// protoFormat is Prometheus's delimited protobuf with names escaped to the
+// legacy characters, so decoding it checks names as the text parser does.
+var protoFormat = expfmt.Format(string(expfmt.NewFormat(expfmt.TypeProtoDelim)) + "; escaping=underscores")
+
+// decodeMetrics reads a plugin's metrics in the format they came in:
+// delimited protobuf, which keeps their exemplars, or the text format.
+func decodeMetrics(b []byte, contentType string) (map[string]*dto.MetricFamily, error) {
+	if expfmt.ResponseFormat(http.Header{"Content-Type": {contentType}}).FormatType() != expfmt.TypeProtoDelim {
+		parser := expfmt.NewTextParser(model.LegacyValidation)
+		return parser.TextToMetricFamilies(bytes.NewReader(b))
+	}
+	fams := map[string]*dto.MetricFamily{}
+	dec := expfmt.NewDecoder(bytes.NewReader(b), protoFormat)
+	for {
+		f := &dto.MetricFamily{}
+		if err := dec.Decode(f); errors.Is(err, io.EOF) {
+			return fams, nil
+		} else if err != nil {
+			return nil, err
+		}
+		if _, ok := fams[f.GetName()]; ok {
+			return nil, fmt.Errorf("metric family %s given twice", f.GetName())
+		}
+		fams[f.GetName()] = f
+	}
 }
 
 // send sends one plugin's metrics that core's answer can take.
