@@ -332,7 +332,7 @@ flowchart LR
 - **Plugins** are controllers: their informers relist and resync, their work queues retry with backoff, and they report what they could not do as conditions rather than failing silently.
 - **Browsers** reconnect their stream, another tab takes it over when its tab closes, and pages poll slowly underneath.
 
-Core publishes each plugin's status change as `kigumi.plugin.status.changed.v1`, serves every plugin's status, conditions, restarts and breaker at `/_kigumi/status` (`kigumi status`, the admin's Status page), and counts all of it in `/_kigumi/metrics`. The smoke test proves it: it crashes a plugin (SIGKILL) and freezes one and Dagu (SIGSTOP), and checks that kigumi says so and recovers.
+Core publishes each plugin's status change as `kigumi.plugin.status.changed.v1`, serves every plugin's status, conditions, restarts and breaker at `/_kigumi/status` (`kigumi plugins status`, the admin's Status page), and counts all of it in `/_kigumi/metrics`. The smoke test proves it: it crashes a plugin (SIGKILL) and freezes one and Dagu (SIGSTOP), and checks that kigumi says so and recovers.
 
 ## Entity status
 

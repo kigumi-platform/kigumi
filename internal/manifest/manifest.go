@@ -225,10 +225,12 @@ const (
 	// CoreStatusRead lets a user see every plugin's status in detail:
 	// conditions, errors, restarts and circuit breakers.
 	CoreStatusRead = "core.status.read"
+	// CorePluginsRestart lets a user restart a plugin core runs.
+	CorePluginsRestart = "core.plugins.restart"
 )
 
 // CorePermissions are core's own global permissions.
-var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch, CoreStatusRead}
+var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch, CoreStatusRead, CorePluginsRestart}
 
 // topicID is a notification topic's id within its plugin.
 var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)

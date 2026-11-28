@@ -468,7 +468,7 @@
       "options": {
         "showHeader": true
       },
-      "description": "What each plugin reports of itself that is not well; kigumi status shows the reason."
+      "description": "What each plugin reports of itself that is not well; kigumi plugins status shows the reason."
     },
     {
       "id": 12,

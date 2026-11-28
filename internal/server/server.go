@@ -90,6 +90,10 @@ type Options struct {
 	RecentSignIn time.Duration
 	// Events is the event hub; nil makes one with the defaults.
 	Events *EventHub
+	// Restart restarts a managed plugin's process (POST
+	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
+	// not run. Nil answers that core restarts none.
+	Restart func(name string) error
 }
 
 type server struct {
@@ -127,6 +131,7 @@ type server struct {
 	jwksH    http.Handler
 	mux      *http.ServeMux
 
+	restart          func(name string) error
 	pickers          map[string]config.Picker
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
@@ -141,6 +146,7 @@ type server struct {
 // New returns the core HTTP handler.
 func New(opts Options) http.Handler {
 	s := &server{
+		restart:  opts.Restart,
 		reg:      opts.Registry,
 		signer:   opts.Signer,
 		chains:   newCallChains(),
@@ -269,6 +275,7 @@ func (s *server) routes() []route {
 		{pattern: "GET " + eventWatchersPath, handler: s.handleEventWatchers},
 		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
 		{pattern: "GET " + statusPath, handler: s.handleStatus},
+		{pattern: "POST /_kigumi/plugins/{name}/restart", handler: s.handleRestart},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},

@@ -50,7 +50,7 @@ type eventsEnv struct {
 	off atomic.Bool
 }
 
-func eventsSetup(t *testing.T, opts EventsOptions) *eventsEnv {
+func eventsSetup(t *testing.T, opts EventsOptions, more ...func(*Options)) *eventsEnv {
 	t.Helper()
 	env := &eventsEnv{}
 	nodes := []graph.Node{
@@ -91,7 +91,7 @@ func eventsSetup(t *testing.T, opts EventsOptions) *eventsEnv {
 		json.NewDecoder(r.Body).Decode(&in)
 		var res []map[string]bool
 		for _, c := range in.Checks {
-			res = append(res, map[string]bool{"allow": err == nil && id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead)})
+			res = append(res, map[string]bool{"allow": err == nil && id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead || c.Permission == pluginsRestart)})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": res})
 	}))
@@ -105,7 +105,11 @@ func eventsSetup(t *testing.T, opts EventsOptions) *eventsEnv {
 		reg.SetHealth(n.Name, true, nil)
 	}
 	env.hub = newHub(opts, nil)
-	env.h = New(Options{Registry: reg, Signer: signer, Auth: headerAuth{&env.off}, Permissions: NewPermissionChecker(reg, signer), Events: &EventHub{env.hub}})
+	o := Options{Registry: reg, Signer: signer, Auth: headerAuth{&env.off}, Permissions: NewPermissionChecker(reg, signer), Events: &EventHub{env.hub}}
+	for _, f := range more {
+		f(&o)
+	}
+	env.h = New(o)
 	return env
 }
 

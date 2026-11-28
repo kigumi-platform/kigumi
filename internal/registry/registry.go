@@ -113,6 +113,9 @@ type health struct {
 	misses int
 	up     bool
 	killed bool
+	// requested says a restart was asked for (MarkRequested) and the
+	// process has not started again.
+	requested bool
 	// restarts counts its process's restarts, livenessKills those core
 	// caused; lastRestart is when and why the latest was.
 	restarts, livenessKills int
@@ -525,10 +528,11 @@ func (r *Registry) RestartsByReason(fn func(plugin, reason string, n int)) {
 const (
 	RestartExited         = "Exited"         // it ended by itself
 	RestartLivenessFailed = "LivenessFailed" // core ended it for not answering its health checks
+	RestartRequested      = "Requested"      // someone asked core to restart it
 )
 
 // RestartReasons are every reason, in order.
-var RestartReasons = []string{RestartExited, RestartLivenessFailed}
+var RestartReasons = []string{RestartExited, RestartLivenessFailed, RestartRequested}
 
 // MarkRestarted records that name's process was restarted, so that the
 // monitor resyncs it once it answers: a restarted binary may have changed, and
@@ -541,14 +545,27 @@ func (r *Registry) MarkRestarted(name string) {
 		h.restarts++
 		h.lastRestart = time.Now()
 		h.lastRestartReason = RestartExited
-		if h.killed {
+		switch {
+		case h.requested:
+			h.lastRestartReason = RestartRequested
+		case h.killed:
 			h.lastRestartReason = RestartLivenessFailed
 		}
 		if h.restartsBy == nil {
 			h.restartsBy = map[string]int{}
 		}
 		h.restartsBy[h.lastRestartReason]++
-		h.killed, h.up, h.misses = false, false, 0
+		h.killed, h.requested, h.up, h.misses = false, false, false, 0
+	}
+}
+
+// MarkRequested records that a restart of name was asked for, so that
+// its next start counts as Requested rather than as a crash.
+func (r *Registry) MarkRequested(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.health[name]; h != nil {
+		h.requested = true
 	}
 }
 

@@ -441,7 +441,9 @@
   },
   {
     "metric": "kigumi_plugin_restarts_total",
-    "labels": [],
+    "labels": [
+      "reason"
+    ],
     "where": [
       "rule KigumiPluginRestarting"
     ]

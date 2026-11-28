@@ -43,10 +43,12 @@ commands:
   auth status       show a login and whether its token works
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
-  status            every plugin's status, conditions, restarts and breaker
+  status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   plugins list      list plugins
-  plugins health    show plugin health
+  plugins health    each plugin's status, with no sign-in, for probes
+  plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
+  plugins restart   restart a plugin core runs, as after rebuilding it
   version           print version
 
 kigumi help <command>, or kigumi <command> --help, shows a command's flags.
@@ -97,7 +99,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		return eventsCmd(ctx, args[1:], stdout, stderr)
 	case "status":
-		return statusCmd(context.Background(), args[1:], stdout, stderr)
+		return overviewCmd(context.Background(), args[1:], stdout, stderr)
 	case "workflow":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -116,6 +118,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "plugins":
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
 			return plugins(args[1], args[2:], stdout, stderr)
+		}
+		if len(args) > 1 && args[1] == "status" {
+			return statusCmd(context.Background(), args[2:], stdout, stderr)
+		}
+		if len(args) > 1 && args[1] == "restart" {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return restartCmd(ctx, args[2:], stdout, stderr)
 		}
 	}
 	fmt.Fprint(stderr, usage)

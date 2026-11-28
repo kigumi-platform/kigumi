@@ -37,6 +37,9 @@ func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	items = append(items, declaredPermission{Name: eventsWatch, Description: "See every event on the event hub, with its data, and who watches", Plugin: "kigumi"})
 	items = append(items, declaredPermission{Name: statusRead, Description: "See every plugin's status in detail: conditions, errors, restarts and circuit breakers", Plugin: "kigumi"})
+	if s.restart != nil {
+		items = append(items, declaredPermission{Name: pluginsRestart, Description: "Restart a plugin core runs", Plugin: "kigumi"})
+	}
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
 		if !ok || e.Manifest == nil {

@@ -51,6 +51,9 @@ type Process struct {
 	started  bool
 	child    *child
 	restarts int
+	// requested says Restart ended the child, so the next start is at
+	// once rather than after the backoff of a crash.
+	requested bool
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -219,6 +222,21 @@ func (p *Process) Kill() {
 	if c := p.current(); c != nil {
 		go p.terminate(c)
 	}
+}
+
+// Restart ends the child gracefully, as Stop would, and starts it again at
+// once, from its executable as it is now, so a rebuilt binary runs. It
+// reports false when no child is running to restart.
+func (p *Process) Restart() bool {
+	c := p.current()
+	if c == nil {
+		return false
+	}
+	p.mu.Lock()
+	p.requested = true
+	p.mu.Unlock()
+	go p.terminate(c)
+	return true
 }
 
 // inheritedEnv names the variables of core's environment a managed plugin
@@ -415,17 +433,30 @@ func (p *Process) supervise(c *child) {
 		if time.Since(c.started) >= p.opts.BackoffReset {
 			backoff = p.opts.BackoffMin
 		}
-		p.logger.Warn("plugin exited, restarting", "backoff", backoff)
+		p.mu.Lock()
+		requested := p.requested
+		p.requested = false
+		p.mu.Unlock()
+		wait := backoff
+		if requested {
+			wait = 0 // asked for, not a crash: no backoff, and none added
+			p.logger.Info("plugin restarting, as asked")
+		} else {
+			p.logger.Warn("plugin exited, restarting", "backoff", backoff)
+		}
 
 		for {
-			t := time.NewTimer(backoff)
+			t := time.NewTimer(wait)
 			select {
 			case <-p.stopCh:
 				t.Stop()
 				return
 			case <-t.C:
 			}
-			backoff = min(backoff*2, p.opts.BackoffMax)
+			if wait = backoff; !requested {
+				backoff = min(backoff*2, p.opts.BackoffMax)
+			}
+			requested = false // a failed spawn backs off as any
 			next, err := p.spawn()
 			if err != nil {
 				p.logger.Error("plugin restart failed", "error", err)

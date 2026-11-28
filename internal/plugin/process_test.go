@@ -190,6 +190,28 @@ func TestProcessKillRestarts(t *testing.T) {
 	waitHealthy(t, c)
 }
 
+// Restart ends the process gracefully and starts it again at once, even
+// with a backoff long enough to see, and adds none for a crash after.
+func TestProcessRestartIsImmediate(t *testing.T) {
+	p, c, _ := newEchoProcess(t, func(o *ProcessOptions) {
+		o.BackoffMin, o.BackoffMax = 5*time.Second, 5*time.Second
+	})
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	waitHealthy(t, c)
+	before := p.pid()
+	start := time.Now()
+	if !p.Restart() {
+		t.Fatal("Restart found no process")
+	}
+	eventually(t, 4*time.Second, "restart", func() bool { return p.Restarts() == 1 && p.pid() != 0 && p.pid() != before })
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("restart took %v: it waited the backoff", took)
+	}
+	waitHealthy(t, c)
+}
+
 func TestProcessStopSendsSIGTERM(t *testing.T) {
 	p, c, buf := newEchoProcess(t, nil)
 	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {

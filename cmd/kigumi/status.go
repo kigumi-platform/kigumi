@@ -12,11 +12,13 @@ import (
 	"time"
 )
 
-const statusUsage = `usage: kigumi status [--server URL] [--json]
+const statusUsage = `usage: kigumi plugins status [--server URL] [--json] [PLUGIN]
 
 Prints every plugin's status in a running kigumi, as core's health monitor
 sees it: since when, the conditions it reports, its restarts and its
-circuit breaker. Needs core.status.read. It calls the kigumi at --server,
+circuit breaker; with PLUGIN, a plugin's name as kigumi.yml names it, that
+plugin's in full, each condition with its message and its last restart
+with why. Needs core.status.read. It calls the kigumi at --server,
 else the one kigumi login signed in to last, with the API token in
 KIGUMI_API_TOKEN, else in the file KIGUMI_API_TOKEN_FILE names, else the
 one kigumi login stored for it. It exits 1
@@ -29,6 +31,7 @@ type statusItem struct {
 	Conditions            []struct{ Type, Status, Reason, Message string }
 	Restarts              int
 	LivenessRestarts      int
+	LastRestart           time.Time
 	LastRestartReason     string
 	Breaker               struct {
 		State              string
@@ -38,15 +41,16 @@ type statusItem struct {
 }
 
 func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs := flag.NewFlagSet("plugins status", flag.ContinueOnError)
 	server := fs.String("server", "", "the kigumi at `URL` (default the one kigumi login signed in to last)")
 	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parse(fs, args, statusUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
-	} else if fs.NArg() > 0 {
+	} else if fs.NArg() > 1 {
 		fmt.Fprint(stderr, statusUsage)
 		return 2
 	}
+	name := fs.Arg(0) // a plugin, as kigumi.yml names it
 	base, token, err := eventsServer(*server, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -69,6 +73,9 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err := json.Unmarshal(raw, &out); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
+	}
+	if name != "" {
+		return statusOne(out.Items, raw, name, *asJSON, stdout, stderr)
 	}
 	code := 0
 	for _, it := range out.Items {
@@ -109,6 +116,59 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, since, restarts, br, or(strings.Join(conds, " "), "-"))
 	}
 	tw.Flush()
+	return code
+}
+
+// statusOne prints one plugin's status in full, as kubectl describe does;
+// 1 when it is not ready or there is none.
+func statusOne(items []statusItem, raw json.RawMessage, name string, asJSON bool, stdout, stderr io.Writer) int {
+	i := -1
+	for j, it := range items {
+		if it.Name == name {
+			i = j
+		}
+	}
+	if i < 0 {
+		fmt.Fprintf(stderr, "error: no plugin %s\n", name)
+		return 1
+	}
+	it := items[i]
+	code := 0
+	if it.Status != "ready" {
+		code = 1
+	}
+	if asJSON {
+		var all struct{ Items []json.RawMessage }
+		json.Unmarshal(raw, &all)
+		stdout.Write(append(all.Items[i], '\n'))
+		return code
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	since := "-"
+	if !it.Since.IsZero() {
+		since = ago(time.Since(it.Since)) + " ago"
+	}
+	fmt.Fprintf(tw, "Plugin:\t%s\n", it.Name)
+	fmt.Fprintf(tw, "Status:\t%s, since %s\n", it.Status, since)
+	if it.Message != "" {
+		fmt.Fprintf(tw, "Message:\t%s\n", it.Message)
+	}
+	restarts := fmt.Sprint(it.Restarts)
+	if !it.LastRestart.IsZero() {
+		restarts += fmt.Sprintf(", last %s ago (%s)", ago(time.Since(it.LastRestart)), it.LastRestartReason)
+	}
+	fmt.Fprintf(tw, "Restarts:\t%s\n", restarts)
+	fmt.Fprintf(tw, "Breaker:\t%s, %d failing, %d in flight, %d streams, %d trips\n", it.Breaker.State, it.Breaker.Failures, it.Breaker.InFlight, it.Breaker.Streams, it.Breaker.Trips)
+	tw.Flush()
+	if len(it.Conditions) > 0 {
+		fmt.Fprintln(stdout, "Conditions:")
+		tw = tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  TYPE\tSTATUS\tREASON\tMESSAGE")
+		for _, c := range it.Conditions {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", c.Type, c.Status, or(c.Reason, "-"), or(c.Message, "-"))
+		}
+		tw.Flush()
+	}
 	return code
 }
 

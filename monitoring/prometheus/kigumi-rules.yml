@@ -11,24 +11,24 @@ groups:
         for: 5m
         labels: {severity: page}
         annotations:
-          summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi status shows why"
+          summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi plugins status shows why"
           runbook: operations.md#kigumiplugindown
       - alert: KigumiPluginDegraded
         expr: kigumi_plugin_status{status="degraded"} == 1
         for: 15m
         labels: {severity: ticket}
         annotations:
-          summary: "{{ $labels.plugin }} answers but says it is degraded: kigumi status shows its conditions"
+          summary: "{{ $labels.plugin }} answers but says it is degraded: kigumi plugins status shows its conditions"
           runbook: operations.md#kigumiplugindegraded
       - alert: KigumiPluginConditionFalse
         expr: kigumi_plugin_condition{status="False"} == 1
         for: 15m
         labels: {severity: ticket}
         annotations:
-          summary: "{{ $labels.plugin }} reports {{ $labels.type }} False: kigumi status shows the reason"
+          summary: "{{ $labels.plugin }} reports {{ $labels.type }} False: kigumi plugins status shows the reason"
           runbook: operations.md#kigumipluginconditionfalse
       - alert: KigumiPluginRestarting
-        expr: increase(kigumi_plugin_restarts_total[15m]) > 3
+        expr: increase(kigumi_plugin_restarts_total{reason!="Requested"}[15m]) > 3
         labels: {severity: ticket}
         annotations:
           summary: "{{ $labels.plugin }} restarted {{ $value }} times in 15 minutes ({{ $labels.reason }}): its log says why"

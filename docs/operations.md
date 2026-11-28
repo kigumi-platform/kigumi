@@ -9,7 +9,7 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | What | Where | Who |
 |---|---|---|
 | Is kigumi up? | `GET /_kigumi/health`: `200` when every plugin is `ready`, else `503` with each plugin's status. For load balancers and uptime checks | anyone |
-| Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, admin), `kigumi status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read` |
+| Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, admin), `kigumi plugins status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read` |
 | Live events, who watches and how far behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
 | Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`telemetry.metrics`](configuration.md) |
@@ -25,6 +25,7 @@ Core logs these when something breaks or heals: `plugin status changed` (with `f
 |---|---|---|---|
 | A plugin crashes | `plugin exited, restarting`; its routes answer `503 plugin_unavailable` briefly | Its supervisor starts it again, waiting 0.5 s, doubling to 30 s while it keeps crashing; the wait resets after it runs 60 s | Read its log lines before the crash if it keeps crashing |
 | A plugin hangs (deadlock, stuck call) | Its health goes unanswered; `plugin stopped answering its health checks; restarting it`; `livenessRestarts` rises on the Status page | After 3 unanswered polls (2 s apart) once it was ready, or 30 while it starts, core ends it (SIGTERM, SIGKILL after 10 s) and its supervisor starts it again. A plugin core does not run (`url:`) is only logged | Nothing; look into it if `livenessRestarts` keeps rising |
+| Someone restarts a plugin (`kigumi plugins restart`) | `plugin restart requested` with `audit` and who asked (`by`); `plugin restarting, as asked` | Its process ends gracefully and starts again at once, without backoff; its restart counts as `Requested`, which `KigumiPluginRestarting` leaves out | Nothing |
 | A plugin is not ready (no config yet, a source down) | Its health answers `503`; status `unhealthy` with its conditions saying why | Its routes answer `503 plugin_unavailable`; core pushes its config again; nothing restarts | Read its conditions: they name the cause |
 | A plugin fails requests | `kigumi_plugin_breaker_trips_total` rises; its breaker is `open` on the Status page | After 5 transport failures or `502`/`504` in a row, core answers its requests `503` at once for 5 s, doubling to 60 s, then lets one request through to try it | Fix what it depends on; it closes by itself |
 | A plugin is slow or flooded | `503 plugin_busy`, `504 plugin_timeout` | At most 256 requests (and 2000 streams) in flight per plugin, so it cannot take core's connections from the others | Find what is slow; scale it when replicas are possible |
@@ -83,7 +84,7 @@ scrape_configs:
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
 | `kigumi_plugin_status` | gauge | `plugin`, `status` (`starting`, `ready`, `degraded`, `unhealthy`, `stopped`) | 1 for the plugin's status, 0 for the others, so `degraded` (it answers, and says something is wrong) is told from down |
 | `kigumi_plugin_condition` | gauge | `plugin`, `type`, `status` (`True`, `False`, `Unknown`) | 1 for the status of each condition the plugin reports in its health answer, such as notify-webhook's `Delivering`, 0 for the others; at most 16 conditions a plugin |
-| `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` (`Exited`, `LivenessFailed`) | Restarts of a managed plugin's process: it ended by itself, or core ended it for not answering its health checks |
+| `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` (`Exited`, `LivenessFailed`, `Requested`) | Restarts of a managed plugin's process: it ended by itself, core ended it for not answering its health checks, or someone asked (`kigumi plugins restart`) |
 | `kigumi_plugin_cpu_seconds_total` | counter | `plugin` | CPU a managed plugin's process has used, user and system, since it last started; read from `/proc` (Linux only), not counting processes it starts |
 | `kigumi_plugin_resident_memory_bytes` | gauge | `plugin` | Resident memory of a managed plugin's process, from `/proc` (Linux only) |
 | `kigumi_auth_signins_total` | counter | `provider`, `result` (`success`, `refused`, `error`) | Sign-ins of auth plugins with `auth.sessions: core`: a session started, core would not take it (a bad identity, or an expired, spent or foreign ticket, whose `provider` is `unknown`), or core could not (the catalog down, the session store failing). Plugins that keep their own sessions count their own |
@@ -242,15 +243,15 @@ The SLOs are over 30 days, for core as a whole (`job`) and for each plugin's tra
 
 ### KigumiPluginDown
 
-A plugin has not been ready for 5 minutes, so its pages and the capabilities it provides fail. Severity: page. Look at: `kigumi status` (or the admin status page) shows its status, conditions and last restart; a managed plugin's log says why it ended; an external one, its own host.
+A plugin has not been ready for 5 minutes, so its pages and the capabilities it provides fail. Severity: page. Look at: `kigumi plugins status` (or the admin status page) shows its status, conditions and last restart; a managed plugin's log says why it ended; an external one, its own host.
 
 ### KigumiPluginDegraded
 
-A plugin answers but says, in its health answer, that something is wrong. Severity: ticket. Look at: Its conditions on `kigumi status` say what; the next runbooks of its conditions apply.
+A plugin answers but says, in its health answer, that something is wrong. Severity: ticket. Look at: Its conditions on `kigumi plugins status` say what; the next runbooks of its conditions apply.
 
 ### KigumiPluginConditionFalse
 
-A condition a plugin reports of itself has been `False` for 15 minutes. A health condition says what is well (`Synced`, `Configured`), so `False` is the problem. Severity: ticket. Look at: The condition's reason and message on `kigumi status`; the plugin's README says what each of its conditions means.
+A condition a plugin reports of itself has been `False` for 15 minutes. A health condition says what is well (`Synced`, `Configured`), so `False` is the problem. Severity: ticket. Look at: The condition's reason and message on `kigumi plugins status`; the plugin's README says what each of its conditions means.
 
 ### KigumiPluginRestarting
 

@@ -562,9 +562,15 @@ func TestMonitorLiveness(t *testing.T) {
 	}
 	r.MarkRestarted("a") // ended by itself
 	r.MarkRestarted("a")
+	r.MarkRequested("a") // an admin asked: Requested, once
+	r.MarkRestarted("a")
+	if d := r.Details()[0]; d.LastRestartReason != "Requested" {
+		t.Errorf("asked-for restart is %q", d.LastRestartReason)
+	}
+	r.MarkRestarted("a")
 	by := map[string]int{}
 	r.RestartsByReason(func(plugin, reason string, n int) { by[plugin+"/"+reason] = n })
-	if len(by) != 2 || by["a/LivenessFailed"] != 1 || by["a/Exited"] != 2 {
+	if len(by) != 3 || by["a/LivenessFailed"] != 1 || by["a/Exited"] != 3 || by["a/Requested"] != 1 {
 		t.Errorf("restarts by reason %v", by)
 	}
 	moves.mu.Lock()

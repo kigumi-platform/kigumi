@@ -442,7 +442,7 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
-		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors()}
+		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin}
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
 	opts.Collectors = append(opts.Collectors, c.logExport.Collectors()...)
@@ -661,6 +661,28 @@ func (c *Core) killUnresponsive(name string) {
 	}
 	c.logger.Error("plugin stopped answering its health checks; restarting it", "plugin", name)
 	p.Kill()
+}
+
+// restartPlugin restarts a managed plugin's process at once, as an admin
+// asked (POST /_kigumi/plugins/{name}/restart): its supervisor starts the
+// executable again and the monitor pushes its config once it answers.
+func (c *Core) restartPlugin(name string) error {
+	c.mu.Lock()
+	p, reg := c.procs[name], c.reg
+	c.mu.Unlock()
+	if p == nil {
+		return server.ErrNotManaged
+	}
+	if !p.Running() {
+		return errors.New("it is starting again already")
+	}
+	if reg != nil {
+		reg.MarkRequested(name)
+	}
+	if !p.Restart() {
+		return errors.New("it is starting again already")
+	}
+	return nil
 }
 
 // statusChanged logs a plugin's move to another status and publishes it as

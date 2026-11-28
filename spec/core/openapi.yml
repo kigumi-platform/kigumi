@@ -56,6 +56,43 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Plugin" }
+  /_kigumi/plugins/{name}/restart:
+    post:
+      operationId: restartPlugin
+      summary: Restart a plugin core runs
+      description: >
+        For users holding core.plugins.restart, from this site (a browser's
+        Sec-Fetch-Site same-origin, or no browser), never for a plugin.
+        Core ends the managed plugin's process gracefully, as on shutdown,
+        and starts it again at once from its executable as it is now, so a
+        rebuilt binary runs; once it answers, core pushes its config again.
+        Its restart counts with reason Requested. A change to what it
+        provides, requires or mounts waits for a core restart. Each restart
+        is logged as an audit line with who asked.
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: The plugin is restarting; GET /_kigumi/status shows when it is ready again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plugin, restarting]
+                properties:
+                  plugin: { type: string }
+                  restarting: { type: boolean, enum: [true] }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: >
+            not_managed: the plugin runs outside core (plugins[].url), so it
+            is restarted where it is deployed; not_running: its process is
+            starting again already.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/me:
     get:
       operationId: getMe
@@ -505,7 +542,7 @@ paths:
                         restarts: { type: integer, minimum: 0 }
                         livenessRestarts: { type: integer, minimum: 0 }
                         lastRestart: { type: string, format: date-time }
-                        lastRestartReason: { type: string, enum: [Exited, LivenessFailed] }
+                        lastRestartReason: { type: string, enum: [Exited, LivenessFailed, Requested] }
                         breaker:
                           type: object
                           description: >

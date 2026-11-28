@@ -349,3 +349,30 @@ eval instant at 10m ` + exprs["CPU"] + `
 `
 	promqltest.RunTest(t, script, promqltest.NewTestEngine(t, false, 0, promqltest.DefaultMaxSamplesPerQuery))
 }
+
+// TestRestartingLeavesOutAsked: KigumiPluginRestarting fires for a plugin
+// that keeps crashing or hanging, never for restarts someone asked for, as
+// while developing a plugin.
+func TestRestartingLeavesOutAsked(t *testing.T) {
+	rules, err := Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expr := ""
+	for _, r := range rules {
+		if r.Alert == "KigumiPluginRestarting" {
+			expr = r.Expr
+		}
+	}
+	if expr == "" {
+		t.Fatal("no KigumiPluginRestarting")
+	}
+	script := `load 1m
+  kigumi_plugin_restarts_total{plugin="catalog",reason="Requested"} 0+1x15
+  kigumi_plugin_restarts_total{plugin="docs",reason="Exited"} 0+1x15
+
+eval instant at 15m ` + strings.Join(strings.Fields(expr), " ") + `
+  {plugin="docs",reason="Exited"} 15
+`
+	promqltest.RunTest(t, script, promqltest.NewTestEngine(t, false, 0, promqltest.DefaultMaxSamplesPerQuery))
+}
