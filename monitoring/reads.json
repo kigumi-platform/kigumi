@@ -446,7 +446,8 @@
   {
     "metric": "kigumi_plugin_status",
     "labels": [
-      "plugin"
+      "plugin",
+      "status"
     ],
     "where": [
       "panel 10 (Status) target 0"

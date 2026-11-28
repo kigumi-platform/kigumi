@@ -65,7 +65,10 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Help: "Sign-ins handed to core by auth plugins with auth.sessions: core, by plugin and result: success (a session started), refused (core would not take it) or error (core could not).",
 		}, []string{"provider", "result"}),
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.signins, &upCollector{reg})
+	for _, kind := range limitKinds {
+		m.rateLimited.WithLabelValues(kind)
+	}
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, &upCollector{reg})
 	return m
 }
 
@@ -114,12 +117,42 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
+// The rate limits, for kigumi_rate_limited_total.
+const (
+	limitUser         = "user"
+	limitAnonymous    = "anonymous"
+	limitMetrics      = "metrics"       // scrapes beyond those at once
+	limitMetricsToken = "metrics_token" // an address over its wrong scrape tokens
+)
+
+var limitKinds = []string{limitUser, limitAnonymous, limitMetrics, limitMetricsToken}
+
 // Sign-in results, for kigumi_auth_signins_total.
 const (
 	signinSuccess = "success"
 	signinRefused = "refused"
 	signinError   = "error"
 )
+
+var signinResults = []string{signinSuccess, signinRefused, signinError}
+
+// signinCollector serves kigumi_auth_signins_total, each auth plugin whose
+// sessions core keeps from 0 for every result once core knows it, so an
+// increase() alert sees the first sign-in failing.
+type signinCollector struct{ s *server }
+
+func (c signinCollector) Describe(ch chan<- *prometheus.Desc) { c.s.metrics.signins.Describe(ch) }
+
+func (c signinCollector) Collect(ch chan<- prometheus.Metric) {
+	for _, st := range c.s.reg.States() {
+		if _, ok := c.s.coreSessionProvider(st.Name); ok {
+			for _, result := range signinResults {
+				c.s.metrics.signins.WithLabelValues(st.Name, result)
+			}
+		}
+	}
+	c.s.metrics.signins.Collect(ch)
+}
 
 // signin counts a sign-in through provider; "" is one core cannot tie to
 // a plugin, such as an expired ticket.
@@ -139,13 +172,21 @@ var restartsDesc = prometheus.NewDesc("kigumi_plugin_restarts_total",
 
 func (c *restartCollector) Describe(ch chan<- *prometheus.Desc) { ch <- restartsDesc }
 
+// Collect serves every plugin core knows from 0 for each reason, so an
+// increase() alert sees the first restart.
 func (c *restartCollector) Collect(ch chan<- prometheus.Metric) {
-	var ms []prometheus.Metric
-	c.reg.RestartsByReason(func(plugin, reason string, n int) {
-		ms = append(ms, prometheus.MustNewConstMetric(restartsDesc, prometheus.CounterValue, float64(n), plugin, reason))
+	type key struct{ plugin, reason string }
+	n := map[key]int{}
+	c.reg.RestartsByReason(func(plugin, reason string, count int) {
+		n[key{plugin, reason}] = count
 	})
-	for _, m := range ms {
-		ch <- m
+	for _, st := range c.reg.States() {
+		for _, reason := range registry.RestartReasons {
+			n[key{st.Name, reason}] += 0
+		}
+	}
+	for k, count := range n {
+		ch <- prometheus.MustNewConstMetric(restartsDesc, prometheus.CounterValue, float64(count), k.plugin, k.reason)
 	}
 }
 
@@ -288,7 +329,7 @@ func (s *server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 			key = "" // every caller behind the proxy has its address
 		}
 		if retry := s.scrapeFails.peek(key); retry > 0 {
-			s.metrics.rateLimited.WithLabelValues("metrics_token").Inc()
+			s.metrics.rateLimited.WithLabelValues(limitMetricsToken).Inc()
 			writeRateLimited(w, &errRateLimited{retry})
 			return
 		}
@@ -308,7 +349,7 @@ func (s *server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	case s.scrapes <- struct{}{}:
 		defer func() { <-s.scrapes }()
 	default:
-		s.metrics.rateLimited.WithLabelValues("metrics").Inc()
+		s.metrics.rateLimited.WithLabelValues(limitMetrics).Inc()
 		writeRateLimited(w, &errRateLimited{time.Second})
 		return
 	}

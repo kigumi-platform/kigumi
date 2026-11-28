@@ -173,7 +173,7 @@ func (s *server) limit(r *http.Request, id *identity.Identity) error {
 		return nil
 	}
 	c := clientFrom(r)
-	l, kind, key := s.limits.anonymous, "anonymous", "ip:"+c.ip
+	l, kind, key := s.limits.anonymous, limitAnonymous, "ip:"+c.ip
 	if c.unknownProxy {
 		// Every caller behind the proxy has its address: limiting it would
 		// limit them all as one.
@@ -183,7 +183,7 @@ func (s *server) limit(r *http.Request, id *identity.Identity) error {
 		})
 	}
 	if id != nil && !id.Guest {
-		l, kind, key = s.limits.user, "user", "user:"+id.Subject
+		l, kind, key = s.limits.user, limitUser, "user:"+id.Subject
 		if id.Credential != "" {
 			key = "credential:" + id.IdP + "/" + id.Credential
 		}

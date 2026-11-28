@@ -521,6 +521,15 @@ func (r *Registry) RestartsByReason(fn func(plugin, reason string, n int)) {
 	}
 }
 
+// Why a managed plugin's process was restarted.
+const (
+	RestartExited         = "Exited"         // it ended by itself
+	RestartLivenessFailed = "LivenessFailed" // core ended it for not answering its health checks
+)
+
+// RestartReasons are every reason, in order.
+var RestartReasons = []string{RestartExited, RestartLivenessFailed}
+
 // MarkRestarted records that name's process was restarted, so that the
 // monitor resyncs it once it answers: a restarted binary may have changed, and
 // one that comes up healthy at once would otherwise never be resynced.
@@ -531,9 +540,9 @@ func (r *Registry) MarkRestarted(name string) {
 		h.restarted = true
 		h.restarts++
 		h.lastRestart = time.Now()
-		h.lastRestartReason = "Exited"
+		h.lastRestartReason = RestartExited
 		if h.killed {
-			h.lastRestartReason = "LivenessFailed"
+			h.lastRestartReason = RestartLivenessFailed
 		}
 		if h.restartsBy == nil {
 			h.restartsBy = map[string]int{}

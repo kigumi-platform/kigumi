@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/prometheus/promql/promqltest"
 )
 
 // operations is docs/operations.md, whose metrics table core's own test
@@ -35,6 +37,64 @@ func TestQueriesParse(t *testing.T) {
 	if _, err := Reads(); err != nil {
 		t.Fatal(err)
 	}
+	// Prometheus 3 stores a classic histogram's le as a float, "1.0",
+	// where Prometheus 2 kept what the target served, "1": le="1" reads
+	// nothing on one of them.
+	for _, q := range qs {
+		if strings.Contains(q.Expr, `le="`) {
+			t.Errorf("%s: an le matcher, not le=~\"N(\\\\.0)?\", reads nothing on Prometheus 3 or 2: %s", q.Where, q.Expr)
+		}
+	}
+}
+
+// TestRecordedValues evaluates every recording rule with Prometheus's own
+// engine, on three days of traffic as each Prometheus stores it: on
+// "prom3" no errors and le="1.0", on "prom2" one answer in ten an error
+// or slow and le="1". Each ratio is there, 0 with no errors rather than
+// missing, so a dashboard reads 0 and a budget is whole.
+func TestRecordedValues(t *testing.T) {
+	rules, err := Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script strings.Builder
+	script.WriteString("load 1m\n")
+	for _, s := range []struct{ job, le, errors string }{{"prom3", "1.0", ""}, {"prom2", "1", `  kigumi_http_requests_total{job="prom2",code="500"} 0+1x5000
+  kigumi_requests_total{job="prom2",plugin="catalog",code="502"} 0+1x5000
+`}} {
+		fast := "0+10x5000"
+		if s.errors != "" {
+			fast = "0+9x5000"
+		}
+		fmt.Fprintf(&script, `  kigumi_http_requests_total{job=%[1]q,code="200"} 0+9x5000
+  kigumi_http_request_duration_seconds_bucket{job=%[1]q,le=%[2]q} %[3]s
+  kigumi_http_request_duration_seconds_count{job=%[1]q} 0+10x5000
+  kigumi_requests_total{job=%[1]q,plugin="catalog",code="200"} 0+9x5000
+  kigumi_request_duration_seconds_bucket{job=%[1]q,plugin="catalog",le=%[2]q} %[3]s
+  kigumi_request_duration_seconds_count{job=%[1]q,plugin="catalog"} 0+10x5000
+%[4]s`, s.job, s.le, fast, s.errors)
+		if s.errors == "" {
+			// No errors: the 2xx alone make the 10 a step the others have.
+			fmt.Fprintf(&script, "  kigumi_http_requests_total{job=%[1]q,code=\"204\"} 0+1x5000\n  kigumi_requests_total{job=%[1]q,plugin=\"catalog\",code=\"204\"} 0+1x5000\n", s.job)
+		}
+	}
+	n := 0
+	for _, r := range rules {
+		if r.Record == "" {
+			continue
+		}
+		n++
+		plugin := ""
+		if strings.HasPrefix(r.Record, "plugin:") {
+			plugin = `,plugin="catalog"`
+		}
+		fmt.Fprintf(&script, "\n# %s\neval instant at 3d %s\n  {job=\"prom2\"%s} 0.1\n  {job=\"prom3\"%s} 0\n",
+			r.Record, strings.Join(strings.Fields(r.Expr), " "), plugin, plugin)
+	}
+	if n == 0 {
+		t.Fatal("no recording rules")
+	}
+	promqltest.RunTest(t, script.String(), promqltest.NewTestEngine(t, false, 0, promqltest.DefaultMaxSamplesPerQuery))
 }
 
 // TestCoreMetrics: what the rules and dashboard read of core's is a

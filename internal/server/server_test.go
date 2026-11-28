@@ -565,6 +565,8 @@ func TestMetrics(t *testing.T) {
 		`kigumi_plugin_breaker_state{plugin="catalog",state="open"} 0`,
 		// From 0 before anything happens, so increase() sees the first one.
 		`kigumi_plugin_breaker_trips_total{plugin="plain"} 0`,
+		`kigumi_plugin_restarts_total{plugin="plain",reason="LivenessFailed"} 0`,
+		`kigumi_rate_limited_total{kind="metrics_token"} 0`,
 		`kigumi_plugin_requests_refused_total{plugin="catalog",reason="busy"} 0`,
 		// Core counts all it takes by its own pattern, its answers too.
 		`kigumi_http_requests_total{code="200",route="/"} 2`,

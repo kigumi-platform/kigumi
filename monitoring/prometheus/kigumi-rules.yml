@@ -205,115 +205,129 @@ groups:
     rules:
       - record: job:kigumi_http_requests_errors:ratio_rate5m
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[5m]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[5m]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[5m])))
             / sum by (job) (rate(kigumi_http_requests_total[5m]))
       - record: job:kigumi_http_requests_errors:ratio_rate30m
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[30m]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[30m]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[30m])))
             / sum by (job) (rate(kigumi_http_requests_total[30m]))
       - record: job:kigumi_http_requests_errors:ratio_rate1h
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1h]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[1h])))
             / sum by (job) (rate(kigumi_http_requests_total[1h]))
       - record: job:kigumi_http_requests_errors:ratio_rate2h
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[2h]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[2h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[2h])))
             / sum by (job) (rate(kigumi_http_requests_total[2h]))
       - record: job:kigumi_http_requests_errors:ratio_rate6h
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[6h]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[6h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[6h])))
             / sum by (job) (rate(kigumi_http_requests_total[6h]))
       - record: job:kigumi_http_requests_errors:ratio_rate1d
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1d]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1d]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[1d])))
             / sum by (job) (rate(kigumi_http_requests_total[1d]))
       - record: job:kigumi_http_requests_errors:ratio_rate3d
         expr: >-
-          sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[3d]))
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[3d]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[3d])))
             / sum by (job) (rate(kigumi_http_requests_total[3d]))
       - record: job:kigumi_http_requests_slow:ratio_rate5m
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[5m]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[5m]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[5m]))
       - record: job:kigumi_http_requests_slow:ratio_rate30m
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[30m]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[30m]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[30m]))
       - record: job:kigumi_http_requests_slow:ratio_rate1h
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[1h]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1h]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[1h]))
       - record: job:kigumi_http_requests_slow:ratio_rate2h
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[2h]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[2h]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[2h]))
       - record: job:kigumi_http_requests_slow:ratio_rate6h
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[6h]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[6h]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[6h]))
       - record: job:kigumi_http_requests_slow:ratio_rate1d
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[1d]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1d]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[1d]))
       - record: job:kigumi_http_requests_slow:ratio_rate3d
         expr: >-
-          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le="1"}[3d]))
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[3d]))
             / sum by (job) (rate(kigumi_http_request_duration_seconds_count[3d]))
       - record: plugin:kigumi_requests_errors:ratio_rate5m
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[5m]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[5m]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[5m])))
             / sum by (job, plugin) (rate(kigumi_requests_total[5m]))
       - record: plugin:kigumi_requests_errors:ratio_rate30m
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[30m]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[30m]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[30m])))
             / sum by (job, plugin) (rate(kigumi_requests_total[30m]))
       - record: plugin:kigumi_requests_errors:ratio_rate1h
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1h]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[1h])))
             / sum by (job, plugin) (rate(kigumi_requests_total[1h]))
       - record: plugin:kigumi_requests_errors:ratio_rate2h
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[2h]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[2h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[2h])))
             / sum by (job, plugin) (rate(kigumi_requests_total[2h]))
       - record: plugin:kigumi_requests_errors:ratio_rate6h
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[6h]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[6h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[6h])))
             / sum by (job, plugin) (rate(kigumi_requests_total[6h]))
       - record: plugin:kigumi_requests_errors:ratio_rate1d
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1d]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1d]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[1d])))
             / sum by (job, plugin) (rate(kigumi_requests_total[1d]))
       - record: plugin:kigumi_requests_errors:ratio_rate3d
         expr: >-
-          sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[3d]))
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[3d]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[3d])))
             / sum by (job, plugin) (rate(kigumi_requests_total[3d]))
       - record: plugin:kigumi_requests_slow:ratio_rate5m
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[5m]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[5m]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[5m]))
       - record: plugin:kigumi_requests_slow:ratio_rate30m
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[30m]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[30m]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[30m]))
       - record: plugin:kigumi_requests_slow:ratio_rate1h
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[1h]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1h]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[1h]))
       - record: plugin:kigumi_requests_slow:ratio_rate2h
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[2h]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[2h]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[2h]))
       - record: plugin:kigumi_requests_slow:ratio_rate6h
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[6h]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[6h]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[6h]))
       - record: plugin:kigumi_requests_slow:ratio_rate1d
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[1d]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1d]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[1d]))
       - record: plugin:kigumi_requests_slow:ratio_rate3d
         expr: >-
-          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le="1"}[3d]))
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[3d]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[3d]))
   - name: kigumi-slo-alerts # multi-window, multi-burn-rate: a long window to be sure, a short one to stop once it is over
     rules:

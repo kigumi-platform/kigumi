@@ -179,7 +179,8 @@ func TestCoreSessionSignIn(t *testing.T) {
 		t.Errorf("after sign-out: %d", rec.Code)
 	}
 	text := scrape(t, e.h)
-	for _, want := range []string{`kigumi_auth_signins_total{provider="sso",result="success"} 1`, "kigumi_sessions_active 0"} {
+	for _, want := range []string{`kigumi_auth_signins_total{provider="sso",result="success"} 1`, "kigumi_sessions_active 0",
+		`kigumi_auth_signins_total{provider="sso",result="error"} 0`} { // from 0, for an increase() alert
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %s", want)
 		}

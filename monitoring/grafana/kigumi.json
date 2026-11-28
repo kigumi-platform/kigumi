@@ -87,7 +87,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "1 - sum(rate(kigumi_http_requests_total{code=~\"5..\"}[30d])) / sum(rate(kigumi_http_requests_total[30d]))",
+          "expr": "1 - (sum(rate(kigumi_http_requests_total{code=~\"5..\"}[30d])) or 0 * sum(rate(kigumi_http_requests_total[30d]))) / sum(rate(kigumi_http_requests_total[30d]))",
           "legendFormat": ""
         }
       ],
@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "1 - (sum(rate(kigumi_http_requests_total{code=~\"5..\"}[30d])) / sum(rate(kigumi_http_requests_total[30d]))) / 0.001",
+          "expr": "1 - ((sum(rate(kigumi_http_requests_total{code=~\"5..\"}[30d])) or 0 * sum(rate(kigumi_http_requests_total[30d]))) / sum(rate(kigumi_http_requests_total[30d]))) / 0.001",
           "legendFormat": ""
         }
       ],
@@ -155,7 +155,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "1 - (1 - sum(rate(kigumi_http_request_duration_seconds_bucket{le=\"1\"}[30d])) / sum(rate(kigumi_http_request_duration_seconds_count[30d]))) / 0.01",
+          "expr": "1 - (1 - sum(rate(kigumi_http_request_duration_seconds_bucket{le=~\"1(\\\\.0)?\"}[30d])) / sum(rate(kigumi_http_request_duration_seconds_count[30d]))) / 0.01",
           "legendFormat": ""
         }
       ],
@@ -320,7 +320,11 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 0.01
+          }
         },
         "overrides": []
       },
@@ -349,7 +353,7 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 12,
         "w": 12,
         "x": 0,
         "y": 15
@@ -361,15 +365,62 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (plugin, status) (kigumi_plugin_status{plugin=~\"$plugin\"}) == 1",
-          "legendFormat": "{{plugin}} {{status}}"
+          "expr": "max by (plugin) (kigumi_plugin_status{plugin=~\"$plugin\", status=\"ready\"} * 0 or kigumi_plugin_status{plugin=~\"$plugin\", status=\"starting\"} * 1 or kigumi_plugin_status{plugin=~\"$plugin\", status=\"degraded\"} * 2 or kigumi_plugin_status{plugin=~\"$plugin\", status=\"unhealthy\"} * 3 or kigumi_plugin_status{plugin=~\"$plugin\", status=\"stopped\"} * 4)",
+          "legendFormat": "{{plugin}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "ready",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "starting",
+                  "color": "blue",
+                  "index": 1
+                },
+                "2": {
+                  "text": "degraded",
+                  "color": "orange",
+                  "index": 2
+                },
+                "3": {
+                  "text": "unhealthy",
+                  "color": "red",
+                  "index": 3
+                },
+                "4": {
+                  "text": "stopped",
+                  "color": "text",
+                  "index": 4
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showValue": "never",
+        "rowHeight": 0.8,
+        "mergeValues": true
+      },
+      "description": "Each plugin's status over time: ready, starting, degraded (it answers, but reports a problem), unhealthy or stopped."
     },
     {
       "id": 11,
@@ -380,7 +431,7 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 8,
+        "h": 12,
         "w": 12,
         "x": 12,
         "y": 15
@@ -397,7 +448,9 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "None"
+        },
         "overrides": []
       },
       "options": {
@@ -417,7 +470,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 23
+        "y": 27
       },
       "targets": [
         {
@@ -450,7 +503,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 23
+        "y": 27
       },
       "targets": [
         {
@@ -459,13 +512,17 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (plugin) (rate(kigumi_requests_total{plugin=~\"$plugin\", code=~\"5..\"}[$__rate_interval])) / sum by (plugin) (rate(kigumi_requests_total{plugin=~\"$plugin\"}[$__rate_interval]))",
+          "expr": "(sum by (plugin) (rate(kigumi_requests_total{plugin=~\"$plugin\", code=~\"5..\"}[$__rate_interval])) or 0 * sum by (plugin) (rate(kigumi_requests_total{plugin=~\"$plugin\"}[$__rate_interval]))) / sum by (plugin) (rate(kigumi_requests_total{plugin=~\"$plugin\"}[$__rate_interval]))",
           "legendFormat": "{{plugin}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 0.01
+          }
         },
         "overrides": []
       },
@@ -483,7 +540,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 23
+        "y": 27
       },
       "targets": [
         {
@@ -516,7 +573,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 31
+        "y": 35
       },
       "targets": [
         {
@@ -525,7 +582,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (plugin, reason) (rate(kigumi_plugin_requests_refused_total{plugin=~\"$plugin\"}[$__rate_interval]))",
+          "expr": "sum by (plugin, reason) (rate(kigumi_plugin_requests_refused_total{plugin=~\"$plugin\"}[$__rate_interval])) > 0",
           "legendFormat": "{{plugin}} {{reason}}"
         },
         {
@@ -534,16 +591,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (plugin) (kigumi_plugin_breaker_state{plugin=~\"$plugin\", state=\"open\"})",
+          "expr": "max by (plugin) (kigumi_plugin_breaker_state{plugin=~\"$plugin\", state=\"open\"}) == 1",
           "legendFormat": "{{plugin}} breaker open"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "None"
+        },
         "overrides": []
       },
       "options": {},
-      "description": "503s core answered without calling the plugin: its breaker open, or too many in flight."
+      "description": "503s core answered without calling the plugin: its breaker open, or too many in flight. Only plugins with some show."
     },
     {
       "id": 16,
@@ -557,7 +616,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 31
+        "y": 35
       },
       "targets": [
         {
@@ -572,7 +631,11 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 0.01
+          }
         },
         "overrides": []
       },
@@ -590,7 +653,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 31
+        "y": 35
       },
       "targets": [
         {
@@ -623,7 +686,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 39
+        "y": 43
       },
       "targets": [
         {
@@ -632,15 +695,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (plugin, reason) (increase(kigumi_plugin_restarts_total{plugin=~\"$plugin\"}[$__rate_interval]))",
+          "expr": "sum by (plugin, reason) (increase(kigumi_plugin_restarts_total{plugin=~\"$plugin\"}[$__rate_interval])) > 0",
           "legendFormat": "{{plugin}} {{reason}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "None"
+        },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "description": "Only plugins with some show."
     },
     {
       "id": 19,
@@ -654,7 +720,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 39
+        "y": 43
       },
       "targets": [
         {
@@ -688,7 +754,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 39
+        "y": 43
       },
       "targets": [
         {
@@ -697,16 +763,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (plugin, reason) (rate(kigumi_plugin_scrape_dropped_total{plugin=~\"$plugin\"}[$__rate_interval]))",
+          "expr": "sum by (plugin, reason) (rate(kigumi_plugin_scrape_dropped_total{plugin=~\"$plugin\"}[$__rate_interval])) > 0",
           "legendFormat": "{{plugin}} {{reason}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "None"
+        },
         "overrides": []
       },
       "options": {},
-      "description": "Series core left out of a plugin's metrics; foreign and reserved are names not the plugin's to serve."
+      "description": "Series core left out of a plugin's metrics; foreign and reserved are names not the plugin's to serve. Only plugins with some show."
     },
     {
       "id": 21,
@@ -717,7 +785,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 47
+        "y": 51
       },
       "panels": []
     },
@@ -733,7 +801,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 48
+        "y": 52
       },
       "targets": [
         {
@@ -764,7 +832,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 48
+        "y": 52
       },
       "targets": [
         {
@@ -795,7 +863,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 48
+        "y": 52
       },
       "targets": [
         {
@@ -828,7 +896,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 56
+        "y": 60
       },
       "targets": [
         {
@@ -859,7 +927,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 56
+        "y": 60
       },
       "targets": [
         {
@@ -887,7 +955,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 68
       },
       "panels": []
     },
@@ -903,7 +971,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 65
+        "y": 69
       },
       "targets": [
         {
@@ -934,7 +1002,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 65
+        "y": 69
       },
       "targets": [
         {
@@ -965,7 +1033,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 65
+        "y": 69
       },
       "targets": [
         {
@@ -995,7 +1063,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 77
       },
       "panels": []
     },
@@ -1011,7 +1079,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 74
+        "y": 78
       },
       "targets": [
         {
@@ -1042,7 +1110,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 74
+        "y": 78
       },
       "targets": [
         {
@@ -1075,7 +1143,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 74
+        "y": 78
       },
       "targets": [
         {
@@ -1103,7 +1171,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 82
+        "y": 86
       },
       "panels": []
     },
@@ -1119,7 +1187,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 83
+        "y": 87
       },
       "targets": [
         {
@@ -1150,7 +1218,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 83
+        "y": 87
       },
       "targets": [
         {
@@ -1181,7 +1249,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 83
+        "y": 87
       },
       "targets": [
         {
@@ -1212,7 +1280,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 91
+        "y": 95
       },
       "targets": [
         {
@@ -1243,7 +1311,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 91
+        "y": 95
       },
       "targets": [
         {
@@ -1274,7 +1342,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 91
+        "y": 95
       },
       "targets": [
         {
@@ -1302,7 +1370,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 99
+        "y": 103
       },
       "panels": []
     },
@@ -1318,7 +1386,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 100
+        "y": 104
       },
       "targets": [
         {
@@ -1358,7 +1426,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 100
+        "y": 104
       },
       "targets": [
         {
@@ -1407,7 +1475,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 100
+        "y": 104
       },
       "targets": [
         {
@@ -1421,7 +1489,9 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "None"
+        },
         "overrides": []
       },
       "options": {}
@@ -1435,7 +1505,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 112
       },
       "panels": []
     },
@@ -1451,7 +1521,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 109
+        "y": 113
       },
       "targets": [
         {
@@ -1460,13 +1530,17 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (op) (rate(catalog_search_results_bucket{le=\"0\"}[$__rate_interval])) / sum by (op) (rate(catalog_search_results_count[$__rate_interval]))",
+          "expr": "sum by (op) (rate(catalog_search_results_bucket{le=~\"0(\\\\.0)?\"}[$__rate_interval])) / sum by (op) (rate(catalog_search_results_count[$__rate_interval]))",
           "legendFormat": "{{op}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "axisSoftMax": 0.01
+          }
         },
         "overrides": []
       },
@@ -1485,7 +1559,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 109
+        "y": 113
       },
       "targets": [
         {
@@ -1517,7 +1591,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 109
+        "y": 113
       },
       "targets": [
         {
