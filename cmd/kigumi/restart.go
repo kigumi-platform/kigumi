@@ -90,6 +90,10 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	if err := call(http.MethodPost, "/_kigumi/plugins/"+url.PathEscape(name)+"/restart", http.StatusAccepted, &struct{}{}); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
+		if errors.As(err, &ae) && ae.Code == "insufficient_scope" {
+			// kigumi auth login's token only reads unless asked for more.
+			fmt.Fprintf(stderr, "restarting is a write to core: sign in for it with %s --scope core:write\n", signInHint(base))
+		}
 		return 1
 	}
 	if !*wait {

@@ -22,7 +22,8 @@ import (
 )
 
 // headerAuth authenticates X-User as user:default/<name>, in the groups
-// X-Groups names, and nobody without it. While off is set nobody
+// X-Groups names, with the scopes X-Scopes and the permissions
+// X-Permissions name as an API token's, and nobody without it. While off is set nobody
 // authenticates, as after signing out.
 type headerAuth struct{ off *atomic.Bool }
 
@@ -36,6 +37,12 @@ func (a headerAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 		if g != "" {
 			id.Groups = append(id.Groups, "group:default/"+g)
 		}
+	}
+	if s := r.Header.Get("X-Scopes"); s != "" {
+		id.Scopes = strings.Split(s, ",")
+	}
+	if p := r.Header.Get("X-Permissions"); p != "" {
+		id.Permissions = strings.Split(p, ",")
 	}
 	return id, nil
 }

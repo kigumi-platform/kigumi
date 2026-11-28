@@ -94,6 +94,9 @@ type Options struct {
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
 	// not run. Nil answers that core restarts none.
 	Restart func(name string) error
+	// Managed reports whether core runs the plugin's process, which
+	// Restart can restart; nil is none.
+	Managed func(name string) bool
 }
 
 type server struct {
@@ -132,6 +135,7 @@ type server struct {
 	mux      *http.ServeMux
 
 	restart          func(name string) error
+	managed          func(name string) bool
 	pickers          map[string]config.Picker
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
@@ -147,6 +151,7 @@ type server struct {
 func New(opts Options) http.Handler {
 	s := &server{
 		restart:  opts.Restart,
+		managed:  opts.Managed,
 		reg:      opts.Registry,
 		signer:   opts.Signer,
 		chains:   newCallChains(),

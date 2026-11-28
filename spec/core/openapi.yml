@@ -514,18 +514,25 @@ paths:
         stays the short public answer.
       responses:
         "200":
-          description: Every plugin's status.
+          description: Every plugin's status, and whether the caller may restart the ones core runs.
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, restart]
                 properties:
+                  restart:
+                    type: boolean
+                    description: >
+                      Whether the caller, a user, holds core.plugins.restart, so a
+                      page may offer to restart the plugins with managed true
+                      (POST /_kigumi/plugins/{name}/restart, which checks again).
+                      Always false for a plugin.
                   items:
                     type: array
                     items:
                       type: object
-                      required: [name, mount, version, status, provides, requires, optional, conditions, restarts, livenessRestarts, breaker]
+                      required: [name, mount, version, status, provides, requires, optional, conditions, restarts, livenessRestarts, breaker, managed]
                       properties:
                         name: { type: string }
                         mount: { type: string }
@@ -543,6 +550,7 @@ paths:
                         livenessRestarts: { type: integer, minimum: 0 }
                         lastRestart: { type: string, format: date-time }
                         lastRestartReason: { type: string, enum: [Exited, LivenessFailed, Requested] }
+                        managed: { type: boolean, description: "Whether core runs its process (plugins[].run), so it can restart it; false for one it calls at plugins[].url." }
                         breaker:
                           type: object
                           description: >

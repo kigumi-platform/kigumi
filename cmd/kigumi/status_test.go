@@ -86,6 +86,9 @@ func TestRestartCmd(t *testing.T) {
 			restarted = true
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"plugin":"catalog","restarting":true}`))
+		case r.Method == "POST" && r.URL.Path == "/_kigumi/plugins/ro/restart":
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":{"code":"insufficient_scope","message":"this credential does not have the scope core:write"}}`))
 		case r.Method == "POST":
 			w.WriteHeader(http.StatusConflict)
 			w.Write([]byte(`{"error":{"code":"not_managed","message":"plugin ext runs outside core"}}`))
@@ -108,6 +111,10 @@ func TestRestartCmd(t *testing.T) {
 	errs.Reset()
 	if code := restartCmd(context.Background(), []string{"--server", srv.URL, "--wait=false", "ext"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "not_managed") {
 		t.Errorf("not managed: %d %s", code, errs.String())
+	}
+	errs.Reset()
+	if code := restartCmd(context.Background(), []string{"--server", srv.URL, "--wait=false", "ro"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "--scope core:write") {
+		t.Errorf("read-only token: %d %s", code, errs.String())
 	}
 	if code := restartCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 2 {
 		t.Errorf("no name: %d", code)

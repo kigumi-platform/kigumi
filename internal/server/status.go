@@ -17,6 +17,8 @@ const (
 type pluginStatus struct {
 	registry.PluginDetail
 	Breaker BreakerView `json:"breaker"`
+	// Managed is whether core runs its process, so it can restart it.
+	Managed bool `json:"managed"`
 }
 
 // handleStatus serves GET /_kigumi/status: every plugin's status, since
@@ -24,6 +26,7 @@ type pluginStatus struct {
 // for plugins and users with core.status.read. GET /_kigumi/plugins stays
 // the short, public answer.
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	restart := false
 	if _, ok := s.callerFromToken(r); !ok {
 		id, err := s.authenticate(r)
 		if err != nil {
@@ -50,12 +53,16 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "forbidden", "only users with "+statusRead+" may see the status")
 			return
 		}
+		if s.restart != nil {
+			// Only the offer depends on it: the restart checks again.
+			restart, _ = s.perms.Granted(r.Context(), *id, pluginsRestart)
+		}
 	}
 	details := s.reg.Details()
 	items := make([]pluginStatus, 0, len(details))
 	for _, d := range details {
-		items = append(items, pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name)})
+		items = append(items, pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name), Managed: s.managed != nil && s.managed(d.Name)})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart})
 }
