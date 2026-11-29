@@ -33,3 +33,30 @@ properties:
     x-relation: documents
     x-inverse-relation: documentedBy
     $ref: ../entity.yml#/$defs/refs
+  siblings:
+    description: >
+      Other documentation next to this one, such as a repository checked out
+      beside it, that relative links leave the source for: a link whose path,
+      from the source's folder, is `path` or under it goes to the page of
+      that Documentation at the rest of the path, as a `doc:` link does, and
+      shows as text to a reader who may not read it. The longest `path` that
+      matches wins. Other links that leave the source lead nowhere.
+    type: array
+    maxItems: 20
+    items:
+      type: object
+      required: [path, doc]
+      additionalProperties: false
+      properties:
+        path:
+          description: Where the other documentation is, from the source's folder, starting with `..`, such as `../payments-api`.
+          type: string
+          pattern: "^\\.\\.(/.*)?$"
+          examples: [../payments-api]
+        doc:
+          description: The Documentation at `path`.
+          x-default-kind: documentation
+          x-allowed-kinds: [documentation]
+          x-relation: linksTo
+          x-inverse-relation: linkedFrom
+          $ref: ../entity.yml#/$defs/ref

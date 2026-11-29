@@ -413,6 +413,9 @@ spec:
   owner: payments
   source: git:https://github.com/acme/payments#docs   # required; <scheme>:<location>
   documents: [payments-api, system:payments]           # components unless a kind is given
+  siblings:                                            # where relative links out of the source go
+    - path: ../payments-api                            # from the source's folder
+      doc: payments-api-guide                          # documentation unless a kind is given
 ```
 
 In `spec`:
@@ -424,6 +427,16 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who keeps it up to date, a group or a user (`user:<name>`). |
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
 | `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
+| `siblings` | list of mappings | Other documentation next to this one, such as a repository checked out beside it, that relative links leave the source for: a link whose path, from the source's folder, is `path` or under it goes to the page of that Documentation at the rest of the path, as a `doc:` link does, and shows as text to a reader who may not read it. The longest `path` that matches wins. Other links that leave the source lead nowhere. |
+
+#### Documentation: siblings
+
+Each item of `spec.siblings`:
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | text | Where the other documentation is, from the source's folder, starting with `..`, such as `../payments-api`. Such as `../payments-api`. Required. |
+| `doc` | ref (`documentation`) | The Documentation at `path`. Required. |
 
 ### Schedule
 

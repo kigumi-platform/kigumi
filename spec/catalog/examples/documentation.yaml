@@ -8,3 +8,6 @@ spec:
   owner: payments
   source: git:https://github.com/acme/payments#docs   # required; <scheme>:<location>
   documents: [payments-api, system:payments]           # components unless a kind is given
+  siblings:                                            # where relative links out of the source go
+    - path: ../payments-api                            # from the source's folder
+      doc: payments-api-guide                          # documentation unless a kind is given
