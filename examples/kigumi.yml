@@ -76,6 +76,14 @@ telemetry:
     endpoint: http://localhost:4318     # the collector; spans go to its /v1/traces. Default telemetry.endpoint
     sampleRatio: 1                      # share of new traces kept, 0 to 1. Default 1
     trustIncoming: false                # continue callers' traceparent, as behind a tracing gateway. Default false: plugins' only
+  browser:                              # real user monitoring: pages send web vitals, errors and spans through core; on when set
+    enabled: true                       # false stops it. Default true
+    endpoint: http://localhost:4318     # pages' spans to its /v1/traces, errors and vitals to /v1/logs. Default telemetry.endpoint
+    sampleRatio: 0.1                    # share of page loads whose spans are sent; vitals and errors always are. Default 0.1
+    guests: false                       # guests' pages send too. Default false
+    rate:                               # each user's sends, on top of server.rateLimit
+      perMinute: 60                     # default 60; 0 is no limit
+      burst: 30                         # default half of perMinute
 
 plugins:                                # at least one auth plugin (auth.v1)
   # Managed plugins: core starts and supervises the process.

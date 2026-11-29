@@ -126,6 +126,13 @@ scrape_configs:
 | `kigumi_tracing_spans_failed_total` | counter | | Spans the collector did not take, and so lost |
 | `kigumi_log_records_exported_total` | counter | | Log lines sent to the collector ([`telemetry.log.otlp`](#sending-logs-and-metrics-over-otlp)) |
 | `kigumi_log_records_dropped_total` | counter | `reason` (`queue_full`, `export_failed`) | Log lines not sent to the collector: the oldest when lines came faster than they went, or those the collector did not take; they still reach stderr and the files |
+| `kigumi_browser_web_vital_seconds` | histogram | `plugin`, `vital` (`LCP`, `INP`, `FCP`, `TTFB`) | Web vitals the UI's pages measured ([browser telemetry](#browser-telemetry)), by the plugin whose page it was; the buckets include Google's good and poor thresholds. A sampled page's carry its trace as an exemplar |
+| `kigumi_browser_cls` | histogram | `plugin` | Cumulative layout shift pages measured: good at most 0.1, poor over 0.25 |
+| `kigumi_browser_page_loads_total` | counter | `plugin` | Page loads pages reported |
+| `kigumi_browser_errors_total` | counter | `plugin`, `kind` (`error`, `rejection`) | Script errors pages reported: uncaught errors and unhandled promise rejections |
+| `kigumi_browser_received_total` | counter | `signal` (`traces`, `logs`) | Spans and log records pages sent that core took |
+| `kigumi_browser_rejected_total` | counter | `reason` (`unauthenticated`, `cross_origin`, `too_large`, `rate_limited`, `malformed`, `unsupported_type`) | Sends core refused |
+| `kigumi_browser_dropped_total` | counter | `reason` (`queue_full`, `export_failed`, `unknown_event`, `invalid`) | What core took but did not pass on: sends that found the queue full or the collector refusing, and items that were no event pages send or held impossible values |
 | `kigumi_metrics_exports_total` | counter | | Sends of the metrics to the collector ([`telemetry.metrics.otlp`](#sending-logs-and-metrics-over-otlp)) |
 | `kigumi_metrics_exports_failed_total` | counter | | Sends the collector did not take; the next send has every metric again |
 | `kigumi_log_write_errors_total` | counter | `file` (`log`, `access`) | Lines that could not be written to a log file, such as on a full disk; they still reach stderr ([Logs](#logs)) |
@@ -236,7 +243,7 @@ telemetry:
 
 With [`telemetry.tracing`](configuration.md) core sends OpenTelemetry spans over OTLP/HTTP to a collector: a server span for each request it serves, named for its route (`GET /_kigumi/me`, `POST /_kigumi/cap/`), or for a plugin's traffic for the route the plugin names in `X-Kigumi-Route` (`workflows GET /workflows/{namespace}/{name}/gate`, with `kigumi.route`; else `GET /`), and under it a client span for each call it makes to a plugin while serving it, such as asking the auth plugin who the caller is and forwarding to the plugin. Spans carry `kigumi.plugin`, `kigumi.request_id` and, for capability calls, `kigumi.capability` and `kigumi.caller`; the path but never the query, which may hold codes and tokens, and nothing about the user. Calls core makes on its own, such as health checks, are not traced, nor are `/_kigumi/health` and `/_kigumi/metrics`, which load balancers and scrapers poll all the time. The latency histograms carry the trace of a sampled request as an exemplar (served in the OpenMetrics format, which Prometheus asks for), so a slow bucket on a dashboard opens a trace that fell in it.
 
-The plugin is told of its span in `traceparent`, so a plugin that traces continues the trace, and its own capability calls, sent with its `traceparent`, continue it through core to the provider. Core trusts trace context only from plugins: a browser's or any other caller's `traceparent` is linked, not continued, so nobody outside picks core's trace ids or which of its traces are kept; behind a gateway that traces, set `trustIncoming`. `tracestate` from a caller is dropped and `baggage` is never passed on. With tracing off, a plugin's trace context still passes through core, and nobody else's.
+The plugin is told of its span in `traceparent`, so a plugin that traces continues the trace, and its own capability calls, sent with its `traceparent`, continue it through core to the provider. Core trusts trace context only from plugins, and from the UI's own pages while [browser telemetry](#browser-telemetry) is on: anyone else's `traceparent` is linked, not continued, so nobody outside picks core's trace ids or which of its traces are kept; behind a gateway that traces, set `trustIncoming`. `tracestate` from a caller is dropped and `baggage` is never passed on. With tracing off, a plugin's trace context still passes through core, and nobody else's.
 
 ### Plugins' own spans
 
@@ -256,11 +263,27 @@ Core never passes on `OTEL_EXPORTER_OTLP_HEADERS` or a client certificate and ke
 
 Core's log lines written while serving a request carry `trace_id` and `span_id`, also with tracing off when a plugin's trace is continued. `sampleRatio` keeps a share of new traces; a trace a plugin started keeps the plugin's choice. A collector that does not answer loses spans, counted in `kigumi_tracing_spans_failed_total` and logged at most once a minute as `cannot send spans to the collector`; requests are never slowed by it. Core sends what is left when it stops. A collector config and Grafana's links from traces to logs and metrics are in [observability.md](observability.md).
 
+## Browser telemetry
+
+With [`telemetry.browser`](configuration.md) the UI shell has every page, each plugin's too, tell what users see: how fast it drew and answered (the web vitals LCP, INP, CLS, FCP and TTFB), that it loaded, its uncaught script errors and unhandled promise rejections, and for `sampleRatio` of page loads its spans, the page load and each call it made to kigumi. The page sends them to core over OTLP/HTTP at `/_kigumi/telemetry/browser/v1/traces` and `/_kigumi/telemetry/browser/v1/logs`, same origin, so no content security policy or CORS changes; nothing is loaded from elsewhere.
+
+Core is the gate:
+
+- **Who**: only pages of this site (`Sec-Fetch-Site`, `Origin`) of signed-in users send, guests' only with `guests: true`; others get `401` and send nothing, as `/_kigumi/me` tells the shell. Each user sends within `rate` as well as `server.rateLimit` (`429`), at most 64 KiB at once (`413`).
+- **What leaves the browser**: URLs lose their query and fragment, in attributes and in error messages alike; attributes that name the user (`enduser.*`, `user.*`) or carry request or response headers are left out, as are lists and maps; values are cut to 1 KiB, stack traces to 4 KiB. The resource is core's: `service.name: kigumi-browser`, `kigumi.plugin` (the plugin whose page it was, from the `Referer` core gets, never what the page says) and only the page's `session.id`, a random id per browser tab, `user_agent.original`, `browser.*` and `telemetry.sdk.*`. Log records other than the three events are dropped. No user is named anywhere: who sent what is not kept.
+- **Privacy**: a browser that sends Global Privacy Control sends nothing; the feature is off until set. Keep the collector's copy under the same access rules as the access log.
+- **Metrics**: core counts the events as the `kigumi_browser_*` metrics above, by plugin, from every page load, so the vitals and error rates are whole while spans are sampled. Prometheus needs nothing more: the dashboard's Browser row and the alerts work from core's metrics alone.
+- **On to the collector**: what core keeps goes to `endpoint` (else `telemetry.endpoint`, else `OTEL_EXPORTER_OTLP_ENDPOINT`) with `OTEL_EXPORTER_OTLP_HEADERS`, as protobuf. A queue of 64 sends stands between: when it is full, or the collector refuses, the send is dropped and counted in `kigumi_browser_dropped_total`, logged at most once a minute. Pages never wait on the collector. With no endpoint core only counts.
+
+**One trace, browser to plugin.** A sampled page load sends `traceparent` on its calls to kigumi's origin only, and core continues it (`Sec-Fetch-Site: same-origin`): the page's click, core's span and the plugin's are one trace. An unsampled page sends none, and core samples its calls as any other's. A caller forging the header only picks its own trace's id. Script errors are log records carrying the page's trace, so an error opens the trace it happened in, and that trace the server's log lines; a vital's exemplar opens the trace of a page that measured it.
+
 ## Alerts and SLOs
 
 [`monitoring/prometheus/kigumi-rules.yml`](../monitoring/prometheus/kigumi-rules.yml) holds kigumi's alerts and SLOs as Prometheus rules; load it as it is (`rule_files:`). Every alert has a `severity`: `page` wakes someone, as when users are affected, and `ticket` waits for working hours, as when a cause shows before users feel it. Each alert's `runbook` annotation names its runbook below; prefix it with where you publish these docs. [`monitoring/grafana/kigumi.json`](../monitoring/grafana/kigumi.json) is a Grafana dashboard of the same metrics: import it and pick the Prometheus. Tests check every rule and panel against the metrics core and the plugins serve, and against a running kigumi, so they never name a metric that is not there.
 
 The SLOs are over 30 days, for core as a whole (`job`) and for each plugin's traffic (`plugin`): 99.9% of answers not a `5xx`, and 99% within 1 s. A `5xx` core answers itself, a plugin not ready or its breaker open, counts against core's; streams are counted but not timed. Recording rules keep the ratios over each window, as `job:kigumi_http_requests_errors:ratio_rate1h` and `plugin:kigumi_requests_slow:ratio_rate6h`, and the burn-rate alerts read them with a long window to be sure and a short one to stop once it is over, as in Google's SRE workbook. Each tier carries `long_window` and `short_window` labels, so its alerts stay apart in Alertmanager and say which fired. For other objectives, change the budgets in the file: `0.001` for availability, `0.01` for latency.
+
+With [browser telemetry](#browser-telemetry) one more, for each plugin's pages: 90% of page loads draw their largest content within 2.5 s (LCP, Google's "good"), as `plugin:kigumi_browser_lcp_slow:ratio_rate6h`. A 10% budget cannot burn 14.4 times over, so its tiers start at 6 times, and all open tickets: slow pages hurt, but nobody is woken for them. Change `0.1` in the file for another objective.
 
 ### KigumiPluginDown
 
@@ -377,6 +400,22 @@ Too many of core's answers take over 1 s, burning the 1% budget, at the same rat
 ### KigumiPluginAvailabilityBudgetBurn
 
 One plugin's traffic burns its own 0.1% budget of `5xx`. Severity: page and ticket. Look at: That plugin's alerts and log; its owners.
+
+### KigumiBrowserSlowInteraction
+
+A plugin's pages answer clicks and keys slowly for users: three in four interactions show their result within 500 ms only for the rest (INP p75, Google's "poor"). Severity: ticket. Look at: The Browser row of the dashboard, then sampled page traces of that plugin (`service.name: kigumi-browser`, `kigumi.plugin`): long tasks in the page, or slow calls to the plugin.
+
+### KigumiBrowserErrors
+
+A plugin's pages throw script errors, uncaught or unhandled rejections, on over one load in ten. Severity: ticket. Look at: The `browser.error` log records of `kigumi-browser` in your log backend, by `kigumi.plugin`, with their message and stack; a sampled one opens its trace. Often a new version of the plugin.
+
+### KigumiBrowserTelemetryDropped
+
+Core takes the pages' telemetry but cannot pass it on: its queue to the collector is full, or the collector refuses (`kigumi_browser_dropped_total` by `reason`). The metrics are whole; the collector's copy is not. Severity: ticket. Look at: Core's log, `could not send browser telemetry to the collector`, and the collector's health and `telemetry.browser.endpoint`.
+
+### KigumiBrowserLoadBudgetBurn
+
+Too many of a plugin's page loads take over 2.5 s to draw their largest content, burning the 10% budget of the LCP SLO. Severity: ticket. Look at: LCP p75 by plugin on the dashboard, then sampled page-load traces: slow calls the page waits on, a bigger bundle, or a slow network for some users (`browser.*` on the resource).
 
 ### KigumiPluginLatencyBudgetBurn
 

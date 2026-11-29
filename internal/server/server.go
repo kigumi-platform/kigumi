@@ -102,6 +102,9 @@ type Options struct {
 	// in /_kigumi/status. "" tells it nobody.
 	Version     string
 	HideVersion bool
+	// Browser takes the UI's pages' telemetry (telemetry.browser); nil
+	// answers 404 at /_kigumi/telemetry/browser and tells pages nothing.
+	Browser *BrowserTelemetry
 }
 
 type server struct {
@@ -124,6 +127,9 @@ type server struct {
 	chains *callChains
 	auth   Authenticator
 	limits *rateLimiter
+	// browser and browserLimit take pages' telemetry; see Options.Browser.
+	browser      *BrowserTelemetry
+	browserLimit *limiter
 	// trustedProxies are Options.TrustedProxies; unknownProxy warns, once,
 	// of requests through a proxy core does not trust.
 	trustedProxies []netip.Prefix
@@ -168,6 +174,7 @@ func New(opts Options) http.Handler {
 		breakers:    newBreakers(nil),
 		auth:        opts.Auth,
 		limits:      newRateLimiter(opts.RateLimits, nil),
+		browser:     opts.Browser,
 
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,
@@ -205,6 +212,10 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(breakerCollector{s.breakers, s.reg}, signinCollector{s})
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.PluginMetrics))
 	promReg.MustRegister(opts.Collectors...)
+	if b := opts.Browser; b != nil {
+		promReg.MustRegister(b.Sink.Collectors()...)
+		s.browserLimit = newLimiter(b.Rate, time.Now)
+	}
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.gatherer = promReg
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
@@ -296,6 +307,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},
+		{pattern: "POST " + browserTelemetryPath + "/{signal}", handler: s.handleBrowserTelemetry},
 		{pattern: "GET " + loginPath, handler: s.handleLogin},
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
 		{pattern: "POST " + serviceIdentitiesPath, handler: s.handleServiceIdentity},
@@ -373,8 +385,9 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		serve(cw, r)
 		return
 	}
-	// A plugin's trace is continued; anyone else's only linked.
-	s.tracing.Serve(cw, r, span, fromPlugin, http.HandlerFunc(serve))
+	// A plugin's trace is continued, and a page's while browser telemetry
+	// is on; anyone else's only linked.
+	s.tracing.Serve(cw, r, span, fromPlugin || s.fromPage(r), http.HandlerFunc(serve))
 }
 
 var errNoIdentity = errors.New("no identity")

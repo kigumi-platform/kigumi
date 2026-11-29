@@ -210,6 +210,100 @@
     ]
   },
   {
+    "metric": "kigumi_browser_cls_bucket",
+    "labels": [],
+    "where": [
+      "panel 53 (Cumulative layout shift p75 by plugin) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_dropped_total",
+    "labels": [
+      "reason"
+    ],
+    "where": [
+      "rule KigumiBrowserTelemetryDropped"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_dropped_total",
+    "labels": [],
+    "where": [
+      "panel 58 (Browser telemetry taken, refused, dropped) target 2"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_errors_total",
+    "labels": [],
+    "where": [
+      "rule KigumiBrowserErrors",
+      "panel 55 (Script errors per page load by plugin) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_page_loads_total",
+    "labels": [],
+    "where": [
+      "rule KigumiBrowserErrors",
+      "panel 55 (Script errors per page load by plugin) target 0",
+      "panel 56 (Page loads by plugin) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_received_total",
+    "labels": [],
+    "where": [
+      "panel 58 (Browser telemetry taken, refused, dropped) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_rejected_total",
+    "labels": [],
+    "where": [
+      "panel 58 (Browser telemetry taken, refused, dropped) target 1"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_web_vital_seconds_bucket",
+    "labels": [
+      "le",
+      "vital"
+    ],
+    "where": [
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate30m",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate2h",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate6h",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate1d",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate3d"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_web_vital_seconds_bucket",
+    "labels": [
+      "vital"
+    ],
+    "where": [
+      "rule KigumiBrowserSlowInteraction",
+      "panel 51 (Largest contentful paint p75 by plugin) target 0",
+      "panel 52 (Interaction to next paint p75 by plugin) target 0",
+      "panel 54 (First paint and server answer p75) target 0"
+    ]
+  },
+  {
+    "metric": "kigumi_browser_web_vital_seconds_count",
+    "labels": [
+      "vital"
+    ],
+    "where": [
+      "rule KigumiBrowserSlowInteraction",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate30m",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate2h",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate6h",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate1d",
+      "rule plugin:kigumi_browser_lcp_slow:ratio_rate3d"
+    ]
+  },
+  {
     "metric": "kigumi_cap_requests_total",
     "labels": [
       "code"

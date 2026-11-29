@@ -72,6 +72,8 @@ func TestRecordedValues(t *testing.T) {
   kigumi_requests_total{job=%[1]q,plugin="catalog",code="200"} 0+9x5000
   kigumi_request_duration_seconds_bucket{job=%[1]q,plugin="catalog",le=%[2]q} %[3]s
   kigumi_request_duration_seconds_count{job=%[1]q,plugin="catalog"} 0+10x5000
+  kigumi_browser_web_vital_seconds_bucket{job=%[1]q,plugin="catalog",vital="LCP",le="2.5"} %[3]s
+  kigumi_browser_web_vital_seconds_count{job=%[1]q,plugin="catalog",vital="LCP"} 0+10x5000
 %[4]s`, s.job, s.le, fast, s.errors)
 		if s.errors == "" {
 			// No errors: the 2xx alone make the 10 a step the others have.

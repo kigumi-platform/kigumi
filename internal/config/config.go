@@ -87,6 +87,43 @@ type Telemetry struct {
 	Metrics Metrics `yaml:"metrics"`
 	// Tracing sends core's spans to an OpenTelemetry collector.
 	Tracing Tracing `yaml:"tracing"`
+	// Browser is what the UI's pages tell of themselves, through core.
+	Browser *Browser `yaml:"browser"`
+}
+
+// Browser is real user monitoring: the UI's pages send their web vitals,
+// script errors and, for a share of page loads, spans to core, which counts
+// them as metrics and sends them on to an OpenTelemetry collector. It is on
+// when set, unless Enabled is false.
+type Browser struct {
+	Enabled *bool `yaml:"enabled"`
+	// Endpoint is the collector's OTLP/HTTP base URL the pages' spans and
+	// logs go to, its /v1/traces and /v1/logs; telemetry.endpoint by
+	// default, else OTEL_EXPORTER_OTLP_ENDPOINT. With none, core only
+	// counts them.
+	Endpoint string `yaml:"endpoint"`
+	// SampleRatio is the share of page loads whose spans are sent, 0 to
+	// 1; default 0.1. Web vitals and errors are sent for every page.
+	SampleRatio *float64 `yaml:"sampleRatio"`
+	// Guests says whether guests' pages send them too; by default only
+	// signed-in users' do.
+	Guests bool `yaml:"guests"`
+	// Rate limits each user's sends; default 60 a minute.
+	Rate Limit `yaml:"rate"`
+}
+
+// On reports whether pages send telemetry; a nil *Browser is off.
+func (b *Browser) On() bool { return b != nil && (b.Enabled == nil || *b.Enabled) }
+
+// DefaultBrowserSampleRatio is Browser.SampleRatio's default.
+const DefaultBrowserSampleRatio = 0.1
+
+// Ratio is SampleRatio, DefaultBrowserSampleRatio when unset.
+func (b Browser) Ratio() float64 {
+	if b.SampleRatio == nil {
+		return DefaultBrowserSampleRatio
+	}
+	return *b.SampleRatio
 }
 
 // TracingConfig is Tracing with its endpoint telemetry.endpoint when it
@@ -727,25 +764,26 @@ type Nav struct {
 // The keys of each part of the config, which unknown keys are checked
 // against, are the yaml keys of its type, so a field cannot be refused.
 var (
-	rootKeys   = keysOf[Config]()
-	telemKeys  = keysOf[Telemetry]()
-	traceKeys  = keysOf[Tracing]()
-	logKeys    = keysOf[Log]()
-	logFile    = keysOf[LogFile]()
-	accessKeys = keysOf[AccessLog]()
-	serverKeys = keysOf[Server]()
-	eventKeys  = keysOf[Events]()
-	metricKeys = keysOf[Metrics]()
-	rateKeys   = keysOf[RateLimit]()
-	limitKeys  = keysOf[Limit]()
-	authKeys   = keysOf[Auth]()
-	sessKeys   = keysOf[Sessions]()
-	credKeys   = keysOf[Credentials]()
-	permKeys   = keysOf[Permissions]()
-	pluginKeys = keysOf[PluginRef]()
-	navKeys    = keysOf[Nav]()
-	pluginLog  = keysOf[PluginLog]()
-	identKeys  = keysOf[PluginIdentity]()
+	rootKeys    = keysOf[Config]()
+	telemKeys   = keysOf[Telemetry]()
+	traceKeys   = keysOf[Tracing]()
+	browserKeys = keysOf[Browser]()
+	logKeys     = keysOf[Log]()
+	logFile     = keysOf[LogFile]()
+	accessKeys  = keysOf[AccessLog]()
+	serverKeys  = keysOf[Server]()
+	eventKeys   = keysOf[Events]()
+	metricKeys  = keysOf[Metrics]()
+	rateKeys    = keysOf[RateLimit]()
+	limitKeys   = keysOf[Limit]()
+	authKeys    = keysOf[Auth]()
+	sessKeys    = keysOf[Sessions]()
+	credKeys    = keysOf[Credentials]()
+	permKeys    = keysOf[Permissions]()
+	pluginKeys  = keysOf[PluginRef]()
+	navKeys     = keysOf[Nav]()
+	pluginLog   = keysOf[PluginLog]()
+	identKeys   = keysOf[PluginIdentity]()
 	// pluginObjects are the keys of each object under a plugins[] item, by
 	// its dotted path there.
 	pluginObjects = map[string][]string{
@@ -764,6 +802,7 @@ var (
 		{"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys},
 		{"telemetry", telemKeys}, {"telemetry.log", logKeys}, {"telemetry.log.file", logFile}, {"telemetry.log.access", accessKeys},
 		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
+		{"telemetry.browser", browserKeys}, {"telemetry.browser.rate", limitKeys},
 		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
 	}
 	// movedKeys are keys that moved, and where to: an old config is told,
@@ -948,6 +987,15 @@ func (c *Config) applyDefaults() {
 		}
 		if l.Burst == 0 && *l.PerMinute > 0 {
 			l.Burst = max(1, (*l.PerMinute+3)/4)
+		}
+	}
+	if b := c.Telemetry.Browser; b != nil {
+		if b.Rate.PerMinute == nil {
+			def := 60
+			b.Rate.PerMinute = &def
+		}
+		if b.Rate.Burst == 0 && *b.Rate.PerMinute > 0 {
+			b.Rate.Burst = max(1, (*b.Rate.PerMinute+1)/2)
 		}
 	}
 	ev := &c.Server.Events

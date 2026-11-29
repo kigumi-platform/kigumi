@@ -77,6 +77,14 @@ telemetry:
     endpoint: http://otel-collector:4318  # OTLP/HTTP; spans go to its /v1/traces
     sampleRatio: 0.2             # share of new traces kept; default 1
     trustIncoming: false         # continue callers' traceparent; default only plugins'
+  browser:                       # real user monitoring of the UI's pages; on when set
+    enabled: true                # default true
+    endpoint: http://otel-collector:4318  # pages' spans and logs; default telemetry.endpoint
+    sampleRatio: 0.1             # share of page loads whose spans are sent; default 0.1
+    guests: false                # guests' pages too; default false
+    rate:                        # each user's sends, on top of server.rateLimit
+      perMinute: 60              # default 60
+      burst: 30                  # default half of perMinute
 
 plugins:                         # at least one
   - name: catalog                # required, ^[a-z][a-z0-9-]{0,62}$, unique, must equal the manifest's name
@@ -180,7 +188,15 @@ pickers:                         # optional: named pickers pages ask for by role
 | `telemetry.tracing.enabled` | `true` | `false` keeps tracing off whatever endpoint is set, as when `telemetry.endpoint` is there for logs or metrics alone. |
 | `telemetry.tracing.endpoint` | `telemetry.endpoint` | The OpenTelemetry collector's OTLP/HTTP base URL; core sends its spans to `<endpoint>/v1/traces`. Tracing is on when this, `telemetry.endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, and off with `OTEL_SDK_DISABLED=true`. The other `OTEL_EXPORTER_OTLP_*` variables apply, such as `OTEL_EXPORTER_OTLP_HEADERS` for the collector's credentials, which do not belong in this file, and `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` name the service (default `kigumi`). See [operations.md](operations.md#tracing). |
 | `telemetry.tracing.sampleRatio` | `1` | The share of new traces kept, `0` to `1`. A trace a plugin started keeps that plugin's choice. |
-| `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. |
+| `telemetry.tracing.trustIncoming` | `false` | `true` continues the trace a caller sends (`traceparent`), as behind a gateway that traces. By default only plugins' traces are continued; a browser's or any other caller's request starts a new trace linked to theirs, so callers cannot choose core's trace ids or which traces are kept. With `telemetry.browser` on, a same-origin request from one of the UI's pages continues the page's trace too ([browser telemetry](operations.md#browser-telemetry)). |
+| `telemetry.browser` | | Real user monitoring ([browser telemetry](operations.md#browser-telemetry)): the UI's pages send their web vitals, script errors and, for a share of page loads, spans to core at `/_kigumi/telemetry/browser/v1/traces` and `/_kigumi/telemetry/browser/v1/logs`. Core counts them as `kigumi_browser_*` metrics and sends them on to the collector, with query strings and fragments cut from URLs, no user named, and the plugin whose page it was. Browsers that send Global Privacy Control send nothing. Off by default; on when set. |
+| `telemetry.browser.enabled` | `true` | `false` turns it off, leaving the rest as it is. |
+| `telemetry.browser.endpoint` | `telemetry.endpoint` | The OpenTelemetry collector's OTLP/HTTP base URL: pages' spans go to `<endpoint>/v1/traces`, their errors and web vitals to `<endpoint>/v1/logs`, with the headers in `OTEL_EXPORTER_OTLP_HEADERS`. Else `OTEL_EXPORTER_OTLP_ENDPOINT`; with none, core counts them and sends nothing on. |
+| `telemetry.browser.sampleRatio` | `0.1` | The share of page loads, `0` to `1`, whose spans are sent and whose calls continue in core's trace. Web vitals and errors are sent for every page, so the metrics are whole. |
+| `telemetry.browser.guests` | `false` | `true` lets guests' pages send them too; otherwise only signed-in users' pages do, and others get 401. |
+| `telemetry.browser.rate` | | How often each user's pages may send, on top of `server.rateLimit`; over it they get 429. |
+| `telemetry.browser.rate.perMinute` | `60` | Sends a minute on average, 0 to 1000000; `0` is no limit. A page sends a few. |
+| `telemetry.browser.rate.burst` | half of `perMinute` | Sends at once, 1 to 100000. |
 | `plugins[].name` | required | Also the default mount (`/<name>`). |
 | `plugins[].title` | its nav label, else the manifest's `title` | Its name for people wherever core names it: in a capability's providers (`/_kigumi/providers/<capability>`), which pages use to name the plugin that answered, such as the workflow engine a workflow runs on or the source of a calendar layer, and in the API docs. At most 60 characters. Set it to tell two of one plugin apart, such as `Dagu (prod)` and `Dagu (staging)`. It does not change the nav label, which `nav.label` does. |
 | `plugins[].run` / `url` | exactly one | `run` starts a managed child; `url` registers an external plugin. |

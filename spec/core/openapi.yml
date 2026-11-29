@@ -755,6 +755,55 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/telemetry/browser/v1/{signal}:
+    post:
+      operationId: sendBrowserTelemetry
+      summary: Take a page's telemetry
+      description: >
+        OTLP/HTTP for the UI's pages (telemetry.browser), JSON or protobuf:
+        spans at traces, and at logs the events browser.web_vital
+        (browser.web_vital.name LCP, INP, CLS, FCP or TTFB and
+        browser.web_vital.value, milliseconds but for CLS),
+        browser.page_load and browser.error (browser.error.kind error or
+        rejection, the exception.* attributes). Core counts the events as
+        kigumi_browser_* metrics, by the plugin whose page the Referer
+        names, and sends what it keeps on to the collector: other events
+        are dropped, URLs lose their query and fragment, attributes that
+        name the user or carry headers are left out, and the resource is
+        core's own (service.name kigumi-browser, kigumi.plugin, and the
+        page's session.id, browser.* and telemetry.sdk.*). Only pages of
+        this site (Sec-Fetch-Site, Origin) of signed-in users, guests with
+        telemetry.browser.guests, may send, within telemetry.browser.rate
+        as well as server.rateLimit. 404 when telemetry.browser is off.
+      parameters:
+        - name: signal
+          in: path
+          required: true
+          schema: { type: string, enum: [traces, logs] }
+      requestBody:
+        required: true
+        description: At most 64 KiB.
+        content:
+          application/json:
+            schema: { type: object, description: "An ExportTraceServiceRequest or ExportLogsServiceRequest, in OTLP's JSON." }
+          application/x-protobuf:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Taken; an empty Export*ServiceResponse in the type sent.
+          content:
+            application/json:
+              schema: { type: object }
+            application/x-protobuf:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/login:
     get:
       operationId: startLogin
@@ -1308,6 +1357,25 @@ components:
             shell can show which version they are on. Left out for guests
             and nobody signed in, since a version tells an attacker which
             known flaws to try, and for everyone with server.hideVersion.
+        telemetry:
+          type: object
+          description: >
+            What the user's pages send of themselves; left out when they send
+            nothing: telemetry.browser off, nobody signed in, or a guest
+            without telemetry.browser.guests.
+          properties:
+            browser:
+              type: object
+              required: [endpoint, sampleRatio]
+              description: >
+                Real user monitoring (telemetry.browser): pages send web
+                vitals, script errors and page loads as OTLP log records, and
+                for sampleRatio of page loads their spans, to endpoint's
+                /traces and /logs. A browser that sends Global Privacy Control
+                sends nothing.
+              properties:
+                endpoint: { type: string, examples: [/_kigumi/telemetry/browser/v1] }
+                sampleRatio: { type: number, minimum: 0, maximum: 1, description: The share of page loads whose spans are sent and whose calls carry traceparent. }
     NamedPicker:
       type: object
       required: [name, source, params]

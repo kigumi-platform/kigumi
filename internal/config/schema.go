@@ -186,6 +186,13 @@ func Schema() map[string]any {
 					"sampleRatio":   map[string]any{"type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "The share of new traces kept; a trace a plugin started keeps that plugin's choice"},
 					"trustIncoming": map[string]any{"type": "boolean", "default": false, "description": "Continue the trace a caller sends (traceparent), as behind a gateway that traces; by default only plugins' are, and anyone else's starts a new trace linked to theirs"},
 				}),
+				"browser": object("Real user monitoring: the UI's pages send their web vitals, script errors and, for a share of page loads, spans to core, which counts them as metrics and sends them on over OTLP/HTTP; on when set. Browsers that send Global Privacy Control send nothing", map[string]any{
+					"enabled":     map[string]any{"type": "boolean", "default": true, "description": "false stops it, leaving the rest as it is"},
+					"endpoint":    map[string]any{"type": "string", "format": "uri", "description": "The collector's OTLP/HTTP base URL; the pages' spans go to its /v1/traces and their errors and vitals to its /v1/logs. Default telemetry.endpoint, else OTEL_EXPORTER_OTLP_ENDPOINT; with none, core only counts them"},
+					"sampleRatio": map[string]any{"type": "number", "minimum": 0, "maximum": 1, "default": DefaultBrowserSampleRatio, "description": "The share of page loads whose spans are sent, and whose calls continue in core's trace; web vitals and errors are sent for every page"},
+					"guests":      map[string]any{"type": "boolean", "default": false, "description": "Guests' pages send them too; by default only signed-in users' do"},
+					"rate":        limit("How often each user's pages may send, on top of server.rateLimit", 60),
+				}),
 			}),
 			"plugins": map[string]any{"type": "array", "minItems": 1, "items": plugin,
 				"description": "The plugins, at least one of them an auth plugin (auth.v1); configured and started in dependency order"},

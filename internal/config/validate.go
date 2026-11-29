@@ -120,11 +120,24 @@ func (c *Config) validate() Errors {
 			add("telemetry.metrics.otlp.interval", c.line("telemetry.metrics.otlp.interval", c.line("telemetry", 1)), "must be a Go duration of 10s to 1h, got %q", o.Interval)
 		}
 	}
+	if b := c.Telemetry.Browser; b != nil {
+		endpoints["telemetry.browser.endpoint"] = b.Endpoint
+	}
 	for _, path := range slices.Sorted(maps.Keys(endpoints)) {
 		if e := endpoints[path]; e != "" {
 			if u, err := url.Parse(e); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 				add(path, c.line(path, c.line("telemetry", 1)), "must be the collector's http(s) base URL, such as http://otel-collector:4318, got %q", e)
 			}
+		}
+	}
+	if b := c.Telemetry.Browser; b != nil {
+		if r := b.Ratio(); !(r >= 0 && r <= 1) {
+			add("telemetry.browser.sampleRatio", c.line("telemetry.browser", c.line("telemetry", 1)), "must be 0 to 1, got %v", r)
+		}
+		if n, burst := b.Rate.Rate(); n < 0 || n > maxPerMinute {
+			add("telemetry.browser.rate.perMinute", c.line("telemetry.browser", c.line("telemetry", 1)), "must be 0 (no limit) to %d, got %d", maxPerMinute, n)
+		} else if n > 0 && (burst < 1 || burst > maxBurst) {
+			add("telemetry.browser.rate.burst", c.line("telemetry.browser", c.line("telemetry", 1)), "must be 1 to %d, got %d", maxBurst, burst)
 		}
 	}
 	if r := c.Telemetry.Tracing.Ratio(); !(r >= 0 && r <= 1) {

@@ -3,6 +3,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/browser"
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/contractcheck"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
@@ -85,6 +87,8 @@ type Core struct {
 	// telemetry.metrics.otlp is on.
 	logExport     *otlpexport.Logs
 	metricsExport *otlpexport.Metrics
+	// browser takes the pages' telemetry when telemetry.browser is on.
+	browser *browser.Sink
 
 	mu          sync.Mutex
 	hub         *server.EventHub
@@ -270,6 +274,14 @@ func (c *Core) Shutdown(ctx context.Context) error {
 			c.logger.Warn("cannot send the metrics a last time", "error", merr)
 		}
 	}
+	c.mu.Lock()
+	b := c.browser
+	c.mu.Unlock()
+	if b != nil {
+		if berr := b.Shutdown(ctx); berr != nil {
+			c.logger.Warn("cannot send the pages' last telemetry", "error", berr)
+		}
+	}
 	err := c.teardown(ctx)
 	// After the plugins, so the spans of their last calls are sent too.
 	c.mu.Lock()
@@ -279,6 +291,27 @@ func (c *Core) Shutdown(ctx context.Context) error {
 		c.logger.Warn("cannot send the last spans", "error", terr)
 	}
 	return err
+}
+
+// browserTelemetry is telemetry.browser for the server, nil when off. The
+// pages' spans and logs go to its endpoint, else telemetry.endpoint, else
+// OTEL_EXPORTER_OTLP_ENDPOINT, with OTEL_EXPORTER_OTLP_HEADERS; with none,
+// core only counts them.
+func (c *Core) browserTelemetry() *server.BrowserTelemetry {
+	b := c.cfg.Telemetry.Browser
+	if !b.On() {
+		return nil
+	}
+	url := cmp.Or(b.Endpoint, c.cfg.Telemetry.Endpoint, os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	if url == "" {
+		c.logger.Info("telemetry.browser has no collector to send to; core counts the pages' telemetry as metrics only")
+	}
+	sink := browser.New(browser.Options{URL: url, Headers: browser.Headers(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS")), Logger: c.logger})
+	c.mu.Lock()
+	c.browser = sink
+	c.mu.Unlock()
+	n, burst := b.Rate.Rate()
+	return &server.BrowserTelemetry{Sink: sink, SampleRatio: b.Ratio(), Guests: b.Guests, Rate: server.Rate{PerMinute: n, Burst: burst}}
 }
 
 // events is the event hub, made once, so the server keeps it.
@@ -444,6 +477,7 @@ func (c *Core) boot(ctx context.Context) error {
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
 		Version: c.version, HideVersion: c.cfg.Server.HideVersion}
+	opts.Browser = c.browserTelemetry()
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
 	opts.Collectors = append(opts.Collectors, c.logExport.Collectors()...)

@@ -122,6 +122,34 @@ groups:
         annotations:
           summary: "core cannot send its logs ({{ $labels.reason }}) or metrics to the collector"
           runbook: operations.md#kigumitelemetrylost
+  - name: kigumi-browser # What users' pages see (telemetry.browser)
+    rules:
+      - alert: KigumiBrowserSlowInteraction
+        expr: >-
+          histogram_quantile(0.75, sum by (job, plugin, le) (rate(kigumi_browser_web_vital_seconds_bucket{vital="INP"}[1h]))) > 0.5
+          and sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="INP"}[1h])) > 0.005
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s pages answer clicks and keys slowly: INP p75 over 500 ms"
+          runbook: operations.md#kigumibrowserslowinteraction
+      - alert: KigumiBrowserErrors
+        expr: >-
+          sum by (job, plugin) (rate(kigumi_browser_errors_total[30m]))
+            / sum by (job, plugin) (rate(kigumi_browser_page_loads_total[30m])) > 0.1
+          and sum by (job, plugin) (rate(kigumi_browser_page_loads_total[30m])) > 0.005
+        for: 30m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s pages throw script errors on over one load in ten"
+          runbook: operations.md#kigumibrowsererrors
+      - alert: KigumiBrowserTelemetryDropped
+        expr: sum by (job) (rate(kigumi_browser_dropped_total{reason=~"queue_full|export_failed"}[15m])) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core cannot pass the pages' telemetry on to the collector: its log says why"
+          runbook: operations.md#kigumibrowsertelemetrydropped
   - name: kigumi-sdk # What every Go plugin serves through the SDK
     rules:
       - alert: KigumiPluginUpstreamErrors
@@ -329,6 +357,26 @@ groups:
         expr: >-
           1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[3d]))
             / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[3d]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate30m
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[30m]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[30m]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate2h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[2h]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[2h]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate6h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[6h]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[6h]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate1d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[1d]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[1d]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate3d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[3d]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[3d]))
   - name: kigumi-slo-alerts # multi-window, multi-burn-rate: a long window to be sure, a short one to stop once it is over
     rules:
       - alert: KigumiAvailabilityBudgetBurn
@@ -475,3 +523,30 @@ groups:
         annotations:
           summary: "too many of {{ $labels.plugin }}'s requests take over 1 s: burning 10% of the budget in 3 days"
           runbook: operations.md#kigumipluginlatencybudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate6h > (6 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate30m > (6 * 0.1)
+        for: 15m
+        labels: {long_window: 6h, short_window: 30m, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 5% of the 30-day budget in 6 hours"
+          runbook: operations.md#kigumibrowserloadbudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate1d > (3 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate2h > (3 * 0.1)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 10% of the budget in a day"
+          runbook: operations.md#kigumibrowserloadbudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate3d > (1 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate6h > (1 * 0.1)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 10% of the budget in 3 days"
+          runbook: operations.md#kigumibrowserloadbudgetburn
