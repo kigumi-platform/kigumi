@@ -148,7 +148,7 @@ func (s *server) servable(w http.ResponseWriter, r *http.Request, e *registry.En
 	case registry.StatusReady, registry.StatusDegraded:
 		return true
 	}
-	gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
+	s.gatewayError(w, r, e.Name, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
 	return false
 }
 
@@ -184,16 +184,9 @@ func (s *server) pluginAllowed(w http.ResponseWriter, r *http.Request, id *ident
 		writeError(w, http.StatusForbidden, "forbidden", "access to plugin "+e.Name+" is not allowed")
 		return false
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = io.WriteString(w, forbiddenPage)
+	s.notice(w, r, http.StatusForbidden, s.pluginLabel(e.Name), "You are not allowed to use this page. Contact your admins if you need access.", false)
 	return false
 }
-
-const forbiddenPage = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Forbidden</title></head>
-<body><h1>Forbidden</h1><p>You are not allowed to use this page.</p><p><a href="/">Back to start</a></p></body></html>
-`
 
 // permissionFailed answers a permission check that could not be decided; it
 // fails closed.
@@ -362,10 +355,10 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				s.log.Warn("plugin unreachable", "plugin", e.Name, "request_id", f.rid, "error", err)
 			}
 			if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
-				gatewayError(w, req, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
+				s.gatewayError(w, req, e.Name, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
 				return
 			}
-			gatewayError(w, req, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")
+			s.gatewayError(w, req, e.Name, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")
 		},
 	}
 	rp.ServeHTTP(w, r)

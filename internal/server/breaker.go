@@ -68,6 +68,9 @@ type breakers struct {
 	m   map[string]*breaker
 
 	trips, refused *prometheus.CounterVec
+	// refuse writes a refusal; nil writes the error body. The server sets
+	// it so a browser opening a page gets a page.
+	refuse func(w http.ResponseWriter, r *http.Request, name string, status int, code, message string)
 }
 
 func newBreakers(now func() time.Time) *breakers {
@@ -105,6 +108,15 @@ type admission struct {
 	recorded, left sync.Once
 }
 
+// refusal writes a refusal through refuse, else as the error body.
+func (b *breakers) refusal(w http.ResponseWriter, r *http.Request, name string, status int, code, message string) {
+	if b.refuse == nil {
+		writeError(w, status, code, message)
+		return
+	}
+	b.refuse(w, r, name, status, code, message)
+}
+
 // admit lets r, a request to name, through, or writes the 503 and answers
 // nil. A stream (an event stream) counts against its own, larger cap.
 func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, stream bool) *admission {
@@ -119,7 +131,7 @@ func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, st
 			b.mu.Unlock()
 			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, wait)
-			gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core stopped calling it for a while")
+			b.refusal(w, r, name, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core stopped calling it for a while")
 			return nil
 		}
 		br.state = breakerHalfOpen
@@ -129,7 +141,7 @@ func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, st
 			b.mu.Unlock()
 			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, time.Second)
-			gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core is trying it again")
+			b.refusal(w, r, name, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core is trying it again")
 			return nil
 		}
 		br.probing, probe = true, true
@@ -141,7 +153,7 @@ func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, st
 		b.mu.Unlock()
 		b.refused.WithLabelValues(name, refusedBusy).Inc()
 		retryAfter(w, time.Second)
-		gatewayError(w, r, http.StatusServiceUnavailable, "plugin_busy", "plugin "+name+" has too many requests in flight")
+		b.refusal(w, r, name, http.StatusServiceUnavailable, "plugin_busy", "plugin "+name+" has too many requests in flight")
 		return nil
 	}
 	if stream {

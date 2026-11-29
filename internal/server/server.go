@@ -186,6 +186,7 @@ func New(opts Options) http.Handler {
 		observers:        opts.Observers,
 		tracing:          opts.Tracing,
 	}
+	s.breakers.refuse = s.gatewayError
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
 	}
