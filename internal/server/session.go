@@ -100,7 +100,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if !s.servable(w, e) {
+	if !s.servable(w, r, e) {
 		return
 	}
 	reauth := r.URL.Query().Get("reauth") == "1" && e.Manifest.Reauth()

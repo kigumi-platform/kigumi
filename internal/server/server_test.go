@@ -495,6 +495,25 @@ func TestErrors(t *testing.T) {
 		if rec := do(h, "GET", "/plain/x", nil); rec.Code != 503 {
 			t.Errorf("stopped %d", rec.Code)
 		}
+		// A browser opening a page gets a page; a script or an API client
+		// the error body.
+		page := map[string]string{"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+		rec = do(h, "GET", "/plain/x", page)
+		if rec.Code != 503 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") || !strings.Contains(rec.Body.String(), "not available right now") {
+			t.Errorf("page: %d %s %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+		}
+		for _, c := range []struct {
+			method, path string
+			hdr          map[string]string
+		}{
+			{"GET", "/plain/x", map[string]string{"Accept": "*/*"}},
+			{"GET", "/api/plain/x", page},
+			{"POST", "/plain/x", page},
+		} {
+			if rec := do(h, c.method, c.path, c.hdr); rec.Code != 503 || errCode(t, rec) != "plugin_unavailable" {
+				t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+			}
+		}
 	})
 	t.Run("degraded still proxies", func(t *testing.T) {
 		g, _ := graph.Resolve([]graph.Node{

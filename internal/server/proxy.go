@@ -113,7 +113,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	*label = e.Name
 
 	if publicPath(e, r) {
-		if !s.servable(sw, e) {
+		if !s.servable(sw, r, e) {
 			return
 		}
 		s.forward(sw, r, forwardSpec{target: e, rid: rid, public: true, unreachableCode: "plugin_unreachable"})
@@ -136,19 +136,19 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
 		return
 	}
-	if !s.servable(sw, e) {
+	if !s.servable(sw, r, e) {
 		return
 	}
 	s.forward(sw, r, forwardSpec{target: e, id: id, rid: rid, unreachableCode: "plugin_unreachable"})
 }
 
 // servable reports whether e takes traffic, writing a 503 when it does not.
-func (s *server) servable(w http.ResponseWriter, e *registry.Entry) bool {
+func (s *server) servable(w http.ResponseWriter, r *http.Request, e *registry.Entry) bool {
 	switch s.reg.Status(e.Name) {
 	case registry.StatusReady, registry.StatusDegraded:
 		return true
 	}
-	writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
+	gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+e.Name+" is not available")
 	return false
 }
 
@@ -259,7 +259,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		}
 	}
 
-	adm := s.breakers.admit(w, e.Name, isStream(r))
+	adm := s.breakers.admit(w, r, e.Name, isStream(r))
 	if adm == nil {
 		return
 	}
@@ -362,10 +362,10 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				s.log.Warn("plugin unreachable", "plugin", e.Name, "request_id", f.rid, "error", err)
 			}
 			if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
-				writeError(w, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
+				gatewayError(w, req, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
 				return
 			}
-			writeError(w, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")
+			gatewayError(w, req, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")
 		},
 	}
 	rp.ServeHTTP(w, r)

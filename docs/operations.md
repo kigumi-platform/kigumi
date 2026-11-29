@@ -9,7 +9,7 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | What | Where | Who |
 |---|---|---|
 | Is kigumi up? | `GET /_kigumi/health`: `200` when every plugin is `ready`, else `503` with each plugin's status. For load balancers and uptime checks | anyone |
-| Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, admin), `kigumi plugins status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read` |
+| Each plugin's status, since when, its conditions, restarts and circuit breaker | The **Status** page (user menu, help), `kigumi plugins status` (exits 1 when a plugin is not ready), `GET /_kigumi/status` | `core.status.read`; restarting a plugin there or with `kigumi plugins restart` needs `core.plugins.restart` too |
 | Live events, who watches and how far behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | who may read the entity |
 | Numbers over time | `GET /_kigumi/metrics` (Prometheus), below | your scraper, with [`telemetry.metrics`](configuration.md) |
@@ -17,7 +17,26 @@ kigumi runs as one core process that starts and supervises its plugins on the sa
 | Who called what | The access log: an `access` line for each request ([Logs](#logs)) | the host |
 | Where one request went and what was slow | Its trace, by the `trace_id` on its log lines ([Tracing](#tracing)) | your tracing backend |
 
-Core logs these when something breaks or heals: `plugin status changed` (with `from` and `to`), `plugin exited, restarting`, `plugin restart failed`, `plugin stopped answering its health checks; restarting it`, `plugin ignored SIGTERM, killing` and `plugin unreachable`. A refused request says why in its answer: `503 plugin_unavailable` (not ready, or its breaker is open, with `Retry-After`), `503 plugin_busy` (too many in flight) and `504 plugin_timeout`.
+`core.status.read` only reads, so it is safe to grant beyond the admins: to an on-call or support group, or to everyone, so users can see for themselves whether a tool is down. The conditions' messages name hosts, repositories and services, which is why it is not everyone's by default. With permission-rbac:
+
+```yaml
+apiVersion: rbac.kigumi/v1
+kind: Role
+metadata: {name: status-viewer}
+spec:
+  permissions: [core.status.read]
+---
+apiVersion: rbac.kigumi/v1
+kind: RoleBinding
+metadata: {name: everyone-sees-status}
+spec:
+  role: status-viewer
+  subjects: ["*"]   # every person; or a group, such as group:default/support
+```
+
+Restarting stays with `core.plugins.restart`, a permission of its own, so whoever sees the status does not also restart plugins. The CLI holds the same line: `kigumi plugins status` needs `core.status.read`, and `kigumi plugins restart` needs `core.plugins.restart` and a token with `core:write` (`kigumi auth login --scope core:write`).
+
+Core logs these when something breaks or heals: `plugin status changed` (with `from` and `to`), `plugin exited, restarting`, `plugin restart failed`, `plugin stopped answering its health checks; restarting it`, `plugin ignored SIGTERM, killing` and `plugin unreachable`. A refused request says why in its answer: `503 plugin_unavailable` (not ready, or its breaker is open, with `Retry-After`), `503 plugin_busy` (too many in flight), `502 plugin_unreachable` and `504 plugin_timeout`. A browser opening one of the plugin's pages (a `GET` outside `/api` that accepts HTML) gets the same status with a short page saying the page is not available right now and to try again, instead of the JSON; scripts and API clients get the JSON. Users see no more than that: what is wrong is on the Status page, for whoever holds `core.status.read`.
 
 ## Failures and recovery
 

@@ -105,9 +105,9 @@ type admission struct {
 	recorded, left sync.Once
 }
 
-// admit lets a request to name through, or writes the 503 and answers
+// admit lets r, a request to name, through, or writes the 503 and answers
 // nil. A stream (an event stream) counts against its own, larger cap.
-func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admission {
+func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, stream bool) *admission {
 	b.mu.Lock()
 	br := b.get(name)
 	now := b.now()
@@ -119,7 +119,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 			b.mu.Unlock()
 			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, wait)
-			writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core stopped calling it for a while")
+			gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core stopped calling it for a while")
 			return nil
 		}
 		br.state = breakerHalfOpen
@@ -129,7 +129,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 			b.mu.Unlock()
 			b.refused.WithLabelValues(name, refusedOpen).Inc()
 			retryAfter(w, time.Second)
-			writeError(w, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core is trying it again")
+			gatewayError(w, r, http.StatusServiceUnavailable, "plugin_unavailable", "plugin "+name+" is failing; core is trying it again")
 			return nil
 		}
 		br.probing, probe = true, true
@@ -141,7 +141,7 @@ func (b *breakers) admit(w http.ResponseWriter, name string, stream bool) *admis
 		b.mu.Unlock()
 		b.refused.WithLabelValues(name, refusedBusy).Inc()
 		retryAfter(w, time.Second)
-		writeError(w, http.StatusServiceUnavailable, "plugin_busy", "plugin "+name+" has too many requests in flight")
+		gatewayError(w, r, http.StatusServiceUnavailable, "plugin_busy", "plugin "+name+" has too many requests in flight")
 		return nil
 	}
 	if stream {
