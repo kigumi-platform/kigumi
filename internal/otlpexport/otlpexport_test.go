@@ -3,6 +3,7 @@ package otlpexport
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"strings"
@@ -212,6 +213,7 @@ type metricSink struct {
 	names []string
 	sends int
 	err   error
+	rm    *metricdata.ResourceMetrics // the latest send
 }
 
 func (s *metricSink) Temporality(k sdkmetric.InstrumentKind) metricdata.Temporality {
@@ -227,6 +229,7 @@ func (s *metricSink) Export(_ context.Context, rm *metricdata.ResourceMetrics) e
 		return s.err
 	}
 	s.sends++
+	s.rm = rm
 	s.names = nil
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
@@ -273,6 +276,53 @@ func TestMetrics(t *testing.T) {
 	}
 	if out := buf.String(); strings.Count(out, "cannot send metrics") != 1 || !strings.Contains(out, "metrics reach the collector again") {
 		t.Errorf("told:\n%s", out)
+	}
+}
+
+// TestMetricsExemplarIDs: an exemplar's trace_id and span_id labels, hex,
+// leave as OTLP's 16 and 8 bytes, which a collector takes; the bridge alone
+// sends the hex text, which it refuses.
+func TestMetricsExemplarIDs(t *testing.T) {
+	const traceID, spanID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+	reg := prometheus.NewRegistry()
+	h := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "kigumi_wait_seconds", Help: "Waits."})
+	h.(prometheus.ExemplarObserver).ObserveWithExemplar(0.2, prometheus.Labels{"trace_id": traceID, "span_id": spanID})
+	c := prometheus.NewCounter(prometheus.CounterOpts{Name: "kigumi_odd_total", Help: "Odd ids."})
+	c.(prometheus.ExemplarAdder).AddWithExemplar(1, prometheus.Labels{"trace_id": "not-hex", "span_id": "zz"})
+	reg.MustRegister(h, c)
+	sink := &metricSink{}
+	m := NewMetrics()
+	if err := m.Start(context.Background(), reg, MetricsOptions{Interval: time.Hour, Exporter: sink}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	var got int
+	for _, sm := range sink.rm.ScopeMetrics {
+		for _, mt := range sm.Metrics {
+			switch d := mt.Data.(type) {
+			case metricdata.Histogram[float64]:
+				for _, ex := range d.DataPoints[0].Exemplars {
+					got++
+					if hex.EncodeToString(ex.TraceID) != traceID || hex.EncodeToString(ex.SpanID) != spanID {
+						t.Errorf("%s: exemplar ids %x %x, want %s %s", mt.Name, ex.TraceID, ex.SpanID, traceID, spanID)
+					}
+				}
+			case metricdata.Sum[float64]:
+				for _, ex := range d.DataPoints[0].Exemplars {
+					got++
+					if ex.TraceID != nil || ex.SpanID != nil {
+						t.Errorf("%s: ids not hex kept as %q %q", mt.Name, ex.TraceID, ex.SpanID)
+					}
+				}
+			}
+		}
+	}
+	if got != 2 {
+		t.Errorf("sent %d exemplars, want 2", got)
 	}
 }
 

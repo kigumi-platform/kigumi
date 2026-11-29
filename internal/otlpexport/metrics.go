@@ -2,6 +2,7 @@ package otlpexport
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -78,7 +79,7 @@ func (m *Metrics) Start(ctx context.Context, g prometheus.Gatherer, opts Metrics
 	}
 	reader := sdkmetric.NewPeriodicReader(&countingExporter{Exporter: exp, m: m},
 		sdkmetric.WithInterval(opts.Interval),
-		sdkmetric.WithProducer(promBridge.NewMetricProducer(promBridge.WithGatherer(g))))
+		sdkmetric.WithProducer(exemplarIDs{promBridge.NewMetricProducer(promBridge.WithGatherer(g))}))
 	m.mu.Lock()
 	m.log = opts.Logger
 	m.mp = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader), sdkmetric.WithResource(res))
@@ -121,6 +122,65 @@ func (e *countingExporter) Export(ctx context.Context, rm *metricdata.ResourceMe
 	m.exports.Inc()
 	if was && log != nil {
 		log.Info("metrics reach the collector again")
+	}
+	return nil
+}
+
+// exemplarIDs gives exemplars their trace and span ids as OTLP has them, 16
+// and 8 bytes: the Prometheus bridge copies the trace_id and span_id labels'
+// hex text as it is, 32 and 16 bytes, and a collector refuses the whole
+// send for one such id. An id that is neither is dropped, and the exemplar
+// kept without it.
+type exemplarIDs struct{ sdkmetric.Producer }
+
+func (p exemplarIDs) Produce(ctx context.Context) ([]metricdata.ScopeMetrics, error) {
+	sms, err := p.Producer.Produce(ctx)
+	for _, sm := range sms {
+		for _, m := range sm.Metrics {
+			switch d := m.Data.(type) {
+			case metricdata.Sum[float64]:
+				for _, dp := range d.DataPoints {
+					fixIDs(dp.Exemplars)
+				}
+			case metricdata.Sum[int64]:
+				for _, dp := range d.DataPoints {
+					fixIDs(dp.Exemplars)
+				}
+			case metricdata.Gauge[float64]:
+				for _, dp := range d.DataPoints {
+					fixIDs(dp.Exemplars)
+				}
+			case metricdata.Histogram[float64]:
+				for _, dp := range d.DataPoints {
+					fixIDs(dp.Exemplars)
+				}
+			case metricdata.ExponentialHistogram[float64]:
+				for _, dp := range d.DataPoints {
+					fixIDs(dp.Exemplars)
+				}
+			}
+		}
+	}
+	return sms, err
+}
+
+func fixIDs[N int64 | float64](exs []metricdata.Exemplar[N]) {
+	for i := range exs {
+		exs[i].TraceID = otlpID(exs[i].TraceID, 16)
+		exs[i].SpanID = otlpID(exs[i].SpanID, 8)
+	}
+}
+
+// otlpID is id as n bytes: as it is, decoded from hex, or nil.
+func otlpID(id []byte, n int) []byte {
+	switch len(id) {
+	case n:
+		return id
+	case 2 * n:
+		b := make([]byte, n)
+		if _, err := hex.Decode(b, id); err == nil {
+			return b
+		}
 	}
 	return nil
 }
