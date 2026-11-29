@@ -486,6 +486,10 @@ func (p *Process) terminate(c *child) {
 	default:
 	}
 	c.signalGroup(syscall.SIGTERM)
+	// A stopped process, as one frozen with SIGSTOP or held in a
+	// debugger, acts on SIGTERM only once continued, as a shell's kill
+	// does for a stopped job: else it waits out the whole grace.
+	c.signalGroup(syscall.SIGCONT)
 	t := time.NewTimer(p.opts.StopGrace)
 	defer t.Stop()
 	select {

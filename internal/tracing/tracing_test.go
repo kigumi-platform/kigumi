@@ -261,6 +261,7 @@ func TestPluginEnv(t *testing.T) {
 		"OTEL_EXPORTER_OTLP_HEADERS":     "authorization=Bearer secret",
 		"OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ca.pem",
 		"OTEL_EXPORTER_OTLP_CLIENT_KEY":  "/etc/client.key",
+		"OTEL_BSP_SCHEDULE_DELAY":        "1000",
 	}
 	getenv := func(k string) string { return env[k] }
 	got := PluginEnv(config.Tracing{Endpoint: "http://collector:4318/", SampleRatio: &ratio}, getenv, "catalog")
@@ -273,6 +274,7 @@ func TestPluginEnv(t *testing.T) {
 		"OTEL_TRACES_SAMPLER":            "parentbased_traceidratio",
 		"OTEL_TRACES_SAMPLER_ARG":        "0.25",
 		"OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ca.pem",
+		"OTEL_BSP_SCHEDULE_DELAY":        "1000",
 		"OTEL_RESOURCE_ATTRIBUTES":       "service.namespace=kigumi,kigumi.plugin=catalog,deployment.environment=prod",
 	}
 	if !maps.Equal(got, want) {

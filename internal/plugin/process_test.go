@@ -190,6 +190,28 @@ func TestProcessKillRestarts(t *testing.T) {
 	waitHealthy(t, c)
 }
 
+// TestProcessKillEndsAStoppedProcessGracefully: a process frozen with
+// SIGSTOP, as a hung one may be, is continued with its SIGTERM, so it shuts
+// down at once rather than at SIGKILL after the grace.
+func TestProcessKillEndsAStoppedProcessGracefully(t *testing.T) {
+	p, c, buf := newEchoProcess(t, func(o *ProcessOptions) { o.StopGrace = time.Minute })
+	if err := p.Start(ctxTimeout(t, 5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	waitHealthy(t, c)
+	before := p.pid()
+	syscall.Kill(before, syscall.SIGSTOP)
+	start := time.Now()
+	p.Kill()
+	eventually(t, 10*time.Second, "restart", func() bool { return p.Restarts() == 1 && p.pid() != 0 && p.pid() != before })
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("took %v, the grace rather than a graceful end", d)
+	}
+	if out := buf.String(); !strings.Contains(out, "echo: shutting down") || strings.Contains(out, "ignored SIGTERM") {
+		t.Errorf("not ended gracefully:\n%s", out)
+	}
+}
+
 // Restart ends the process gracefully and starts it again at once, even
 // with a backoff long enough to see, and adds none for a crash after.
 func TestProcessRestartIsImmediate(t *testing.T) {

@@ -7,14 +7,15 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/config"
 )
 
-// passedEnv are the exporter settings of core's environment a managed
-// plugin gets as they are: none is a credential. OTEL_EXPORTER_OTLP_HEADERS
-// and the client certificate and key stay with core; a plugin that needs
-// them gets them from plugins[].env.
+// passedEnv are the exporter and span batching settings of core's
+// environment a managed plugin gets as they are: none is a credential.
+// OTEL_EXPORTER_OTLP_HEADERS and the client certificate and key stay with
+// core; a plugin that needs them gets them from plugins[].env.
 var passedEnv = []string{
 	"OTEL_EXPORTER_OTLP_CERTIFICATE", "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
 	"OTEL_EXPORTER_OTLP_COMPRESSION", "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION",
 	"OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT",
+	"OTEL_BSP_SCHEDULE_DELAY", "OTEL_BSP_EXPORT_TIMEOUT", "OTEL_BSP_MAX_QUEUE_SIZE", "OTEL_BSP_MAX_EXPORT_BATCH_SIZE",
 }
 
 // PluginEnv is the OpenTelemetry environment of the managed plugin named
