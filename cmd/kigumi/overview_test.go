@@ -38,7 +38,7 @@ func TestOverview(t *testing.T) {
 			if auth != "Bearer tok" {
 				t.Errorf("me without the token: %q", auth)
 			}
-			w.Write([]byte(`{"user":{"sub":"user:default/alice","groups":[],"guest":false}}`))
+			w.Write([]byte(`{"user":{"sub":"user:default/alice","groups":[],"guest":false},"version":"v1.2.3"}`))
 		}
 	}))
 	defer srv.Close()
@@ -46,7 +46,7 @@ func TestOverview(t *testing.T) {
 	if code := overviewCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 1 {
 		t.Errorf("exit %d when degraded: %s", code, errs.String())
 	}
-	for _, want := range []string{"degraded", "1 of 2 ready", "docs (unhealthy)", "kigumi plugins status PLUGIN", "user:default/alice"} {
+	for _, want := range []string{"degraded", "1 of 2 ready", "docs (unhealthy)", "kigumi plugins status PLUGIN", "user:default/alice", srv.URL + " v1.2.3, degraded"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}
@@ -54,12 +54,46 @@ func TestOverview(t *testing.T) {
 	healthy = true
 	out.Reset()
 	if code := overviewCmd(context.Background(), []string{"--server", srv.URL, "--json"}, &out, &errs); code != 0 ||
-		!strings.Contains(out.String(), `"healthy":true`) || !strings.Contains(out.String(), `"ready":2`) || !strings.Contains(out.String(), `"notReady":[]`) {
+		!strings.Contains(out.String(), `"healthy":true`) || !strings.Contains(out.String(), `"ready":2`) || !strings.Contains(out.String(), `"notReady":[]`) || !strings.Contains(out.String(), `"version":"v1.2.3"`) {
 		t.Errorf("exit %d: %s", code, out.String())
 	}
 	errs.Reset()
 	if code := overviewCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "kigumi plugins status PLUGIN") {
 		t.Errorf("with a name: %d %s", code, errs.String())
+	}
+}
+
+// With server.hideVersion /me tells no version; an admin gets it from the
+// status, and anyone else is refused it there and sees none.
+func TestOverviewHiddenVersion(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	admin := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_kigumi/plugins":
+			w.Write([]byte(`[]`))
+		case "/_kigumi/me":
+			w.Write([]byte(`{"user":{"sub":"user:default/alice","groups":[],"guest":false}}`))
+		case "/_kigumi/status":
+			if !admin {
+				w.WriteHeader(http.StatusForbidden)
+				w.Write([]byte(`{"error":"forbidden"}`))
+				return
+			}
+			w.Write([]byte(`{"items":[],"restart":false,"version":"v1.2.3"}`))
+		}
+	}))
+	defer srv.Close()
+	var out, errs bytes.Buffer
+	overviewCmd(context.Background(), []string{"--server", srv.URL, "--json"}, &out, &errs)
+	if !strings.Contains(out.String(), `"version":"v1.2.3"`) {
+		t.Errorf("admin: %s", out.String())
+	}
+	admin = false
+	out.Reset()
+	overviewCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs)
+	if strings.Contains(out.String(), "v1.2.3") || !strings.Contains(out.String(), "kigumi:   "+srv.URL+", healthy") {
+		t.Errorf("user: %s", out.String())
 	}
 }
 

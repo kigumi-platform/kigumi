@@ -442,7 +442,8 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
-		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin}
+		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
+		Version: c.version, HideVersion: c.cfg.Server.HideVersion}
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
 	opts.Collectors = append(opts.Collectors, c.logExport.Collectors()...)

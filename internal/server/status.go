@@ -64,5 +64,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		items = append(items, pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name), Managed: s.managed != nil && s.managed(d.Name)})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart})
+	// The version is for admins even with server.hideVersion, which keeps
+	// it from users.
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart, "version": s.version})
 }

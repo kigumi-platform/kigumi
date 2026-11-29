@@ -15,14 +15,15 @@ import (
 )
 
 // meSetup builds an auth.v1 provider "idp" at /auth with the given ui section
-// (nil for none); withAuth false leaves the provider out entirely.
-func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI) http.Handler {
+// (nil for none); withAuth false leaves the provider out entirely. opts
+// change core's options.
+func meSetup(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI, opts ...func(*Options)) http.Handler {
 	t.Helper()
-	return meSetupWith(t, guest, auth, withAuth, ui, nil)
+	return meSetupWith(t, guest, auth, withAuth, ui, nil, opts...)
 }
 
 // meSetupWith is meSetup with idp's manifest changed by mutate.
-func meSetupWith(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI, mutate func(*manifest.Manifest)) http.Handler {
+func meSetupWith(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui *manifest.UI, mutate func(*manifest.Manifest), opts ...func(*Options)) http.Handler {
 	t.Helper()
 	nodes := []graph.Node{{Name: "app", Mount: "/app"}}
 	if withAuth {
@@ -52,7 +53,37 @@ func meSetupWith(t *testing.T, guest bool, auth Authenticator, withAuth bool, ui
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(auth, guest)})
+	o := Options{Registry: reg, Signer: signer, Auth: withGuest(auth, guest)}
+	for _, f := range opts {
+		f(&o)
+	}
+	return New(o)
+}
+
+// Core's version goes to signed-in users who are not guests, unless
+// server.hideVersion; never to guests or anyone not signed in.
+func TestMeVersion(t *testing.T) {
+	ui := &manifest.UI{Entry: "/login", Logout: "/logout"}
+	alice := staticAuth{&identity.Identity{Subject: "user:default/alice", IdP: "idp"}}
+	version := func(o *Options) { o.Version = "v1.2.3" }
+	for _, c := range []struct {
+		name  string
+		h     http.Handler
+		shown bool
+	}{
+		{"user", meSetup(t, false, alice, true, ui, version), true},
+		{"hidden", meSetup(t, false, alice, true, ui, version, func(o *Options) { o.HideVersion = true }), false},
+		{"guest", meSetup(t, true, staticAuth{}, true, ui, version), false},
+		{"anonymous", meSetup(t, false, staticAuth{}, true, ui, version), false},
+		{"no version", meSetup(t, false, alice, true, ui), false},
+	} {
+		rec := do(c.h, "GET", "/_kigumi/me", nil)
+		checkSpec("GET", "/_kigumi/me", rec)
+		got := decodeMe(t, rec)
+		if shown := got.Version != nil && *got.Version == "v1.2.3"; shown != c.shown || (!c.shown && strings.Contains(rec.Body.String(), `"version"`)) {
+			t.Errorf("%s: version %v, want shown %v: %s", c.name, got.Version, c.shown, rec.Body)
+		}
+	}
 }
 
 func decodeMe(t *testing.T, rec *httptest.ResponseRecorder) meResponse {

@@ -123,6 +123,8 @@ func Schema() map[string]any {
 				"trustedProxies": map[string]any{"type": "array", "maxItems": 100, "default": []string{},
 					"description": "Addresses or CIDR ranges of the proxies in front of core, such as an ingress or load balancer: core believes their X-Forwarded-For to tell where a request came from, for sessions, API tokens' last use and the anonymous rate limit",
 					"items":       map[string]any{"type": "string", "minLength": 1}},
+				"hideVersion": map[string]any{"type": "boolean", "default": false,
+					"description": "Keep core's version from users: /_kigumi/me, and so the UI, leave it out. Without it, signed-in users who are not guests get it; guests and anyone not signed in never do. Admins with core.status.read still see it in /_kigumi/status"},
 				"events": object("Core's event hub: plugins publish events through it and plugins and browsers watch them, resuming from the latest window after a reconnect", map[string]any{
 					"retention":   duration("How long an event stays in the window watchers resume from; 1m to 24h. A watcher further behind relists", "15m"),
 					"maxEvents":   map[string]any{"type": "integer", "minimum": 1000, "maximum": 10000000, "default": 50000, "description": "The most events the window holds, in core's memory"},

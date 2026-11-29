@@ -61,6 +61,10 @@ type meResponse struct {
 	// Header are the items plugins add to the top bar that the user may
 	// see.
 	Header []meHeaderItem `json:"header"` // never null
+	// Version is core's, for a signed-in user who is not a guest, unless
+	// server.hideVersion: who knows the version knows which flaws to try,
+	// so it is not told to anyone who reaches the sign-in page.
+	Version *string `json:"version,omitempty"`
 }
 
 type meHeaderItem struct {
@@ -100,6 +104,9 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		resp.Sessions = s.sessionsPage(*id)
 		resp.Menu = s.menuItems(r.Context(), *id)
 		resp.Header = s.headerItems(r.Context(), *id)
+		if !id.Guest && !s.hideVersion && s.version != "" {
+			resp.Version = &s.version
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)

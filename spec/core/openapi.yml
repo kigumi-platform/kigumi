@@ -519,8 +519,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, restart]
+                required: [items, restart, version]
                 properties:
+                  version:
+                    type: string
+                    examples: [v0.4.0, dev+b20082e]
+                    description: >
+                      Core's version, for admins and plugins even with
+                      server.hideVersion, which keeps it from users only. ""
+                      when core was not told it.
                   restart:
                     type: boolean
                     description: >
@@ -1293,6 +1300,14 @@ components:
                   A capability the plugin provides that the shell may draw as
                   a dropdown under the item, such as inbox.v1. Core gives it
                   no meaning.
+        version:
+          type: string
+          examples: [v0.4.0, dev+b20082e]
+          description: >
+            Core's version, for a signed-in user who is not a guest, so the
+            shell can show which version they are on. Left out for guests
+            and nobody signed in, since a version tells an attacker which
+            known flaws to try, and for everyone with server.hideVersion.
     NamedPicker:
       type: object
       required: [name, source, params]

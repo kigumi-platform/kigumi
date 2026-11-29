@@ -15,7 +15,9 @@ import (
 const overviewUsage = `usage: kigumi status [--server URL] [--json]
 
 Prints this CLI's version and a running kigumi at a glance: whether it is healthy, how many of
-its plugins are ready and which are not, and who you are signed in as.
+its plugins are ready and which are not, who you are signed in as, and
+its version when it tells you: to signed-in users who are not guests, and
+with server.hideVersion only to admins with core.status.read.
 It reads only what core answers anyone (GET /_kigumi/health and
 /_kigumi/plugins), and /_kigumi/me with your token; kigumi plugins status
 [PLUGIN] shows the plugins in detail. With no kigumi to call, it prints
@@ -26,8 +28,11 @@ look at, or it is not healthy or does not answer.
 
 // overview is kigumi status's answer.
 type overview struct {
-	CLI      string           `json:"cli"`    // this CLI's version
-	Server   string           `json:"server"` // "" when there is none to look at
+	CLI    string `json:"cli"`    // this CLI's version
+	Server string `json:"server"` // "" when there is none to look at
+	// Version is the kigumi's, when it tells the signed-in user: see
+	// server.hideVersion.
+	Version  string           `json:"version,omitempty"`
 	Healthy  bool             `json:"healthy"`
 	User     string           `json:"user,omitempty"` // the signed-in user's ref, "" when none
 	Plugins  int              `json:"plugins"`
@@ -106,12 +111,26 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if token != "" {
 		if resp, err = get("/_kigumi/me", true); err == nil {
 			var me struct {
-				User *struct{ Sub string } `json:"user"`
+				User    *struct{ Sub string } `json:"user"`
+				Version string                `json:"version"`
 			}
 			if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&me) == nil && me.User != nil {
-				o.User = me.User.Sub
+				o.User, o.Version = me.User.Sub, me.Version
 			}
 			resp.Body.Close()
+		}
+		// With server.hideVersion /me leaves it out; an admin still sees
+		// it in the status, as on the Status page. Anyone else gets 403.
+		if o.User != "" && o.Version == "" {
+			if resp, err = get("/_kigumi/status", true); err == nil {
+				var st struct {
+					Version string `json:"version"`
+				}
+				if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&st) == nil {
+					o.Version = st.Version
+				}
+				resp.Body.Close()
+			}
 		}
 	}
 	code := 0
@@ -128,7 +147,11 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		health = "degraded"
 	}
 	fmt.Fprintf(stdout, "cli:      kigumi %s\n", o.CLI)
-	fmt.Fprintf(stdout, "kigumi:   %s, %s\n", o.Server, health)
+	if o.Version != "" {
+		fmt.Fprintf(stdout, "kigumi:   %s %s, %s\n", o.Server, o.Version, health)
+	} else {
+		fmt.Fprintf(stdout, "kigumi:   %s, %s\n", o.Server, health)
+	}
 	fmt.Fprintf(stdout, "plugins:  %d of %d ready\n", o.Ready, o.Plugins)
 	if len(o.NotReady) > 0 {
 		var names []string

@@ -25,6 +25,7 @@ server:
       perMinute: 300
       burst: 75
   trustedProxies: []             # proxies whose X-Forwarded-For core believes, such as [10.0.0.0/8]
+  hideVersion: false             # keep core's version from users; admins still see it
   events:                        # core's event hub
     retention: 15m               # how long watchers can resume after a disconnect
     maxEvents: 50000             # most events kept for resuming, in memory
@@ -137,6 +138,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.events.publishRate.perMinute` | `60000` | Events a minute on average; `0` is no limit. |
 | `server.events.publishRate.burst` | `10000` | Events at once, at least 500 (a whole publish). |
 | `server.trustedProxies` | none | Addresses or CIDR ranges (`10.0.0.0/8`, `192.168.1.7`, `fd00::/64`) of the proxies in front of core, such as an ingress or load balancer. A request from one of them comes from the address its `X-Forwarded-For` names, read from the right past every trusted proxy, so a caller cannot choose their address by sending the header. That address is the session's on the devices page, the API token's last use, the anonymous rate limit's, and what plugins get as `X-Forwarded-For`, such as auth-basic to limit failed sign-ins by address. Behind a proxy, set it: otherwise every caller has the proxy's address there. List only proxies that set `X-Forwarded-For` themselves. |
+| `server.hideVersion` | `false` | Keeps core's version from users. By default every signed-in user who is not a guest gets it in `/_kigumi/me`, and the UI shows it, so they can say which version they are on when they ask for help; guests and anyone not signed in never do, since a version tells an attacker which known flaws to try. With `true`, `/_kigumi/me` leaves it out, for the UI and the CLI alike. Admins with `core.status.read`, and plugins, still get it in `/_kigumi/status`: the Status page shows it, and `kigumi status` asks there when `/me` has none. `kigumi version` prints the CLI's own. |
 | `auth.users` | `auth` | `catalog` takes groups and profile from the catalog `User` entity; boot fails if nothing provides `catalog.v1`. |
 | `auth.unknownUsers` | `deny` | With `auth.users: catalog`, what to do with a user who has no `User` entity. `deny` treats them as not signed in. `claims` lets them in as their auth plugin describes them: its name, email and groups, mapped as for `auth.users: auth`. Curated entities still win for the users who have one, so a directory can be kept in the catalog for some people (owners, on-call) while everyone else signs in from the identity provider. |
 | `auth.sessions` | | The sign-in sessions core keeps for auth plugins that hand their sign-ins to core (manifest `auth.sessions: core`). Plugins that keep their own sessions are not affected. |

@@ -53,6 +53,10 @@ type Server struct {
 	TrustedProxies []string `yaml:"trustedProxies"`
 	// Events sizes core's event hub.
 	Events Events `yaml:"events"`
+	// HideVersion keeps core's version from users, in /_kigumi/me and so
+	// in the UI; admins with core.status.read still see it in
+	// /_kigumi/status. Off by default: users who are not guests see it.
+	HideVersion bool `yaml:"hideVersion"`
 }
 
 // Metrics guards /_kigumi/metrics, which names plugins, event types and

@@ -97,6 +97,11 @@ type Options struct {
 	// Managed reports whether core runs the plugin's process, which
 	// Restart can restart; nil is none.
 	Managed func(name string) bool
+	// Version is core's. Users who are not guests get it in /_kigumi/me
+	// unless HideVersion; plugins and users with core.status.read get it
+	// in /_kigumi/status. "" tells it nobody.
+	Version     string
+	HideVersion bool
 }
 
 type server struct {
@@ -136,6 +141,8 @@ type server struct {
 
 	restart          func(name string) error
 	managed          func(name string) bool
+	version          string // core's, see Options.Version
+	hideVersion      bool
 	pickers          map[string]config.Picker
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
@@ -150,14 +157,17 @@ type server struct {
 // New returns the core HTTP handler.
 func New(opts Options) http.Handler {
 	s := &server{
-		restart:  opts.Restart,
-		managed:  opts.Managed,
-		reg:      opts.Registry,
-		signer:   opts.Signer,
-		chains:   newCallChains(),
-		breakers: newBreakers(nil),
-		auth:     opts.Auth,
-		limits:   newRateLimiter(opts.RateLimits, nil),
+		restart: opts.Restart,
+		managed: opts.Managed,
+		version: opts.Version,
+		// hideVersion keeps it from users, not from admins.
+		hideVersion: opts.HideVersion,
+		reg:         opts.Registry,
+		signer:      opts.Signer,
+		chains:      newCallChains(),
+		breakers:    newBreakers(nil),
+		auth:        opts.Auth,
+		limits:      newRateLimiter(opts.RateLimits, nil),
 
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,

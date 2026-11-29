@@ -65,6 +65,8 @@ func TestStatusOffersRestart(t *testing.T) {
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
 		o.Restart = func(string) error { return nil }
 		o.Managed = func(name string) bool { return name == "sub" }
+		o.Version = "v1.2.3"
+		o.HideVersion = true // from users, not from admins
 	})
 	offer := func(hdr map[string]string) (bool, map[string]bool) {
 		t.Helper()
@@ -75,12 +77,16 @@ func TestStatusOffersRestart(t *testing.T) {
 		checkSpec("GET", statusPath, rec)
 		var out struct {
 			Restart bool
+			Version string
 			Items   []struct {
 				Name    string
 				Managed bool
 			}
 		}
 		json.Unmarshal(rec.Body.Bytes(), &out)
+		if out.Version != "v1.2.3" {
+			t.Errorf("version %q", out.Version)
+		}
 		managed := map[string]bool{}
 		for _, it := range out.Items {
 			managed[it.Name] = it.Managed
