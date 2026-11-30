@@ -36,6 +36,15 @@ properties:
     x-relation: partOf
     x-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
+  subcomponentOf:
+    description: >
+      The component it is part of, as in Backstage, such as a worker of a
+      service. It names its own system: it is not taken from the parent.
+    x-default-kind: component
+    x-allowed-kinds: [component]
+    x-relation: partOf
+    x-inverse-relation: hasPart
+    $ref: ../entity.yml#/$defs/ref
   dependsOn:
     description: Components or resources it needs; write `resource:<name>` for a resource.
     x-default-kind: component

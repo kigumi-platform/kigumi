@@ -133,6 +133,16 @@ spec:
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]
+---
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments-retry-worker
+spec:
+  type: worker
+  owner: payments
+  system: payments
+  subcomponentOf: payments-api       # component:<name>, the one it is part of
 ```
 
 In `spec`:
@@ -144,6 +154,7 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `environment` | ref (`environment`) | The environment it runs in, when it is one deployment of something: leave it out for what runs everywhere, such as a service that is deployed to every environment. |
 | `system` | ref (`system`) | The system it belongs to. |
+| `subcomponentOf` | ref (`component`) | The component it is part of, as in Backstage, such as a worker of a service. It names its own system: it is not taken from the parent. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |

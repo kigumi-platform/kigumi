@@ -11,3 +11,13 @@ spec:
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]
+---
+apiVersion: kigumi/v1
+kind: Component
+metadata:
+  name: payments-retry-worker
+spec:
+  type: worker
+  owner: payments
+  system: payments
+  subcomponentOf: payments-api       # component:<name>, the one it is part of
