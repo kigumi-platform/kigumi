@@ -1,7 +1,10 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/domain.yml
 title: Domain spec
-description: A business area that groups systems. Systems name it with `domain`.
+description: >
+  A business area that groups systems. Systems name it with `domain`;
+  domains nest with `subdomainOf`, as in Backstage, the subdomain naming
+  the domain it is part of.
 type: object
 properties:
   owner:
@@ -10,4 +13,11 @@ properties:
     x-allowed-kinds: [group, user]
     x-relation: ownedBy
     x-inverse-relation: ownerOf
+    $ref: ../entity.yml#/$defs/ref
+  subdomainOf:
+    description: The domain it is part of.
+    x-default-kind: domain
+    x-allowed-kinds: [domain]
+    x-relation: partOf
+    x-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref

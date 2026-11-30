@@ -25,13 +25,18 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 26 {
+	if len(catalog.RefFields) != 27 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.
 	owner := catalog.RefField{Kind: "serviceaccount", Name: "owner", DefaultKind: "group", Allowed: []string{"group"}, Relation: "ownedBy", Inverse: "ownerOf"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, owner) }) {
 		t.Errorf("no %+v in %+v", owner, catalog.RefFields)
+	}
+	// Domains nest as in Backstage: the subdomain names its domain.
+	sub := catalog.RefField{Kind: "domain", Name: "subdomainOf", DefaultKind: "domain", Allowed: []string{"domain"}, Relation: "partOf", Inverse: "hasPart"}
+	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, sub) }) {
+		t.Errorf("no %+v in %+v", sub, catalog.RefFields)
 	}
 	want := catalog.RefField{Kind: "group", Name: "members", List: true, DefaultKind: "user", Allowed: []string{"user"}, Relation: "hasMember", Inverse: "memberOf"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, want) }) {

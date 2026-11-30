@@ -228,7 +228,7 @@ In `spec`:
 
 ### Domain
 
-A business area that groups systems. Systems name it with `domain`.
+A business area that groups systems. Systems name it with `domain`; domains nest with `subdomainOf`, as in Backstage, the subdomain naming the domain it is part of.
 
 ```yaml
 apiVersion: kigumi/v1
@@ -237,6 +237,14 @@ metadata:
   name: commerce
 spec:
   owner: commerce-leads
+---
+apiVersion: kigumi/v1
+kind: Domain
+metadata:
+  name: checkout
+spec:
+  owner: checkout-leads
+  subdomainOf: commerce              # domain:<name>
 ```
 
 In `spec`:
@@ -244,6 +252,7 @@ In `spec`:
 | Field | Type | Description |
 |---|---|---|
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
+| `subdomainOf` | ref (`domain`) | The domain it is part of. |
 
 ### Group
 

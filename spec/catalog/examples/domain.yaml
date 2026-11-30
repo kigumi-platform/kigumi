@@ -4,3 +4,11 @@ metadata:
   name: commerce
 spec:
   owner: commerce-leads
+---
+apiVersion: kigumi/v1
+kind: Domain
+metadata:
+  name: checkout
+spec:
+  owner: checkout-leads
+  subdomainOf: commerce              # domain:<name>
