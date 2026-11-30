@@ -74,6 +74,24 @@ paths:
                   minItems: 1
                   maxItems: 1000
                   items: { $ref: "#/components/schemas/Entity" }
+                ancestors:
+                  type: object
+                  description: >
+                    What each entity is inside, which its JSON does not say,
+                    by its full ref: the full refs, in lower case and nearest
+                    first, of the entities its chain of containment reaches
+                    at any depth (its partOf and childOf relations, followed
+                    up), for rules that select by it (an entity selector's
+                    within). With mode check, through the proposal first,
+                    then the catalog. An entity inside nothing is left out.
+                    A catalog that does not send it is older: a rule that
+                    needs it cannot be told.
+                  maxProperties: 1000
+                  additionalProperties:
+                    type: array
+                    items: { type: string }
+                  examples:
+                    - { "component:default/payments-worker": ["component:default/payments", "system:default/billing", "domain:default/sales", "domain:default/commerce"] }
       responses:
         "200":
           description: The problems, by entity.

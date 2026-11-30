@@ -462,7 +462,7 @@ func TestWorkflowWhereFields(t *testing.T) {
 			left = append(left, k)
 		}
 	}
-	want := []string{"filter", "groupDepth", "kinds", "not", "problems", "tiers"}
+	want := []string{"filter", "groupDepth", "kinds", "not", "problems", "tiers"} // within is a where field too
 	if !slices.Equal(left, want) {
 		t.Errorf("where leaves out %v of the selector's fields, want %v", left, want)
 	}

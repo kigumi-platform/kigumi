@@ -685,6 +685,7 @@ Describes a set of catalog entities. Every field is optional and an empty select
 | `owners` | list of refs (`group`, `me`, `my-groups`) | Refs of the entities that own the entity, those its `ownedBy` relations name. A ref without a kind is a group, and without a namespace is in `default`. `me` is the user making the request, and `my-groups` the groups the user is a direct member of, widened by `groupDepth`; both are taken from the caller's verified identity, so a selector that uses them matches nothing when there is no user. Write `group:default/me` for a group that is called me. |
 | `systems` | list of refs (`system`) | Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`. |
 | `environments` | list of refs (`environment`) | Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`. |
+| `within` | list of refs (any kind, named) | Refs of the entities the entity is inside, at any depth: those its chain of containment reaches, followed to the top however deep. That chain is its `partOf` relations (`domain`, `system`, `subdomainOf`, `subsystemOf`, `subcomponentOf`) and its `childOf` ones (a group's `parent`), so `domain:commerce` takes its subdomains, their systems, subsystems and components and their subcomponents. Not the entity itself. Each ref names its kind, such as `domain:commerce`, and without a namespace is in `default`. Only the catalog knows the chain: where it is not asked, a selector with it matches nothing. |
 | `relations` | list of mappings | Relations the entity must have: each item holds when the entity has a relation of its `type` to one of its `targets`, such as `hasMember`, `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50 items. |
 | `fields` | mapping of patterns | Dotted paths into the entity and the pattern the value there must match, such as `spec.region: eu-*`. A path starts with `metadata` or `spec`. The value, whether text, number or boolean, is read as text and matched as a glob, with letter case; `"*"` means any value, so the field only has to be there. Write a pattern in quotes, so YAML does not read it as a number or boolean. Up to 20 paths. |
 | `problems` | one of `none`, `no-errors` | `none` matches an entity that has no problems, `no-errors` one that has no problems of severity error, as the catalog's validators found them. |
@@ -770,6 +771,15 @@ relations:
   - type: hasMember
     targets:
       - me
+```
+
+```yaml
+kinds:
+  - component
+within:
+  - "domain:commerce"
+lifecycles:
+  - production
 ```
 
 ```yaml

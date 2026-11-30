@@ -842,6 +842,21 @@ components:
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/Selector/$defs/ref" }
+        within:
+          x-doc-type: list of refs (any kind, named)
+          description: >
+            Refs of the entities the entity is inside, at any depth: those its
+            chain of containment reaches, followed to the top however deep. That
+            chain is its `partOf` relations (`domain`, `system`, `subdomainOf`,
+            `subsystemOf`, `subcomponentOf`) and its `childOf` ones (a group's
+            `parent`), so `domain:commerce` takes its subdomains, their systems,
+            subsystems and components and their subcomponents. Not the entity
+            itself. Each ref names its kind, such as `domain:commerce`, and
+            without a namespace is in `default`. Only the catalog knows the chain:
+            where it is not asked, a selector with it matches nothing.
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Selector/$defs/kindRef" }
         relations:
           description: >
             Relations the entity must have: each item holds when the entity has a
@@ -951,6 +966,11 @@ components:
           maxLength: 256
           pattern: "^\\s*([A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
           not: { enum: [me, my-groups] }
+        kindRef:
+          description: An entity ref that names its kind, `kind:namespace/name` or `kind:name`.
+          type: string
+          maxLength: 256
+          pattern: "^\\s*[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
         refOrUser:
           description: An entity ref, or `me` or `my-groups`.
           type: string
@@ -973,6 +993,7 @@ components:
         - { kinds: [component], relations: [{ type: dependsOn, targets: ["resource:default/payments-db"] }], problems: no-errors }
         - { kinds: [resource], fields: { spec.region: "eu-*" }, systems: [billing], environments: [prod-eu] }
         - { kinds: [group], relations: [{ type: hasMember, targets: [me] }] }
+        - { kinds: [component], within: ["domain:commerce"], lifecycles: [production] }
         - { kinds: [component], owners: [me], not: [{ lifecycles: [deprecated] }, { tags: [archived] }] }
         - { annotations: { "kigumi/created-by": "user:*" }, names: ["payments-*"], filter: "entity.metadata.name.startsWith('pay')" }
     Error:

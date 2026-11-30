@@ -24,7 +24,7 @@ func compileSelector(t *testing.T) *catalog.Schema {
 // selectorFields are D1's fields: a field added to the schema must be added
 // here, and so to the docs, which are made from the schema.
 var selectorFields = []string{"kinds", "types", "lifecycles", "tiers", "namespaces", "names", "tags", "labels",
-	"annotations", "owners", "systems", "environments", "relations", "fields", "problems", "groupDepth", "not", "filter"}
+	"annotations", "owners", "systems", "environments", "within", "relations", "fields", "problems", "groupDepth", "not", "filter"}
 
 // The selector schema compiles, names exactly the selector's fields in
 // order, and describes each, as the reference is made from the descriptions.
@@ -216,7 +216,7 @@ func TestExtensionMatchIsSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	renamed := map[string]string{"pattern": "SelectorPattern", "kind": "SelectorKind", "ref": "SelectorRef",
-		"refOrUser": "SelectorRefOrUser", "targetRef": "SelectorTargetRef"}
+		"refOrUser": "SelectorRefOrUser", "targetRef": "SelectorTargetRef", "kindRef": "SelectorKindRef"}
 	// back writes the contract's references as the selector's own.
 	var back func(v any) any
 	back = func(v any) any {

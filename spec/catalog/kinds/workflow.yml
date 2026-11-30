@@ -202,6 +202,7 @@ $defs:
           owners: { $ref: "#/$defs/templates" }
           systems: { $ref: "#/$defs/templates" }
           environments: { $ref: "#/$defs/templates" }
+          within: { $ref: "#/$defs/templates" }
           relations:
             type: array
             maxItems: 50
