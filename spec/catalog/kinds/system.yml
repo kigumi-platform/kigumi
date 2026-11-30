@@ -1,7 +1,10 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/system.yml
 title: System spec
-description: Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
+description: >
+  Components, APIs and resources that together provide one capability.
+  Members name it with `system`; it does not list them. A large system is
+  made of subsystems, each a system that names it with `subsystemOf`.
 type: object
 properties:
   owner:
@@ -15,6 +18,16 @@ properties:
     description: The domain it belongs to.
     x-default-kind: domain
     x-allowed-kinds: [domain]
+    x-relation: partOf
+    x-inverse-relation: hasPart
+    $ref: ../entity.yml#/$defs/ref
+  subsystemOf:
+    description: >
+      The system it is part of, such as a payments engine of a core banking
+      system. It names its own owner and domain: neither is taken from the
+      parent.
+    x-default-kind: system
+    x-allowed-kinds: [system]
     x-relation: partOf
     x-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref

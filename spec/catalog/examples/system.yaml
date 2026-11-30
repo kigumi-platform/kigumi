@@ -5,3 +5,12 @@ metadata:
 spec:
   owner: payments
   domain: commerce                   # domain:<name>
+---
+apiVersion: kigumi/v1
+kind: System
+metadata:
+  name: card-processing
+spec:
+  owner: card-team
+  domain: commerce
+  subsystemOf: payments              # system:<name>, the one it is part of

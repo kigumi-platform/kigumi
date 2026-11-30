@@ -25,7 +25,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 28 {
+	if len(catalog.RefFields) != 29 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.
@@ -37,6 +37,11 @@ func TestKindsAndRefFields(t *testing.T) {
 	sub := catalog.RefField{Kind: "domain", Name: "subdomainOf", DefaultKind: "domain", Allowed: []string{"domain"}, Relation: "partOf", Inverse: "hasPart"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, sub) }) {
 		t.Errorf("no %+v in %+v", sub, catalog.RefFields)
+	}
+	// So do systems.
+	subs := catalog.RefField{Kind: "system", Name: "subsystemOf", DefaultKind: "system", Allowed: []string{"system"}, Relation: "partOf", Inverse: "hasPart"}
+	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, subs) }) {
+		t.Errorf("no %+v in %+v", subs, catalog.RefFields)
 	}
 	// So do components.
 	subc := catalog.RefField{Kind: "component", Name: "subcomponentOf", DefaultKind: "component", Allowed: []string{"component"}, Relation: "partOf", Inverse: "hasPart"}

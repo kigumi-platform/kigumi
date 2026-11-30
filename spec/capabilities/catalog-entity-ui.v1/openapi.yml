@@ -479,7 +479,7 @@ components:
           items: { $ref: "#/components/schemas/SelectorRefOrUser" }
         systems:
           x-doc-type: list of refs (`system`)
-          description: Refs of the systems the entity is part of, those its `partOf` relations name. A ref without a kind is a system, and without a namespace is in `default`.
+          description: Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRef" }

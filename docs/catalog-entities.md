@@ -218,7 +218,7 @@ In `spec`:
 
 ### System
 
-Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them.
+Components, APIs and resources that together provide one capability. Members name it with `system`; it does not list them. A large system is made of subsystems, each a system that names it with `subsystemOf`.
 
 ```yaml
 apiVersion: kigumi/v1
@@ -228,6 +228,15 @@ metadata:
 spec:
   owner: payments
   domain: commerce                   # domain:<name>
+---
+apiVersion: kigumi/v1
+kind: System
+metadata:
+  name: card-processing
+spec:
+  owner: card-team
+  domain: commerce
+  subsystemOf: payments              # system:<name>, the one it is part of
 ```
 
 In `spec`:
@@ -236,6 +245,7 @@ In `spec`:
 |---|---|---|
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `domain` | ref (`domain`) | The domain it belongs to. |
+| `subsystemOf` | ref (`system`) | The system it is part of, such as a payments engine of a core banking system. It names its own owner and domain: neither is taken from the parent. |
 
 ### Domain
 
@@ -673,7 +683,7 @@ Describes a set of catalog entities. Every field is optional and an empty select
 | `labels` | mapping of patterns | Label keys and the pattern each one's value must match, such as `env: prod*`. The entity needs every key, with a matching value; `"*"` means any value, so the label only has to be there. Keys are matched exactly and values as a glob, both with letter case. |
 | `annotations` | mapping of patterns | Annotation keys and the pattern each one's value must match, such as `kigumi/created-by: user:*`. Matched as `labels` are. |
 | `owners` | list of refs (`group`, `me`, `my-groups`) | Refs of the entities that own the entity, those its `ownedBy` relations name. A ref without a kind is a group, and without a namespace is in `default`. `me` is the user making the request, and `my-groups` the groups the user is a direct member of, widened by `groupDepth`; both are taken from the caller's verified identity, so a selector that uses them matches nothing when there is no user. Write `group:default/me` for a group that is called me. |
-| `systems` | list of refs (`system`) | Refs of the systems the entity is part of, those its `partOf` relations name. A ref without a kind is a system, and without a namespace is in `default`. |
+| `systems` | list of refs (`system`) | Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`. |
 | `environments` | list of refs (`environment`) | Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`. |
 | `relations` | list of mappings | Relations the entity must have: each item holds when the entity has a relation of its `type` to one of its `targets`, such as `hasMember`, `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50 items. |
 | `fields` | mapping of patterns | Dotted paths into the entity and the pattern the value there must match, such as `spec.region: eu-*`. A path starts with `metadata` or `spec`. The value, whether text, number or boolean, is read as text and matched as a glob, with letter case; `"*"` means any value, so the field only has to be there. Write a pattern in quotes, so YAML does not read it as a number or boolean. Up to 20 paths. |
