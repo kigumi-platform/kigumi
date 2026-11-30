@@ -1,0 +1,44 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://kigumi.sadman.xyz/schemas/catalog/kinds/instance.yml
+title: Instance spec
+description: >
+  A component or resource as it runs in one environment, such as payments
+  in production. The component holds what is true everywhere, such as its
+  owner, system and APIs; the instance holds what differs by environment,
+  such as what it depends on there. It is inside what it is an instance
+  of, so it is in that one's system and domain.
+type: object
+required: [instanceOf, environment]
+properties:
+  instanceOf:
+    description: The component or resource it is one deployment of; write `resource:<name>` for a resource.
+    x-default-kind: component
+    x-allowed-kinds: [component, resource]
+    x-relation: instanceOf
+    x-inverse-relation: hasInstance
+    $ref: ../entity.yml#/$defs/ref
+  environment:
+    description: The environment it runs in. One instance of a component in each.
+    x-default-kind: environment
+    x-allowed-kinds: [environment]
+    x-relation: inEnvironment
+    x-inverse-relation: environmentOf
+    $ref: ../entity.yml#/$defs/ref
+  owner:
+    description: >
+      Who is responsible for it, a group or a user (`user:<name>`), when not
+      the owner of what it is an instance of, which it is otherwise.
+    x-default-kind: group
+    x-allowed-kinds: [group, user]
+    x-relation: ownedBy
+    x-inverse-relation: ownerOf
+    $ref: ../entity.yml#/$defs/ref
+  dependsOn:
+    description: >
+      What it needs in its environment: other instances, or components and
+      resources that have none; write `resource:<name>` for a resource.
+    x-default-kind: instance
+    x-allowed-kinds: [instance, component, resource]
+    x-relation: dependsOn
+    x-inverse-relation: dependencyOf
+    $ref: ../entity.yml#/$defs/refs

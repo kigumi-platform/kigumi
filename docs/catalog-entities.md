@@ -103,8 +103,10 @@ Each built-in kind, with the fields its entities have under `spec`.
 | Kind | What it is |
 |---|---|
 | [Component](#component) | Software that is built, deployed and owned, such as a service, a website or a library. |
+| [Instance](#instance) | A component or resource as it runs in one environment, such as payments in production. |
 | [API](#api) | A boundary between components, what one offers and others call. |
 | [Resource](#resource) | Something a component needs to run but nobody here builds, such as a database, a bucket, a queue or a cluster. |
+| [Environment](#environment) | A place software runs, such as production in Europe or a team's staging. |
 | [System](#system) | Components, APIs and resources that together provide one capability. |
 | [Domain](#domain) | A business area that groups systems. |
 | [Group](#group) | A team, department or other set of people. |
@@ -113,7 +115,6 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 | [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, one-off `periods` and `recurrences` that count from a start, such as every two weeks, in `timezone`. |
-| [Environment](#environment) | A place software runs, such as production in Europe or a team's staging. |
 
 ### Component
 
@@ -152,12 +153,37 @@ In `spec`:
 | `type` | text | What it is, by convention, not from a fixed set. Such as `service`, `website`, `library`, `worker`, `cli`, `job`. |
 | `lifecycle` | text | Where it is in its life, by convention, not from a fixed set. Such as `experimental`, `production`, `deprecated`. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
-| `environment` | ref (`environment`) | The environment it runs in, when it is one deployment of something: leave it out for what runs everywhere, such as a service that is deployed to every environment. |
+| `environment` | ref (`environment`) | The environment it runs in, when it runs in one only. One that runs in several has an Instance in each, which names its environment, and leaves this out. |
 | `system` | ref (`system`) | The system it belongs to. |
 | `subcomponentOf` | ref (`component`) | The component it is part of, as in Backstage, such as a worker of a service. It names its own system: it is not taken from the parent. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
+
+### Instance
+
+A component or resource as it runs in one environment, such as payments in production. The component holds what is true everywhere, such as its owner, system and APIs; the instance holds what differs by environment, such as what it depends on there. It is inside what it is an instance of, so it is in that one's system and domain.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Instance
+metadata:
+  name: payments-api-prod-eu         # by convention <component>-<environment>
+spec:
+  instanceOf: payments-api           # required; component:<name>, or resource:<name>
+  environment: prod-eu               # required; environment:<name>
+  owner: payments-oncall             # left out, the owner of payments-api
+  dependsOn: [payments-db-prod-eu]   # instance:<name>; component: or resource: for one without instances
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `instanceOf` | ref (`component` or `resource`) | The component or resource it is one deployment of; write `resource:<name>` for a resource. Required. |
+| `environment` | ref (`environment`) | The environment it runs in. One instance of a component in each. Required. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`), when not the owner of what it is an instance of, which it is otherwise. |
+| `dependsOn` | list of refs (`instance`, `component` or `resource`) | What it needs in its environment: other instances, or components and resources that have none; write `resource:<name>` for a resource. |
 
 ### API
 
@@ -212,9 +238,32 @@ In `spec`:
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `database`, `s3-bucket`, `queue`, `cluster`. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
-| `environment` | ref (`environment`) | The environment it runs in, when it is one deployment of something: leave it out for what runs everywhere, such as a service that is deployed to every environment. |
+| `environment` | ref (`environment`) | The environment it runs in, when it runs in one only. One that runs in several has an Instance in each, which names its environment, and leaves this out. |
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs, such as the cluster a database runs on. |
+
+### Environment
+
+A place software runs, such as production in Europe or a team's staging. Components and resources name it with `environment`; it does not list them. Its `tier` says what class of place it is, from a fixed set, so policies and plugins tell production from the rest by tier, never by name: prod-eu and prod-jp are both production.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Environment
+metadata:
+  name: prod-eu
+  labels:
+    region: eu-north-1               # finer detail goes in labels
+spec:
+  owner: platform                    # required
+  tier: production                   # required; production, staging, testing, development, other
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
+| `tier` | one of `production`, `staging`, `testing`, `development`, `other` | What class of place it is. `other` is any that is none of these, such as a sandbox; finer detail, such as a region, goes in labels. Required. |
 
 ### System
 
@@ -578,29 +627,6 @@ Each item of `spec.recurrences`:
 | `except` | list of text | Days it is not on, though it would be, such as a holiday week, by the date an occurrence starts. |
 | `title` | text | What it is, such as `Release freeze`. |
 
-### Environment
-
-A place software runs, such as production in Europe or a team's staging. Components and resources name it with `environment`; it does not list them. Its `tier` says what class of place it is, from a fixed set, so policies and plugins tell production from the rest by tier, never by name: prod-eu and prod-jp are both production.
-
-```yaml
-apiVersion: kigumi/v1
-kind: Environment
-metadata:
-  name: prod-eu
-  labels:
-    region: eu-north-1               # finer detail goes in labels
-spec:
-  owner: platform                    # required
-  tier: production                   # required; production, staging, testing, development, other
-```
-
-In `spec`:
-
-| Field | Type | Description |
-|---|---|---|
-| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
-| `tier` | one of `production`, `staging`, `testing`, `development`, `other` | What class of place it is. `other` is any that is none of these, such as a sandbox; finer detail, such as a region, goes in labels. Required. |
-
 ### Other kinds
 
 A kind that is not built in is a group's, as in Kubernetes: the plugin or organization that owns it names it with a group, a DNS name it owns (`acme.com`; `*.kigumi` for kigumi's own plugins), such as permission-rbac's `Policy` in `rbac.kigumi`. Two groups may each have a `Policy`; a catalog loads both. Its documents say the group and version in `apiVersion`:
@@ -685,7 +711,7 @@ Describes a set of catalog entities. Every field is optional and an empty select
 | `owners` | list of refs (`group`, `me`, `my-groups`) | Refs of the entities that own the entity, those its `ownedBy` relations name. A ref without a kind is a group, and without a namespace is in `default`. `me` is the user making the request, and `my-groups` the groups the user is a direct member of, widened by `groupDepth`; both are taken from the caller's verified identity, so a selector that uses them matches nothing when there is no user. Write `group:default/me` for a group that is called me. |
 | `systems` | list of refs (`system`) | Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`. |
 | `environments` | list of refs (`environment`) | Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`. |
-| `within` | list of refs (any kind, named) | Refs of the entities the entity is inside, at any depth: those its chain of containment reaches, followed to the top however deep. That chain is its `partOf` relations (`domain`, `system`, `subdomainOf`, `subsystemOf`, `subcomponentOf`) and its `childOf` ones (a group's `parent`), so `domain:commerce` takes its subdomains, their systems, subsystems and components and their subcomponents. Not the entity itself. Each ref names its kind, such as `domain:commerce`, and without a namespace is in `default`. Only the catalog knows the chain: where it is not asked, a selector with it matches nothing. |
+| `within` | list of refs (any kind, named) | Refs of the entities the entity is inside, at any depth: those its chain of containment reaches, followed to the top however deep. That chain is its `partOf` relations (`domain`, `system`, `subdomainOf`, `subsystemOf`, `subcomponentOf`), its `childOf` ones (a group's `parent`) and its `instanceOf` one (an Instance's), so `domain:commerce` takes its subdomains, their systems, subsystems and components, their subcomponents and every instance of them. Not the entity itself. Each ref names its kind, such as `domain:commerce`, and without a namespace is in `default`. Only the catalog knows the chain: where it is not asked, a selector with it matches nothing. |
 | `relations` | list of mappings | Relations the entity must have: each item holds when the entity has a relation of its `type` to one of its `targets`, such as `hasMember`, `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50 items. |
 | `fields` | mapping of patterns | Dotted paths into the entity and the pattern the value there must match, such as `spec.region: eu-*`. A path starts with `metadata` or `spec`. The value, whether text, number or boolean, is read as text and matched as a glob, with letter case; `"*"` means any value, so the field only has to be there. Write a pattern in quotes, so YAML does not read it as a number or boolean. Up to 20 paths. |
 | `problems` | one of `none`, `no-errors` | `none` matches an entity that has no problems, `no-errors` one that has no problems of severity error, as the catalog's validators found them. |

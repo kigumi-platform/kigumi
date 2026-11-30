@@ -116,9 +116,10 @@ properties:
       Refs of the entities the entity is inside, at any depth: those its
       chain of containment reaches, followed to the top however deep. That
       chain is its `partOf` relations (`domain`, `system`, `subdomainOf`,
-      `subsystemOf`, `subcomponentOf`) and its `childOf` ones (a group's
-      `parent`), so `domain:commerce` takes its subdomains, their systems,
-      subsystems and components and their subcomponents. Not the entity
+      `subsystemOf`, `subcomponentOf`), its `childOf` ones (a group's
+      `parent`) and its `instanceOf` one (an Instance's), so
+      `domain:commerce` takes its subdomains, their systems, subsystems and
+      components, their subcomponents and every instance of them. Not the entity
       itself. Each ref names its kind, such as `domain:commerce`, and
       without a namespace is in `default`. Only the catalog knows the chain:
       where it is not asked, a selector with it matches nothing.

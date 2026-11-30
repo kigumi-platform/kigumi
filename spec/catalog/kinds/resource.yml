@@ -17,9 +17,9 @@ properties:
     $ref: ../entity.yml#/$defs/ref
   environment:
     description: >
-      The environment it runs in, when it is one deployment of something:
-      leave it out for what runs everywhere, such as a service that is
-      deployed to every environment.
+      The environment it runs in, when it runs in one only. One that runs
+      in several has an Instance in each, which names its environment,
+      and leaves this out.
     x-default-kind: environment
     x-allowed-kinds: [environment]
     x-relation: inEnvironment

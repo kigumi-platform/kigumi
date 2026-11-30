@@ -31,7 +31,7 @@ func TestContainment(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{"api.system partOf", "component.subcomponentOf partOf", "component.system partOf", "domain.subdomainOf partOf",
-		"group.parent childOf", "resource.system partOf", "system.domain partOf", "system.subsystemOf partOf"}
+		"group.parent childOf", "instance.instanceOf instanceOf", "resource.system partOf", "system.domain partOf", "system.subsystemOf partOf"}
 	if !slices.Equal(got, want) {
 		t.Errorf("containment ref fields %q, want %q", got, want)
 	}
@@ -42,7 +42,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 29 {
+	if len(catalog.RefFields) != 33 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.

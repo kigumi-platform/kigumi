@@ -24,7 +24,7 @@ properties:
       A built-in kind, such as `Component` (see the kinds), or a kind of the
       group apiVersion names, such as `Policy`.
     anyOf:
-      - enum: [Component, API, Resource, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule, Environment]
+      - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule]
       - type: string
         pattern: "^[A-Z][A-Za-z0-9]*$"
   metadata:
@@ -36,6 +36,8 @@ properties:
 allOf:
   - if: { properties: { kind: { const: Component } }, required: [kind] }
     then: { properties: { spec: { $ref: kinds/component.yml } } }
+  - if: { properties: { kind: { const: Instance } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/instance.yml } } }
   - if: { properties: { kind: { const: API } }, required: [kind] }
     then: { properties: { spec: { $ref: kinds/api.yml } } }
   - if: { properties: { kind: { const: Resource } }, required: [kind] }

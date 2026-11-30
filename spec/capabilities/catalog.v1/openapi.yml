@@ -526,7 +526,8 @@ components:
           type: array
           description: >
             The fields an entity-defaults.v1 provider filled in because the
-            entity's file left them out, and who did: the entity's fields
+            entity's file left them out, or the catalog took from another
+            entity (an Instance's owner), and who did: the entity's fields
             above include them, its source does not. Left out when none.
           items:
             $ref: "#/components/schemas/Fill"
@@ -540,8 +541,9 @@ components:
           type: array
           description: Where, one key per step, as entity-defaults.v1 names it, such as `["metadata", "labels", "env"]`.
           items: { type: string }
-        plugin: { type: string, description: The entity-defaults.v1 provider that filled it. }
+        plugin: { type: string, description: "The entity-defaults.v1 provider that filled it, or the catalog, for a value it took from another entity (from)." }
         rule: { type: string, description: "The full ref of the rule entity that states the default, when one does." }
+        from: { type: string, description: "The full ref of the entity the value was taken from, when the catalog took it from another, such as an Instance's owner from what it is an instance of. Left out when the user may not read that entity." }
         stale: { type: boolean, description: "true when the provider could not be asked and the value is its last answer for the entity." }
     History:
       type: object
@@ -911,9 +913,10 @@ components:
             Refs of the entities the entity is inside, at any depth: those its
             chain of containment reaches, followed to the top however deep. That
             chain is its `partOf` relations (`domain`, `system`, `subdomainOf`,
-            `subsystemOf`, `subcomponentOf`) and its `childOf` ones (a group's
-            `parent`), so `domain:commerce` takes its subdomains, their systems,
-            subsystems and components and their subcomponents. Not the entity
+            `subsystemOf`, `subcomponentOf`), its `childOf` ones (a group's
+            `parent`) and its `instanceOf` one (an Instance's), so
+            `domain:commerce` takes its subdomains, their systems, subsystems and
+            components, their subcomponents and every instance of them. Not the entity
             itself. Each ref names its kind, such as `domain:commerce`, and
             without a namespace is in `default`. Only the catalog knows the chain:
             where it is not asked, a selector with it matches nothing.
