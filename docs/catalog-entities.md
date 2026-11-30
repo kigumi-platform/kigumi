@@ -162,7 +162,7 @@ In `spec`:
 
 ### Instance
 
-A component or resource as it runs in one environment, such as payments in production. The component holds what is true everywhere, such as its owner, system and APIs; the instance holds what differs by environment, such as what it depends on there. It is inside what it is an instance of, so it is in that one's system and domain.
+A component or resource as it runs in one environment, such as payments in production. The component holds what is true everywhere, such as its owner, system and APIs; the instance holds what differs by environment, such as what it depends on there. It is inside what it is an instance of, so it is in that one's system and domain. Its type and owner are those of what it is an instance of unless it names its own.
 
 ```yaml
 apiVersion: kigumi/v1
@@ -170,6 +170,7 @@ kind: Instance
 metadata:
   name: payments-api-prod-eu         # by convention <component>-<environment>
 spec:
+  type: service                      # left out, the type of payments-api
   instanceOf: payments-api           # required; component:<name>, or resource:<name>
   environment: prod-eu               # required; environment:<name>
   owner: payments-oncall             # left out, the owner of payments-api
@@ -180,6 +181,7 @@ In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
+| `type` | text | What it is, as a component's or resource's type: `service`, `database`. Left out, the type of what it is an instance of, which it is unless it differs. Not how or where it runs, such as a cluster or a function: that is not a type. Such as `service`, `website`, `worker`, `database`. |
 | `instanceOf` | ref (`component` or `resource`) | The component or resource it is one deployment of; write `resource:<name>` for a resource. Required. |
 | `environment` | ref (`environment`) | The environment it runs in. One instance of a component in each. Required. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`), when not the owner of what it is an instance of, which it is otherwise. |

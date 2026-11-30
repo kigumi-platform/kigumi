@@ -6,10 +6,19 @@ description: >
   in production. The component holds what is true everywhere, such as its
   owner, system and APIs; the instance holds what differs by environment,
   such as what it depends on there. It is inside what it is an instance
-  of, so it is in that one's system and domain.
+  of, so it is in that one's system and domain. Its type and owner are
+  those of what it is an instance of unless it names its own.
 type: object
 required: [instanceOf, environment]
 properties:
+  type:
+    description: >
+      What it is, as a component's or resource's type: `service`,
+      `database`. Left out, the type of what it is an instance of, which it
+      is unless it differs. Not how or where it runs, such as a cluster or
+      a function: that is not a type.
+    type: string
+    examples: [service, website, worker, database]
   instanceOf:
     description: The component or resource it is one deployment of; write `resource:<name>` for a resource.
     x-default-kind: component

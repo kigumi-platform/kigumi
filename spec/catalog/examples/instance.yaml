@@ -3,6 +3,7 @@ kind: Instance
 metadata:
   name: payments-api-prod-eu         # by convention <component>-<environment>
 spec:
+  type: service                      # left out, the type of payments-api
   instanceOf: payments-api           # required; component:<name>, or resource:<name>
   environment: prod-eu               # required; environment:<name>
   owner: payments-oncall             # left out, the owner of payments-api
