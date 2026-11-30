@@ -298,6 +298,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/ancestors:
+    get:
+      operationId: listAncestors
+      summary: List what each entity is inside
+      description: >
+        The catalog's hierarchy: for every entity inside another or with
+        another inside it, the full refs, in lower case and nearest first,
+        of every entity its chain of containment reaches at any depth, as a
+        selector's within follows it (partOf and childOf relations, followed
+        up; a loop ends where it closes); empty for an entity inside
+        nothing. For what reads the hierarchy on its own, such as policy
+        conditions: the answer is the catalog's, so all agree. With a
+        forwarded user identity, only the entities that user may read, and
+        of each only the ancestors they may read. The answer has an ETag;
+        ask again with If-None-Match to be told it is unchanged.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The ETag of an earlier answer.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The hierarchy.
+          headers:
+            ETag: { description: The answer's tag, for If-None-Match., schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AncestorList"
+        "304":
+          description: Unchanged since the tag sent in If-None-Match.
+        "503":
+          description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog.v1/check:
     post:
       operationId: checkFiles
@@ -590,6 +630,29 @@ components:
         complete:
           type: boolean
           description: As for listEntities.
+    AncestorList:
+      type: object
+      required: [items, complete]
+      properties:
+        items:
+          type: array
+          description: By ref.
+          items:
+            type: object
+            required: [ref, ancestors]
+            properties:
+              ref: { type: string, description: "The entity's full ref, in lower case.", examples: ["component:default/payments-worker"] }
+              ancestors:
+                type: array
+                description: Nearest first.
+                items: { type: string }
+                examples: [["component:default/payments", "system:default/billing", "domain:default/sales", "domain:default/commerce"]]
+        complete:
+          type: boolean
+          description: >
+            Whether the catalog has read every source (see listEntities): an
+            entity of a source not read yet is missing, so one may be inside
+            more than this says.
     ProblemList:
       type: object
       required: [items]

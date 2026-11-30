@@ -58,6 +58,13 @@ type Ref struct {
 // Ref answers the entity's full ref, as RefOf.
 func (e *Entity) Ref() string { return RefOf(e.Group, e.Kind, e.Metadata.Namespace, e.Metadata.Name) }
 
+// Containment are the relations by which an entity is inside another, from
+// it to what holds it: partOf (an API's, component's and resource's
+// system, a system's domain, and the parent a subdomain, subsystem and
+// subcomponent names) and childOf (a group's parent). A selector's within,
+// and whatever reads the hierarchy, follow them up.
+var Containment = []string{"childOf", "partOf"}
+
 // RefField is a spec field that holds refs, as a kind's schema says.
 type RefField struct {
 	Kind string // the kind ref of the kind whose spec has it, such as component

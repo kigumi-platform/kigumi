@@ -20,6 +20,23 @@ func node(t *testing.T, src string) *yaml.Node {
 	return doc.Content[0]
 }
 
+// The ref fields with a containment relation are the hierarchy as
+// selector.yml's within describes it; a new one is a change to it.
+func TestContainment(t *testing.T) {
+	var got []string
+	for _, f := range catalog.RefFields {
+		if slices.Contains(catalog.Containment, f.Relation) {
+			got = append(got, f.Kind+"."+f.Name+" "+f.Relation)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"api.system partOf", "component.subcomponentOf partOf", "component.system partOf", "domain.subdomainOf partOf",
+		"group.parent childOf", "resource.system partOf", "system.domain partOf", "system.subsystemOf partOf"}
+	if !slices.Equal(got, want) {
+		t.Errorf("containment ref fields %q, want %q", got, want)
+	}
+}
+
 // The kinds and ref fields come from the schemas.
 func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
