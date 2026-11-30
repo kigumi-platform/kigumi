@@ -252,19 +252,25 @@ func (c *Core) Start(ctx context.Context) error {
 	return nil
 }
 
-// Shutdown stops the monitor and all managed plugins and removes the runtime
-// directory. It is idempotent. A plugin still running when ctx ends is killed.
-// It may run while Start is in progress: Start then stops promptly with a
-// shutdown error and starts and pushes nothing more.
-func (c *Core) Shutdown(ctx context.Context) error {
-	// Event streams would hold the HTTP server's shutdown open; watchers
-	// reconnect to the next core and relist.
+// CloseStreams ends the event streams, core's own and those it proxies to
+// plugins, which would otherwise hold the HTTP server's shutdown open until
+// its grace: register it with http.Server.RegisterOnShutdown. Watchers
+// reconnect to the next core and relist. Shutdown calls it too.
+func (c *Core) CloseStreams() {
 	c.mu.Lock()
 	hub := c.hub
 	c.mu.Unlock()
 	if hub != nil {
 		hub.Close()
 	}
+}
+
+// Shutdown stops the monitor and all managed plugins and removes the runtime
+// directory. It is idempotent. A plugin still running when ctx ends is killed.
+// It may run while Start is in progress: Start then stops promptly with a
+// shutdown error and starts and pushes nothing more.
+func (c *Core) Shutdown(ctx context.Context) error {
+	c.CloseStreams()
 	// Before the plugins stop, so the last send has their metrics.
 	c.mu.Lock()
 	me := c.metricsExport

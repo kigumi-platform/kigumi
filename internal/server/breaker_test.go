@@ -1,6 +1,10 @@
 package server
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -178,6 +182,12 @@ func TestProxyBreaker(t *testing.T) {
 // open to guests.
 func publicPluginHandler(t *testing.T, url string) http.Handler {
 	t.Helper()
+	return publicPluginHandlerWith(t, url, nil)
+}
+
+// publicPluginHandlerWith is publicPluginHandler with core's event hub.
+func publicPluginHandlerWith(t *testing.T, url string, events *EventHub) http.Handler {
+	t.Helper()
 	g, err := graph.Resolve([]graph.Node{{Name: "p", Mount: "/p"}})
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +203,46 @@ func publicPluginHandler(t *testing.T, url string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true)})
+	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), Events: events})
+}
+
+// TestProxiedStreamEndsWithHub: an event stream proxied to a plugin ends
+// when core closes its hub, as it starts to shut down, so the HTTP server
+// does not wait out its grace for a browser still listening; the plugin
+// sees its request end.
+func TestProxiedStreamEndsWithHub(t *testing.T) {
+	gone := make(chan struct{})
+	plug := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: hello\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(gone)
+	}))
+	t.Cleanup(plug.Close)
+	hub := NewEventHub(EventsOptions{})
+	front := httptest.NewServer(publicPluginHandlerWith(t, plug.URL, hub))
+	t.Cleanup(front.Close)
+	req, _ := http.NewRequest("GET", front.URL+"/p/stream", nil)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || line != "data: hello\n" {
+		t.Fatalf("first line %q: %v", line, err)
+	}
+	hub.Close()
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the proxied stream outlived the hub")
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("reading the rest: %v", err)
+	}
 }
 
 // breakerStateOf is the state kigumi_plugin_breaker_state gives 1 for

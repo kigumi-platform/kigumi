@@ -257,6 +257,20 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		return
 	}
 	defer adm.release()
+	if isStream(r) {
+		// A stream lasts until the browser leaves: core shutting down ends
+		// it, with the event hub's, so the HTTP server need not wait for it.
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go func() {
+			select {
+			case <-s.hub.closed:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		r = r.WithContext(ctx)
+	}
 	if sw, ok := w.(*statusWriter); ok {
 		sw.forwarded = true
 	}

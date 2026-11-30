@@ -43,7 +43,7 @@ Core logs these when something breaks or heals: `plugin status changed` (with `f
 | Failure | What you see | What kigumi does | You do |
 |---|---|---|---|
 | A plugin crashes | `plugin exited, restarting`; its routes answer `503 plugin_unavailable` briefly | Its supervisor starts it again, waiting 0.5 s, doubling to 30 s while it keeps crashing; the wait resets after it runs 60 s | Read its log lines before the crash if it keeps crashing |
-| A plugin hangs (deadlock, stuck call) | Its health goes unanswered; `plugin stopped answering its health checks; restarting it`; `livenessRestarts` rises on the Status page | After 3 unanswered polls (2 s apart) once it was ready, or 30 while it starts, core ends it (SIGTERM, SIGKILL after 10 s) and its supervisor starts it again. A plugin core does not run (`url:`) is only logged | Nothing; look into it if `livenessRestarts` keeps rising |
+| A plugin hangs (deadlock, stuck call) | Its health goes unanswered; `plugin stopped answering its health checks; restarting it`; `livenessRestarts` rises on the Status page | After 3 unanswered polls (2 s apart) once it was ready, or 30 while it starts, core ends it (SIGTERM, with SIGCONT so a stopped process acts on it at once; SIGKILL after 10 s) and its supervisor starts it again. A plugin core does not run (`url:`) is only logged | Nothing; look into it if `livenessRestarts` keeps rising |
 | Someone restarts a plugin (`kigumi plugins restart`, or **Restart** on the Status page) | `plugin restart requested` with `audit` and who asked (`by`); `plugin restarting, as asked` | Its process ends gracefully and starts again at once, without backoff; its restart counts as `Requested`, which `KigumiPluginRestarting` leaves out | Nothing |
 | A plugin is not ready (no config yet, a source down) | Its health answers `503`; status `unhealthy` with its conditions saying why | Its routes answer `503 plugin_unavailable`; core pushes its config again; nothing restarts | Read its conditions: they name the cause |
 | A plugin fails requests | `kigumi_plugin_breaker_trips_total` rises; its breaker is `open` on the Status page | After 5 transport failures or `502`/`504` in a row, core answers its requests `503` at once for 5 s, doubling to 60 s, then lets one request through to try it | Fix what it depends on; it closes by itself |
@@ -72,6 +72,7 @@ Not settings today; listed so you know what to expect.
 | Event watchers | 10 per caller, 10,000 in all; a heartbeat every 25 s; a browser's stream ends after 10 minutes to check its user again; a watcher more than 256 events behind is dropped and relists |
 | Event data | 16 KiB, 500 events a publish |
 | Conditions in a health answer | 16 |
+| Stopping kigumi (SIGTERM or Ctrl-C) | event streams, core's and those to plugins, end at once and their watchers reconnect to the next core; other requests get 10 s to finish, then the plugins 60 s to stop |
 
 The event window and publish rate are settings: [`server.events`](configuration.md).
 

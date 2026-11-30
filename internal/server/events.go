@@ -191,7 +191,9 @@ type EventHub struct{ h *hub }
 // NewEventHub makes an empty hub with a new epoch.
 func NewEventHub(opts EventsOptions) *EventHub { return &EventHub{newHub(opts, nil)} }
 
-// Close ends every stream, so the HTTP server need not wait for them.
+// Close ends every stream, core's events and those proxied to plugins, so
+// the HTTP server need not wait for them. Call it as the server starts to
+// shut down (http.Server.RegisterOnShutdown); a second call does nothing.
 func (e *EventHub) Close() { e.h.close() }
 
 // PluginStatusChanged is the type of core's event that a plugin moved to

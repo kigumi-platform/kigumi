@@ -285,7 +285,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	c.SetListenAddr(ln.Addr())
 	c.SetVersion(version)
 	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	serveErr := make(chan error, 2) // core's listener and the metrics one
+	srv.RegisterOnShutdown(c.CloseStreams) // else they hold Shutdown until httpGrace
+	serveErr := make(chan error, 2)        // core's listener and the metrics one
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())
 	var msrv *http.Server
