@@ -593,7 +593,7 @@ func (m *Manifest) Validate() error {
 	}
 
 	if m.Events != nil {
-		m.Events.validate(m.Name, add)
+		m.Events.validate(m.Name, m.Provides, add)
 	}
 
 	if m.API != nil {

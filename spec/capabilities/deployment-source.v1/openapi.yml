@@ -30,7 +30,23 @@ info:
     deploys, such as an Argo CD application, is the provider's own
     configuration: a rule for each kind, such as a template of the entity's
     name, and an annotation for the entity it does not fit.
+
+    Live updates: a provider that learns of a change publishes the
+    contract's own deployment-source.deployment.changed.v1 (x-kigumi-events;
+    manifest events.provides) with the entity as subject, and for an
+    instance its component's too, whose grid shows it, to the people likely
+    watching: the entity's owners and, for a change it learned of from a
+    run, whoever started it (workflow.v1's startedBy) and the owners of
+    the Workflows. Browsers hear it without data and ask
+    again as they would anyway, so what they see stays behind the
+    permission. A page hearing them still asks every few minutes in case
+    one was lost, and every minute without them; whoever an event is not
+    to sees the change at that pace.
 x-kigumi-providers: many
+x-kigumi-events:
+  - type: deployment-source.deployment.changed.v1
+    description: What a deploy tool says of an entity's deployments changed, such as one started or finished; subject is the entity. Ask again
+    visibility: browser
 paths:
   /_kigumi/cap/deployment-source.v1/deployments:
     get:

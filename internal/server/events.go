@@ -935,6 +935,9 @@ type declaredEventType struct {
 	Description string         `json:"description"`
 	Visibility  string         `json:"visibility"`
 	Schema      map[string]any `json:"schema,omitempty"`
+	// Contract is the capability whose contract declares the type, which
+	// every provider of it may publish; "" for a plugin's own type.
+	Contract string `json:"contract,omitempty"`
 }
 
 // handleEventTypes serves GET /_kigumi/event-types: every event type the
@@ -967,7 +970,7 @@ func (s *server) handleEventTypes(w http.ResponseWriter, r *http.Request) {
 				subs = append(subs, o.Name)
 			}
 		}
-		items = append(items, item{declaredEventType{Plugin: plugin, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema}, subs})
+		items = append(items, item{declaredEventType{Plugin: plugin, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema, Contract: t.Contract}, subs})
 	}
 	for _, t := range coreEventTypes {
 		add(coreSource, t)
@@ -975,6 +978,9 @@ func (s *server) handleEventTypes(w http.ResponseWriter, r *http.Request) {
 	for _, e := range entries {
 		for _, t := range e.Manifest.Events.Publishes {
 			add(e.Name, t)
+		}
+		for _, t := range e.Manifest.Events.Provided() {
+			add(e.Name, *t)
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {

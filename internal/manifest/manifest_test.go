@@ -256,6 +256,26 @@ func TestValidate(t *testing.T) {
 		{"event schema refers out", func(m *Manifest) {
 			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"$ref": "file:///etc/passwd"}}}}
 		}, "events.publishes[0].schema:"},
+		{"provides a contract's event type", func(m *Manifest) {
+			m.Provides = []string{"workflow.v1"}
+			m.Events = &Events{Provides: []string{"workflow.run.changed.v1"}}
+		}, ""},
+		{"provides an event type of a capability it does not provide", func(m *Manifest) {
+			m.Events = &Events{Provides: []string{"workflow.run.changed.v1"}}
+		}, "events.provides[0]: workflow.run.changed.v1 is workflow.v1's, which the plugin does not provide"},
+		{"provides no contract's type", func(m *Manifest) {
+			m.Provides = []string{"workflow.v1"}
+			m.Events = &Events{Provides: []string{"workflow.run.gone.v1"}}
+		}, `events.provides[0]: "workflow.run.gone.v1" is not an event type any contract declares`},
+		{"provides duplicate", func(m *Manifest) {
+			m.Provides = []string{"workflow.v1"}
+			m.Events = &Events{Provides: []string{"workflow.run.changed.v1", "workflow.run.changed.v1"}}
+		}, `events.provides[1]: duplicate "workflow.run.changed.v1"`},
+		{"publishes a contract's event type as its own", func(m *Manifest) {
+			m.Name = "workflow"
+			m.Provides = []string{"workflow.v1"}
+			m.Events = &Events{Publishes: []EventType{{Type: "workflow.run.changed.v1", Description: "x"}}}
+		}, "events.publishes[0].type: workflow.run.changed.v1 is workflow.v1's, declared by its contract: list it in events.provides"},
 		{"subscribe everything", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"*"}} }, "events.subscribes[0]: must be an event type or a prefix"},
 		{"subscribe bad prefix", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"Catalog.*"}} }, "events.subscribes[0]: must be"},
 		{"subscribe duplicate", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"a.*", "a.*"}} }, `events.subscribes[1]: duplicate "a.*"`},

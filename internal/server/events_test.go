@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"net/http"
 	"net/http/httptest"
@@ -59,6 +60,17 @@ type eventsEnv struct {
 
 func eventsSetup(t *testing.T, opts EventsOptions, more ...func(*Options)) *eventsEnv {
 	t.Helper()
+	return eventsSetupWith(t, opts, extraPlugins{}, more...)
+}
+
+// extraPlugins are plugins a test adds to eventsSetup's.
+type extraPlugins struct {
+	nodes     []graph.Node
+	manifests map[string]*manifest.Manifest
+}
+
+func eventsSetupWith(t *testing.T, opts EventsOptions, extra extraPlugins, more ...func(*Options)) *eventsEnv {
+	t.Helper()
 	env := &eventsEnv{}
 	nodes := []graph.Node{
 		{Name: "pub", Mount: "/pub"},
@@ -66,6 +78,7 @@ func eventsSetup(t *testing.T, opts EventsOptions, more ...func(*Options)) *even
 		{Name: "quiet", Mount: "/quiet"},
 		{Name: "perm", Mount: "/perm", Provides: []string{"permission.v1"}},
 	}
+	nodes = append(nodes, extra.nodes...)
 	g, err := graph.Resolve(nodes)
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +100,7 @@ func eventsSetup(t *testing.T, opts EventsOptions, more ...func(*Options)) *even
 		"quiet": {Name: "quiet"},
 		"perm":  {Name: "perm"},
 	}
+	maps.Copy(manifests, extra.manifests)
 	for name, m := range manifests {
 		if err := validManifest(m); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -663,5 +677,65 @@ func TestPublishCore(t *testing.T) {
 	}
 	if err := typ.ValidateData([]byte(`{"plugin":"a","from":"ready","to":"gone"}`)); err == nil {
 		t.Error("schema takes any status")
+	}
+}
+
+// A type a contract declares is published by every provider of its
+// capability that lists it (events.provides), checked against the
+// contract's schema, and heard by a plugin subscribing to it once, the
+// source naming which provider; no other plugin may publish it.
+func TestContractEvents(t *testing.T) {
+	provider := func(name string) *manifest.Manifest {
+		return &manifest.Manifest{Name: name, Provides: []string{"workflow.v1"}, Events: &manifest.Events{Provides: []string{"workflow.run.changed.v1"}}}
+	}
+	e := eventsSetupWith(t, EventsOptions{}, extraPlugins{
+		nodes: []graph.Node{{Name: "eng1", Mount: "/eng1", Provides: []string{"workflow.v1"}}, {Name: "eng2", Mount: "/eng2", Provides: []string{"workflow.v1"}}, {Name: "dep", Mount: "/dep"}},
+		manifests: map[string]*manifest.Manifest{"eng1": provider("eng1"), "eng2": provider("eng2"),
+			"dep": {Name: "dep", Events: &manifest.Events{Subscribes: []string{"workflow.run.changed.v1"}}}},
+	})
+	run := func(id string) string {
+		return `{"events":[{"type":"workflow.run.changed.v1","subject":"component:default/a","data":{"run":"` + id + `","workflows":["workflow:default/deploy"]}}]}`
+	}
+	for _, c := range []struct {
+		plugin, body string
+		code         int
+		msg          string
+	}{
+		{"eng1", run("r1"), 202, ""},
+		{"eng2", run("r2"), 202, ""},
+		{"eng1", `{"events":[{"type":"workflow.run.changed.v1","data":{"run":1}}]}`, 400, "data:"},
+		{"eng1", `{"events":[{"type":"workflow.run.changed.v1","data":{"run":"r","params":{"A":"b"}}}]}`, 400, "data:"},
+		{"pub", run("r3"), 403, "declares no event type"},
+	} {
+		if rec := e.publish(t, c.plugin, c.body); rec.Code != c.code || !strings.Contains(rec.Body.String(), c.msg) {
+			t.Errorf("%s %s: %d %s", c.plugin, c.body, rec.Code, rec.Body)
+		}
+	}
+	rec := do(e.h, "GET", eventsPath+"?types=workflow.run.changed.v1", bearer("dep"))
+	var got struct{ Items []cloudEvent }
+	json.Unmarshal(rec.Body.Bytes(), &got)
+	// Newest first.
+	if rec.Code != 200 || len(got.Items) != 2 || got.Items[0].Source != "eng2" || got.Items[1].Source != "eng1" {
+		t.Errorf("dep hears: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(e.h, "GET", eventTypesPath, bearer("dep"))
+	var types struct {
+		Items []struct {
+			declaredEventType
+			Subscribers []string
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &types)
+	var listed []string
+	for _, it := range types.Items {
+		if it.Type == "workflow.run.changed.v1" {
+			if it.Contract != "workflow.v1" || it.Schema == nil || !slices.Equal(it.Subscribers, []string{"dep"}) {
+				t.Errorf("%+v", it)
+			}
+			listed = append(listed, it.Plugin)
+		}
+	}
+	if !slices.Equal(listed, []string{"eng1", "eng2"}) {
+		t.Errorf("listed for %v", listed)
 	}
 }

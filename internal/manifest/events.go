@@ -8,9 +8,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"kigumi.sadman.xyz/kigumi/spec"
 )
 
 // Events are the event types a plugin publishes through core's event hub
@@ -21,10 +24,28 @@ type Events struct {
 	// Publishes are the types the plugin publishes; core takes no other
 	// from it.
 	Publishes []EventType `yaml:"publishes" json:"publishes,omitempty"`
+	// Provides are event types a contract declares (x-kigumi-events) that
+	// the plugin publishes, as a provider of that contract's capability,
+	// such as workflow.run.changed.v1 of workflow.v1: the contract says
+	// what they mean and their data, so the plugin names them only.
+	Provides []string `yaml:"provides" json:"provides,omitempty"`
 	// Subscribes are the types the plugin may watch: each a type, or a
 	// prefix of types ending in .*, such as catalog.*.
 	Subscribes []string `yaml:"subscribes" json:"subscribes,omitempty"`
 }
+
+// contractTypes are the event types the contracts declare, compiled.
+var contractTypes = sync.OnceValue(func() map[string]*EventType {
+	out := map[string]*EventType{}
+	for _, c := range spec.ContractEventTypes() {
+		t := &EventType{Type: c.Type, Description: c.Description, Visibility: c.Visibility, Schema: c.Schema, Contract: c.Capability}
+		if err := t.Compile(); err != nil {
+			panic(err) // embedded at build time; spec's tests catch it
+		}
+		out[c.Type] = t
+	}
+	return out
+})
 
 // Event type visibilities: who may watch events of a type.
 const (
@@ -48,6 +69,9 @@ type EventType struct {
 	// Schema is a JSON Schema for the events' data; without one, events
 	// of the type carry no data.
 	Schema map[string]any `yaml:"schema" json:"schema,omitempty"`
+	// Contract is the capability whose contract declares the type, for
+	// one a plugin provides (events.provides); "" for the plugin's own.
+	Contract string `yaml:"-" json:"-"`
 
 	compiled *jsonschema.Schema
 }
@@ -103,7 +127,9 @@ func orNull(data json.RawMessage) []byte {
 	return data
 }
 
-// Publish is the type t of the plugin's that publishes it, if declared.
+// Publish is the type t of the plugin's that publishes it, if declared:
+// its own (events.publishes), or a contract's it provides
+// (events.provides).
 func (e *Events) Publish(t string) (*EventType, bool) {
 	if e == nil {
 		return nil, false
@@ -113,7 +139,26 @@ func (e *Events) Publish(t string) (*EventType, bool) {
 			return &e.Publishes[i], true
 		}
 	}
+	if slices.Contains(e.Provides, t) {
+		if c, ok := contractTypes()[t]; ok {
+			return c, true
+		}
+	}
 	return nil, false
+}
+
+// Provided are the contract types the plugin provides, as declared.
+func (e *Events) Provided() []*EventType {
+	if e == nil {
+		return nil
+	}
+	var out []*EventType
+	for _, t := range e.Provides {
+		if c, ok := contractTypes()[t]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // MaySubscribe reports whether the plugin's subscriptions cover pattern, a
@@ -148,7 +193,7 @@ func ValidSubscription(s string) bool {
 	return len(s) <= maxEventType && eventType.MatchString(s)
 }
 
-func (e *Events) validate(name string, add func(string, ...any)) {
+func (e *Events) validate(name string, provides []string, add func(string, ...any)) {
 	if len(e.Publishes) > maxEventTypes {
 		add("events.publishes: at most %d", maxEventTypes)
 	}
@@ -157,6 +202,8 @@ func (e *Events) validate(name string, add func(string, ...any)) {
 		switch {
 		case len(t.Type) > maxEventType || !eventType.MatchString(t.Type):
 			add("events.publishes[%d].type: must match %s, at most %d characters", i, eventType, maxEventType)
+		case contractTypes()[t.Type] != nil:
+			add("events.publishes[%d].type: %s is %s's, declared by its contract: list it in events.provides", i, t.Type, contractTypes()[t.Type].Contract)
 		case !strings.HasPrefix(t.Type, name+"."):
 			add("events.publishes[%d].type: must start with the plugin's name, %s.", i, name)
 		case slices.IndexFunc(e.Publishes, func(u EventType) bool { return u.Type == t.Type }) < i:
@@ -178,6 +225,20 @@ func (e *Events) validate(name string, add func(string, ...any)) {
 				add("events.publishes[%d].schema: %v", i, err)
 			}
 			t.compiled = compiled
+		}
+	}
+	if len(e.Provides) > maxEventTypes {
+		add("events.provides: at most %d", maxEventTypes)
+	}
+	for i, p := range e.Provides {
+		c := contractTypes()[p]
+		switch {
+		case c == nil:
+			add("events.provides[%d]: %q is not an event type any contract declares (x-kigumi-events)", i, p)
+		case !slices.Contains(provides, c.Contract):
+			add("events.provides[%d]: %s is %s's, which the plugin does not provide", i, p, c.Contract)
+		case slices.Index(e.Provides, p) < i:
+			add("events.provides[%d]: duplicate %q", i, p)
 		}
 	}
 	if len(e.Subscribes) > maxSubscriptions {

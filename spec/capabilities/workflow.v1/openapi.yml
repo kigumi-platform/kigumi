@@ -36,7 +36,33 @@ info:
     minute or so in case one was lost, and without them as Refresh says;
     whoever an event is not to sees the change at that pace. A trigger's
     events have the Workflow as subject and its owner as to.
+
+    For plugins, every engine also publishes the contract's own type,
+    workflow.run.changed.v1 (x-kigumi-events; manifest events.provides),
+    once for each run that changes, whoever it is for: a plugin that
+    keeps anything about runs subscribes to it once and hears every
+    engine, the event's source naming which. Its data names the run, its
+    Workflows and the entity it was started for, never its params or
+    logs; ask the engine for the runs again, as the run's caller, with
+    its usual checks.
 x-kigumi-providers: many
+x-kigumi-events:
+  - type: workflow.run.changed.v1
+    description: A run was queued, started, waited, finished or was deleted, in kigumi or in the engine; subject is the entity it was started for, else its Workflow. Ask the engine again
+    visibility: plugins
+    schema:
+      type: object
+      additionalProperties: false
+      required: [run]
+      properties:
+        run: { type: string, minLength: 1, maxLength: 512, description: "The run's id, the engine's." }
+        workflows:
+          type: array
+          maxItems: 20
+          description: The Workflows that run it, full refs; none for a run no Workflow runs.
+          items: { type: string, maxLength: 300 }
+        entity: { type: string, maxLength: 300, description: "The entity kigumi started it for, a full ref, as RunInfo's entity." }
+        startedBy: { type: string, maxLength: 300, description: "Who started it in kigumi, an identity ref such as user:default/alice, when the engine knows; for telling them of what the run changed." }
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
     parameters:

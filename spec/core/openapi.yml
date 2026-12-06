@@ -584,9 +584,11 @@ paths:
       summary: Event types the plugins publish
       description: >
         For plugins (plugin token) and users holding core.events.watch: every
-        event type the registered plugins declare (events.publishes), sorted
-        by type then plugin, with which plugins subscribe to it. A list only:
-        nothing depends on it. Supports If-None-Match.
+        event type the registered plugins declare (events.publishes) or
+        provide as a contract's (events.provides), once for each plugin that
+        publishes it, sorted by type then plugin, with which plugins
+        subscribe to it. A list only: nothing depends on it. Supports
+        If-None-Match.
       security:
         - pluginToken: []
         - {}
@@ -610,6 +612,7 @@ paths:
                         description: { type: string }
                         visibility: { type: string, enum: [plugins, browser] }
                         schema: { type: object, description: The JSON Schema of its data. }
+                        contract: { type: string, examples: [workflow.v1], description: "The capability whose contract declares the type, which every provider of it may publish (events.provides); absent for a plugin's own type." }
                         subscribers: { type: array, items: { type: string } }
         "304":
           description: Unchanged since the ETag sent in If-None-Match.

@@ -369,6 +369,16 @@ components:
                     default: plugins
                     description: browser also lets the users and groups each event names (to) hear it in their browsers, without data.
                   schema: { type: object, description: "A JSON Schema for the events' data, referring to nothing outside itself; without one, events carry no data." }
+            provides:
+              type: array
+              maxItems: 32
+              description: >
+                Event types a capability's contract declares (x-kigumi-events)
+                that the plugin publishes, as a provider of that capability:
+                the contract gives their meaning and data, so the plugin names
+                them only. Watchers subscribe to such a type once and hear
+                every provider.
+              items: { type: string, maxLength: 128, examples: [workflow.run.changed.v1] }
             subscribes:
               type: array
               maxItems: 32
