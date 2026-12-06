@@ -187,14 +187,35 @@ func TestValidate(t *testing.T) {
 			m.Optional = []string{"catalog.v1"}
 		}, `"catalog.v1" is in both provides and optional: only a many-provider capability may be both`},
 		{"permissions ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "x.things.create", Description: "Create"}}
+			m.Permissions = []Permission{{Name: "ok.runs.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "ok.things.create", Description: "Create"},
+				{Name: "ok.runs.manage", Description: "Manage runs", Resource: "catalog-entity", Implies: []string{"ok.runs.read"}}}
 		}, ""},
 		{"permission bad name", func(m *Manifest) { m.Permissions = []Permission{{Name: "Workflow", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
 		{"permission two segments", func(m *Manifest) { m.Permissions = []Permission{{Name: "x.manage", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
 		{"permission duplicate", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "a.b.read", Description: "x"}, {Name: "a.b.read", Description: "y"}}
-		}, `permissions[1].name: duplicate permission "a.b.read"`},
-		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "a.b.read"}} }, "permissions[0].description: must be 1 to 200"},
+			m.Permissions = []Permission{{Name: "ok.b.read", Description: "x"}, {Name: "ok.b.read", Description: "y"}}
+		}, `permissions[1].name: duplicate permission "ok.b.read"`},
+		{"permission no description", func(m *Manifest) { m.Permissions = []Permission{{Name: "ok.b.read"}} }, "permissions[0].description: must be 1 to 200"},
+		{"permission of another", func(m *Manifest) { m.Permissions = []Permission{{Name: "other.b.read", Description: "x"}} }, "permissions[0].name: must start with ok., the plugin's name"},
+		{"permission of core", func(m *Manifest) {
+			m.Name = "core"
+			m.Permissions = []Permission{{Name: "core.b.read", Description: "x"}}
+		}, "permissions[0].name: core. permissions are core's"},
+		{"permission of a contract", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "workflow.run.read", Description: "x", Resource: "catalog-entity"}}
+		}, "permissions[0].name: workflow.run.read is workflow.v1's, declared by its contract"},
+		{"implies unknown", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.b.manage", Description: "x", Implies: []string{"ok.b.read"}}}
+		}, `permissions[0].implies[0]: "ok.b.read" is not another of the plugin's permissions`},
+		{"implies itself", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.b.manage", Description: "x", Implies: []string{"ok.b.manage"}}}
+		}, "permissions[0].implies[0]"},
+		{"implies another resource", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.b.manage", Description: "x", Implies: []string{"ok.b.read"}}, {Name: "ok.b.read", Description: "x", Resource: "catalog-entity"}}
+		}, "permissions[0].implies[0]: ok.b.read is on another resource"},
+		{"implies circle", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.a.manage", Description: "x", Implies: []string{"ok.b.manage"}}, {Name: "ok.b.manage", Description: "x", Implies: []string{"ok.a.manage"}}}
+		}, "permissions: implies goes round in a circle: ok.a.manage → ok.b.manage → ok.a.manage"},
 		{"header ok", func(m *Manifest) {
 			m.Provides = []string{"inbox.v1"}
 			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "inbox", Label: "Notifications", Path: "/", Icon: "bell", Panel: "inbox.v1"}}}
@@ -314,7 +335,7 @@ func TestValidate(t *testing.T) {
 		{"subscribe bad prefix", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"Catalog.*"}} }, "events.subscribes[0]: must be"},
 		{"subscribe duplicate", func(m *Manifest) { m.Events = &Events{Subscribes: []string{"a.*", "a.*"}} }, `events.subscribes[1]: duplicate "a.*"`},
 		{"permission bad resource", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "a.b.read", Description: "x", Resource: "Entity"}}
+			m.Permissions = []Permission{{Name: "ok.b.read", Description: "x", Resource: "Entity"}}
 		}, "permissions[0].resource: must match"},
 		{"too many permissions", func(m *Manifest) {
 			for i := range 65 {
@@ -434,10 +455,10 @@ func TestValidate(t *testing.T) {
 		{"ui logout dot", func(m *Manifest) { m.UI = &UI{Entry: "/", Logout: "/a/./b"} }, "ui.logout: must not contain empty or dot segments"},
 		{"nav without label", func(m *Manifest) { m.UI = &UI{Entry: "/", Nav: &Nav{}} }, "ui.nav.label: is required"},
 		{"menu ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.admin.manage", Description: "d"}}
+			m.Permissions = []Permission{{Name: "ok.admin.manage", Description: "d"}}
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{
 				{Label: "API tokens", Path: "/tokens", Icon: "key"},
-				{Label: "All tokens", Path: "/admin", Section: MenuAdmin, Permission: "x.admin.manage"},
+				{Label: "All tokens", Path: "/admin", Section: MenuAdmin, Permission: "ok.admin.manage"},
 			}}
 		}, ""},
 		{"menu no label", func(m *Manifest) { m.UI = &UI{Entry: "/", Menu: []MenuItem{{Path: "/a"}}} }, "ui.menu[0].label: must be 1 to 40 characters"},
@@ -452,26 +473,26 @@ func TestValidate(t *testing.T) {
 				{Label: "Sessions", Path: "/s", Section: MenuAdmin, AnyPermission: []string{CoreSessionsManage, CoreEventsWatch}}}}
 		}, ""},
 		{"menu any permission ok", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}, {Name: "x.b.read", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.b.read"}}}}
+			m.Permissions = []Permission{{Name: "ok.a.read", Description: "d"}, {Name: "ok.b.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"ok.a.read", "ok.b.read"}}}}
 		}, ""},
 		{"menu any permission and permission", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.a.read", AnyPermission: []string{"x.a.read"}}}}
+			m.Permissions = []Permission{{Name: "ok.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "ok.a.read", AnyPermission: []string{"ok.a.read"}}}}
 		}, "ui.menu[0]: set permission or anyPermission, not both"},
 		{"menu any permission empty", func(m *Manifest) {
 			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{}}}}
 		}, "ui.menu[0].anyPermission: must have 1 to 8 permissions"},
 		{"menu any permission unlisted", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.b.read"}}}}
+			m.Permissions = []Permission{{Name: "ok.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"ok.a.read", "ok.b.read"}}}}
 		}, "ui.menu[0].anyPermission[1]: must be a global permission listed in permissions"},
 		{"menu any permission duplicate", func(m *Manifest) {
-			m.Permissions = []Permission{{Name: "x.a.read", Description: "d"}}
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"x.a.read", "x.a.read"}}}}
-		}, `ui.menu[0].anyPermission[1]: duplicate permission "x.a.read"`},
+			m.Permissions = []Permission{{Name: "ok.a.read", Description: "d"}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", AnyPermission: []string{"ok.a.read", "ok.a.read"}}}}
+		}, `ui.menu[0].anyPermission[1]: duplicate permission "ok.a.read"`},
 		{"menu permission unlisted", func(m *Manifest) {
-			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "x.admin.manage"}}}
+			m.UI = &UI{Entry: "/", Menu: []MenuItem{{Label: "a", Path: "/a", Permission: "ok.admin.manage"}}}
 		}, "ui.menu[0].permission: must be a global permission listed in permissions"},
 		{"menu permission with resource", func(m *Manifest) {
 			m.Permissions = []Permission{{Name: "x.read", Description: "d", Resource: "thing"}}

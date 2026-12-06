@@ -20,7 +20,7 @@ spec:
   fields:                            # what kigumi adds to the engine's fields
     ENVIRONMENT:
       entity: {kinds: [environment]} # takes an Environment, checked as the user
-      requires: workflow.field.use   # and one they hold this permission on
+      requires: workflows.field.use   # and one they hold this permission on
     NOTIFY:
       entity: {kinds: [user, group]}
       multiple: true

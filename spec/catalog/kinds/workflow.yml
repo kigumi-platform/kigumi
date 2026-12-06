@@ -62,7 +62,7 @@ properties:
       (`kind:namespace/name`, comma-separated when `multiple`), and adds
       it to what workflow.run.start is checked with. The field must be
       text in the engine. An entity field may also have `requires`, a
-      permission name such as `workflow.field.use`: the user must hold it
+      permission name such as `workflows.field.use`: the user must hold it
       on each entity they pick, checked as them with the entity as the
       resource (its ref, in full) and the context `workflow`, this Workflow
       in full, `field`, the field's name, and `target`, the entity the run
@@ -166,7 +166,7 @@ $defs:
       requires:
         description: >
           A permission the user must hold on each entity they pick, such as
-          `workflow.field.use`, so a team can say which entities a person may
+          `workflows.field.use`, so a team can say which entities a person may
           use for the field, apart from which they may read. It is checked as
           the user with the picked entity as the resource (type
           `catalog-entity`, its ref, the entity in full as its attributes) and

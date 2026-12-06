@@ -228,10 +228,14 @@ paths:
       operationId: listDeclaredPermissions
       summary: Permissions the plugins declare
       description: >
-        For plugins (plugin token): every permission the registered plugins
-        declare in their manifests, and core's plugin.access, sorted by name
-        then plugin, so a permission.v1 provider can show what there is to
-        grant. Decisions never depend on it. Supports If-None-Match.
+        For plugins (plugin token): every permission there is to grant,
+        sorted by name: core's own (plugin.access and core.*), those the
+        contracts of the provided capabilities declare
+        (x-kigumi-permissions), which every provider checks, and the
+        registered plugins' own, each named for its plugin. A
+        permission.v1 provider shows them and checks its policies name only
+        these; core denies a plugin's check of a permission no one declares.
+        Supports If-None-Match.
       security:
         - pluginToken: []
       responses:
@@ -247,12 +251,17 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [name, description, plugin]
+                      required: [name, description]
                       properties:
                         name: { type: string, examples: [catalog.entity.read] }
                         description: { type: string }
                         resource: { type: string, examples: [catalog-entity] }
-                        plugin: { type: string, description: The plugin that declares it; kigumi for core. }
+                        implies:
+                          type: array
+                          items: { type: string }
+                          description: Permissions anyone granted this one holds too, such as read under manage.
+                        plugin: { type: string, description: "The plugin that declares it, kigumi for core; absent for a contract's." }
+                        capability: { type: string, description: "The capability whose contract declares it, such as workflow.v1; absent otherwise.", examples: [workflow.v1] }
         "304":
           description: Unchanged since the ETag sent in If-None-Match.
         "401": { $ref: "#/components/responses/Error" }

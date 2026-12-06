@@ -152,7 +152,11 @@ components:
         reason:
           type: string
           description: >
-            Names the deciding rule. The format is defined by the provider.
+            Names the deciding rule. The format is defined by the provider,
+            except where core decides: undeclared-permission for a
+            permission no one declares (core, a contract or a plugin's
+            manifest), and credential-permissions for one the caller's
+            credential does not hold.
           examples: [default-deny, "rolebinding/dev-editors"]
     Error:
       type: object

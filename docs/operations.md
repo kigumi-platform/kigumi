@@ -101,6 +101,7 @@ scrape_configs:
 | `kigumi_http_request_duration_seconds` | histogram | `route` | How long core took to answer, streams left out |
 | `kigumi_cap_requests_total` | counter | `capability`, `caller`, `provider`, `code` | Capability calls that reached a provider: who called which capability of whom, the edges of the plugins' service graph. `caller` is a plugin or `browser` |
 | `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`, `metrics`, `metrics_token`) | Requests refused over `server.rateLimit` (`user`, `anonymous`), scrapes beyond 8 at once (`metrics`), and scrapes from an address over its wrong tokens (`metrics_token`) |
+| `kigumi_permission_undeclared_total` | counter | `plugin` | Permission checks a plugin asked of a permission no one declares (core, a contract or a plugin's manifest), which core denied with reason `undeclared-permission` and logged: a typo or a missing declaration in that plugin |
 | `kigumi_build_info` | gauge | `version`, `goversion` | 1, labelled with core's version and the Go it was built with: join on it to see which version answered |
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |

@@ -72,8 +72,8 @@ func TestWorkflowGate(t *testing.T) {
 		t.Errorf("down, allow: %d %q %s", code, out, errs)
 	}
 	// Refused: not tried again, and still --on-error.
-	answer.Store(`403 {"error": {"code": "forbidden", "message": "you may not ask the gate of this workflow: it needs workflow.gate.use"}}`)
-	if code, _, errs := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...); code != 1 || asked.Load() != 1 || !strings.Contains(errs, "workflow.gate.use") {
+	answer.Store(`403 {"error": {"code": "forbidden", "message": "you may not ask the gate of this workflow: it needs workflows.gate.use"}}`)
+	if code, _, errs := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...); code != 1 || asked.Load() != 1 || !strings.Contains(errs, "workflows.gate.use") {
 		t.Errorf("refused: %d, asked %d: %s", code, asked.Load(), errs)
 	}
 	// An answer that does not say is not a yes.

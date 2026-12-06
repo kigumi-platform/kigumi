@@ -46,6 +46,27 @@ info:
     logs; ask the engine for the runs again, as the run's caller, with
     its usual checks.
 x-kigumi-providers: many
+x-kigumi-permissions:
+  # Every engine checks these on the catalog entity a run is of, as the
+  # user, so one grant covers the runs of every engine.
+  - name: workflow.run.read
+    resource: catalog-entity
+    description: See the runs of a catalog entity, in every workflow engine
+  - name: workflow.log.read
+    resource: catalog-entity
+    description: Read the logs and step outputs of a run of a catalog entity
+  - name: workflow.run.start
+    resource: catalog-entity
+    description: "Start a run of a catalog Workflow. A run starting is checked again with context labels, target, fields and entities"
+  - name: workflow.run.stop
+    resource: catalog-entity
+    description: Stop a running run of a catalog entity, or cancel a queued one; checked with the run's context
+  - name: workflow.run.delete
+    resource: catalog-entity
+    description: Delete a finished run of a catalog entity; checked with the run's context
+  - name: workflow.trigger.manage
+    resource: catalog-entity
+    description: Pause and resume the schedules and other triggers of a catalog Workflow
 x-kigumi-events:
   - type: workflow.run.changed.v1
     description: A run was queued, started, waited, finished or was deleted, in kigumi or in the engine; subject is the entity it was started for, else its Workflow. Ask the engine again

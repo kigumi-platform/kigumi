@@ -140,7 +140,7 @@ func (c *PermissionChecker) remove(el *list.Element) {
 // Granted reports whether id holds the global permission name (a check
 // without a resource), cached as plugin access is.
 func (c *PermissionChecker) Granted(ctx context.Context, id identity.Identity, name string) (bool, error) {
-	if !permitted(id, name) {
+	if !permitted(id, name, nil) { // core's own imply nothing
 		return false, nil
 	}
 	// A key no plugin name can take: plugin names never contain a space.

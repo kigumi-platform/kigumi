@@ -17,7 +17,7 @@ info:
     receives the path without the @{plugin} suffix, as documented here.
     Calls are made for a user (X-Kigumi-Identity). The provider reads the
     entity as that user: one the user may not read is 404, as one that is
-    not there. Seeing its deployments takes deployment.history.read on the
+    not there. Seeing its deployments takes deployment-source.history.read on the
     entity (resource catalog-entity), whatever the tool: every provider
     asks permission.v1 for it, and answers 403 forbidden without it, so a
     caller shows that tool's deployments as not permitted. Without a
@@ -43,6 +43,10 @@ info:
     one was lost, and every minute without them; whoever an event is not
     to sees the change at that pace.
 x-kigumi-providers: many
+x-kigumi-permissions:
+  - name: deployment-source.history.read
+    resource: catalog-entity
+    description: "See an entity's deployments: what is live and went before, with versions, who and when, from every deploy tool; not the runs' logs or other parameters"
 x-kigumi-events:
   - type: deployment-source.deployment.changed.v1
     description: What a deploy tool says of an entity's deployments changed, such as one started or finished; subject is the entity. Ask again
@@ -85,7 +89,7 @@ components:
       description: >
         An error: 400 bad_entity for an entity that is not a ref, bad_limit
         or bad_cursor; 401 without X-Kigumi-Identity; 403 forbidden without
-        deployment.history.read on the entity; 404 not_found for an
+        deployment-source.history.read on the entity; 404 not_found for an
         entity that is not there or the user may not read; 502
         source_unavailable when the deploy tool cannot be reached; 503
         while the provider cannot answer at all.

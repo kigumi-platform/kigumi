@@ -264,9 +264,13 @@ components:
             type: object
             required: [name, description]
             properties:
-              name: { type: string }
+              name: { type: string, description: "`<plugin>.<resource>.<verb>`, named for the plugin; a contract's permissions (x-kigumi-permissions) are not declared here." }
               description: { type: string, minLength: 1, maxLength: 200 }
               resource: { type: string }
+              implies:
+                type: array
+                description: Others of the plugin's permissions, on the same resource, that holding this one grants too, such as read under manage. No circles.
+                items: { type: string }
         auth:
           type: object
           required: [label]

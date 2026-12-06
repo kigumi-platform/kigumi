@@ -155,6 +155,45 @@ type Permission struct {
 	// Resource is the type of resource the plugin checks it on, "" for a
 	// global permission.
 	Resource string `yaml:"resource" json:"resource,omitempty"`
+	// Implies are the plugin's other permissions, on the same resource,
+	// that anyone granted it holds too, such as read under manage.
+	Implies []string `yaml:"implies" json:"implies,omitempty"`
+}
+
+// impliesCycle is a circle of implies among perms, as "a → b → a", or "".
+func impliesCycle(perms []Permission) string {
+	implies := map[string][]string{}
+	for _, p := range perms {
+		implies[p.Name] = p.Implies
+	}
+	state := map[string]int{} // 1 on the path, 2 done
+	var path []string
+	var visit func(string) string
+	visit = func(n string) string {
+		switch state[n] {
+		case 1:
+			i := slices.Index(path, n)
+			return strings.Join(append(slices.Clone(path[i:]), n), " → ")
+		case 2:
+			return ""
+		}
+		state[n] = 1
+		path = append(path, n)
+		for _, x := range implies[n] {
+			if c := visit(x); c != "" {
+				return c
+			}
+		}
+		path = path[:len(path)-1]
+		state[n] = 2
+		return ""
+	}
+	for _, p := range perms {
+		if c := visit(p.Name); c != "" {
+			return c
+		}
+	}
+	return ""
 }
 
 // Runtime lists what the plugin needs from its host.
@@ -644,6 +683,28 @@ func (m *Manifest) Validate() error {
 		if p.Resource != "" && !naming.ResourceType.MatchString(p.Resource) {
 			add("permissions[%d].resource: must match %s", i, naming.ResourceType)
 		}
+		// A permission is its owner's: the plugin's own are named for it,
+		// and those every provider of a capability checks are its
+		// contract's, so two plugins never mean different things by one name.
+		if c, ok := apispec.ContractPermission(p.Name); ok {
+			add("permissions[%d].name: %s is %s's, declared by its contract (x-kigumi-permissions): providers check it without declaring it", i, p.Name, c.Capability)
+		} else if area, _, _ := strings.Cut(p.Name, "."); area == "core" || area == "plugin" {
+			add("permissions[%d].name: %s. permissions are core's", i, area)
+		} else if naming.DeclaredPermission.MatchString(p.Name) && !strings.HasPrefix(p.Name, m.Name+".") {
+			add("permissions[%d].name: must start with %s., the plugin's name: a permission is its owner's", i, m.Name)
+		}
+		for j, x := range p.Implies {
+			q := slices.IndexFunc(m.Permissions, func(o Permission) bool { return o.Name == x })
+			switch {
+			case x == p.Name || q < 0:
+				add("permissions[%d].implies[%d]: %q is not another of the plugin's permissions", i, j, x)
+			case m.Permissions[q].Resource != p.Resource:
+				add("permissions[%d].implies[%d]: %s is on another resource", i, j, x)
+			}
+		}
+	}
+	if cycle := impliesCycle(m.Permissions); cycle != "" {
+		add("permissions: implies goes round in a circle: %s", cycle)
 	}
 
 	if len(m.Notifications) > maxTopics {

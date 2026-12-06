@@ -27,7 +27,7 @@ workflow.run.start, and 1 when kigumi cannot answer and --on-error is deny.
 --on-error has no default: say whether a run goes on (allow) or not (deny)
 while kigumi is down. Why is printed either way, for the run's log.
 
-The token is usually a service account's, which needs workflow.gate.use
+The token is usually a service account's, which needs workflows.gate.use
 on the Workflow and, with --run, workflow.run.read.
 
 ` + connectNote

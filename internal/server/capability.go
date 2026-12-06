@@ -139,8 +139,8 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 	}
 	*label = spec.target.Name
 	sw.capability, sw.caller = capability, caller.Name
-	if capability == permissionCapability && outPath == permissionPath && spec.id != nil && len(spec.id.Permissions) > 0 {
-		s.forwardAuthorize(sw, r, spec)
+	if capability == permissionCapability && outPath == permissionPath {
+		s.forwardAuthorize(sw, r, spec, caller.Name)
 		return
 	}
 	s.forward(sw, r, spec)

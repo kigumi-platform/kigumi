@@ -30,6 +30,8 @@ type metrics struct {
 	httpDuration *prometheus.HistogramVec
 	// signins counts the sign-ins core saw through to a session, or not.
 	signins *prometheus.CounterVec
+	// undeclared counts plugins' checks of permissions no one declares.
+	undeclared *prometheus.CounterVec
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
@@ -64,11 +66,15 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Name: "kigumi_auth_signins_total",
 			Help: "Sign-ins handed to core by auth plugins with auth.sessions: core, by plugin and result: success (a session started), refused (core would not take it) or error (core could not).",
 		}, []string{"provider", "result"}),
+		undeclared: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_permission_undeclared_total",
+			Help: "Permission checks plugins asked of a permission no one declares, which core denied, by plugin.",
+		}, []string{"plugin"}),
 	}
 	for _, kind := range limitKinds {
 		m.rateLimited.WithLabelValues(kind)
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.undeclared, &upCollector{reg})
 	return m
 }
 

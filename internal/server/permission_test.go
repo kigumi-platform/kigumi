@@ -638,6 +638,7 @@ func TestCredentialPermissions(t *testing.T) {
 		e := permSetup(t, f, false, nil)
 		app, _ := e.reg.Get("app")
 		app.Requires = []string{"permission.v1"}
+		app.Manifest.Permissions = []manifest.Permission{{Name: "app.read", Description: "r"}, {Name: "app.write", Description: "w"}}
 		return e
 	}
 	t.Run("plugin checks are narrowed", func(t *testing.T) {
@@ -666,6 +667,29 @@ func TestCredentialPermissions(t *testing.T) {
 		rec := authorize(t, setup(t, &fakePerm{status: 400}), scoped)
 		if rec.Code != 400 {
 			t.Errorf("%d %s", rec.Code, rec.Body)
+		}
+	})
+	// A check of a permission no one declares is denied, whoever asks,
+	// and counted; the others go on as the provider answers.
+	t.Run("undeclared permissions are denied", func(t *testing.T) {
+		e := setup(t, &fakePerm{})
+		app, _ := e.reg.Get("app")
+		app.Manifest.Permissions = app.Manifest.Permissions[:1] // app.write is no longer declared
+		if got, want := results(t, authorize(t, e, identity.Identity{Subject: "user:default/alice"})), "true/test false/undeclared-permission false/undeclared-permission"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+		if body := do(e.h, "GET", "/_kigumi/metrics", nil).Body.String(); !strings.Contains(body, `kigumi_permission_undeclared_total{plugin="app"} 2`) {
+			t.Errorf("not counted:\n%s", body)
+		}
+	})
+	// A credential's permission grants those it implies.
+	t.Run("implies", func(t *testing.T) {
+		e := setup(t, &fakePerm{})
+		app, _ := e.reg.Get("app")
+		app.Manifest.Permissions[1].Implies = []string{"app.read"}
+		writer := identity.Identity{Subject: "user:default/alice", Permissions: []string{"app.write"}}
+		if got, want := results(t, authorize(t, e, writer)), "true/test true/test true/test"; got != want {
+			t.Errorf("got %s, want %s", got, want)
 		}
 	})
 }

@@ -388,7 +388,7 @@ func TestWorkflowSelectors(t *testing.T) {
 		`targets: [{kinds: [component], tiers: [production], owners: [my-groups], not: [{lifecycles: [deprecated]}]}]`,
 		`fields: {TEAM: {entity: {kinds: [group], relations: [{type: hasMember, targets: [me]}], groupDepth: 1}}}`,
 		`fields: {SVC: {entity: {kinds: [component], problems: no-errors, fields: {spec.region: "eu-*"}}, multiple: true, maxItems: 3}}`,
-		`fields: {ENV: {entity: {kinds: [environment]}, requires: workflow.field.use}}`,
+		`fields: {ENV: {entity: {kinds: [environment]}, requires: workflows.field.use}}`,
 		`fields: {SVC: {entity: {kinds: [component]}, where: {owners: ["{values.TEAM}"], systems: ["{spec.system}"], relations: [{type: dependsOn, targets: ["{values.DB}"]}], labels: {env: "{values.ENV}"}}}}`,
 	} {
 		if p := s.Validate(workflow(spec)); len(p) > 0 {

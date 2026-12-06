@@ -5,57 +5,118 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
-// declaredPermission is a permission a plugin checks, as its manifest
-// declares it, with the plugin's name.
+// declaredPermission is a permission someone declares: core, a contract
+// (x-kigumi-permissions), which every provider of its capability checks, or
+// a plugin's manifest.
 type declaredPermission struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Resource    string `json:"resource,omitempty"`
-	Plugin      string `json:"plugin"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Resource    string   `json:"resource,omitempty"`
+	Implies     []string `json:"implies,omitempty"`
+	// Plugin declares it, kigumi for core; "" for a contract's.
+	Plugin string `json:"plugin,omitempty"`
+	// Capability's contract declares it.
+	Capability string `json:"capability,omitempty"`
 }
 
-// handlePermissions serves GET /_kigumi/permissions to plugins: every
-// permission the plugins declare, and core's own (plugin.access, and
-// core.sessions.manage when core keeps sessions), so a
-// permission.v1 provider can list what there is to grant. It is a list
-// only: decisions never depend on it.
-func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.callerFromToken(r); !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
-		return
-	}
+// declaredPermissions is every permission there is to grant, sorted by
+// name: core's own (plugin.access, and the others as far as core does what
+// they allow), those of the contracts of the capabilities some plugin
+// provides, and the plugins' own.
+func (s *server) declaredPermissions() []declaredPermission {
 	items := []declaredPermission{{
-		Name: pluginAccessName, Description: "Open the plugin: its pages and API", Resource: "plugin", Plugin: "kigumi",
+		Name: pluginAccessName, Description: "Open the plugin: its pages and API", Resource: "plugin", Plugin: naming.ReservedPluginName,
 	}}
+	core := func(name, description string) {
+		items = append(items, declaredPermission{Name: name, Description: description, Plugin: naming.ReservedPluginName})
+	}
 	if s.sessions != nil {
-		items = append(items, declaredPermission{Name: sessionsManage, Description: "See and end other users' sessions", Plugin: "kigumi"})
+		core(sessionsManage, "See and end other users' sessions")
 	}
-	items = append(items, declaredPermission{Name: eventsWatch, Description: "See every event on the event hub, with its data, and who watches", Plugin: "kigumi"})
-	items = append(items, declaredPermission{Name: statusRead, Description: "See every plugin's status in detail: conditions, errors, restarts and circuit breakers", Plugin: "kigumi"})
+	core(eventsWatch, "See every event on the event hub, with its data, and who watches")
+	core(statusRead, "See every plugin's status in detail: conditions, errors, restarts and circuit breakers")
 	if s.restart != nil {
-		items = append(items, declaredPermission{Name: pluginsRestart, Description: "Restart a plugin core runs", Plugin: "kigumi"})
+		core(pluginsRestart, "Restart a plugin core runs")
 	}
+	var provided []string
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)
 		if !ok || e.Manifest == nil {
 			continue
 		}
+		provided = append(provided, e.Manifest.Provides...)
 		for _, p := range e.Manifest.Permissions {
-			items = append(items, declaredPermission{Name: p.Name, Description: p.Description, Resource: p.Resource, Plugin: e.Name})
+			items = append(items, declaredPermission{Name: p.Name, Description: p.Description, Resource: p.Resource, Implies: p.Implies, Plugin: e.Name})
 		}
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].Name != items[j].Name {
-			return items[i].Name < items[j].Name
+	if len(provided) > 0 { // with none, ContractPermissions lists every contract's
+		for _, p := range apispec.ContractPermissions(provided...) {
+			items = append(items, declaredPermission{Name: p.Name, Description: p.Description, Resource: p.Resource, Implies: p.Implies, Capability: p.Capability})
 		}
-		return items[i].Plugin < items[j].Plugin
-	})
-	writeList(w, r, items, "cannot list permissions")
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	return items
+}
+
+// permissionSet is the declared permissions by name, with what each
+// implies.
+type permissionSet map[string][]string
+
+// permissionSet is every permission anyone declares: core, any contract,
+// whether or not a plugin provides its capability, and the registered
+// plugins. A check of any other is a mistake, such as a typo, and is
+// denied.
+func (s *server) permissionSet() permissionSet {
+	set := permissionSet{}
+	for _, p := range apispec.ContractPermissions() {
+		set[p.Name] = p.Implies
+	}
+	for _, p := range s.declaredPermissions() {
+		set[p.Name] = p.Implies
+	}
+	return set
+}
+
+func (set permissionSet) declared(name string) bool {
+	_, ok := set[name]
+	return ok
+}
+
+// grants reports whether holding held grants want: it is want, or implies
+// it, directly or through others.
+func (set permissionSet) grants(held, want string) bool {
+	seen := map[string]bool{}
+	var walk func(string) bool
+	walk = func(p string) bool {
+		if p == want {
+			return true
+		}
+		if seen[p] {
+			return false
+		}
+		seen[p] = true
+		return slices.ContainsFunc(set[p], walk)
+	}
+	return walk(held)
+}
+
+// handlePermissions serves GET /_kigumi/permissions to plugins: every
+// permission there is to grant (declaredPermissions), so a permission.v1
+// provider can list them and check its policies name only those.
+func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.callerFromToken(r); !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		return
+	}
+	writeList(w, r, s.declaredPermissions(), "cannot list permissions")
 }
 
 // declaredTopic is a notification topic a plugin sends on, as its manifest

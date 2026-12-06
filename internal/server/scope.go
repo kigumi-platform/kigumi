@@ -84,9 +84,9 @@ func inScope(w http.ResponseWriter, method string, id *identity.Identity, plugin
 
 // permitted reports whether id's permissions let a check of name allow:
 // always without permissions, and always for plugin.access, which scopes
-// govern.
-func permitted(id identity.Identity, name string) bool {
-	return len(id.Permissions) == 0 || name == pluginAccessName || slices.Contains(id.Permissions, name)
+// govern. A permission they hold grants those it implies too.
+func permitted(id identity.Identity, name string, reg permissionSet) bool {
+	return len(id.Permissions) == 0 || name == pluginAccessName || slices.ContainsFunc(id.Permissions, func(p string) bool { return reg.grants(p, name) })
 }
 
 // checkName is the part of an authorize check core narrows by.
@@ -108,11 +108,13 @@ func (b *bufferedWriter) Header() http.Header         { return b.header }
 func (b *bufferedWriter) Write(p []byte) (int, error) { return b.body.Write(p) }
 func (b *bufferedWriter) WriteHeader(code int)        { b.code = code }
 
-// forwardAuthorize forwards a plugin's permission.v1 authorize call for a
-// caller with permissions, and denies every check those do not include, so
-// a scoped credential never gets more from any plugin's checks than its
-// permissions, whatever the provider.
-func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec forwardSpec) {
+// forwardAuthorize forwards a plugin's permission.v1 authorize call and
+// denies in the answer every check of a permission no one declares (a
+// mistake, such as a typo, which a policy could otherwise grant by the same
+// mistake) and, for a caller with permissions, every check those do not
+// include, so a scoped credential never gets more from any plugin's checks
+// than its permissions, whatever the provider.
+func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec forwardSpec, caller string) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAuthorizeBody))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "cannot read the request")
@@ -124,6 +126,19 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 	_ = json.Unmarshal(raw, &in) // a bad body is the provider's to refuse
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
+	reg := s.permissionSet()
+	undeclared := false
+	for _, c := range in.Checks {
+		if !reg.declared(c.Permission) {
+			undeclared = true
+			s.log.Warn("a plugin checked a permission no one declares; denied", "plugin", caller, "permission", c.Permission)
+			s.metrics.undeclared.WithLabelValues(caller).Inc()
+		}
+	}
+	if !undeclared && (spec.id == nil || len(spec.id.Permissions) == 0) {
+		s.forward(w, r, spec) // nothing to deny: the answer goes as it is
+		return
+	}
 
 	buf := &bufferedWriter{header: http.Header{}, code: http.StatusOK}
 	s.forward(buf, r, spec)
@@ -131,7 +146,7 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 	if buf.code == http.StatusOK {
 		// An answer core cannot narrow is not passed on: it might allow
 		// what the permissions do not.
-		narrowed, ok := narrowResults(body, *spec.id, in.Checks)
+		narrowed, ok := narrowResults(body, spec.id, in.Checks, reg)
 		if !ok {
 			s.log.Warn("cannot narrow a permission answer to the caller's permissions", "provider", spec.target.Name)
 			writeError(w, http.StatusBadGateway, "provider_unreachable", "the permission provider gave an answer core cannot read")
@@ -147,9 +162,10 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 	w.Write(body)
 }
 
-// narrowResults denies, in an authorize answer, every check id's
-// permissions do not include.
-func narrowResults(body []byte, id identity.Identity, checks []checkName) ([]byte, bool) {
+// narrowResults denies, in an authorize answer, every check of a permission
+// reg does not declare, and every check id's permissions, if any, do not
+// include.
+func narrowResults(body []byte, id *identity.Identity, checks []checkName, reg permissionSet) ([]byte, bool) {
 	var out map[string]json.RawMessage
 	var results []map[string]any
 	if json.Unmarshal(body, &out) != nil || json.Unmarshal(out["results"], &results) != nil || len(results) != len(checks) {
@@ -159,7 +175,11 @@ func narrowResults(body []byte, id identity.Identity, checks []checkName) ([]byt
 		if results[i] == nil {
 			return nil, false
 		}
-		if !permitted(id, c.Permission) {
+		switch {
+		case !reg.declared(c.Permission):
+			results[i]["allow"] = false
+			results[i]["reason"] = "undeclared-permission"
+		case id != nil && !permitted(*id, c.Permission, reg):
 			results[i]["allow"] = false
 			results[i]["reason"] = "credential-permissions"
 		}
