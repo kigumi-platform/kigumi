@@ -59,6 +59,9 @@ func (e *Entry) NavEntry() *manifest.Nav {
 	var n manifest.Nav
 	if own := e.Manifest.UI.Nav; own != nil {
 		n = *own
+		if n.Badge != "" {
+			n.Badge = e.Name + "/" + n.Badge // a ref, as the operator's
+		}
 	} else if e.Nav == nil {
 		return nil
 	}
@@ -74,6 +77,13 @@ func (e *Entry) NavEntry() *manifest.Nav {
 		}
 		if o.Order != nil {
 			n.Order = *o.Order
+		}
+		switch o.Badge {
+		case "":
+		case config.NoBadge:
+			n.Badge = ""
+		default:
+			n.Badge = o.Badge
 		}
 	}
 	if n.Label == "" {

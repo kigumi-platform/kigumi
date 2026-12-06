@@ -693,7 +693,7 @@ func TestScopeAllows(t *testing.T) {
 func TestMeHeader(t *testing.T) {
 	set := func(reg *registry.Registry) {
 		for name, items := range map[string][]manifest.HeaderItem{
-			"app":   {{ID: "inbox", Label: "Notifications", Path: "/inbox", Icon: "bell", Panel: "inbox.v1", Order: 2}, {ID: "admin", Label: "Admin", Path: "/admin", Icon: "shield", Permission: "app.admin"}},
+			"app":   {{ID: "inbox", Label: "Notifications", Path: "/inbox", Icon: "bell", Panel: "inbox.v1", Badge: "unread", Order: 2}, {ID: "admin", Label: "Admin", Path: "/admin", Icon: "shield", Permission: "app.admin"}},
 			"other": {{ID: "help", Label: "Help", Path: "/help", Icon: "book", Order: 1}},
 		} {
 			e, _ := reg.Get(name)
@@ -704,28 +704,28 @@ func TestMeHeader(t *testing.T) {
 		t.Helper()
 		var out []string
 		for _, it := range decodeMe(t, do(h, "GET", "/_kigumi/me", nil)).Header {
-			out = append(out, it.Plugin+"/"+it.ID+":"+it.Href+":"+it.Icon+":"+it.Panel)
+			out = append(out, it.Plugin+"/"+it.ID+":"+it.Href+":"+it.Icon+":"+it.Panel+":"+it.Badge)
 		}
 		return strings.Join(out, ",")
 	}
 	t.Run("filtered and sorted", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{deny: map[string]bool{"perm:app.admin": true}}, false, nil)
 		set(e.reg)
-		if got := items(t, e.h); got != "other/help:/other/help:book:,app/inbox:/app/inbox:bell:inbox.v1" {
+		if got := items(t, e.h); got != "other/help:/other/help:book::,app/inbox:/app/inbox:bell:inbox.v1:app/unread" {
 			t.Errorf("header = %s", got)
 		}
 	})
 	t.Run("permission granted", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{}, false, nil)
 		set(e.reg)
-		if got := items(t, e.h); got != "app/admin:/app/admin:shield:,other/help:/other/help:book:,app/inbox:/app/inbox:bell:inbox.v1" {
+		if got := items(t, e.h); got != "app/admin:/app/admin:shield::,other/help:/other/help:book::,app/inbox:/app/inbox:bell:inbox.v1:app/unread" {
 			t.Errorf("header = %s", got)
 		}
 	})
 	t.Run("plugin access denied", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{deny: map[string]bool{"plugin:app": true}}, false, nil)
 		set(e.reg)
-		if got := items(t, e.h); got != "other/help:/other/help:book:" {
+		if got := items(t, e.h); got != "other/help:/other/help:book::" {
 			t.Errorf("header = %s", got)
 		}
 	})

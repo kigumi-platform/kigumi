@@ -213,6 +213,40 @@ func TestValidate(t *testing.T) {
 		{"header bad path", func(m *Manifest) {
 			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "x", Icon: "bell"}}}
 		}, "ui.header[0].path:"},
+		{"badges", func(m *Manifest) {
+			m.Provides = []string{"badge.v1"}
+			m.Badges = []Badge{{ID: "running", Scope: "entity", Title: "Runs in progress"}, {ID: "mine", Scope: "global", Title: "Mine"}}
+			m.UI = &UI{Entry: "/", Nav: &Nav{Label: "A", Badge: "mine"}}
+		}, ""},
+		{"badges without badge.v1", func(m *Manifest) {
+			m.Badges = []Badge{{ID: "running", Scope: "entity", Title: "Runs"}}
+		}, "badges: the plugin must provide badge.v1"},
+		{"badge bad id", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "Run", Scope: "entity", Title: "Runs"}}
+		}, "badges[0].id: must match"},
+		{"badge duplicate", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "a", Scope: "entity", Title: "A"}, {ID: "a", Scope: "global", Title: "A"}}
+		}, `badges[1].id: duplicate badge "a"`},
+		{"badge bad scope", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "a", Scope: "page", Title: "A"}}
+		}, "badges[0].scope: must be entity or global"},
+		{"badge no title", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "a", Scope: "entity"}}
+		}, "badges[0].title: must be 1 to 40"},
+		{"nav badge not declared", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Nav: &Nav{Label: "A", Badge: "mine"}}
+		}, "ui.nav.badge: must be the id of one of the plugin's global badges"},
+		{"nav badge about an entity", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "running", Scope: "entity", Title: "Runs"}}
+			m.UI = &UI{Entry: "/", Nav: &Nav{Label: "A", Badge: "running"}}
+		}, "ui.nav.badge: must be the id of one of the plugin's global badges"},
+		{"header badge", func(m *Manifest) {
+			m.Provides, m.Badges = []string{"badge.v1"}, []Badge{{ID: "unread", Scope: "global", Title: "Unread"}}
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/", Icon: "bell", Badge: "unread"}}}
+		}, ""},
+		{"header badge not declared", func(m *Manifest) {
+			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/", Icon: "bell", Badge: "unread"}}}
+		}, "ui.header[0].badge: must be the id of one of the plugin's global badges"},
 		{"header panel not provided", func(m *Manifest) {
 			m.UI = &UI{Entry: "/", Header: []HeaderItem{{ID: "a", Label: "A", Path: "/", Icon: "bell", Panel: "inbox.v1"}}}
 		}, "ui.header[0].panel: must be a capability the plugin provides"},

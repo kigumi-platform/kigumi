@@ -1357,6 +1357,13 @@ components:
                   A capability the plugin provides that the shell may draw as
                   a dropdown under the item, such as inbox.v1. Core gives it
                   no meaning.
+              badge:
+                type: string
+                description: >
+                  The badge.v1 badge to show on the item, as plugin/id: one
+                  of the plugin's own global badges (manifest
+                  ui.header[].badge).
+                examples: [notifications/unread]
         version:
           type: string
           examples: [v0.4.0, dev+b20082e]
@@ -1398,12 +1405,22 @@ components:
           examples: [{ kind: [User] }]
     NavItem:
       type: object
-      required: [label, icon, order, path]
+      required: [label, icon, order, path, plugin]
       properties:
         label: { type: string }
         icon: { type: string }
         order: { type: integer }
         path: { type: string }
+        plugin: { type: string, description: The plugin the item is of. }
+        badge:
+          type: string
+          description: >
+            The badge.v1 badge to show beside it, as plugin/id: the plugin's
+            own (manifest ui.nav.badge), or the one kigumi.yml gives
+            (plugins[].nav.badge). Ask the provider for its global badges at
+            /api/_cap/badge.v1@{plugin}/badges and show the one with this
+            id, if any.
+          examples: [notifications/unread]
     APIDoc:
       type: object
       required: [name, title, group, spec]

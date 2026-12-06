@@ -366,6 +366,14 @@ components:
             The plugin answers the presence call for this extension, so the
             catalog can leave it out of the pages of entities it has nothing
             for, as its operator chooses.
+        badge:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{0,31}$"
+          description: >
+            For a tab, the id of one of the plugin's own entity badges
+            (badge.v1, manifest badges) to show beside its title, about the
+            entity; the catalog's operator may show another, or none.
+          examples: [running]
         kit:
           type: boolean
           default: false

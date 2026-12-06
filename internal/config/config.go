@@ -794,7 +794,13 @@ type Nav struct {
 	Icon   string `yaml:"icon"`
 	Order  *int   `yaml:"order"`
 	Hidden bool   `yaml:"hidden"`
+	// Badge is the badge.v1 badge the entry shows in place of the
+	// plugin's own, plugin/id of a global badge, or NoBadge for none.
+	Badge string `yaml:"badge"`
 }
+
+// NoBadge is a Nav's Badge that shows none.
+const NoBadge = "none"
 
 // The keys of each part of the config, which unknown keys are checked
 // against, are the yaml keys of its type, so a field cannot be refused.

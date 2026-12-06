@@ -440,6 +440,9 @@ func (c *Core) boot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := checkNavBadges(c.cfg.Plugins, byName); err != nil {
+		return err
+	}
 	reg := registry.New(g)
 	c.logExport.SetVersions(func(name string) string {
 		if e, ok := reg.Get(name); ok && e.Manifest != nil {

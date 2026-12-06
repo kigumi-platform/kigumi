@@ -794,12 +794,33 @@ func TestNavConfig(t *testing.T) {
 	if err := json.Unmarshal(do(h, "GET", "/_kigumi/nav", nil).Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []navItem{{Label: "Bee", Icon: "book", Order: 5, Path: "/b/"}, {Label: "A", Icon: "list", Order: 10, Path: "/a/"}}
+	want := []navItem{{Label: "Bee", Icon: "book", Order: 5, Path: "/b/", Plugin: "b"}, {Label: "A", Icon: "list", Order: 10, Path: "/a/", Plugin: "a"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("nav = %+v, want %+v", got, want)
 	}
 	if do(h, "GET", "/c/", nil).Code != 200 {
 		t.Error("a hidden entry's pages must stay reachable")
+	}
+}
+
+// A nav item names its plugin and shows the plugin's own badge, as a
+// plugin/id ref, unless kigumi.yml gives another or none.
+func TestNavBadge(t *testing.T) {
+	h, e := setup(t, nil,
+		spec{name: "a", mount: "/a", nav: &manifest.Nav{Label: "A", Order: 1, Badge: "mine"}, entry: "/"},
+		spec{name: "b", mount: "/b", nav: &manifest.Nav{Label: "B", Order: 2, Badge: "mine"}, entry: "/"},
+		spec{name: "c", mount: "/c", nav: &manifest.Nav{Label: "C", Order: 3}, entry: "/"})
+	b, _ := e.reg.Get("b")
+	b.Nav = &config.Nav{Badge: config.NoBadge}
+	c, _ := e.reg.Get("c")
+	c.Nav = &config.Nav{Badge: "a/mine"}
+	var got []navItem
+	if err := json.Unmarshal(do(h, "GET", "/_kigumi/nav", nil).Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []navItem{{Label: "A", Order: 1, Path: "/a/", Plugin: "a", Badge: "a/mine"}, {Label: "B", Order: 2, Path: "/b/", Plugin: "b"}, {Label: "C", Order: 3, Path: "/c/", Plugin: "c", Badge: "a/mine"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("nav = %+v, want %+v", got, want)
 	}
 }
 

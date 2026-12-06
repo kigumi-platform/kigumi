@@ -237,6 +237,9 @@ components:
                       as a dropdown under the item, such as inbox.v1; core
                       gives it no meaning, and a shell that does not know it
                       shows a link.
+                  badge:
+                    type: string
+                    description: The id of one of the plugin's global badges (badges) to show on the item, such as the count of unread notifications on a bell.
             nav:
               type: object
               required: [label]
@@ -244,6 +247,9 @@ components:
                 label: { type: string }
                 icon: { type: string }
                 order: { type: integer }
+                badge:
+                  type: string
+                  description: The id of one of the plugin's global badges (badges) to show beside the entry; kigumi.yml may show another, or none.
         api:
           type: object
           properties:
@@ -341,6 +347,22 @@ components:
               required:
                 type: boolean
                 description: Users cannot turn the topic off, such as a warning that their credentials leaked.
+        badges:
+          type: array
+          maxItems: 16
+          description: >
+            The badges the plugin serves as a badge.v1 provider, which it must
+            provide: a count or a word beside a sidebar item (global, about
+            the user) or an entity page's tab (entity, about one entity). An
+            item shows one by plugin/id: its own plugin's by default, or
+            another the operator chooses.
+          items:
+            type: object
+            required: [id, scope, title]
+            properties:
+              id: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$" }
+              scope: { type: string, enum: [entity, global] }
+              title: { type: string, minLength: 1, maxLength: 40, description: What it counts or says, for those who place it. }
         events:
           type: object
           description: >

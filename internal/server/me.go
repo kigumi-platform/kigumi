@@ -77,7 +77,9 @@ type meHeaderItem struct {
 	Href   string `json:"href"`
 	Icon   string `json:"icon"`
 	Panel  string `json:"panel,omitempty"`
-	order  int
+	// Badge is the badge.v1 badge it shows, plugin/id.
+	Badge string `json:"badge,omitempty"`
+	order int
 }
 
 type meMenuItem struct {
@@ -166,7 +168,11 @@ func (s *server) headerItems(ctx context.Context, id identity.Identity) []meHead
 	var gates []gate
 	for _, e := range s.uiPlugins() {
 		for _, h := range e.Manifest.UI.Header {
-			items = append(items, meHeaderItem{Plugin: e.Name, ID: h.ID, Label: h.Label, Href: mountJoin(e, h.Path), Icon: h.Icon, Panel: h.Panel, order: h.Order})
+			item := meHeaderItem{Plugin: e.Name, ID: h.ID, Label: h.Label, Href: mountJoin(e, h.Path), Icon: h.Icon, Panel: h.Panel, order: h.Order}
+			if h.Badge != "" {
+				item.Badge = e.Name + "/" + h.Badge
+			}
+			items = append(items, item)
 			var perms []string
 			if h.Permission != "" {
 				perms = []string{h.Permission}

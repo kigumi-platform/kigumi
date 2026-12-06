@@ -457,6 +457,11 @@ type navItem struct {
 	Icon  string `json:"icon"`
 	Order int    `json:"order"`
 	Path  string `json:"path"`
+	// Plugin is the plugin the item is of, which the shell's operator
+	// names to give it another badge.
+	Plugin string `json:"plugin"`
+	// Badge is the badge.v1 badge it shows by default, plugin/id.
+	Badge string `json:"badge,omitempty"`
 }
 
 // navEntry is a nav item and the plugin it belongs to.
@@ -476,12 +481,15 @@ func (s *server) navEntries() []navEntry {
 		if n == nil {
 			continue
 		}
-		entries = append(entries, navEntry{st.Name, navItem{
-			Label: n.Label,
-			Icon:  n.Icon,
-			Order: n.Order,
-			Path:  strings.TrimRight(e.Mount, "/") + "/" + strings.TrimLeft(e.Manifest.UI.Entry, "/"),
-		}})
+		item := navItem{
+			Label:  n.Label,
+			Icon:   n.Icon,
+			Order:  n.Order,
+			Path:   strings.TrimRight(e.Mount, "/") + "/" + strings.TrimLeft(e.Manifest.UI.Entry, "/"),
+			Plugin: st.Name,
+		}
+		item.Badge = n.Badge
+		entries = append(entries, navEntry{st.Name, item})
 	}
 	return entries
 }

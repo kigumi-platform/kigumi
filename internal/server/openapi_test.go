@@ -103,12 +103,13 @@ func TestOpenAPIFiles(t *testing.T) {
 
 // catalog.v1 is marked for browsers: its derived document lists the same
 // operations under /api/_cap/catalog.v1 with no plugin token. picker.v1 is
-// marked too, for its providers called by name, inbox.v1, for the shell's
-// notification bell, and cli-login.v1, for command-line tools signing in.
+// marked too, for its providers called by name, as is badge.v1, inbox.v1,
+// for the shell's notification bell, and cli-login.v1, for command-line
+// tools signing in.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 4 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, inbox.v1 and cli-login.v1", len(caps))
+	if len(caps) != 5 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1 and cli-login.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {

@@ -42,3 +42,30 @@ func TestNamedPickers(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+// A nav entry's badge in kigumi.yml must be none or a global badge a
+// configured plugin declares.
+func TestCheckNavBadges(t *testing.T) {
+	byName := map[string]*booted{
+		"notes": {m: &manifest.Manifest{Name: "notes", Provides: []string{"badge.v1"}, Badges: []manifest.Badge{
+			{ID: "unread", Scope: manifest.BadgeGlobal, Title: "Unread"}, {ID: "running", Scope: manifest.BadgeEntity, Title: "Runs"}}}},
+		"home": {m: &manifest.Manifest{Name: "home"}},
+	}
+	nav := func(badge string) []config.PluginRef {
+		return []config.PluginRef{{Name: "home", Nav: &config.Nav{Badge: badge}}, {Name: "notes"}}
+	}
+	for badge, want := range map[string]string{
+		"notes/unread":  "",
+		"none":          "",
+		"":              "",
+		"notes/nope":    "plugins.home.nav.badge: plugin notes declares no badge nope",
+		"notes/running": "a badge about an entity, for a tab",
+		"gone/unread":   "no plugin gone is configured",
+		"unread":        `"unread" is not none or a badge as plugin/id`,
+	} {
+		err := checkNavBadges(nav(badge), byName)
+		if (want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", badge, err, want)
+		}
+	}
+}

@@ -56,6 +56,8 @@ func Schema() map[string]any {
 			"icon":   map[string]any{"type": "string", "pattern": navIcon.String(), "description": "One of the shell's icons"},
 			"order":  map[string]any{"type": "integer", "description": "Position in the navigation; lower comes first, ties by label"},
 			"hidden": map[string]any{"type": "boolean", "default": false, "description": "Leave the entry out; its pages stay reachable. Not with label, icon or order"},
+			"badge": map[string]any{"type": "string", "pattern": "^(none|[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]{0,31})$",
+				"description": "The badge.v1 badge the entry shows in place of the plugin's own: plugin/id of a global badge any configured plugin declares, or none"},
 		}),
 		"serviceAccount": map[string]any{"type": "string", "maxLength": 200,
 			"description": "A service account (a name, or serviceaccount:default/<name>) the plugin may act as when no user is asking: it may get that account's identity from core, and no other's. The account's policies say what it may do"},

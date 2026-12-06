@@ -51,6 +51,9 @@ type Manifest struct {
 	// Events are the event types the plugin publishes through core's
 	// event hub and the ones it watches.
 	Events *Events `yaml:"events" json:"events,omitempty"`
+	// Badges are the badges the plugin serves as a badge.v1 provider, so
+	// an item may show one by its plugin/id.
+	Badges []Badge `yaml:"badges" json:"badges,omitempty"`
 	// Replaced is the keys the manifest no longer takes, kept only to
 	// refuse them: read silently as unknown keys, they would turn off
 	// what they asked for.
@@ -58,6 +61,39 @@ type Manifest struct {
 	// Telemetry is what the plugin tells core of itself.
 	Telemetry    *Telemetry     `yaml:"telemetry" json:"telemetry,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`
+}
+
+// Badge is a badge a badge.v1 provider serves.
+type Badge struct {
+	// ID names it within the plugin: plugin/id in config.
+	ID string `yaml:"id" json:"id"`
+	// Scope is what it is about: BadgeEntity, one entity, for an entity
+	// page's tab, or BadgeGlobal, the user, for a sidebar item.
+	Scope string `yaml:"scope" json:"scope"`
+	// Title says what it counts or says, for those who place it.
+	Title string `yaml:"title" json:"title"`
+}
+
+// The scopes of a badge.
+const (
+	BadgeEntity = "entity"
+	BadgeGlobal = "global"
+)
+
+// BadgeCapability is the capability a plugin that declares badges
+// provides.
+const BadgeCapability = "badge.v1"
+
+const maxBadges = 16
+
+// Badge is the plugin's badge id, if it declares one.
+func (m *Manifest) Badge(id string) (Badge, bool) {
+	for _, b := range m.Badges {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return Badge{}, false
 }
 
 // Telemetry is what a plugin tells core of itself.
@@ -159,6 +195,8 @@ type HeaderItem struct {
 	// as a dropdown under the item, such as inbox.v1. Core passes it on
 	// and gives it no meaning; a shell that does not know it shows a link.
 	Panel string `yaml:"panel" json:"panel,omitempty"`
+	// Badge is the plugin's own global badge the item shows, by id.
+	Badge string `yaml:"badge" json:"badge,omitempty"`
 }
 
 // MenuItem is a link in the user menu to a page of the plugin.
@@ -373,6 +411,9 @@ type Nav struct {
 	Label string `yaml:"label" json:"label"`
 	Icon  string `yaml:"icon" json:"icon,omitempty"`
 	Order int    `yaml:"order" json:"order"`
+	// Badge is the plugin's own global badge the item shows by default,
+	// by id; the shell's operator may show another, or none.
+	Badge string `yaml:"badge" json:"badge,omitempty"`
 }
 
 // Parse decodes a manifest from YAML or JSON (JSON is valid YAML). Unknown keys
@@ -482,6 +523,11 @@ func (m *Manifest) Validate() error {
 		if m.UI.Nav != nil && m.UI.Nav.Label == "" {
 			add("ui.nav.label: is required")
 		}
+		if m.UI.Nav != nil && m.UI.Nav.Badge != "" {
+			if b, ok := m.Badge(m.UI.Nav.Badge); !ok || b.Scope != BadgeGlobal {
+				add("ui.nav.badge: must be the id of one of the plugin's global badges")
+			}
+		}
 		if len(m.UI.Menu) > maxMenuItems {
 			add("ui.menu: at most %d items", maxMenuItems)
 		}
@@ -546,6 +592,31 @@ func (m *Manifest) Validate() error {
 			if it.Panel != "" && !slices.Contains(m.Provides, it.Panel) {
 				add("ui.header[%d].panel: must be a capability the plugin provides", i)
 			}
+			if it.Badge != "" {
+				if b, ok := m.Badge(it.Badge); !ok || b.Scope != BadgeGlobal {
+					add("ui.header[%d].badge: must be the id of one of the plugin's global badges", i)
+				}
+			}
+		}
+	}
+
+	if len(m.Badges) > 0 && !slices.Contains(m.Provides, BadgeCapability) {
+		add("badges: the plugin must provide %s to declare badges", BadgeCapability)
+	}
+	if len(m.Badges) > maxBadges {
+		add("badges: at most %d", maxBadges)
+	}
+	for i, b := range m.Badges {
+		if !headerID.MatchString(b.ID) {
+			add("badges[%d].id: must match %s", i, headerID)
+		} else if slices.IndexFunc(m.Badges, func(o Badge) bool { return o.ID == b.ID }) < i {
+			add("badges[%d].id: duplicate badge %q", i, b.ID)
+		}
+		if b.Scope != BadgeEntity && b.Scope != BadgeGlobal {
+			add("badges[%d].scope: must be %s or %s", i, BadgeEntity, BadgeGlobal)
+		}
+		if n := utf8.RuneCountInString(b.Title); n == 0 || n > maxMenuLabel || strings.TrimSpace(b.Title) != b.Title {
+			add("badges[%d].title: must be 1 to %d characters, without leading or trailing space", i, maxMenuLabel)
 		}
 	}
 

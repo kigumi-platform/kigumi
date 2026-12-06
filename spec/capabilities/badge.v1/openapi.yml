@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: kigumi badge.v1
+  version: 1.0.0
+  description: >
+    Capability for badges: a count or a short word beside a sidebar item
+    or an entity page's tab, such as how many runs of the entity are going
+    or that its last deployment failed. Any number of plugins may provide
+    it, each badge being what its provider says it is; where one shows is
+    the choice of the plugin that owns the item, its default (manifest
+    ui.nav.badge, an extension's badge), and of the operator, who may put
+    any provider's badge there instead, or none (the shell's and the
+    catalog's config). The provider declares its badges in its manifest
+    (ui.badges), each with a scope: entity, a badge about one entity, for
+    a tab, or global, a badge about the user, for a sidebar item.
+
+
+    Calls are made for a user (X-Kigumi-Identity), browsers at
+    /api/_cap/badge.v1@{plugin}/..., which needs access to that plugin. A
+    badge says only what the user may see: a count of what they may read,
+    never of what they may not. Pages ask after they are drawn, each
+    provider once for all its badges there, and show none from a provider
+    that fails or is slow, so a badge never holds up or breaks a page.
+    Answer quickly: about a second at most.
+
+
+    Live updates: a page asks a provider again soon after an event about
+    what its badges are about reaches it: about the entity, for entity
+    badges, and about the user, for global ones, whatever its type, and
+    after a relist; and every few minutes anyway, every minute or so
+    without events. A provider whose badge changes with no such event
+    publishes the contract's badge.changed.v1 (manifest events.provides),
+    with the entity, or the user, as subject.
+x-kigumi-browser: true
+x-kigumi-providers: many
+x-kigumi-events:
+  - type: badge.changed.v1
+    description: A badge the provider serves about the subject, an entity or the user, may have changed. Ask again
+    visibility: browser
+paths:
+  /_kigumi/cap/badge.v1/badges:
+    get:
+      operationId: listBadges
+      summary: The provider's badges for the user
+      description: >
+        The provider's badges of one scope as they are for the user now: its
+        entity badges about the entity given, or its global badges without
+        one. A badge with nothing to show, such as a count of none, is left
+        out, as is one the user may not see. Only declared badges (manifest
+        ui.badges) of that scope are answered.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: entity
+          in: query
+          required: false
+          description: The entity's ref, `kind:namespace/name`, for its entity badges; without it, the global badges.
+          schema: { type: string, maxLength: 300, examples: ["component:default/payments"] }
+      responses:
+        "200":
+          description: By badge id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: object
+                    maxProperties: 16
+                    propertyNames: { pattern: "^[a-z][a-z0-9-]{0,31}$" }
+                    additionalProperties: { $ref: "#/components/schemas/Badge" }
+                    examples: [{ running: { count: 2, tone: info, label: "2 runs in progress" } }]
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404":
+          description: No such entity, or one the user may not read (not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_entity, not_found, unavailable] }
+            message: { type: string }
+    Badge:
+      type: object
+      description: A count or a word, not both, and what it means in words.
+      required: [label]
+      additionalProperties: false
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000000000
+          description: How many; a page shows more than 99 as 99+.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 16
+          pattern: "^[^\\x00-\\x1f<>]+$"
+          description: A short word, such as failed or drift, shown as plain text.
+        tone:
+          type: string
+          enum: [neutral, info, ok, warning, danger]
+          default: neutral
+          description: Its colour, as the UI kit's tones.
+        label:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: What it says in words, such as "2 runs in progress", for its tooltip and screen readers.
+      oneOf:
+        - required: [count]
+          not: { required: [text] }
+        - required: [text]
+          not: { required: [count] }
