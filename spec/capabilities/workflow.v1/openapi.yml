@@ -322,6 +322,14 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "422":
+          description: >
+            The entity's runs cannot be looked for as it is, such as one whose
+            own label values, which the engine finds its runs by, are not
+            ones it takes; the message says what to fix.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/workflow.v1/runs/{id}:
@@ -350,6 +358,14 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "422":
+          description: >
+            The run cannot be looked for through the entity as it is, such as one whose
+            own label values, which the engine finds its runs by, are not
+            ones it takes; the message says what to fix.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/workflow.v1/runs/{id}/log:

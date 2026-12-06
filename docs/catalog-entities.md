@@ -95,6 +95,7 @@ Annotations are free-form text. These, with keys starting `kigumi/`, are kigumi'
 | `kigumi/idp-group.<plugin>` | text | On a Group: the ids of the provider's groups that are this group, comma-separated, as the auth plugin `<plugin>` hands them over. |
 | `kigumi/synced-at.<plugin>` | time (RFC 3339) | When the plugin `<plugin>` last synced the entity. |
 | `kigumi/idp-subject.<plugin>` | text | The account's id at the identity provider of the auth plugin `<plugin>`. |
+| `kigumi/labels.<plugin>` | text | The labels the workflow engine plugin `<plugin>` finds the entity's runs by, and gives the runs started for it, in place of those its rule for the entity's kind makes, as comma-separated key=value pairs such as `service=legacy-receipts`: for an entity the rule does not fit, such as one whose engine name differs. Only the keys it names are replaced. |
 
 ## Kinds
 

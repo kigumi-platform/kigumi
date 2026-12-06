@@ -160,3 +160,13 @@ $defs:
       "^kigumi/idp-subject\\.[a-z0-9-]+$":
         description: The account's id at the identity provider of the auth plugin `<plugin>`.
         type: string
+      "^kigumi/labels\\.[a-z0-9-]+$":
+        description: >
+          The labels the workflow engine plugin `<plugin>` finds the
+          entity's runs by, and gives the runs started for it, in place of
+          those its rule for the entity's kind makes, as comma-separated
+          key=value pairs such as `service=legacy-receipts`: for an entity
+          the rule does not fit, such as one whose engine name differs.
+          Only the keys it names are replaced.
+        type: string
+        maxLength: 1000
