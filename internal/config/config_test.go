@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -305,6 +306,9 @@ func TestValidation(t *testing.T) {
 		{"env external", hdr + "plugins:\n  - name: a\n    url: http://a\n    env: {X: y}\n", []string{`plugins[0].env: is for managed plugins (run)`}},
 		{"env name", hdr + "plugins:\n  - name: a\n    run: ./a\n    env: {lower: y}\n", []string{`plugins[0].env.lower: must be a variable name`}},
 		{"env core's", hdr + "plugins:\n  - name: a\n    run: ./a\n    env: {KIGUMI_TOKEN: y}\n", []string{`plugins[0].env.KIGUMI_TOKEN: is core's to set`}},
+		{"service account not one", hdr + "plugins:\n  - name: a\n    run: ./a\n    serviceAccount: user:default/alice\n", []string{`plugins[0].serviceAccount: must name a service account, such as deploy-bot or serviceaccount:default/deploy-bot: "user:default/alice" is not a service account in the default namespace`}},
+		{"service account namespace", hdr + "plugins:\n  - name: a\n    run: ./a\n    serviceAccount: serviceaccount:team/bot\n", []string{`plugins[0].serviceAccount: must name a service account, such as deploy-bot or serviceaccount:default/deploy-bot: "serviceaccount:team/bot" is not a service account in the default namespace`}},
+		{"service account malformed", hdr + "plugins:\n  - name: a\n    run: ./a\n    serviceAccount: Bad Name\n", []string{`plugins[0].serviceAccount: must name a service account, such as deploy-bot or serviceaccount:default/deploy-bot: invalid entity ref "Bad Name": bad name "bad name"`}},
 		{"isolation value", hdr + "plugins:\n  - name: a\n    run: ./a\n    isolation: none\n", []string{`plugins[0].isolation: must be kit, frame or native, got "none"`}},
 		{"nav unknown key", hdr + "plugins:\n  - name: a\n    run: ./a\n    nav: {title: A}\n", []string{"plugins[0].nav.title:"}},
 		{"log moved", hdr + "log: {level: debug}\nplugins:\n  - name: a\n    run: ./a\n", []string{"log: moved to telemetry.log"}},
@@ -374,6 +378,20 @@ func TestIsolation(t *testing.T) {
 	}
 	if c.Plugins[0].Isolation != "kit" || c.Plugins[1].Isolation != "native" {
 		t.Errorf("isolation %q %q", c.Plugins[0].Isolation, c.Plugins[1].Isolation)
+	}
+}
+
+// A plugin's service account is written by name or ref, and known by its
+// full ref.
+func TestServiceAccounts(t *testing.T) {
+	src := "apiVersion: kigumi/v1\nplugins:\n  - name: a\n    run: ./a\n    serviceAccount: deploy-bot\n  - name: b\n    run: ./b\n    serviceAccount: serviceaccount:default/reader\n  - name: c\n    run: ./c\n"
+	c, err := Parse([]byte(src), "/d", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "serviceaccount:default/deploy-bot", "b": "serviceaccount:default/reader"}
+	if got := c.ServiceAccounts(); !maps.Equal(got, want) {
+		t.Errorf("service accounts %v", got)
 	}
 }
 

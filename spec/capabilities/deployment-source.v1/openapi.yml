@@ -1,0 +1,158 @@
+openapi: 3.1.0
+info:
+  title: kigumi deployment-source.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that know what is deployed where: a
+    deploy tool such as Argo CD, Flux, GitHub deployments or a workflow
+    engine's deploy runs. It answers, for one catalog entity, usually an
+    Instance (a component or resource in one environment), the version
+    live there now and the deployments that led to it. The deploy tool is
+    the source of truth: kigumi keeps none of it. A deployment is not a
+    workflow run: a run is work done, which may change nothing that is
+    live; a deployment is a version that went, or tried to go, live.
+    Any number of plugins may provide it, so callers list the providers
+    with GET /_kigumi/providers/deployment-source.v1 and address each one
+    as /_kigumi/cap/deployment-source.v1@{plugin}/...; the provider
+    receives the path without the @{plugin} suffix, as documented here.
+    Calls are made for a user (X-Kigumi-Identity). The provider reads the
+    entity as that user: one the user may not read is 404, as one that is
+    not there. Seeing its deployments takes deployment.history.read on the
+    entity (resource catalog-entity), whatever the tool: every provider
+    asks permission.v1 for it, and answers 403 forbidden without it, so a
+    caller shows that tool's deployments as not permitted. Without a
+    permission.v1 provider, permissions are off and everyone may. The
+    permission is narrower than reading the tool's own records, such as a
+    workflow's runs and logs: a provider answers only what a deployment
+    is, its version, revision, status, times, who and links, so a provider
+    that reads the tool with an identity of its own, such as a service
+    account, passes nothing more on. How an entity is tied to what the tool
+    deploys, such as an Argo CD application, is the provider's own
+    configuration: a rule for each kind, such as a template of the entity's
+    name, and an annotation for the entity it does not fit.
+x-kigumi-providers: many
+paths:
+  /_kigumi/cap/deployment-source.v1/deployments:
+    get:
+      operationId: listDeployments
+      summary: List the deployments of an entity
+      description: >
+        What is live for the entity now (current), its health as the tool
+        sees it, and its deployments, newest first. A provider with
+        nothing about the entity answers no current and no items, never
+        an error, so a caller asks every provider and shows those that
+        answer something; it asks for limit=1 to learn whether there is
+        anything at all, and what is live.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: entity, in: query, required: true, schema: { type: string, maxLength: 512 }, description: "An entity ref in full form, kindref:namespace/name, such as instance:default/receipts-prod." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: How many deployments at most. }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: The nextCursor of the page before, to get the page after it. }
+      responses:
+        "200":
+          description: The deployments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deployments" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_entity for an entity that is not a ref, bad_limit
+        or bad_cursor; 401 without X-Kigumi-Identity; 403 forbidden without
+        deployment.history.read on the entity; 404 not_found for an
+        entity that is not there or the user may not read; 502
+        source_unavailable when the deploy tool cannot be reached; 503
+        while the provider cannot answer at all.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_entity, bad_limit, bad_cursor, forbidden, not_found, source_unavailable] }
+            message: { type: string }
+    Deployments:
+      type: object
+      required: [source, items]
+      properties:
+        source:
+          type: object
+          required: [title]
+          description: The deploy tool the answer comes from, as people know it.
+          properties:
+            title: { type: string, minLength: 1, maxLength: 64, examples: [Argo CD, Dagu] }
+            url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "The entity's page in the tool, such as its Argo CD application." }
+        current:
+          $ref: "#/components/schemas/Deployment"
+          description: >
+            What is live now: the last deployment that succeeded, as the
+            tool knows it, which need not be the newest item, as a later
+            one may have failed or still be going. Left out when nothing
+            is live as far as the tool knows.
+        health:
+          type: object
+          required: [status]
+          description: >
+            How what is live is doing, for a tool that watches it, such as
+            Argo CD's application health. Left out by a tool that does not
+            know; never guessed from the deployments.
+          properties:
+            status: { type: string, enum: [healthy, progressing, degraded, unknown] }
+            message: { type: string, maxLength: 1000 }
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Deployment" }
+        nextCursor: { type: string, maxLength: 1024, description: Left out on the last page. }
+        warnings:
+          type: array
+          maxItems: 10
+          description: >
+            What the answer may lack, as when a provider that asks several
+            tools reached only some: the items are those it reached, and
+            each warning says which it did not, for people.
+          items: { type: string, maxLength: 300 }
+    Deployment:
+      type: object
+      required: [id, version, status, startedAt]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 256, description: "Unique among the provider's deployments of the entity." }
+        version: { type: string, minLength: 1, maxLength: 128, description: "What was deployed as people name it: a release, such as 1.4.2, or a short commit." }
+        revision: { type: string, maxLength: 128, description: "The commit or image digest, when it is not the version." }
+        status:
+          type: string
+          enum: [in_progress, succeeded, failed, cancelled]
+          description: >
+            in_progress while it is going; succeeded once it is live;
+            failed when it did not go live, so what was live stays, as far
+            as the tool knows; cancelled when it was stopped.
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, description: Left out while it is going. }
+        by: { type: string, maxLength: 256, description: "Who started it: an identity, such as user:default/alice, or what the tool calls it, such as a schedule." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: The deployment in the tool. }
+        run:
+          type: object
+          required: [engine, id]
+          description: >
+            The workflow.v1 run that did it, when one did, so a caller can
+            link to it on the entity's runs.
+          properties:
+            engine: { type: string, description: The workflow.v1 provider's plugin name. }
+            id: { type: string, description: The run's id there. }
+        message: { type: string, maxLength: 1000, description: "A line about it, such as why it failed." }

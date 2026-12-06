@@ -265,6 +265,27 @@ paths:
         - { name: entity, in: query, required: true, schema: { type: string }, description: The ref of the entity whose runs are listed. }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: How many runs at most. }
         - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: The nextCursor of the page before, to get the page after it. }
+        - name: workflow
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 20, items: { type: string, maxLength: 300 } }
+          description: >
+            Only the runs of these Workflows, by ref, such as
+            workflow:team/deploy, as a deployment source lists a deploy
+            Workflow's runs. An engine that does not filter answers them
+            all, so a caller filters again by each run's workflow.
+        - name: params
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 10, items: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$" } }
+          description: >
+            The parameters to answer with each run (RunInfo.params), by
+            their field names, such as VERSION: for a caller that reads
+            them, such as a deployment source reading the version a deploy
+            ran with. An engine answers those it has; one that does not take
+            this answers none.
       responses:
         "200":
           description: A page of runs, newest first.
@@ -662,7 +683,28 @@ components:
         workflow:
           type: string
           maxLength: 300
-          description: The ref of the Workflow, such as workflow:team/deploy, when the run came from a catalog Workflow.
+          description: >
+            The ref of the Workflow it is a run of, such as
+            workflow:team/deploy: one started from it, and one the engine
+            started itself, such as on a schedule, of the engine workflow
+            exactly one Workflow runs (spec.workflow); left out when none
+            or several do, as kigumi cannot tell whose it is.
+        entity:
+          type: string
+          maxLength: 300
+          description: >
+            The ref of the entity the run was started for, when it was
+            started for one in kigumi, as the engine keeps it. It says whose
+            run it is better than labels do, which anyone with the engine
+            can set: a deployment source takes it over them.
+        params:
+          type: object
+          maxProperties: 10
+          description: >
+            The parameters the request named (listRuns params) that the run
+            had, as the engine reports them, for a caller to read, such as a
+            deploy's version.
+          additionalProperties: { type: string, maxLength: 1000 }
         queuedAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
@@ -763,7 +805,7 @@ components:
             params:
               type: object
               maxProperties: 100
-              description: The parameters the run had, as the engine reports them, to be shown and nothing else.
+              description: The parameters the run had, as the engine reports them, to be shown. A caller that reads one, such as a version, asks listRuns for it by name (params).
               additionalProperties: { type: string, maxLength: 65536 }
             error: { type: string, maxLength: 16384, description: Why the run failed, in the engine's words. }
             logs:

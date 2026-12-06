@@ -104,6 +104,37 @@ properties:
         type: string
         format: date-time
         pattern: "(Z|z|[+-][0-9]{2}:[0-9]{2})$"
+  deployment:
+    description: >
+      Its runs are deployments: what the entity a run is for has live, and
+      its history, on the entity's Deployments tab and for whatever else
+      reads deployment-source.v1, through deployment-source-workflows. A
+      run that succeeded deployed its version, live until a later one
+      succeeds. Each is a parameter of the run, by its field name; an
+      engine reports the ones asked for (workflow.v1 listRuns params). Only
+      runs this Workflow's targets could be started for count, so a run
+      labelled for another team's entity is not taken for its deployment.
+    type: object
+    additionalProperties: false
+    required: [version]
+    properties:
+      version:
+        description: The field holding the version deployed, such as VERSION.
+        type: string
+        pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      revision:
+        description: The field holding the source revision deployed, such as a commit, when it is one apart from the version.
+        type: string
+        pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      environment:
+        description: >
+          The entity field holding the Environment deployed to, for a
+          Workflow started on a component that deploys it to one of its
+          environments: the run is then the deployment of the component's
+          instance in that Environment (its spec.environment), and of the
+          component itself when it has none there.
+        type: string
+        pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
   steps:
     description: >
       The pages of the form, each with a `title` and its `fields`. Without

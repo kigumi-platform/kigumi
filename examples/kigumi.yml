@@ -114,6 +114,11 @@ plugins:                                # at least one auth plugin (auth.v1)
     run: ./kigumi-plugins/catalog-source-fs/bin/catalog-source-fs
     config: {}                          # path is required; see its README
 
+  - name: deployment-source-workflows
+    run: ./kigumi-plugins/deployment-source-workflows/bin/deployment-source-workflows
+    serviceAccount: deployment-source-workflows  # the one service account it may act as, to read deploy runs from the engines
+    config: {}
+
   - name: permission-rbac
     run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
     requires: [catalog.v1]              # added to the manifest's requires: start after the catalog it reads policies from

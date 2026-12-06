@@ -45,3 +45,27 @@ spec:
       fields: [SERVICE, ENVIRONMENT]
     - title: Why
       fields: [REASON, NOTIFY, TEAM]
+---
+# A deploy: one Workflow for every environment, started on the component.
+# Its runs are deployments of the component's instance in the Environment
+# picked, with the version and commit the run had.
+apiVersion: kigumi/v1
+kind: Workflow
+metadata:
+  name: deploy-service
+spec:
+  type: cicd
+  owner: platform
+  engine: workflow-dagu
+  workflow: deploy-service
+  targets:
+    - {kinds: [component], types: [service]}
+  prefill:
+    SERVICE: "{name}"
+  fields:
+    ENVIRONMENT:
+      entity: {kinds: [environment]}
+  deployment:                        # its runs are deployments (deployment-source-workflows)
+    version: VERSION                 # the field holding the version deployed
+    revision: GIT_SHA                # and the commit, when it is one apart
+    environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's

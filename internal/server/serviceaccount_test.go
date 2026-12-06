@@ -277,6 +277,50 @@ func TestServiceIdentityEndpoint(t *testing.T) {
 	}
 }
 
+// A plugin kigumi.yml binds a service account to gets that account's
+// identity, signed for itself, and no other account's; an unbound plugin
+// gets none.
+func TestServiceIdentityBound(t *testing.T) {
+	env := accountSetup(t, accountsOn)
+	env.entities["serviceaccount/default/other-bot"] = deployBot
+	auth := env.auth()
+	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
+	ask := func(token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", serviceIdentitiesPath, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		checkSpec("POST", serviceIdentitiesPath, rec)
+		return rec
+	}
+	rec := ask("tok-app", `{"sub":"serviceaccount:default/deploy-bot"}`)
+	var out struct {
+		Identity string `json:"identity"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if id, err := env.signer.VerifyFor(out.Identity, "app", time.Now()); err != nil || id.Subject != "serviceaccount:default/deploy-bot" {
+		t.Errorf("identity %+v %v", id, err)
+	}
+	for _, c := range []struct {
+		token, body string
+		code        int
+	}{
+		{"tok-app", `{}`, 200},    // its own, unnamed
+		{"tok-tokens", `{}`, 400}, // the auth plugin names one
+		{"tok-app", `{"sub":"serviceaccount:default/other-bot"}`, 403},    // not its account
+		{"tok-app", `{"sub":"serviceaccount:default/nobody"}`, 403},       // nor one that is not there
+		{"tok-basic", `{"sub":"serviceaccount:default/deploy-bot"}`, 403}, // not bound
+		{"tok-tokens", `{"sub":"serviceaccount:default/other-bot"}`, 200}, // the auth plugin still may ask for any
+	} {
+		if rec := ask(c.token, c.body); rec.Code != c.code {
+			t.Errorf("%s %s: %d %s", c.token, c.body, rec.Code, rec.Body)
+		}
+	}
+}
+
 // /_kigumi/me says a service account is one, links its entity and offers
 // no sessions page.
 func TestMeServiceAccount(t *testing.T) {

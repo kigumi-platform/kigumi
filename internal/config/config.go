@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"kigumi.sadman.xyz/kigumi/internal/entityref"
 )
 
 // Config is the parsed kigumi.yml.
@@ -651,6 +653,12 @@ type PluginRef struct {
 	// Telemetry changes the plugin's metrics and spans, nil for as core's
 	// say.
 	Telemetry *PluginTelemetry `yaml:"telemetry"`
+	// ServiceAccount binds a service account to the plugin, by name or
+	// ref: the plugin may get that account's identity from core, and
+	// none other's, to call capabilities as the account when no user is
+	// asking, as a Kubernetes pod runs as its serviceAccountName. ""
+	// for none.
+	ServiceAccount string `yaml:"serviceAccount"`
 	// Env is a managed plugin's environment variables, set over what core
 	// sets from telemetry.tracing and Telemetry.Tracing; KIGUMI_* are
 	// core's and refused. Values are never logged.
@@ -684,6 +692,33 @@ func (c *Config) IdentityPrefixes() map[string]string {
 		}
 	}
 	return out
+}
+
+// ServiceAccounts maps each plugin bound to a service account
+// (plugins[].serviceAccount) to the account's full ref, such as
+// serviceaccount:default/deploy-bot. Entries that do not parse are left
+// out; Validate says what is wrong with them.
+func (c *Config) ServiceAccounts() map[string]string {
+	out := map[string]string{}
+	for _, p := range c.Plugins {
+		if ref, err := ServiceAccountRef(p.ServiceAccount); p.ServiceAccount != "" && err == nil {
+			out[p.Name] = ref
+		}
+	}
+	return out
+}
+
+// ServiceAccountRef is the full ref of a plugins[].serviceAccount, a name
+// or a ref of a service account in the default namespace.
+func ServiceAccountRef(s string) (string, error) {
+	ref, err := entityref.Parse(s, "serviceaccount")
+	switch {
+	case err != nil:
+		return "", err
+	case ref.Kind != "serviceaccount" || ref.Namespace != "default":
+		return "", fmt.Errorf("%q is not a service account in the default namespace", s)
+	}
+	return ref.String(), nil
 }
 
 // IdentityPrefixProblem says what is wrong with the identity prefixes

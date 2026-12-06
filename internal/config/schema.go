@@ -57,6 +57,8 @@ func Schema() map[string]any {
 			"order":  map[string]any{"type": "integer", "description": "Position in the navigation; lower comes first, ties by label"},
 			"hidden": map[string]any{"type": "boolean", "default": false, "description": "Leave the entry out; its pages stay reachable. Not with label, icon or order"},
 		}),
+		"serviceAccount": map[string]any{"type": "string", "maxLength": 200,
+			"description": "A service account (a name, or serviceaccount:default/<name>) the plugin may act as when no user is asking: it may get that account's identity from core, and no other's. The account's policies say what it may do"},
 		"identity": object("Auth plugins only: how core names the users and groups this plugin signs in", map[string]any{
 			"prefix": map[string]any{"type": "string", "pattern": IdentityPrefix.String(),
 				"description": "Put before every user and group name the plugin hands over, as <prefix>.<name>, so they can never be taken for another auth plugin's. Set it on a plugin whose users are not the main directory's, such as partners signing in with Google"},

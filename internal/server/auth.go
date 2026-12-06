@@ -80,6 +80,9 @@ type PluginAuth struct {
 	// IdentityPrefixes are the auth plugins' identity prefixes (see
 	// identityLane).
 	IdentityPrefixes IdentityPrefixes
+	// BoundAccounts maps a plugin to the service account it may act as
+	// (plugins[].serviceAccount), a full ref; see handleServiceIdentity.
+	BoundAccounts map[string]string
 	// GroupMap, when set, maps the group ids providers hand over
 	// (idpGroups) to groups; nil drops them.
 	GroupMap *GroupMap

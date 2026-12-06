@@ -176,12 +176,15 @@ const (
 	maxServiceIdentityBody = 4 << 10
 )
 
-// handleServiceIdentity serves POST /_kigumi/service-identities, for the
-// auth plugin that hands over service accounts: it answers the account
-// the body names, as its ServiceAccount entity declares it, and its
-// identity signed for that plugin, so the plugin can ask permission.v1 and
-// other plugins about the account as about any caller, such as to offer
-// only the permissions the account holds when making it a token.
+// handleServiceIdentity serves POST /_kigumi/service-identities: it
+// answers the account the body names, as its ServiceAccount entity
+// declares it, and its identity signed for the calling plugin. Two
+// plugins may ask: the auth plugin that hands over service accounts, for
+// any account, so it can ask permission.v1 and other plugins about one as
+// about any caller, such as to offer only the permissions the account
+// holds when making it a token; and a plugin kigumi.yml binds an account
+// to (plugins[].serviceAccount), for that account only, to call
+// capabilities as it when no user is asking.
 func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
@@ -193,8 +196,10 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "kigumi has no auth plugins")
 		return
 	}
-	if err := a.accountSource(caller); err != nil {
-		writeError(w, http.StatusForbidden, "forbidden", "only the auth plugin that hands over service accounts may ask: "+err.Error())
+	sourceErr := a.accountSource(caller)
+	bound := a.BoundAccounts[caller.Name]
+	if sourceErr != nil && bound == "" {
+		writeError(w, http.StatusForbidden, "forbidden", "only the auth plugin that hands over service accounts, or a plugin kigumi.yml binds an account to (plugins[].serviceAccount), may ask")
 		return
 	}
 	var in struct {
@@ -206,9 +211,16 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
 		return
 	}
+	if in.Sub == "" && sourceErr != nil {
+		in.Sub = bound // a bound plugin need not know its account's name
+	}
 	ref, err := entityref.Parse(in.Sub, identity.ServiceAccountKind)
 	if err != nil || ref.Kind != identity.ServiceAccountKind || ref.Namespace != "default" {
 		writeError(w, http.StatusBadRequest, "bad_request", "sub must be a service account in the default namespace, such as serviceaccount:default/deploy-bot")
+		return
+	}
+	if sourceErr != nil && ref.String() != bound {
+		writeError(w, http.StatusForbidden, "forbidden", "this plugin may act only as the service account kigumi.yml binds to it, "+bound)
 		return
 	}
 	if a.Accounts == nil {

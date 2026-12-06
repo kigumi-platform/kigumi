@@ -944,13 +944,16 @@ paths:
       operationId: getServiceIdentity
       summary: A service account's identity
       description: >
-        For the auth plugin whose manifest says auth.serviceAccounts (plugin
-        token): the service account sub names, as its ServiceAccount entity
-        declares it, and its identity signed for the calling plugin, valid
-        as long as a forwarded X-Kigumi-Identity. The plugin forwards it to
-        ask permission.v1, or any plugin, about the account as about any
-        caller, such as to offer only the permissions the account holds
-        when making it a token. Core reads the entity at most every 30
+        The service account sub names, as its ServiceAccount entity declares
+        it, and its identity signed for the calling plugin (plugin token),
+        valid as long as a forwarded X-Kigumi-Identity. Two plugins may ask:
+        the auth plugin whose manifest says auth.serviceAccounts, for any
+        account, to ask permission.v1, or any plugin, about one as about
+        any caller, such as to offer only the permissions the account holds
+        when making it a token; and a plugin kigumi.yml binds an account to
+        (plugins[].serviceAccount), for that account only, to call
+        capabilities as it when no user is asking. Any other plugin, or
+        another account, is 403. Core reads the entity at most every 30
         seconds.
       security:
         - pluginToken: []
@@ -960,10 +963,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [sub]
               additionalProperties: false
               properties:
-                sub: { type: string, examples: ["serviceaccount:default/deploy-bot"] }
+                sub:
+                  type: string
+                  examples: ["serviceaccount:default/deploy-bot"]
+                  description: The account. A bound plugin may leave it out for its own, so it need not be told its name.
       responses:
         "200":
           description: The account and its identity.
@@ -990,7 +995,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403":
-          description: The caller is not the auth plugin that hands over service accounts (forbidden).
+          description: The caller is neither the auth plugin that hands over service accounts nor a plugin bound to this account (forbidden).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
