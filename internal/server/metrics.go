@@ -32,6 +32,9 @@ type metrics struct {
 	signins *prometheus.CounterVec
 	// undeclared counts plugins' checks of permissions no one declares.
 	undeclared *prometheus.CounterVec
+	// withheld counts checks denied as withheld from the plugin that
+	// called for the user.
+	withheld *prometheus.CounterVec
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
@@ -70,11 +73,15 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Name: "kigumi_permission_undeclared_total",
 			Help: "Permission checks plugins asked of a permission no one declares, which core denied, by plugin.",
 		}, []string{"plugin"}),
+		withheld: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "kigumi_permission_withheld_total",
+			Help: "Permission checks core denied because the plugin that called for the user does not take the permission (manifest delegation), by the plugin that asked.",
+		}, []string{"plugin"}),
 	}
 	for _, kind := range limitKinds {
 		m.rateLimited.WithLabelValues(kind)
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.undeclared, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.undeclared, m.withheld, &upCollector{reg})
 	return m
 }
 

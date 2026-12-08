@@ -1,11 +1,14 @@
 package spec_test
 
 import (
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec"
 )
@@ -52,5 +55,54 @@ func TestContractPermissions(t *testing.T) {
 	}
 	if got := spec.ContractPermissions("deployment-source.v1"); len(got) != 1 || !slices.ContainsFunc(got, func(p spec.Permission) bool { return p.Name == "deployment-source.history.read" }) {
 		t.Errorf("deployment-source.v1's: %v", got)
+	}
+}
+
+// Every operation of a contract that declares permissions says which of
+// them a provider checks for the caller before it answers (x-kigumi-
+// requires, anyOf, maybe empty), so plugintest can hold every provider to
+// it and a new operation cannot leave it out.
+func TestContractOperationsRequire(t *testing.T) {
+	caps := map[string]bool{}
+	for _, p := range spec.ContractPermissions() {
+		caps[p.Capability] = true
+	}
+	for c := range caps {
+		src, err := fs.ReadFile(spec.FS, "capabilities/"+c+"/openapi.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Paths map[string]map[string]any `yaml:"paths"`
+		}
+		if err := yaml.Unmarshal(src, &doc); err != nil {
+			t.Fatal(err)
+		}
+		owned := spec.ContractPermissions(c)
+		for p, item := range doc.Paths {
+			for m, v := range item {
+				op, _ := v.(map[string]any)
+				if !slices.Contains([]string{"get", "put", "post", "delete", "patch"}, m) {
+					continue
+				}
+				req, ok := op["x-kigumi-requires"].(map[string]any)
+				if !ok {
+					t.Errorf("%s %s %s: no x-kigumi-requires", c, m, p)
+					continue
+				}
+				list, ok := req["anyOf"].([]any)
+				if !ok {
+					t.Errorf("%s %s %s: x-kigumi-requires.anyOf is not a list", c, m, p)
+				}
+				for _, v := range list {
+					if !slices.ContainsFunc(owned, func(o spec.Permission) bool { return o.Name == v }) {
+						t.Errorf("%s %s %s: %v is not one of %s's permissions", c, m, p, v, c)
+					}
+				}
+				if e, ok := req["each"]; ok && e != "item" {
+					t.Errorf("%s %s %s: each is %v, only item", c, m, p, e)
+				}
+			}
+		}
 	}
 }

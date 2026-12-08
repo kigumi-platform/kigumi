@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
@@ -202,6 +203,7 @@ type forwardSpec struct {
 	rid             string
 	path            string   // outgoing path below the target base path; empty keeps the request path
 	caller          string   // calling plugin, sent as X-Kigumi-Caller when non-empty
+	trustRoot       bool     // the caller is in the trust root, sent as X-Kigumi-Trust-Root
 	chain           []string // a capability call's chain, for its identity while it is in flight
 	unreachableCode string   // error code for transport failures
 	public          bool     // a public asset: only allowlisted headers cross in either direction
@@ -326,6 +328,9 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			}
 			if f.caller != "" {
 				h.Set("X-Kigumi-Caller", f.caller)
+			}
+			if f.trustRoot {
+				h.Set(plugin.TrustRootHeader, "true")
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {

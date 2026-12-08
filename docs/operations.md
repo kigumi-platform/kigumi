@@ -101,6 +101,7 @@ scrape_configs:
 | `kigumi_http_request_duration_seconds` | histogram | `route` | How long core took to answer, streams left out |
 | `kigumi_cap_requests_total` | counter | `capability`, `caller`, `provider`, `code` | Capability calls that reached a provider: who called which capability of whom, the edges of the plugins' service graph. `caller` is a plugin or `browser` |
 | `kigumi_rate_limited_total` | counter | `kind` (`user`, `anonymous`, `metrics`, `metrics_token`) | Requests refused over `server.rateLimit` (`user`, `anonymous`), scrapes beyond 8 at once (`metrics`), and scrapes from an address over its wrong tokens (`metrics_token`) |
+| `kigumi_permission_withheld_total` | counter | `plugin` | Permission checks core denied with reason `withheld`: the plugin that called for the user does not take the permission (manifest or kigumi.yml `delegation`), counted by the plugin that asked. Core logs each. A rise after a plugin upgrade means its manifest no longer takes what it uses; otherwise a plugin trying more than it declared |
 | `kigumi_permission_undeclared_total` | counter | `plugin` | Permission checks a plugin asked of a permission no one declares (core, a contract or a plugin's manifest), which core denied with reason `undeclared-permission` and logged: a typo or a missing declaration in that plugin |
 | `kigumi_build_info` | gauge | `version`, `goversion` | 1, labelled with core's version and the Go it was built with: join on it to see which version answered |
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
@@ -425,6 +426,31 @@ Too many of a plugin's page loads take over 2.5 s to draw their largest content,
 One plugin's traffic burns its own 1% budget of answers over 1 s. Severity: page and ticket. Look at: Its slow routes (`kigumi_request_duration_seconds` by route) and their traces.
 
 Tune the thresholds to your traffic. Also alert on `/_kigumi/health` from outside the host, which catches the host and core themselves.
+
+## Trusting plugins
+
+kigumi limits what a plugin may do through kigumi; the operating system limits what its process may do on the host. Both matter.
+
+**What kigumi enforces for every plugin, however it runs:**
+
+- Its own bearer token, and an identity per call: as the person it calls for, or as itself (`plugin:default/<name>`, or its `plugins[].serviceAccount`) when it calls for no one. Identity tokens last 5 minutes and work only for the plugin they were signed for.
+- Only the capabilities its manifest requires or uses.
+- For a person, only the contract permissions it declares (`delegation`; set `permissions.delegation: declared` so one that declares nothing takes nothing). For itself, only what the policies that name it grant.
+- No say in the facts a policy judges: the permission provider reads the entities a check is about from the catalog.
+- Its pages' UI extensions sandboxed in other plugins' pages (`plugins[].isolation`: `kit` or `frame`, never `native`).
+
+**What a managed plugin (`run:`) shares with core:** its process runs as core's operating-system user on core's host, and can read and write whatever that user can: every other plugin's data directory (`<server.dataDir>/<name>/`, such as an auth plugin's keys or stored tokens), core's files and `kigumi.yml`, and core's network. `0700` data directories keep out other users, not other plugins. So run a plugin as a managed one only if you trust it as much as core: in practice, the plugins you build and review.
+
+**Run any other plugin as an external one (`url:`), isolated by the platform:**
+
+- Its own container or pod, as a non-root user, with a read-only root filesystem and its own volume for its data; never a volume of core's or another plugin's.
+- `tokenFile:` from a secret mounted into core only; the plugin gets its copy from its own secret.
+- A network policy that lets core reach it, lets it reach core, and lets out only the hosts it needs.
+- `permissions.delegation: declared`, and a `plugins[].delegation` that narrows its manifest to what you checked it needs.
+- No `serviceAccount`, or one granted only what it needs; check what its policies allow with the Status page's Access column and `permission_rbac_plugin_decisions_total`.
+- `isolation: frame` until you trust its UI, and never `native`.
+
+**The trust root** (`trustRoot: true`: the auth, permission and catalog providers) is beyond policy by its nature and holds the keys to every identity and decision: run it as part of core, managed or in core's own pod, and change it only through reviewed configuration. Its calls are not scoped even where they need not be, such as an auth plugin sending a notification: a trust-root plugin can already decide who anyone is, what they may do, or what the catalog says, so scoping its other calls would take nothing from one that is compromised. Keep the trust root small instead: a feature that does not need to be in it belongs in a plugin of its own.
 
 ## Single host and HA
 

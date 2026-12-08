@@ -116,7 +116,7 @@ func TestAccessLog(t *testing.T) {
 	// A plugin's own call is the plugin's, at debug; with a user's
 	// identity, the user's.
 	do(h, "GET", "/_kigumi/cap/catalog.v1/x", bearer("app"))
-	if l := accessLines(t, buf); len(l) != 1 || l[0]["user.id"] != "plugin:app" || l[0]["level"] != "DEBUG" || l[0]["kigumi.plugin"] != "catalog" {
+	if l := accessLines(t, buf); len(l) != 1 || l[0]["user.id"] != "plugin:default/app" || l[0]["level"] != "DEBUG" || l[0]["kigumi.plugin"] != "catalog" {
 		t.Errorf("system call: %v", l)
 	}
 	do(h, "GET", "/_kigumi/health", nil)

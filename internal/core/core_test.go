@@ -128,7 +128,7 @@ func manifestYAML(name string, provides, requires []string, extra string) string
 func guestPlugins(t *testing.T) string {
 	t.Helper()
 	f := newFake(t, manifestYAML("guest", []string{"auth.v1"}, nil, "auth:\n  label: Guest\n  anonymous: true\n"), nil)
-	return "plugins:\n  - name: guest\n    url: " + f.URL + "\n    token: tok\n"
+	return "plugins:\n  - name: guest\n    url: " + f.URL + "\n    token: tok\n    trustRoot: true\n"
 }
 
 func TestBootConfiguresInDependencyOrder(t *testing.T) {
@@ -253,7 +253,7 @@ func TestExternalLocalFSAllowedWithSharedFS(t *testing.T) {
 
 func TestAuthProviderSatisfiesGuard(t *testing.T) {
 	f := newFake(t, manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Login\n"), nil)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n    trustRoot: true\n", f.URL))
 	if err := newCore(t, cfg).Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestAuthDisplayFollowsConfig(t *testing.T) {
 		m := manifestYAML("login", []string{"auth.v1"}, nil, "auth:\n  label: Sign in with Acme\n  icon: shield\n  cookies: [b]\n")
 		f.manifest.Store(&m)
 	}
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n", f.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("plugins:\n  - name: login\n    url: %s\n    token: tok\n    trustRoot: true\n", f.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)

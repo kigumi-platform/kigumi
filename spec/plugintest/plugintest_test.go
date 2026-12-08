@@ -137,3 +137,83 @@ func TestMetricsOwned(t *testing.T) {
 		}
 	}
 }
+
+// A provider must ask the permission provider what its contract's operation
+// requires before answering a caller 2xx: the suite sees it through Core.
+func TestRequiresAChecked(t *testing.T) {
+	run := `{"id":"r1","workflow":"default/w","engine":"e","status":"succeeded","labels":[]}`
+	for _, tt := range []struct {
+		name    string
+		asks    string // the permission the plugin asks, "" for none
+		answer  int    // what the fake permission provider answers
+		id      string
+		wantErr string
+	}{
+		{"checked", "workflow.run.read", 200, "alice", ""},
+		{"another permission", "workflow.log.read", 200, "alice", "workflow.v1: GET /_kigumi/cap/workflow.v1/runs/{id} answered 200 for a caller without asking permission.v1 any of [workflow.run.read]"},
+		{"unchecked", "", 200, "alice", "without asking permission.v1"},
+		{"no permission provider", "workflow.run.read", 404, "alice", ""},
+		{"no caller", "", 200, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New("tok").Provides("workflow.v1")
+			core := s.Core(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tt.answer) }))
+			h := func(w http.ResponseWriter, r *http.Request) {
+				if tt.asks != "" {
+					req := httptest.NewRequest("POST", "/_kigumi/cap/permission.v1/authorize", strings.NewReader(`{"checks":[{"permission":"`+tt.asks+`"}]}`))
+					req.Header.Set("X-Kigumi-Identity", r.Header.Get("X-Kigumi-Identity"))
+					core.ServeHTTP(httptest.NewRecorder(), req)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(run))
+			}
+			hdr := http.Header{}
+			if tt.id != "" {
+				hdr.Set("X-Kigumi-Identity", tt.id)
+			}
+			if rec := serve(s, h, "GET", "/_kigumi/cap/workflow.v1/runs/r1", hdr); rec.Code != 200 {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			got := errs(s)
+			if tt.wantErr == "" && strings.Contains(got, "permission.v1") || !strings.Contains(got, tt.wantErr) {
+				t.Errorf("errors = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}
+
+// What an earlier request asked does not cover a later one for the same
+// caller.
+func TestRequiresPerRequest(t *testing.T) {
+	s := New("tok").Provides("workflow.v1")
+	core := s.Core(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	asks := true
+	h := func(w http.ResponseWriter, r *http.Request) {
+		if asks {
+			req := httptest.NewRequest("POST", "/_kigumi/cap/permission.v1/authorize", strings.NewReader(`{"checks":[{"permission":"workflow.run.read"}]}`))
+			req.Header.Set("X-Kigumi-Identity", "alice")
+			core.ServeHTTP(httptest.NewRecorder(), req)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"r1","workflow":"default/w","engine":"e","status":"succeeded","labels":[]}`))
+	}
+	hdr := http.Header{"X-Kigumi-Identity": {"alice"}}
+	serve(s, h, "GET", "/_kigumi/cap/workflow.v1/runs/r1", hdr)
+	if got := errs(s); strings.Contains(got, "permission.v1") {
+		t.Fatalf("first: %s", got)
+	}
+	asks = false
+	serve(s, h, "GET", "/_kigumi/cap/workflow.v1/runs/r1", hdr)
+	if got := errs(s); !strings.Contains(got, "without asking permission.v1") {
+		t.Errorf("second, unchecked: %q", got)
+	}
+}
+
+// An answer that needed a check, served without Core, fails Main.
+func TestRequiresWithoutCore(t *testing.T) {
+	s := New("tok").Provides("workflow.v1")
+	serve(s, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{}`)) }, "GET", "/_kigumi/cap/workflow.v1/runs/r1", http.Header{"X-Kigumi-Identity": {"alice"}})
+	if !s.unseen["workflow.v1"] {
+		t.Error("not noted")
+	}
+}

@@ -55,6 +55,7 @@ paths:
   /_kigumi/cap/deployment-source.v1/deployments:
     get:
       operationId: listDeployments
+      x-kigumi-requires: {anyOf: [deployment-source.history.read]}
       summary: List the deployments of an entity
       description: >
         What is live for the entity now (current), its health as the tool

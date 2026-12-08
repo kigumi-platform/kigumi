@@ -358,6 +358,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	var missing []string
 	var nodes []graph.Node
 	provides := map[string][]string{}
+	manifests := map[string]*manifest.Manifest{}
 	for _, ref := range cfg.Plugins {
 		file := ref.ManifestFile()
 		if file == "" {
@@ -389,6 +390,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
 		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount})
 		provides[ref.Name] = m.Provides
+		manifests[ref.Name] = m
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Pickers)) {
 		plugin, _, _ := strings.Cut(cfg.Pickers[name].Source, "/")
@@ -416,6 +418,16 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			problems = append(problems, cfg.Permissions.ProviderProblem(ok))
 		} else if msg := cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
 			problems = append(problems, msg)
+		} else if err := core.CheckTrustRoot(cfg.Plugins, g); err != nil {
+			problems = append(problems, strings.Split(err.Error(), "\n")...)
+		}
+	}
+	if err := core.CheckDelegation(cfg.Plugins, manifests); err != nil {
+		problems = append(problems, strings.Split(err.Error(), "\n")...)
+	}
+	if len(problems) == 0 && cfg.Permissions.Delegation == config.DelegationDeclared {
+		for _, msg := range core.UndeclaredDelegation(cfg.Plugins, manifests) {
+			fmt.Fprintln(stdout, "note:", msg)
 		}
 	}
 	if len(problems) > 0 {

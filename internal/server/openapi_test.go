@@ -325,3 +325,27 @@ func TestPluginTitle(t *testing.T) {
 		}
 	}
 }
+
+// TestSystemOperations ties x-kigumi-system to the contracts: systemOps
+// reads every one, and for now they are exactly entity-status.v1's writes,
+// which a plugin makes under its own name. Another one is a decision to
+// make here: it leaves the calling plugin unscoped.
+func TestSystemOperations(t *testing.T) {
+	var got []string
+	for c, ops := range systemOps() {
+		for _, op := range ops {
+			got = append(got, c+" "+op.method+" "+strings.Join(op.segs, "/"))
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"entity-status.v1 DELETE /entities/{kind}/{namespace}/{name}",
+		"entity-status.v1 PUT /entities/{kind}/{namespace}/{name}",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("x-kigumi-system operations %q, want %q", got, want)
+	}
+	if !systemOp("entity-status.v1", "PUT", "/entities/webhook.notify.kigumi/default/x") || systemOp("entity-status.v1", "GET", "/entities/webhook.notify.kigumi/default/x") {
+		t.Error("systemOp")
+	}
+}

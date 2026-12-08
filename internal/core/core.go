@@ -359,7 +359,10 @@ func (c *Core) boot(ctx context.Context) error {
 	// Steps 2-3: create clients, start managed processes.
 	byName := map[string]*booted{}
 	for _, ref := range c.cfg.Plugins {
-		b := &booted{ref: ref, token: ref.Token}
+		b := &booted{ref: ref}
+		if b.token, err = pluginToken(ref); err != nil {
+			return err
+		}
 		if ref.Run != "" {
 			if b.token, err = identity.GenerateToken(); err != nil {
 				return fmt.Errorf("plugin %s: generate token: %w", ref.Name, err)
@@ -367,7 +370,7 @@ func (c *Core) boot(ctx context.Context) error {
 			if b.client, err = c.startManaged(ctx, ref, runtimeDir, b.token); err != nil {
 				return err
 			}
-		} else if b.client, err = plugin.NewURLClient(ref.Name, ref.URL, ref.Token); err != nil {
+		} else if b.client, err = plugin.NewURLClient(ref.Name, ref.URL, b.token); err != nil {
 			return fmt.Errorf("plugin %s: %w", ref.Name, err)
 		}
 		if c.contracts != nil {
@@ -435,6 +438,21 @@ func (c *Core) boot(ctx context.Context) error {
 	if msg := c.cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
 		return errors.New(msg)
 	}
+	if err := CheckTrustRoot(c.cfg.Plugins, g); err != nil {
+		return err
+	}
+	manifests := map[string]*manifest.Manifest{}
+	for name, b := range byName {
+		manifests[name] = b.m
+	}
+	if err := CheckDelegation(c.cfg.Plugins, manifests); err != nil {
+		return err
+	}
+	if c.cfg.Permissions.Delegation == config.DelegationDeclared {
+		for _, msg := range UndeclaredDelegation(c.cfg.Plugins, manifests) {
+			c.logger.Warn(msg)
+		}
+	}
 	prefixes := c.cfg.IdentityPrefixes()
 	pickers, err := namedPickers(c.cfg.Pickers, byName, g)
 	if err != nil {
@@ -485,7 +503,7 @@ func (c *Core) boot(ctx context.Context) error {
 	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
-		Version: c.version, HideVersion: c.cfg.Server.HideVersion}
+		Version: c.version, HideVersion: c.cfg.Server.HideVersion, Delegation: c.cfg.Delegation(), DelegationDeclared: c.cfg.Permissions.Delegation == config.DelegationDeclared}
 	opts.Browser = c.browserTelemetry()
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)

@@ -49,6 +49,7 @@ paths:
   /_kigumi/cap/catalog.v1/entities:
     get:
       operationId: listEntities
+      x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover], each: item}
       summary: List entities
       description: >
         All filters are optional and combined with AND. The same entities
@@ -120,6 +121,7 @@ paths:
   /_kigumi/cap/catalog.v1/entities/query:
     post:
       operationId: queryEntities
+      x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover], each: item}
       summary: Query entities with a selector
       description: >
         The entities that an entity selector (spec/catalog/selector.yml, the
@@ -254,6 +256,7 @@ paths:
   /_kigumi/cap/catalog.v1/entities/{kind}/{namespace}/{name}:
     get:
       operationId: getEntity
+      x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover]}
       summary: Get one entity
       security:
         - pluginToken: []
@@ -261,6 +264,15 @@ paths:
         - { name: kind, in: path, required: true, description: The kind ref, such as user or policy.rbac.kigumi., schema: { type: string, examples: [user] } }
         - { name: namespace, in: path, required: true, schema: { type: string, examples: [default] } }
         - { name: name, in: path, required: true, schema: { type: string, examples: [alice] } }
+        - name: full
+          in: query
+          description: >
+            true answers the entity only as the catalog has it: when the
+            caller may not read everything it refers to, which an answer
+            would leave out, the catalog refuses (incomplete) rather than
+            answer less. For the attributes of a permission check, where a
+            field left out could let a rule pass that should not.
+          schema: { type: boolean }
       responses:
         "200":
           description: The entity.
@@ -268,6 +280,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Entity"
+        "403":
+          description: >
+            With full, the caller may not read some entity this one refers to
+            (error code incomplete): grant it catalog.entity.read on those.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: No such entity (error code entity_not_found).
           content:
@@ -287,6 +307,7 @@ paths:
   /_kigumi/cap/catalog.v1/problems:
     get:
       operationId: listProblems
+      x-kigumi-requires: {anyOf: [catalog.problems.read]}
       summary: List load problems
       description: >
         Files or entities that could not be loaded (bad YAML, missing fields,
@@ -312,6 +333,7 @@ paths:
   /_kigumi/cap/catalog.v1/ancestors:
     get:
       operationId: listAncestors
+      x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover], each: item}
       summary: List what each entity is inside
       description: >
         The catalog's hierarchy: for every entity inside another or with
@@ -352,6 +374,7 @@ paths:
   /_kigumi/cap/catalog.v1/check:
     post:
       operationId: checkFiles
+      x-kigumi-requires: {anyOf: []}
       summary: Check entity files against the live catalog
       description: >
         Reads the files as the catalog would read them from a curated source
@@ -408,6 +431,7 @@ paths:
   /_kigumi/cap/catalog.v1/kinds:
     get:
       operationId: listKinds
+      x-kigumi-requires: {anyOf: []}
       summary: List the kinds the catalog loads
       description: >
         The built-in kinds and the extra kinds the catalog is configured to
@@ -433,6 +457,7 @@ paths:
   /_kigumi/cap/catalog.v1/schema:
     get:
       operationId: getSchema
+      x-kigumi-requires: {anyOf: []}
       summary: Get the entity contract as one JSON Schema
       description: >
         The entity contract as the catalog applies it, extra kinds' schemas

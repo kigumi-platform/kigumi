@@ -29,7 +29,21 @@ const (
 	// 202 and lets the caller poll.
 	HeaderTimeout = 60 * time.Second
 	dialTimeout   = 5 * time.Second
+	// CoreCaller is X-Kigumi-Caller on calls core makes on its own behalf.
+	CoreCaller = "kigumi"
+	// TrustRootHeader is "true" on a call from the trust root: core, or a
+	// plugin that provides auth.v1, permission.v1 or catalog.v1. A provider
+	// may take what such a caller says as true, such as the attributes of a
+	// catalog entity the catalog sends; from any other caller it reads them
+	// itself. Core sets it, and drops any a caller sends.
+	TrustRootHeader = "X-Kigumi-Trust-Root"
 )
+
+// TrustRootCapabilities are the capabilities whose providers are the trust
+// root, which policies rest on (the permission provider reads its policies
+// from the catalog): their calls are plain system calls, and kigumi.yml
+// confirms each of them with plugins[].trustRoot.
+var TrustRootCapabilities = []string{"auth.v1", "permission.v1", "catalog.v1"}
 
 // transport is the base transport to a plugin.
 func transport() *http.Transport {
@@ -243,6 +257,9 @@ func (c *Client) sendAccept(ctx context.Context, caller, identity, method, path 
 	}
 	if caller != "" {
 		req.Header.Set("X-Kigumi-Caller", caller)
+	}
+	if caller == CoreCaller {
+		req.Header.Set(TrustRootHeader, "true")
 	}
 	if identity != "" {
 		req.Header.Set("X-Kigumi-Identity", identity)

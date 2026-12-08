@@ -147,14 +147,19 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			t.Errorf("%v %v", id, err)
 		}
 	})
-	t.Run("anonymous and trailing slash", func(t *testing.T) {
-		h, _ := capSetup(t, nil)
+	t.Run("own call and trailing slash", func(t *testing.T) {
+		h, env := capSetup(t, nil)
 		e := decodeEcho(t, do(h, "GET", "/_kigumi/cap/catalog.v1/", bearer("app")))
 		if e.Path != "/_kigumi/cap/catalog.v1/" {
 			t.Errorf("path %q", e.Path)
 		}
-		if _, ok := e.Headers["X-Kigumi-Identity"]; ok {
-			t.Error("identity present")
+		// A call made for no user is made as the plugin.
+		got := e.Headers["X-Kigumi-Identity"]
+		if len(got) != 1 {
+			t.Fatalf("identity %v", got)
+		}
+		if id, err := env.signer.Verify(got[0], time.Now()); err != nil || id.Subject != "plugin:default/app" || !id.Plugin() {
+			t.Errorf("%+v %v", id, err)
 		}
 		e = decodeEcho(t, do(h, "GET", "/_kigumi/cap/catalog.v1", bearer("app")))
 		if e.Path != "/_kigumi/cap/catalog.v1" {
@@ -479,6 +484,7 @@ func TestCapabilityLogLevel(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		h, env := capSetupLog(t, nil, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		buf.Reset() // what core logs as it starts
 		do(h, method, target, hdr(env))
 		for _, f := range strings.Fields(buf.String()) {
 			if lv, ok := strings.CutPrefix(f, "level="); ok {
@@ -630,5 +636,81 @@ func TestCapMetrics(t *testing.T) {
 	}
 	if strings.Contains(text, `caller="other"`) {
 		t.Error("a refused call is an edge")
+	}
+}
+
+// A plugin's call made for no user is made as the plugin, except the trust
+// root's, the providers of auth.v1, permission.v1 and catalog.v1, which stay
+// plain system calls.
+func TestPluginOwnIdentity(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{
+		{Name: "catalog", Provides: []string{"catalog.v1"}, Optional: []string{"picker.v1"}, Mount: "/catalog"},
+		{Name: "rbac", Provides: []string{"permission.v1"}, Optional: []string{"catalog.v1"}, Mount: "/rbac"},
+		{Name: "app", Provides: []string{"picker.v1"}, Requires: []string{"catalog.v1"}, Mount: "/app"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, n := range []string{"catalog", "rbac", "app"} {
+		c, err := plugin.NewURLClient(n, echoServer(t).URL, "tok-"+n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+		switch n {
+		case "catalog":
+			e.Optional = []string{"picker.v1"}
+		case "rbac":
+			e.Optional = []string{"catalog.v1"}
+		case "app":
+			e.Requires = []string{"catalog.v1"}
+		}
+		reg.Add(e)
+		reg.SetHealth(n, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Registry: reg, Signer: signer})
+	subject := func(caller, path string) string {
+		t.Helper()
+		e := decodeEcho(t, do(h, "GET", path, bearer(caller)))
+		got := e.Headers["X-Kigumi-Identity"]
+		if len(got) == 0 {
+			return ""
+		}
+		id, err := signer.Verify(got[0], time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.Subject
+	}
+	if got := subject("app", "/_kigumi/cap/catalog.v1/x"); got != "plugin:default/app" {
+		t.Errorf("app: %q", got)
+	}
+	if got := subject("rbac", "/_kigumi/cap/catalog.v1/x"); got != "" {
+		t.Errorf("rbac, the permission provider: %q", got)
+	}
+	if got := subject("catalog", "/_kigumi/cap/picker.v1@app/x"); got != "" {
+		t.Errorf("catalog: %q", got)
+	}
+	// Providers learn whether the caller is in the trust root from core
+	// alone: a plugin cannot claim it.
+	trusted := func(caller, path string) string {
+		t.Helper()
+		hdr := bearer(caller)
+		hdr[plugin.TrustRootHeader] = "true"
+		return strings.Join(decodeEcho(t, do(h, "GET", path, hdr)).Headers[plugin.TrustRootHeader], ",")
+	}
+	if got := trusted("app", "/_kigumi/cap/catalog.v1/x"); got != "" {
+		t.Errorf("app claimed the trust root: %q", got)
+	}
+	if got := trusted("rbac", "/_kigumi/cap/catalog.v1/x"); got != "true" {
+		t.Errorf("rbac: %q", got)
+	}
+	if got := trusted("catalog", "/_kigumi/cap/picker.v1@app/x"); got != "true" {
+		t.Errorf("catalog: %q", got)
 	}
 }

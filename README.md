@@ -64,18 +64,21 @@ auth:
 plugins:
   - name: auth-oidc
     run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
+    trustRoot: true
     config:
       issuer: https://sso.example.com/realms/acme
       clientId: kigumi
       clientSecretFile: /etc/kigumi/oidc-client-secret
   - name: catalog
     run: ./kigumi-plugins/catalog/bin/catalog
+    trustRoot: true
   - name: catalog-source-git
     run: ./kigumi-plugins/catalog-source-git/bin/catalog-source-git
     config:
       url: https://git.example.com/platform/catalog.git
   - name: permission-rbac
     run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
+    trustRoot: true
     config:
       sources:
         - files: {dir: /etc/kigumi/policies}

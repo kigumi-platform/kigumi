@@ -159,6 +159,9 @@ func (c *Config) validate() Errors {
 	case c.Auth.UnknownUsers == "claims" && c.Auth.Users != "catalog":
 		add("auth.unknownUsers", c.line("auth", 1), "claims is for users: catalog; with users: auth every user comes from the auth plugin already")
 	}
+	if d := c.Permissions.Delegation; d != DelegationAll && d != DelegationDeclared {
+		add("permissions.delegation", c.line("permissions", 1), "must be %s or %s, got %q", DelegationAll, DelegationDeclared, d)
+	}
 	if c.Auth.Users != "auth" && c.Auth.Users != "catalog" {
 		add("auth.users", c.line("auth", 1), "must be auth or catalog, got %q", c.Auth.Users)
 	}
@@ -218,11 +221,27 @@ func (c *Config) validate() Errors {
 				add(field("url"), p.Line, "must be a valid http or https URL with a host")
 			}
 		}
-		if p.URL != "" && p.Token == "" {
-			add(field("token"), p.Line, "token is required for external plugins")
+		switch {
+		case p.URL != "" && p.Token == "" && p.TokenFile == "":
+			add(field("token"), p.Line, "token or tokenFile is required for external plugins")
+		case p.Token != "" && p.TokenFile != "":
+			add(field("tokenFile"), p.Line, "not with token: one or the other")
 		}
 		if p.Token != "" && p.URL == "" {
 			add(field("token"), p.Line, "token is only allowed with url")
+		}
+		if p.TokenFile != "" && p.URL == "" {
+			add(field("tokenFile"), p.Line, "tokenFile is only allowed with url")
+		}
+		for _, c := range slices.Sorted(maps.Keys(p.Delegation)) {
+			if !naming.Capability.MatchString(c) {
+				add(field("delegation"), p.Line, "%q is not a capability, such as catalog.v1", c)
+			}
+			for _, perm := range p.Delegation[c] {
+				if !naming.DeclaredPermission.MatchString(perm) {
+					add(field("delegation."+c), p.Line, "%q is not a permission, such as catalog.entity.read", perm)
+				}
+			}
 		}
 		if p.Mount != "" {
 			if msg := naming.CheckMount(p.Mount); msg != "" {

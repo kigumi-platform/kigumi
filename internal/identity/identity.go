@@ -45,6 +45,11 @@ type Identity struct {
 	// permissions any check may allow, plugin.access aside.
 	Scopes      []string `json:"scopes,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	// Withheld are permissions no check may allow, whoever holds them:
+	// those of a contract a plugin did not take for a person when it called
+	// the contract's provider for them (manifest delegation), gathered
+	// along the call. Set by core only.
+	Withheld []string `json:"withheld,omitempty"`
 	// Credential is the auth provider's name for the credential the caller
 	// used, such as an API token's id, so core can rate-limit it on its
 	// own. Core only; never signed.
@@ -74,6 +79,22 @@ func (id Identity) ServiceAccount() bool {
 	return strings.HasPrefix(id.Subject, ServiceAccountKind+":")
 }
 
+// PluginKind is the kind of a plugin's own sub, plugin:default/<name>,
+// which core signs for a plugin's capability calls made for no user, so
+// providers and policies see which plugin asks. Only core makes one: auth
+// providers hand over users and service accounts.
+const PluginKind = "plugin"
+
+// Plugin is plugin name's own identity.
+func Plugin(name string) Identity {
+	return Identity{Subject: PluginKind + ":default/" + name, Name: name}
+}
+
+// Plugin reports whether id is a plugin's own.
+func (id Identity) Plugin() bool {
+	return strings.HasPrefix(id.Subject, PluginKind+":")
+}
+
 // Guest returns the canonical guest identity, which core signs when an auth
 // provider answers {"guest": true}.
 func Guest() Identity {
@@ -88,6 +109,7 @@ type claims struct {
 	IdP         string   `json:"idp,omitempty"`
 	Scopes      []string `json:"scopes,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	Withheld    []string `json:"withheld,omitempty"`
 	// AuthTime is OpenID Connect's auth_time: when the user last proved
 	// who they are.
 	AuthTime     *jwt.NumericDate `json:"auth_time,omitempty"`
@@ -143,6 +165,7 @@ func (s *Signer) SignID(id Identity, audience string, now time.Time) (token, jti
 		IdP:          id.IdP,
 		Scopes:       id.Scopes,
 		Permissions:  id.Permissions,
+		Withheld:     id.Withheld,
 		AuthTime:     authTime(id.AuthTime),
 		RecentSignIn: id.RecentSignIn,
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -199,7 +222,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	if c.Subject == "" {
 		return Identity{}, errors.New("verify identity: empty subject")
 	}
-	id := Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions, RecentSignIn: c.RecentSignIn, TokenID: c.ID}
+	id := Identity{Subject: c.Subject, Groups: c.Groups, Guest: c.Guest, Name: c.Name, Email: c.Email, IdP: c.IdP, Scopes: c.Scopes, Permissions: c.Permissions, Withheld: c.Withheld, RecentSignIn: c.RecentSignIn, TokenID: c.ID}
 	if c.AuthTime != nil {
 		id.AuthTime = c.AuthTime.Time
 	}

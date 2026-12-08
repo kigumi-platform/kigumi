@@ -30,6 +30,7 @@ type accountEnv struct {
 	entities map[string]string // catalog entity bodies by kind/ns/name; missing is 404
 	down     bool              // the catalog answers 500
 	partial  bool              // missing is 503 not_complete: the catalog has not read every source
+	seen     string            // the X-Kigumi-Identity of the catalog's last call
 }
 
 func (e *accountEnv) set(f func(*accountEnv)) {
@@ -80,6 +81,7 @@ func accountSetup(t *testing.T, tokens *manifest.Auth) *accountEnv {
 	add("cat", "/catalog", &manifest.Manifest{Version: "1.0.0"}, func(w http.ResponseWriter, r *http.Request) {
 		env.mu.Lock()
 		defer env.mu.Unlock()
+		env.seen = r.Header.Get("X-Kigumi-Identity")
 		body, ok := env.entities[strings.TrimPrefix(r.URL.Path, catalogEntities)]
 		switch {
 		case env.down:
@@ -342,5 +344,35 @@ func TestMeServiceAccount(t *testing.T) {
 	}
 	if !me.User.ServiceAccount || me.Profile == nil || *me.Profile != "/catalog/serviceaccount/default/deploy-bot" || me.Sessions != nil {
 		t.Errorf("me %s", rec.Body)
+	}
+}
+
+// A plugin kigumi.yml binds an account to makes its calls for no user as
+// the account: core attaches its identity, and refuses the call while the
+// account cannot be told.
+func TestBoundAccountCalls(t *testing.T) {
+	env := accountSetup(t, accountsOn)
+	app, _ := env.reg.Get("app")
+	app.Requires = []string{"catalog.v1"}
+	auth := env.auth()
+	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
+	call := func() *httptest.ResponseRecorder {
+		return do(h, "GET", "/_kigumi/cap/catalog.v1/entities/group/default/dev", bearer("app"))
+	}
+	if rec := call(); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	env.mu.Lock()
+	seen := env.seen
+	env.mu.Unlock()
+	id, err := env.signer.Verify(seen, time.Now())
+	if err != nil || id.Subject != "serviceaccount:default/deploy-bot" || !slices.Equal(id.Groups, []string{"group:default/deployers", "group:default/dev"}) {
+		t.Errorf("%+v %v", id, err)
+	}
+	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/nobody"}
+	h = New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
+	if rec := call(); rec.Code != 403 || errCode(t, rec) != "account_not_found" {
+		t.Errorf("gone: %d %s", rec.Code, rec.Body)
 	}
 }

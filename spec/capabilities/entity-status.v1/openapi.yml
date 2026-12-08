@@ -66,6 +66,7 @@ paths:
         status changes, so a report that changes nothing changes nothing.
         Reported as the plugin itself, never for a person (403 with
         X-Kigumi-Identity). 404 for an entity the catalog does not have.
+      x-kigumi-system: true
       security:
         - pluginToken: []
       requestBody:
@@ -93,6 +94,7 @@ paths:
       operationId: clearEntityStatus
       summary: Forget the calling plugin's status of the entity
       description: For a plugin that no longer acts on the entity. Idempotent.
+      x-kigumi-system: true
       security:
         - pluginToken: []
       responses:

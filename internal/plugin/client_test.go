@@ -452,3 +452,26 @@ func TestEchoCatalogUsers(t *testing.T) {
 		t.Errorf("bad token: %v", err)
 	}
 }
+
+// Core's own calls say they come from the trust root; a plugin's do not.
+func TestCoreCallerIsTrustRoot(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("X-Kigumi-Caller")+"="+r.Header.Get(TrustRootHeader))
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c, err := NewURLClient("p", srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v any
+	for _, caller := range []string{CoreCaller, "app"} {
+		if err := c.GetJSONAs(context.Background(), caller, "/x", &v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(got, " ") != "kigumi=true app=" {
+		t.Errorf("%q", got)
+	}
+}

@@ -90,7 +90,10 @@ func mf(name, extra string) string {
 func TestValidate(t *testing.T) {
 	plugins := "plugins:\n  - name: a\n    run: ./a/a\n  - name: b\n    run: ./b/b\n"
 	// withG adds "g", an anonymous auth.v1 provider standing for auth-guest.
-	withG := plugins + "  - name: g\n    run: ./g/g\n"
+	withG := plugins + "  - name: g\n    run: ./g/g\n    trustRoot: true\n"
+	// rootA is withG with a in the trust root too, for a providing
+	// catalog.v1 or permission.v1.
+	rootA := strings.Replace(withG, "run: ./a/a\n", "run: ./a/a\n    trustRoot: true\n", 1)
 	tests := []struct {
 		name       string
 		cfg        string
@@ -133,15 +136,33 @@ func TestValidate(t *testing.T) {
 		{"users catalog without provider", "auth:\n  users: catalog\n" + withG,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
 			1, nil, []string{"auth.users is catalog but no plugin provides catalog.v1"}},
-		{"users catalog with provider", "auth:\n  users: catalog\n" + withG,
+		{"users catalog with provider", "auth:\n  users: catalog\n" + rootA,
 			map[string]string{"a": mf("a", "provides: [catalog.v1]\n"), "b": mf("b", "")},
 			0, []string{"ok"}, nil},
 		{"plugin access without provider", "permissions:\n  pluginAccess: true\n" + withG,
 			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
 			1, nil, []string{"permissions.pluginAccess is true but no plugin provides permission.v1"}},
-		{"plugin access with provider", "permissions:\n  pluginAccess: true\n" + withG,
+		{"plugin access with provider", "permissions:\n  pluginAccess: true\n" + rootA,
 			map[string]string{"a": mf("a", "provides: [permission.v1]\n"), "b": mf("b", "")},
 			0, []string{"ok"}, nil},
+		{"trust root unconfirmed", plugins + "  - name: g\n    run: ./g/g\n",
+			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
+			1, nil, []string{"plugin g provides auth.v1, so it is in the trust root", "Set trustRoot: true on it"}},
+		{"trust root claimed", strings.Replace(withG, "run: ./b/b\n", "run: ./b/b\n    trustRoot: true\n", 1),
+			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
+			1, nil, []string{"plugin b: trustRoot is only for plugins that provide auth.v1, permission.v1, catalog.v1"}},
+		{"delegation narrows", strings.Replace(rootA, "run: ./b/b\n", "run: ./b/b\n    delegation: {catalog.v1: [catalog.entity.read]}\n", 1),
+			map[string]string{"a": mf("a", "provides: [catalog.v1]\n"), "b": mf("b", "requires: [catalog.v1]\ndelegation: {catalog.v1: [catalog.entity.read, catalog.entity.discover]}\n")},
+			0, []string{"ok"}, nil},
+		{"delegation widens", strings.Replace(rootA, "run: ./b/b\n", "run: ./b/b\n    delegation: {catalog.v1: [catalog.problems.read]}\n", 1),
+			map[string]string{"a": mf("a", "provides: [catalog.v1]\n"), "b": mf("b", "requires: [catalog.v1]\ndelegation: {catalog.v1: [catalog.entity.read]}\n")},
+			1, nil, []string{"plugins.b.delegation.catalog.v1: catalog.problems.read is more than the manifest takes (catalog.entity.read): kigumi.yml only narrows"}},
+		{"delegation of a capability not used", strings.Replace(withG, "run: ./b/b\n", "run: ./b/b\n    delegation: {catalog.v1: [catalog.entity.read]}\n", 1),
+			map[string]string{"a": mf("a", ""), "b": mf("b", "")},
+			1, nil, []string{"plugins.b.delegation.catalog.v1: the plugin neither requires nor uses catalog.v1"}},
+		{"declared delegation notes the undeclared", "permissions:\n  delegation: declared\n" + rootA,
+			map[string]string{"a": mf("a", "provides: [catalog.v1]\n"), "b": mf("b", "requires: [catalog.v1]\n")},
+			0, []string{"note: plugin b declares no delegation for catalog.v1", "ok"}, nil},
 		{"manifest unavailable skips graph", plugins,
 			map[string]string{"a": mf("a", ""), "b": ""},
 			0, []string{"note: graph not checked, manifest unavailable for: b", "ok"}, nil},
@@ -336,7 +357,7 @@ func TestServe(t *testing.T) {
 	}
 	listen := ln.Addr().String()
 	ln.Close()
-	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n", listen, ext.URL), nil)
+	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n    trustRoot: true\n", listen, ext.URL), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -427,13 +448,13 @@ func TestValidateStrictAndManifest(t *testing.T) {
 		code            int
 		want            string
 	}{
-		{"unchecked is a note", "plugins:\n  - name: g\n    run: ./g/g\n" + ext, "", map[string]string{"g": guest}, 0, "note: graph not checked, manifest unavailable for: ext"},
-		{"unchecked fails strict", "plugins:\n  - name: g\n    run: ./g/g\n" + ext, "-strict", map[string]string{"g": guest}, 1, "manifest unavailable for: ext"},
-		{"external with a manifest", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: 1}\n", "-strict",
+		{"unchecked is a note", "plugins:\n  - name: g\n    run: ./g/g\n    trustRoot: true\n" + ext, "", map[string]string{"g": guest}, 0, "note: graph not checked, manifest unavailable for: ext"},
+		{"unchecked fails strict", "plugins:\n  - name: g\n    run: ./g/g\n    trustRoot: true\n" + ext, "-strict", map[string]string{"g": guest}, 1, "manifest unavailable for: ext"},
+		{"external with a manifest", "plugins:\n  - name: g\n    run: ./g/g\n    trustRoot: true\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: 1}\n", "-strict",
 			map[string]string{"g": guest, "ext": mf("ext", schema)}, 0, "ok"},
-		{"external config checked", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: x}\n", "-strict",
+		{"external config checked", "plugins:\n  - name: g\n    run: ./g/g\n    trustRoot: true\n" + ext + "    manifest: ./ext/plugin.yml\n    config: {n: x}\n", "-strict",
 			map[string]string{"g": guest, "ext": mf("ext", schema)}, 1, "plugin ext"},
-		{"manifest file missing", "plugins:\n  - name: g\n    run: ./g/g\n" + ext + "    manifest: ./nope.yml\n", "",
+		{"manifest file missing", "plugins:\n  - name: g\n    run: ./g/g\n    trustRoot: true\n" + ext + "    manifest: ./nope.yml\n", "",
 			map[string]string{"g": guest}, 1, "nope.yml"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	specmetrics "kigumi.sadman.xyz/kigumi/spec/metrics"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -44,6 +45,12 @@ type Manifest struct {
 	// a permission provider can list what there is to grant. They grant
 	// nothing.
 	Permissions []Permission `yaml:"permissions" json:"permissions,omitempty"`
+	// Delegation is, by capability the plugin requires or uses, the
+	// contract permissions (x-kigumi-permissions) it takes for a person
+	// when it calls the capability for them: core withholds the
+	// contract's others on the identity it hands the provider. A
+	// capability left out keeps all of them.
+	Delegation map[string][]string `yaml:"delegation" json:"delegation,omitempty"`
 	// Notifications are the topics the plugin sends notifications on
 	// (notify.v1), so a notifications provider can take them only on
 	// those and let users choose how they hear of each.
@@ -705,6 +712,22 @@ func (m *Manifest) Validate() error {
 	}
 	if cycle := impliesCycle(m.Permissions); cycle != "" {
 		add("permissions: implies goes round in a circle: %s", cycle)
+	}
+
+	for _, c := range slices.Sorted(maps.Keys(m.Delegation)) {
+		if !slices.Contains(m.Requires, c) && !slices.Contains(m.Optional, c) {
+			add("delegation.%s: not a capability the plugin requires or uses", c)
+			continue
+		}
+		owned := apispec.ContractPermissions(c)
+		for i, p := range m.Delegation[c] {
+			switch {
+			case !slices.ContainsFunc(owned, func(o apispec.Permission) bool { return o.Name == p }):
+				add("delegation.%s[%d]: %q is not one of %s's permissions (x-kigumi-permissions)", c, i, p, c)
+			case slices.Index(m.Delegation[c], p) < i:
+				add("delegation.%s[%d]: duplicate permission %q", c, i, p)
+			}
+		}
 	}
 
 	if len(m.Notifications) > maxTopics {

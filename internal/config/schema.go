@@ -40,9 +40,16 @@ func Schema() map[string]any {
 			"description": "Unique; must equal the manifest's name, and is the default mount (/<name>)"},
 		"title": map[string]any{"type": "string", "minLength": 1, "maxLength": maxTitle,
 			"description": "Its name for people wherever core names it, such as in the providers of a capability and the API docs; default its nav label, else its manifest's title. Tells two of one plugin apart, such as Dagu (prod) and Dagu (staging)"},
-		"run":   str("Managed plugin: path of the executable core starts and supervises, relative to this file. Exactly one of run and url"),
-		"url":   map[string]any{"type": "string", "pattern": "^https?://", "description": "External plugin: its http(s) URL. Exactly one of run and url"},
-		"token": str("External plugins only, required with url: the bearer token core sends to the plugin, such as ${PLUGIN_TOKEN}"),
+		"run":       str("Managed plugin: path of the executable core starts and supervises, relative to this file. Exactly one of run and url"),
+		"url":       map[string]any{"type": "string", "pattern": "^https?://", "description": "External plugin: its http(s) URL. Exactly one of run and url"},
+		"token":     str("External plugins only, required with url unless tokenFile is set: the bearer token core sends to the plugin, such as ${PLUGIN_TOKEN}"),
+		"tokenFile": str("External plugins only, in place of token: a file holding the bearer token core sends to the plugin, such as a mounted secret; relative to this file, read when core starts"),
+		"trustRoot": map[string]any{"type": "boolean", "default": false,
+			"description": "Confirms the plugin is in the trust root: it provides auth.v1, permission.v1 or catalog.v1, so its calls are not scoped by policy. Required on every such plugin and refused on any other"},
+		"delegation": map[string]any{"type": "object",
+			"description":          "Narrows the manifest's delegation: by capability the plugin requires or uses, the contract permissions it takes for a person when it calls the capability for them; core withholds the contract's others. Only narrows",
+			"propertyNames":        map[string]any{"pattern": naming.Capability.String()},
+			"additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": naming.DeclaredPermission.String()}}},
 		"mount": str("Where the plugin's pages and /api<mount> are served; default the manifest's mount, else /<name>. Starts with /, not under /api, /_kigumi or /_cap"),
 		"requires": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": naming.Capability.String()},
 			"description": "Capabilities added to the manifest's requires, such as catalog.v1, so the plugin starts after their providers"},
@@ -88,7 +95,7 @@ func Schema() map[string]any {
 	plugin["required"] = []string{"name"}
 	plugin["oneOf"] = []any{
 		map[string]any{"required": []string{"run"}},
-		map[string]any{"required": []string{"url", "token"}},
+		map[string]any{"required": []string{"url"}, "oneOf": []any{map[string]any{"required": []string{"token"}}, map[string]any{"required": []string{"tokenFile"}}}},
 	}
 
 	picker := object("A named picker", map[string]any{
@@ -152,6 +159,8 @@ func Schema() map[string]any {
 			"permissions": object("Authorization settings", map[string]any{
 				"pluginAccess": map[string]any{"type": "boolean", "description": "Check plugin.access with the permission.v1 provider before each plugin and when building the nav; default on when a plugin provides permission.v1"},
 				"required":     map[string]any{"type": "boolean", "default": false, "description": "Refuse to start without a permission.v1 provider"},
+				"delegation": enum("What a plugin calling a capability for a person takes of the contract's permissions when neither its manifest nor plugins[].delegation names the capability: all of them, or none (declared). Use declared in production, so a plugin gets only what it declares",
+					DelegationAll, DelegationAll, DelegationDeclared),
 			}),
 			"telemetry": object("What core tells of itself and of its plugins: its logs, metrics and spans", map[string]any{
 				"endpoint": map[string]any{"type": "string", "format": "uri", "description": "The OpenTelemetry collector's OTLP/HTTP base URL, such as http://otel-collector:4318, for the logs (log.otlp), metrics (metrics.otlp) and spans (tracing) that go there and name no endpoint of their own; it turns tracing on unless tracing.enabled is false. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},

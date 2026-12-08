@@ -68,6 +68,15 @@ type Options struct {
 	// included.
 	Pickers map[string]config.Picker
 
+	// Delegation is kigumi.yml's plugins[].delegation by plugin name: what
+	// each takes of a capability's contract permissions for people, within
+	// its manifest's delegation (see delegation.go).
+	Delegation map[string]map[string][]string
+	// DelegationDeclared is permissions.delegation: declared: a capability
+	// neither the manifest nor Delegation names takes none of its
+	// contract's permissions, rather than all.
+	DelegationDeclared bool
+
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
 	RateLimits RateLimits
@@ -110,6 +119,11 @@ type Options struct {
 type server struct {
 	accessLog  *slog.Logger
 	accessMode string
+
+	// delegation is Options.Delegation; delegationDeclared is
+	// Options.DelegationDeclared.
+	delegation         map[string]map[string][]string
+	delegationDeclared bool
 
 	// routeLabels are the plugin routes the metrics count apart.
 	routeLabels      routeLabels
@@ -188,10 +202,12 @@ func New(opts Options) http.Handler {
 		pickerChecks: newPickerChecks(),
 		ownerMaxIdle: opts.OwnerMaxIdle,
 
-		identityPrefixes: opts.IdentityPrefixes,
-		groupMap:         opts.GroupMap,
-		observers:        opts.Observers,
-		tracing:          opts.Tracing,
+		identityPrefixes:   opts.IdentityPrefixes,
+		delegation:         opts.Delegation,
+		delegationDeclared: opts.DelegationDeclared,
+		groupMap:           opts.GroupMap,
+		observers:          opts.Observers,
+		tracing:            opts.Tracing,
 	}
 	s.breakers.refuse = s.gatewayError
 	if s.auth == nil {
@@ -225,6 +241,9 @@ func New(opts Options) http.Handler {
 	s.mux = http.NewServeMux()
 	for _, rt := range s.routes() {
 		s.mux.HandleFunc(rt.pattern, rt.handler)
+	}
+	if root := s.trustRootPlugins(); len(root) > 0 && s.reg != nil {
+		s.log.Info("plugins that call unscoped, as the trust root (auth.v1, permission.v1 and catalog.v1 providers); the others call as their service account or themselves", "plugins", root)
 	}
 	return &handler{s}
 }

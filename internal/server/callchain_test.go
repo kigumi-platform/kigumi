@@ -134,10 +134,11 @@ func TestCallChainOther(t *testing.T) {
 			t.Fatalf("again: %d %s", rec.Code, rec.Body)
 		}
 	}
-	// System calls carry no chain.
+	// A plugin's own call is made as the plugin, and carries a chain as a
+	// user's does.
 	c.next["b"] = "/_kigumi/cap/picker.v1@a/pickers"
-	if rec := do(c.h, "GET", "/_kigumi/cap/picker.v1@b/pickers", map[string]string{"Authorization": "Bearer tok-a"}); rec.Code != 200 {
-		t.Fatalf("system call: %d %s", rec.Code, rec.Body)
+	if rec := do(c.h, "GET", "/_kigumi/cap/picker.v1@b/pickers", map[string]string{"Authorization": "Bearer tok-a"}); rec.Code != 508 || errCode(t, rec) != "capability_loop" {
+		t.Fatalf("plugin's own call: %d %s", rec.Code, rec.Body)
 	}
 }
 

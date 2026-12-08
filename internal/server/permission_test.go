@@ -663,6 +663,17 @@ func TestCredentialPermissions(t *testing.T) {
 			}
 		}
 	})
+	// A check of a permission withheld from the plugin that called for the
+	// user is denied, and counted, whatever the provider says.
+	t.Run("withheld permissions are denied", func(t *testing.T) {
+		e := setup(t, &fakePerm{})
+		if got, want := results(t, authorize(t, e, identity.Identity{Subject: "user:default/alice", Withheld: []string{"app.write"}})), "true/test false/withheld false/withheld"; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+		if body := do(e.h, "GET", "/_kigumi/metrics", nil).Body.String(); !strings.Contains(body, `kigumi_permission_withheld_total{plugin="app"} 2`) {
+			t.Errorf("not counted:\n%s", body)
+		}
+	})
 	t.Run("provider errors pass through", func(t *testing.T) {
 		rec := authorize(t, setup(t, &fakePerm{status: 400}), scoped)
 		if rec.Code != 400 {

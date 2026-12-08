@@ -45,6 +45,7 @@ auth:
 permissions:
   pluginAccess: true                    # check plugin.access before each plugin. Default: on when a plugin provides permission.v1
   required: true                        # refuse to start without a permission.v1 provider. Default false
+  delegation: declared                  # a plugin acting for a person takes only the contract permissions it declares (manifest or plugins[].delegation). Default all
 
 telemetry:
   endpoint: http://localhost:4318       # the OpenTelemetry collector (OTLP/HTTP) for logs, metrics and spans that name none of their own
@@ -89,17 +90,20 @@ plugins:                                # at least one auth plugin (auth.v1)
   # Managed plugins: core starts and supervises the process.
   - name: auth-basic                    # must equal the manifest's name
     run: ./kigumi-plugins/auth-basic/bin/auth-basic
+    trustRoot: true                     # required on every auth.v1, permission.v1 and catalog.v1 provider, refused elsewhere: its calls are not scoped by policy
     config: {}                          # the plugin's options, checked against its configSchema; see its README
 
   - name: partners                      # a second sign-in, for people outside the main directory
     title: Partner sign-in              # its name for people, where core names it; default its nav label, else its manifest's title
     run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
     identity: {prefix: partner}         # auth plugins only: its users and groups become partner.<name>
+    trustRoot: true
     config: {}                          # issuer, clientId and clientSecretFile are required; see its README
 
   - name: catalog
     run: ./kigumi-plugins/catalog/bin/catalog
     mount: /catalog                     # default: the manifest's mount, else /<name>
+    trustRoot: true
     isolation: kit                      # kit (default), frame or native: how other pages embed its UI extensions
     nav: {label: Software, order: 10}   # change its sidebar entry: label, icon, order (lower first), or hidden: true
     telemetry:                          # this plugin's own telemetry
@@ -117,11 +121,14 @@ plugins:                                # at least one auth plugin (auth.v1)
   - name: deployment-source-workflows
     run: ./kigumi-plugins/deployment-source-workflows/bin/deployment-source-workflows
     serviceAccount: deployment-source-workflows  # the one service account it may act as, to read deploy runs from the engines
+    delegation:                         # narrows its manifest's delegation: what it may make a capability's provider do for a person
+      catalog.v1: [catalog.entity.read] # the rest of catalog.v1's permissions are withheld on its calls for people
     config: {}
 
   - name: permission-rbac
     run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
     requires: [catalog.v1]              # added to the manifest's requires: start after the catalog it reads policies from
+    trustRoot: true
     config: {}                          # sources is required; see its README
 
   # External plugin: something else runs it (compose, Kubernetes, another
@@ -131,6 +138,10 @@ plugins:                                # at least one auth plugin (auth.v1)
     token: ${SCAFFOLDER_TOKEN}          # required with url. ${VAR} expands from core's environment; unset is an error
     sharedFs: false                     # true lets in a plugin whose manifest says runtime.localFs
     manifest: ./manifests/scaffolder.yml # what scaffolder --manifest prints, so kigumi validate and schema check it
+
+  - name: search
+    url: https://search.internal:8443
+    tokenFile: ./secrets/search-token   # in place of token: a file holding it, such as a mounted secret; read when core starts
 
 # Named pickers: pages ask for one by role (<kigumi-picker name="user">) and
 # get the picker.v1 picker named here, so the operator decides what answers.

@@ -119,7 +119,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		writeError(sw, http.StatusBadRequest, "self_call", "plugin "+caller.Name+" called its own "+capability+": answer it in-process")
 		return
 	}
-	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, unreachableCode: "provider_unreachable"}
+	spec := forwardSpec{rid: rid, path: outPath, caller: caller.Name, trustRoot: s.trustRoot(caller.Name), unreachableCode: "provider_unreachable"}
 	if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
 		id, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
 		if err != nil {
@@ -130,9 +130,17 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		if spec.chain, ok = extendChain(sw, s.chains.get(id.TokenID), capability); !ok {
 			return
 		}
+		id = s.delegate(id, caller.Name, capability)
 		spec.id = &id
 	} else {
 		sw.system = true
+		if spec.id, ok = s.unaskedIdentity(sw, r, caller, capability, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability)); !ok {
+			return
+		}
+		if spec.id != nil {
+			noteSubject(r, spec.id.Subject)
+			spec.chain, _ = extendChain(sw, nil, capability)
+		}
 	}
 	if spec.target = s.providerFor(sw, capability, at); spec.target == nil {
 		return

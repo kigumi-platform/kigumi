@@ -115,6 +115,23 @@ func (c *Checker) Check(x Exchange) (document string, err error) {
 	return name, doc.CheckResponse(x.Method, rel, x.Status, x.ContentType, x.Body)
 }
 
+// Op is the operation of a provided capability's contract that serves
+// method on path (under /_kigumi/cap/), and its capability; false for any
+// other path.
+func (c *Checker) Op(method, path string) (capability string, op openapitest.Op, ok bool) {
+	rest, ok := strings.CutPrefix(path, "/_kigumi/cap/")
+	if !ok {
+		return "", openapitest.Op{}, false
+	}
+	capability, _, _ = strings.Cut(rest, "/")
+	d := c.contracts[capability]
+	if d == nil {
+		return "", openapitest.Op{}, false
+	}
+	op, ok = d.Find(method, path)
+	return capability, op, ok
+}
+
 // quiet statuses are what any server answers for a path or method it does
 // not serve.
 func quiet(status int) bool {

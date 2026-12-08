@@ -16,6 +16,18 @@
 //     plugin's to serve (see spec/metrics), or its own names without a
 //     telemetry.metrics.prefix in the manifest, which a plugin run under
 //     another name needs to keep them;
+//   - an answer 2xx, to a caller (X-Kigumi-Identity), from an operation of a
+//     provided contract that says which of its permissions a provider
+//     checks (x-kigumi-requires), when the plugin asked the permission
+//     provider none of them for that caller first: a provider that serves
+//     without checking is not held back by policies, nor by what core
+//     withholds of a plugin acting for someone. With RequiresEach, only an
+//     answer with items is held to it. Core wraps the fake core the
+//     plugin's tests run against, where it asks permission.v1, so the
+//     suite sees what it asks; such an answer without Core fails too. A
+//     request is not held to it when the plugin asked and the permission
+//     provider was not there, or when the test sends NoPermissionProvider:
+//     the plugin has no core, or remembers there is no provider;
 //   - with Config, an option of the manifest's configSchema that the README
 //     does not document, or a documented one the schema does not have, or an
 //     option at any depth without a description.
@@ -33,6 +45,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -61,13 +74,24 @@ type Suite struct {
 	errs     map[string]bool
 	manifest []byte          // the last manifest a test fetched
 	metrics  map[string]bool // the metric names tests fetched
+	// core is whether Core wraps the fake core; asked is, by identity
+	// token, the permissions the plugin asked permission.v1 about it while
+	// answering requests for it, since the first of those still being
+	// served (inflight) began; unprovided is the identities a permission
+	// provider was not there for in that time. Requests for one identity at
+	// once share what they asked, which can only hide a failure.
+	core       bool
+	unseen     map[string]bool // operations answered for a caller without Core
+	asked      map[string]map[string]bool
+	unprovided map[string]bool
+	inflight   map[string]int
 }
 
 // New returns a suite with the plugin protocol. token is the plugin token the
 // tests send; requests without it are left out, since a plugin answers them
 // 401 before any document applies.
 func New(token string) *Suite {
-	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}}
+	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}, unseen: map[string]bool{}, asked: map[string]map[string]bool{}, unprovided: map[string]bool{}, inflight: map[string]int{}}
 }
 
 // Provides names the capabilities the plugin provides, whose operations its
@@ -106,9 +130,80 @@ func (s *Suite) Config(readme string) *Suite {
 	return s
 }
 
+// NoPermissionProvider is a header a test sends on a request the plugin
+// serves knowing there is no permission provider (it has no core, or
+// remembers that none is there), so its answer is not held to the checks
+// its operation requires. The plugin ignores it, as any header it does not
+// know.
+const NoPermissionProvider = "X-Plugintest-No-Permission-Provider"
+
+// Core wraps the fake core the plugin's tests run against, so the suite
+// sees the permission checks the plugin asks permission.v1 (see Main).
+func (s *Suite) Core(h http.Handler) http.Handler {
+	s.mu.Lock()
+	s.core = true
+	s.mu.Unlock()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_kigumi/cap/permission.v1/authorize" {
+			h.ServeHTTP(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var in struct {
+			Checks []struct {
+				Permission string `json:"permission"`
+			} `json:"checks"`
+		}
+		_ = json.Unmarshal(body, &in)
+		id := r.Header.Get("X-Kigumi-Identity")
+		s.mu.Lock()
+		if s.asked[id] == nil {
+			s.asked[id] = map[string]bool{}
+		}
+		for _, c := range in.Checks {
+			s.asked[id][c.Permission] = true
+		}
+		s.mu.Unlock()
+		sw := &status{ResponseWriter: w, code: http.StatusOK}
+		h.ServeHTTP(sw, r)
+		if sw.code == http.StatusNotFound {
+			s.mu.Lock()
+			s.unprovided[id] = true
+			s.mu.Unlock()
+		}
+	})
+}
+
+// status keeps the status a handler answers with.
+type status struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *status) WriteHeader(code int) {
+	w.code = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *status) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // Handler wraps the plugin's handler so every response it writes is checked.
 func (s *Suite) Handler(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Kigumi-Identity")
+		s.mu.Lock()
+		if s.inflight[id] == 0 {
+			delete(s.asked, id)
+			delete(s.unprovided, id)
+		}
+		s.inflight[id]++
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			s.inflight[id]--
+			s.mu.Unlock()
+		}()
 		t := &tee{ResponseWriter: w}
 		h.ServeHTTP(t, r)
 		if t.code == 0 {
@@ -175,6 +270,40 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 	if err != nil {
 		s.fail(doc + ": " + err.Error())
 	}
+	s.checkRequires(r, code, body)
+}
+
+// checkRequires holds an answer for a caller to its operation's
+// x-kigumi-requires (see Main).
+func (s *Suite) checkRequires(r *http.Request, code int, body []byte) {
+	id := r.Header.Get("X-Kigumi-Identity")
+	if id == "" || code < 200 || code > 299 || r.Header.Get(NoPermissionProvider) == "true" {
+		return
+	}
+	capability, op, ok := s.checker.Op(r.Method, r.URL.Path)
+	if !ok || len(op.Requires) == 0 || !slices.Contains(s.provides, capability) {
+		return
+	}
+	if op.RequiresEach {
+		var out struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		if json.Unmarshal(body, &out) != nil || len(out.Items) == 0 {
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.core {
+		s.unseen[capability] = true
+		return
+	}
+	if s.unprovided[id] {
+		return
+	}
+	if !slices.ContainsFunc(op.Requires, func(p string) bool { return s.asked[id][p] }) {
+		s.errs[fmt.Sprintf("%s: %s %s answered %d for a caller without asking permission.v1 any of %v (x-kigumi-requires)", capability, op.Method, op.Path, code, op.Requires)] = true
+	}
 }
 
 // apiFor is the plugin's API as the request reaches it: under
@@ -229,6 +358,11 @@ func (s *Suite) Main(m *testing.M) int {
 		}
 	}
 	bad = append(bad, s.permissionVerbs()...)
+	s.mu.Lock()
+	for c := range s.unseen {
+		bad = append(bad, c+": its operations say which permissions a provider checks (x-kigumi-requires): wrap the fake core the tests run against with Core, so the suite sees what the plugin asks")
+	}
+	s.mu.Unlock()
 	bad = append(bad, s.metricsOwned()...)
 	if s.readme != "" {
 		bad = append(bad, s.configDocumented()...)

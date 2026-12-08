@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
@@ -19,6 +20,14 @@ type pluginStatus struct {
 	Breaker BreakerView `json:"breaker"`
 	// Managed is whether core runs its process, so it can restart it.
 	Managed bool `json:"managed"`
+	// ActsAs is who its calls made for no user are made as; empty for the
+	// trust root.
+	ActsAs    string `json:"actsAs,omitempty"`
+	TrustRoot bool   `json:"trustRoot,omitempty"`
+	// Withheld is, by capability, the contract permissions the plugin does
+	// not take for people when it calls the capability for them (manifest
+	// and kigumi.yml delegation); nil when it takes them all.
+	Withheld map[string][]string `json:"withheld,omitempty"`
 }
 
 // handleStatus serves GET /_kigumi/status: every plugin's status, since
@@ -61,7 +70,15 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	details := s.reg.Details()
 	items := make([]pluginStatus, 0, len(details))
 	for _, d := range details {
-		items = append(items, pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name), Managed: s.managed != nil && s.managed(d.Name)})
+		ps := pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name), Managed: s.managed != nil && s.managed(d.Name), TrustRoot: s.trustRoot(d.Name)}
+		if !ps.TrustRoot {
+			ps.ActsAs = identity.Plugin(d.Name).Subject
+			if a, ok := s.auth.(PluginAuth); ok && a.BoundAccounts[d.Name] != "" {
+				ps.ActsAs = a.BoundAccounts[d.Name]
+			}
+		}
+		ps.Withheld = s.pluginWithheld(d.Name)
+		items = append(items, ps)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	// The version is for admins even with server.hideVersion, which keeps

@@ -271,6 +271,20 @@ components:
                 type: array
                 description: Others of the plugin's permissions, on the same resource, that holding this one grants too, such as read under manage. No circles.
                 items: { type: string }
+        delegation:
+          type: object
+          description: >
+            By capability the plugin requires or uses, the contract
+            permissions (x-kigumi-permissions) it takes for a person when it
+            calls the capability for them: core withholds the contract's
+            others on the identity it hands the provider, and every check of
+            one is denied (reason withheld). A capability left out keeps all
+            of them; an empty list takes none. kigumi.yml's
+            plugins[].delegation may narrow it, never widen it.
+          additionalProperties:
+            type: array
+            items: { type: string }
+          examples: [{"catalog.v1": ["catalog.entity.read"]}]
         auth:
           type: object
           required: [label]

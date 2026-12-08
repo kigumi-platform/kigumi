@@ -594,7 +594,18 @@ type Permissions struct {
 	// Required refuses to run without a permission.v1 provider, so that
 	// nothing is ever left unrestricted by mistake.
 	Required bool `yaml:"required"`
+	// Delegation is what a plugin takes for a person of a capability whose
+	// contract owns permissions when neither its manifest nor kigumi.yml
+	// says (delegation): DelegationAll, every permission, or
+	// DelegationDeclared, none. Default DelegationAll.
+	Delegation string `yaml:"delegation"`
 }
+
+// Values of permissions.delegation.
+const (
+	DelegationAll      = "all"
+	DelegationDeclared = "declared"
+)
 
 // PluginAccessOn reports whether the plugin access check runs, given
 // whether a plugin provides permission.v1.
@@ -625,13 +636,16 @@ type PluginRef struct {
 	// Title names this plugin, this one of it, for people, wherever core
 	// names it: such as Dagu (prod) beside Dagu (staging). "" for the
 	// manifest's.
-	Title    string   `yaml:"title"`
-	Run      string   `yaml:"run"`
-	URL      string   `yaml:"url"`
-	Token    string   `yaml:"token"`
-	Mount    string   `yaml:"mount"`
-	Requires []string `yaml:"requires"`
-	SharedFS bool     `yaml:"sharedFs"`
+	Title string `yaml:"title"`
+	Run   string `yaml:"run"`
+	URL   string `yaml:"url"`
+	Token string `yaml:"token"`
+	// TokenFile holds an external plugin's token in place of Token, as a
+	// mounted secret does; relative to the config file, read at boot.
+	TokenFile string   `yaml:"tokenFile"`
+	Mount     string   `yaml:"mount"`
+	Requires  []string `yaml:"requires"`
+	SharedFS  bool     `yaml:"sharedFs"`
 	// Manifest is the path of a copy of the plugin's manifest, what it
 	// prints with --manifest, for kigumi validate and kigumi schema when no
 	// plugin.yml is next to a binary (external plugins). Core warns at boot
@@ -659,6 +673,17 @@ type PluginRef struct {
 	// asking, as a Kubernetes pod runs as its serviceAccountName. ""
 	// for none.
 	ServiceAccount string `yaml:"serviceAccount"`
+	// TrustRoot confirms that the plugin is part of the trust root: it
+	// provides auth.v1, permission.v1 or catalog.v1, which policies rest
+	// on, so its calls are plain system calls no policy scopes. Core
+	// refuses to start when a plugin is in the trust root without it, or
+	// has it without being in the trust root, so no plugin joins the
+	// trust root without the operator saying so.
+	TrustRoot bool `yaml:"trustRoot"`
+	// Delegation narrows the manifest's delegation: by capability, the
+	// contract permissions the plugin takes for a person when it calls the
+	// capability for them. Core withholds the contract's others.
+	Delegation map[string][]string `yaml:"delegation"`
 	// Env is a managed plugin's environment variables, set over what core
 	// sets from telemetry.tracing and Telemetry.Tracing; KIGUMI_* are
 	// core's and refused. Values are never logged.
@@ -703,6 +728,17 @@ func (c *Config) ServiceAccounts() map[string]string {
 	for _, p := range c.Plugins {
 		if ref, err := ServiceAccountRef(p.ServiceAccount); p.ServiceAccount != "" && err == nil {
 			out[p.Name] = ref
+		}
+	}
+	return out
+}
+
+// Delegation maps each plugin with plugins[].delegation to it.
+func (c *Config) Delegation() map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	for _, p := range c.Plugins {
+		if len(p.Delegation) > 0 {
+			out[p.Name] = p.Delegation
 		}
 	}
 	return out
@@ -1056,6 +1092,7 @@ func (c *Config) applyDefaults() {
 	ss.RecentSignIn = cmp.Or(ss.RecentSignIn, "15m")
 	ss.MaxAge = cmp.Or(ss.MaxAge, "168h")
 	ss.MaxPerUser = cmp.Or(ss.MaxPerUser, 20)
+	c.Permissions.Delegation = cmp.Or(c.Permissions.Delegation, DelegationAll)
 	cr := &c.Auth.Credentials
 	cr.OwnerMaxIdle = cmp.Or(cr.OwnerMaxIdle, "720h")
 	cr.OwnerRefresh = cmp.Or(cr.OwnerRefresh, "1h")
@@ -1097,6 +1134,9 @@ func (c *Config) applyDefaults() {
 	}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]
+		if p.TokenFile != "" && !filepath.IsAbs(p.TokenFile) {
+			p.TokenFile = filepath.Join(c.Dir, p.TokenFile)
+		}
 		if p.Run != "" && !filepath.IsAbs(p.Run) {
 			p.Run = filepath.Join(c.Dir, p.Run)
 		}

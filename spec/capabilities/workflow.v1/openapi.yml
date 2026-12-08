@@ -91,6 +91,7 @@ paths:
       - { name: name, in: path, required: true, schema: { type: string } }
     get:
       operationId: describeWorkflow
+      x-kigumi-requires: {anyOf: []}
       summary: Describe a workflow's fields
       security:
         - pluginToken: []
@@ -111,6 +112,7 @@ paths:
       - { name: name, in: path, required: true, schema: { type: string } }
     post:
       operationId: startRun
+      x-kigumi-requires: {anyOf: [workflow.run.start]}
       summary: Start a run
       description: >
         Checks workflow.run.start on the Workflow and values against its
@@ -242,6 +244,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     put:
       operationId: suspendTrigger
+      x-kigumi-requires: {anyOf: [workflow.trigger.manage]}
       summary: Pause or resume a trigger
       description: >
         Checks workflow.trigger.manage on the Workflow, then pauses or
@@ -297,6 +300,7 @@ paths:
   /_kigumi/cap/workflow.v1/runs:
     get:
       operationId: listRuns
+      x-kigumi-requires: {anyOf: [workflow.run.read]}
       x-optional: true
       summary: List the runs of an entity
       description: >
@@ -358,6 +362,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRun
+      x-kigumi-requires: {anyOf: [workflow.run.read]}
       x-optional: true
       summary: Get a run
       description: >
@@ -394,6 +399,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRunLog
+      x-kigumi-requires: {anyOf: [workflow.log.read]}
       x-optional: true
       summary: Read a page of a run's log
       description: >
@@ -426,6 +432,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     get:
       operationId: getRunLogFile
+      x-kigumi-requires: {anyOf: [workflow.log.read]}
       x-optional: true
       summary: Download a run's whole log
       description: >
@@ -460,12 +467,14 @@ paths:
       - { name: step, in: path, required: true, schema: { type: string, maxLength: 256 } }
     get:
       operationId: getStepOutputs
+      x-kigumi-requires: {anyOf: [workflow.log.read]}
       x-optional: true
       summary: Get a step's outputs
       description: >
         The named values a step produced, for a step whose outputs flag is
-        set. Needs workflow.run.read on the entity, and the run must belong
-        to it (otherwise 404).
+        set. Needs workflow.run.read and workflow.log.read on the entity, as
+        the log does, since outputs may hold what a log does, and the run
+        must belong to it (otherwise 404).
       security:
         - pluginToken: []
       parameters:
@@ -495,6 +504,7 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     post:
       operationId: runAction
+      x-kigumi-requires: {anyOf: [workflow.run.start, workflow.run.stop, workflow.run.delete]}
       x-optional: true
       summary: Act on a run
       description: >

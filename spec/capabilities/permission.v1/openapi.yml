@@ -7,9 +7,13 @@ info:
     whether the current user may do something. The identity is the
     X-Kigumi-Identity that core forwards (re-signed for the provider);
     X-Kigumi-Caller names the calling plugin (kigumi for core). A call without
-    X-Kigumi-Identity is refused (400 identity_required). Callers pass the
-    attributes of the resource they ask about, so the provider needs no catalog
-    access to decide. Decisions are default deny; how policies are written is
+    X-Kigumi-Identity is refused (400 identity_required). A catalog entity a
+    check is about, as its resource or in its context, is the provider's to
+    read: it takes the entity a trust-root caller sends (X-Kigumi-Trust-Root,
+    such as the catalog's own checks) and reads any other from catalog.v1 by
+    ref, in full, as a trust-root call, so a plugin needs no read of what an
+    entity refers to and cannot shape the facts a policy judges. Other
+    attributes are the caller's. Decisions are default deny; how policies are written is
     the provider's business. If the provider cannot answer, callers must treat
     the check as denied (core answers 503 permission_unavailable, fail closed).
 paths:
@@ -37,6 +41,12 @@ paths:
           in: header
           description: Name of the calling plugin, kigumi when core calls.
           schema: { type: string, examples: [catalog-fs] }
+        - name: X-Kigumi-Trust-Root
+          in: header
+          description: >
+            true when the caller is in the trust root: core, or a provider of
+            auth.v1, permission.v1 or catalog.v1. Set by core only.
+          schema: { type: string, enum: ["true"] }
       requestBody:
         required: true
         content:
@@ -53,8 +63,11 @@ paths:
         "400":
           description: >
             Malformed body, an invalid permission name or a check count outside
-            1 to 1000 (error code bad_request), or no X-Kigumi-Identity header
-            (error code identity_required).
+            1 to 1000 (error code bad_request), no X-Kigumi-Identity header
+            (error code identity_required), or, from a caller outside the
+            trust root, a context with something that could pass for an
+            entity without being one the provider reads (error code
+            bad_context; see Check.context).
           content:
             application/json:
               schema:
@@ -111,9 +124,20 @@ components:
             the labels of the workflow run being started, which tell a run on
             production from one on staging when the same Workflow does both.
             The plugin that owns the permission names the keys, in the
-            permission's description in its manifest. The provider decides
-            with them as with attributes: an entity in the context is the full
-            entity too.
+            permission's description in its manifest. An entity in the
+            context, anywhere in it to four levels (a value at the top is at
+            the first; a run's fields by name, or lists of them, are found),
+            is an object {"ref": "kind:namespace/name"} or the entity itself;
+            the provider reads it as it reads a resource's (see the
+            description above) and decides with the full entity. From a
+            caller outside the trust root the provider refuses (400
+            bad_context) a value nested deeper than four levels, a "ref"
+            object with anything beside the ref, and an object with a kind
+            and metadata that is not an entity with a name: what a policy
+            judges of an entity is always the catalog's. The rest of the
+            context (labels, a trigger) is what the caller says of its own
+            action: the plugin that owns the permission is the one that
+            enforces it, and describes the action it is about to take.
           additionalProperties: true
     Resource:
       type: object
@@ -126,14 +150,15 @@ components:
         attributes:
           type: object
           description: >
-            Attributes of the resource, supplied by the caller (for a catalog
-            entity, the full entity, as the catalog has it). The provider
-            decides with these and does not look the resource up itself. A
-            caller reads an entity as the user only to tell whether they may
-            use it: the closed catalog leaves out of their view the refs to
-            entities they may not read, such as a service's Environment, and
-            a policy given that view would judge what they see rather than
-            what is true.
+            Attributes of the resource. For type catalog-entity, leave them
+            out: the provider reads the entity in full by ref, and uses these
+            only from a trust-root caller (the catalog sends the entity as it
+            has it); the provider answers 503 when it cannot read the
+            catalog. Never the entity as the user reads it: the closed catalog
+            leaves out of their view the refs to entities they may not read,
+            such as a service's Environment, and a policy given that view
+            would judge what they see rather than what is true. For other
+            types, the caller's attributes, which the provider decides with.
           additionalProperties: true
     AuthorizeResponse:
       type: object

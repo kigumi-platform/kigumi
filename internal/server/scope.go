@@ -135,7 +135,7 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 			s.metrics.undeclared.WithLabelValues(caller).Inc()
 		}
 	}
-	if !undeclared && (spec.id == nil || len(spec.id.Permissions) == 0) {
+	if !undeclared && (spec.id == nil || len(spec.id.Permissions) == 0 && len(spec.id.Withheld) == 0) {
 		s.forward(w, r, spec) // nothing to deny: the answer goes as it is
 		return
 	}
@@ -146,13 +146,17 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 	if buf.code == http.StatusOK {
 		// An answer core cannot narrow is not passed on: it might allow
 		// what the permissions do not.
-		narrowed, ok := narrowResults(body, spec.id, in.Checks, reg)
+		narrowed, withheldN, ok := narrowResults(body, spec.id, in.Checks, reg)
 		if !ok {
 			s.log.Warn("cannot narrow a permission answer to the caller's permissions", "provider", spec.target.Name)
 			writeError(w, http.StatusBadGateway, "provider_unreachable", "the permission provider gave an answer core cannot read")
 			return
 		}
 		body = narrowed
+		if withheldN > 0 {
+			s.log.Info("denied permission checks withheld from the plugin that called for the user", "plugin", caller, "subject", spec.id.Subject, "withheld", spec.id.Withheld, "checks", withheldN)
+			s.metrics.withheld.WithLabelValues(caller).Add(float64(withheldN))
+		}
 	}
 	for k, v := range buf.header {
 		w.Header()[k] = v
@@ -163,22 +167,28 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 }
 
 // narrowResults denies, in an authorize answer, every check of a permission
-// reg does not declare, and every check id's permissions, if any, do not
-// include.
-func narrowResults(body []byte, id *identity.Identity, checks []checkName, reg permissionSet) ([]byte, bool) {
+// reg does not declare, every check of a permission withheld from id, and
+// every check id's permissions, if any, do not include. It answers how
+// many it denied as withheld.
+func narrowResults(body []byte, id *identity.Identity, checks []checkName, reg permissionSet) ([]byte, int, bool) {
 	var out map[string]json.RawMessage
 	var results []map[string]any
 	if json.Unmarshal(body, &out) != nil || json.Unmarshal(out["results"], &results) != nil || len(results) != len(checks) {
-		return nil, false
+		return nil, 0, false
 	}
+	n := 0
 	for i, c := range checks {
 		if results[i] == nil {
-			return nil, false
+			return nil, 0, false
 		}
 		switch {
 		case !reg.declared(c.Permission):
 			results[i]["allow"] = false
 			results[i]["reason"] = "undeclared-permission"
+		case id != nil && withheld(*id, c.Permission):
+			results[i]["allow"] = false
+			results[i]["reason"] = "withheld"
+			n++
 		case id != nil && !permitted(*id, c.Permission, reg):
 			results[i]["allow"] = false
 			results[i]["reason"] = "credential-permissions"
@@ -186,9 +196,9 @@ func narrowResults(body []byte, id *identity.Identity, checks []checkName, reg p
 	}
 	b, err := json.Marshal(results)
 	if err != nil {
-		return nil, false
+		return nil, 0, false
 	}
 	out["results"] = b
 	b, err = json.Marshal(out)
-	return b, err == nil
+	return b, n, err == nil
 }

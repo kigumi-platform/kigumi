@@ -567,6 +567,29 @@ paths:
                         lastRestart: { type: string, format: date-time }
                         lastRestartReason: { type: string, enum: [Exited, LivenessFailed, Requested] }
                         managed: { type: boolean, description: "Whether core runs its process (plugins[].run), so it can restart it; false for one it calls at plugins[].url." }
+                        actsAs:
+                          type: string
+                          description: >
+                            Who its capability calls made for no user are
+                            made as: the service account kigumi.yml binds to
+                            it, else `plugin:default/<name>`. Absent for the
+                            trust root (trustRoot), whose calls are plain
+                            system calls.
+                          examples: ["plugin:default/docs", "serviceaccount:default/deployment-source-workflows"]
+                        trustRoot: { type: boolean, description: "It provides auth.v1, permission.v1 or catalog.v1, which policies rest on, so its calls are not scoped; kigumi.yml confirms it with plugins[].trustRoot." }
+                        withheld:
+                          type: object
+                          description: >
+                            By capability it requires or uses, the contract
+                            permissions it does not take for people (its
+                            manifest's delegation, narrowed by kigumi.yml's
+                            plugins[].delegation): checks of them on a call
+                            it makes for someone are denied, reason withheld.
+                            Absent when it takes them all.
+                          additionalProperties:
+                            type: array
+                            items: { type: string }
+                          examples: [{"catalog.v1": ["catalog.problems.read"]}]
                         breaker:
                           type: object
                           description: >

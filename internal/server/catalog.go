@@ -21,7 +21,7 @@ const (
 	catalogEntities   = "/_kigumi/cap/catalog.v1/entities/"
 	catalogUserPath   = catalogEntities + "user/"
 	catalogCacheTTL   = 30 * time.Second
-	coreCaller        = "kigumi" // X-Kigumi-Caller on calls core makes on its own behalf
+	coreCaller        = plugin.CoreCaller
 )
 
 // CatalogResolver looks up the User entity of a signed-in user through the

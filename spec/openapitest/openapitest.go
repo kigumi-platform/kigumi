@@ -45,7 +45,13 @@ type Op struct {
 	// Optional is x-optional: true on the operation: only some providers of
 	// the contract implement it, so Untested does not ask for a test of it.
 	Optional bool
-	re       *regexp.Regexp
+	// Requires is x-kigumi-requires: the contract permissions a provider
+	// checks, any of them, for the caller before it answers 2xx; nil when
+	// the operation has none. RequiresEach says it checks them for each item
+	// it answers, so an answer without items needs no check.
+	Requires     []string
+	RequiresEach bool
+	re           *regexp.Regexp
 }
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -81,7 +87,17 @@ func Parse(data []byte) (*Doc, error) {
 		for _, m := range methods {
 			if op, ok := item[m]; ok {
 				op, _ := op.(map[string]any)
-				d.ops = append(d.ops, Op{Method: strings.ToUpper(m), Path: p, Optional: op["x-optional"] == true, re: template(p)})
+				o := Op{Method: strings.ToUpper(m), Path: p, Optional: op["x-optional"] == true, re: template(p)}
+				if req, ok := op["x-kigumi-requires"].(map[string]any); ok {
+					list, _ := req["anyOf"].([]any)
+					for _, v := range list {
+						if s, ok := v.(string); ok {
+							o.Requires = append(o.Requires, s)
+						}
+					}
+					o.RequiresEach = req["each"] == "item"
+				}
+				d.ops = append(d.ops, o)
 			}
 		}
 	}

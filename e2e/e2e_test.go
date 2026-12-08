@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -164,8 +165,10 @@ plugins:
     run: %s
   - name: gate
     run: %s
+    trustRoot: true
   - name: people
     run: %s
+    trustRoot: true
 `, addr, alpha, beta, gate, people)
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
@@ -371,6 +374,10 @@ plugins:
 	}
 }
 
+// trustRoot are the plugins the tests give auth.v1, permission.v1 or
+// catalog.v1, which kigumi.yml must confirm as the trust root.
+var trustRoot = []string{"gate", "guest", "perm", "people"}
+
 // runCore starts kigumi on a config with pluginAccess enabled and the given
 // plugin scripts (name -> script path, in order) and waits for health. It
 // returns the base URL.
@@ -381,6 +388,9 @@ func runCore(t *testing.T, work, kigumi string, names []string, scripts map[stri
 	fmt.Fprintf(&sb, "apiVersion: kigumi/v1\nserver:\n  listen: %s\n  contractCheck: enforce\npermissions:\n  pluginAccess: true\nplugins:\n", addr)
 	for _, n := range names {
 		fmt.Fprintf(&sb, "  - name: %s\n    run: %s\n", n, scripts[n])
+		if slices.Contains(trustRoot, n) {
+			sb.WriteString("    trustRoot: true\n")
+		}
 	}
 	cfgPath := filepath.Join(work, "kigumi.yml")
 	if err := os.WriteFile(cfgPath, []byte(sb.String()), 0o644); err != nil {

@@ -190,6 +190,21 @@ func TestValidate(t *testing.T) {
 			m.Permissions = []Permission{{Name: "ok.runs.read", Description: "See runs", Resource: "catalog-entity"}, {Name: "ok.things.create", Description: "Create"},
 				{Name: "ok.runs.manage", Description: "Manage runs", Resource: "catalog-entity", Implies: []string{"ok.runs.read"}}}
 		}, ""},
+		{"delegation ok", func(m *Manifest) {
+			m.Requires = []string{"catalog.v1"}
+			m.Optional = []string{"workflow.v1"}
+			m.Delegation = map[string][]string{"catalog.v1": {"catalog.entity.read"}, "workflow.v1": {}}
+		}, ""},
+		{"delegation of a capability not used", func(m *Manifest) { m.Delegation = map[string][]string{"catalog.v1": {"catalog.entity.read"}} },
+			"delegation.catalog.v1: not a capability the plugin requires or uses"},
+		{"delegation of another contract's permission", func(m *Manifest) {
+			m.Requires = []string{"catalog.v1"}
+			m.Delegation = map[string][]string{"catalog.v1": {"workflow.run.start"}}
+		}, `delegation.catalog.v1[0]: "workflow.run.start" is not one of catalog.v1's permissions`},
+		{"delegation duplicate", func(m *Manifest) {
+			m.Requires = []string{"catalog.v1"}
+			m.Delegation = map[string][]string{"catalog.v1": {"catalog.entity.read", "catalog.entity.read"}}
+		}, `delegation.catalog.v1[1]: duplicate permission "catalog.entity.read"`},
 		{"permission bad name", func(m *Manifest) { m.Permissions = []Permission{{Name: "Workflow", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
 		{"permission two segments", func(m *Manifest) { m.Permissions = []Permission{{Name: "x.manage", Description: "x"}} }, "permissions[0].name: must be <area>.<resource>.<verb>"},
 		{"permission duplicate", func(m *Manifest) {
