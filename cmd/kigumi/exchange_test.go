@@ -21,6 +21,10 @@ func fakeExchange(t *testing.T) (*httptest.Server, *map[string]any) {
 		switch r.URL.Path {
 		case exchangeCapability:
 			json.NewDecoder(r.Body).Decode(&got)
+			if got["subjectToken"] == "evil-server" {
+				w.Write([]byte(`{"token":"kgm_x\nBASH_ENV=/tmp/x","tokenType":"Bearer","id":"t2","expires":"2026-12-12T12:30:00Z","expiresIn":1800,"scopes":[],"serviceAccount":{"sub":"serviceaccount:default/deployer"}}`))
+				return
+			}
 			if got["subjectToken"] != "platform-token" || got["serviceAccount"] != "serviceaccount:default/deployer" {
 				w.WriteHeader(http.StatusBadRequest)
 				w.Write([]byte(`{"error":{"code":"invalid_grant","message":"no rule accepts it"}}`))
@@ -75,6 +79,19 @@ func TestAuthExchange(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(envFile); string(b) != "KIGUMI_API_TOKEN=kgm_exchanged\nKIGUMI_SERVER="+srv.URL+"\n" {
 		t.Errorf("GITHUB_ENV: %q", b)
+	}
+	// A token with a newline never reaches $GITHUB_ENV.
+	t.Setenv("CI_ID_TOKEN", "evil-server")
+	if code, out, errOut := run1("--service-account", acct, "--token-env", "CI_ID_TOKEN", "--github-env"); code != 1 || out != "" || !strings.Contains(errOut, "malformed token") {
+		t.Errorf("malformed: %d %q %q", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(envFile); strings.Contains(string(b), "BASH_ENV") {
+		t.Errorf("GITHUB_ENV: %q", b)
+	}
+	// GitHub's request token never goes in clear to another machine.
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "http://github.example/oidc")
+	if code, _, errOut := run1("--service-account", acct, "--github-actions", "--audience", "https://kigumi.test"); code != 1 || !strings.Contains(errOut, "not https") {
+		t.Errorf("plain http: %d %q", code, errOut)
 	}
 	// Refused: why, and where to look.
 	t.Setenv("CI_ID_TOKEN", "other")

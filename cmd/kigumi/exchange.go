@@ -39,6 +39,9 @@ printed. --json prints the whole answer. --lifetime (such as 15m),
 http is refused except to this machine.
 `
 
+// tokenRE is what a token may hold: printable, with no space or newline.
+var tokenRE = regexp.MustCompile(`^[\x21-\x7e]+$`)
+
 // exchangeCapability is the token-exchange.v1 browser API below a server's
 // URL.
 const exchangeCapability = "/api/_cap/token-exchange.v1/exchange"
@@ -165,6 +168,13 @@ func exchange(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return 1
 	}
+	// The token goes into $GITHUB_ENV and a workflow command, one per line:
+	// a newline from a server gone wrong must not set other variables, such
+	// as BASH_ENV, for the job's later steps.
+	if len(out.Token) > 4096 || !tokenRE.MatchString(out.Token) || strings.ContainsAny(server, "\r\n") {
+		fmt.Fprintf(stderr, "error: %s answered a malformed token\n", server)
+		return 1
+	}
 	switch {
 	case *githubEnv:
 		f, err := os.OpenFile(os.Getenv("GITHUB_ENV"), os.O_APPEND|os.O_WRONLY, 0)
@@ -202,6 +212,10 @@ func githubIDToken(ctx context.Context, audience string) (string, error) {
 	u, err := url.Parse(reqURL)
 	if err != nil {
 		return "", fmt.Errorf("ACTIONS_ID_TOKEN_REQUEST_URL: %v", err)
+	}
+	// The request token goes with it, so never in clear but to this machine.
+	if u.Scheme != "https" && !(u.Scheme == "http" && loopbackServer(reqURL)) {
+		return "", errors.New("ACTIONS_ID_TOKEN_REQUEST_URL is not https")
 	}
 	q := u.Query()
 	q.Set("audience", audience)
