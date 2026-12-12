@@ -42,6 +42,7 @@ commands:
   auth login        sign in to a kigumi for the commands that call it (kigumi auth --help)
   auth logout       end and forget a login
   auth status       show a login and whether its token works
+  auth exchange     get a service account's token for a CI job, for its platform's token
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
   status            a running kigumi at a glance: healthy, plugins ready, who you are

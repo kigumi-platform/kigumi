@@ -20,7 +20,7 @@ import (
 var cliCommands = map[string]string{
 	"run": "local", "validate": "local", "schema": "local", "version": "local",
 	"catalog validate": "live", "catalog schema": "live",
-	"auth login": "server", "auth logout": "server", "auth status": "server",
+	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",
 	"events watch": "server", "events types": "server", "status": "server",
 	"workflow gate": "server", "plugins list": "server", "plugins health": "server",
 	"plugins status": "server", "plugins restart": "server",
@@ -51,7 +51,10 @@ func TestCommandsFindServer(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv(serverEnv, srv.URL)
+	platform := filepath.Join(t.TempDir(), "platform-token")
+	os.WriteFile(platform, []byte("jwt"), 0o600)
 	args := map[string][]string{
+		"auth exchange":   {"--service-account", "serviceaccount:default/ci", "--token-file", platform},
 		"workflow gate":   {"--on-error", "deny", "--timeout", "100ms", "--trigger", "manual", "default/w"},
 		"plugins status":  {},
 		"plugins restart": {"--wait=false", "x"},

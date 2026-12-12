@@ -70,9 +70,10 @@ KIGUMI_API_TOKEN is never touched.
 const authUsage = `usage: kigumi auth <subcommand> [flags]
 
 subcommands:
-  login   sign this machine in to a kigumi as you, for the commands that call it
-  logout  end a login's token and forget it
-  status  show a login and whether its token works
+  login     sign this machine in to a kigumi as you, for the commands that call it
+  logout    end a login's token and forget it
+  status    show a login and whether its token works
+  exchange  get a service account's token for a CI job, for its platform's token
 
 kigumi auth <subcommand> --help shows its flags.
 `
@@ -723,6 +724,8 @@ func authCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return logout(ctx, args[1:], stdout, stderr)
 		case "status":
 			return authStatus(ctx, args[1:], stdout, stderr)
+		case "exchange":
+			return exchange(ctx, args[1:], stdout, stderr)
 		}
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {

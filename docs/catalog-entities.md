@@ -392,6 +392,16 @@ spec:
   type: ci                           # ci, bot, integration, ...
   owner: payments                    # required; a group
   memberOf: [deployers]              # groups whose permissions it has
+  federation:                        # CI jobs that may act as it, no stored secret
+    - name: deploy-main
+      issuer: https://token.actions.githubusercontent.com
+      claims:                        # all must match; * is any run, a list any value
+        repository: acme/payments
+        ref: refs/heads/main
+        environment: [staging, production]
+      maxLifetimeMinutes: 30         # within the provider's limit
+      scopes: ["*:write"]            # as an API token's; all when left out
+      permissions: [workflow.run.start, workflow.run.read]
 ```
 
 In `spec`:
@@ -401,6 +411,20 @@ In `spec`:
 | `type` | text | What it is, by convention, not from a fixed set. Such as `ci`, `bot`, `integration`. |
 | `owner` | ref (`group`) | The team responsible for it, whose members manage its tokens. Required. |
 | `memberOf` | list of refs (`group`) | The groups it is in, whose access it gets. Its owner is not one unless listed. |
+| `federation` | list of mappings | Which machines may act as it without a stored secret: tokens their own platform signed, such as a GitHub Actions job's ID token, that the provider of token-exchange.v1 exchanges for a short-lived token of this account. Each rule names an issuer the provider accepts and the claims a token must have, all of them; a token any rule accepts may be exchanged. Claims are matched whole, a `*` standing for any run of characters, and a list matches any of its values. Keep them narrow, to one repository and branch or environment: whoever can get the platform to sign a matching token acts as the account. The provider may require some claims in every rule and pins others for every token of an issuer. |
+
+#### ServiceAccount: federation
+
+Each item of `spec.federation`:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | name | What the rule is for, shown with the tokens it gives and in the provider's logs. |
+| `issuer` | text | The issuer, as its tokens' `iss` claim says it, exactly. Such as `https://token.actions.githubusercontent.com`. Required. |
+| `claims` | mapping | The claims a token must have, by name. Required. |
+| `maxLifetimeMinutes` | integer | The longest a token it gives lasts, within the provider's own limit. |
+| `scopes` | list of text | The plugins its tokens may read or write, as an API token's scopes (such as `catalog:read`); all when left out. |
+| `permissions` | list of text | The only permissions its tokens may be allowed; any the account may have when left out. |
 
 ### Workflow
 

@@ -1,0 +1,121 @@
+openapi: 3.1.0
+info:
+  title: kigumi token-exchange.v1
+  version: 1.0.0
+  description: >
+    Capability for a machine, such as a CI job, to get a short-lived API
+    token of a service account without a stored secret, in exchange for a
+    token its own platform signed: workload identity federation, as AWS,
+    Google Cloud and Kubernetes offer it, after OAuth 2.0 Token Exchange
+    (RFC 8693). A GitHub Actions job, for one, asks GitHub for an ID token
+    naming its repository, branch and environment, and sends it here; the
+    token it gets acts as the service account, with what the account's
+    groups and policies allow, and ends within the hour.
+
+
+    Two parties decide who may exchange. The operator lists the issuers the
+    provider accepts, with the audience their tokens must name and claims
+    every token of the issuer must have, such as the organisation that owns
+    the repository, so no team can trust strangers. The team that owns a
+    ServiceAccount entity lists, in its spec.federation, which tokens of
+    those issuers may act as it: claims to match, such as one repository
+    and branch, a shortest lifetime and what the token may do. Changing
+    either is a reviewed change to configuration or to the catalog.
+
+
+    The provider checks the token's signature against the issuer's
+    published keys, its issuer, audience and times, that it was not
+    exchanged before, and that a trust rule of the account matches; it
+    tells the caller only that it refused, and why in its logs and
+    metrics. The token it gives is an ordinary API token of the account,
+    listed with the account's tokens with the issuer and subject it came
+    from, and revocable there. One plugin provides it, usually the one that
+    keeps API tokens. Machines call it at
+    /api/_cap/token-exchange.v1/exchange before they hold any credential,
+    so the operation is marked x-kigumi-anonymous: core forwards it
+    without an identity, whoever calls, rate-limited as anonymous callers.
+x-kigumi-browser: true
+paths:
+  /_kigumi/cap/token-exchange.v1/exchange:
+    post:
+      operationId: exchangeToken
+      summary: Exchange a platform's token for a service account's
+      description: >
+        Gives a token of serviceAccount for subjectToken when a trust rule
+        of the account accepts it. lifetimeSeconds, scopes and permissions
+        may only narrow what the rule and the provider allow. Each
+        subjectToken is exchanged once: ask the platform for a new one to
+        exchange again. invalid_grant is any refusal of the token itself or
+        of trusting it, the same for all so a caller learns nothing of the
+        rules; the provider's logs say which.
+      x-kigumi-anonymous: true
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subjectToken, serviceAccount]
+              properties:
+                subjectToken: { type: string, minLength: 1, maxLength: 16384, description: "The platform's token, a signed JWT." }
+                subjectTokenType:
+                  type: string
+                  description: Its type, as RFC 8693 names it; a JWT when left out.
+                  enum: ["urn:ietf:params:oauth:token-type:jwt", "urn:ietf:params:oauth:token-type:id_token"]
+                serviceAccount: { type: string, maxLength: 256, description: "The account to act as, `serviceaccount:<namespace>/<name>`.", examples: ["serviceaccount:default/deployer"] }
+                lifetimeSeconds: { type: integer, minimum: 60, maximum: 43200, description: "How long the token lasts, at most what the rule and the provider allow; theirs when left out." }
+                scopes: { type: array, maxItems: 50, items: { type: string }, description: "The plugins the token may read or write, as an API token's scopes, within the rule's." }
+                permissions: { type: array, maxItems: 50, items: { type: string }, description: "The only permissions it may be allowed, within the rule's." }
+      responses:
+        "200":
+          description: The token. Keep it secret; it is not shown again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, tokenType, id, expires, expiresIn, scopes, serviceAccount]
+                properties:
+                  token: { type: string, description: "Sent as `Authorization: Bearer <token>`." }
+                  tokenType: { type: string, enum: [Bearer] }
+                  id: { type: string, description: "The token's id, as the account's token list shows it." }
+                  expires: { type: string, format: date-time }
+                  expiresIn: { type: integer, description: Seconds until it ends. }
+                  scopes: { type: array, items: { type: string }, description: "Its scopes; empty for full access." }
+                  permissions: { type: array, items: { type: string }, description: "Its permission list, when it has one." }
+                  serviceAccount:
+                    type: object
+                    required: [sub]
+                    properties:
+                      sub: { type: string, examples: ["serviceaccount:default/deployer"] }
+        "400":
+          description: >
+            invalid_grant: the token is not valid, not from an accepted
+            issuer, exchanged before, or no trust rule of the account
+            accepts it; too_many_tokens: the account has as many exchanged
+            tokens in force as the provider allows; bad_request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
