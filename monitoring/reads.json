@@ -29,6 +29,30 @@
     ]
   },
   {
+    "metric": "auth_token_exchanged_tokens_active",
+    "labels": [],
+    "where": [
+      "panel 59 (CI tokens active) target 0"
+    ]
+  },
+  {
+    "metric": "auth_token_exchanges_total",
+    "labels": [
+      "result"
+    ],
+    "where": [
+      "rule KigumiTokenExchangeAbuse",
+      "rule KigumiTokenIssuerUnavailable"
+    ]
+  },
+  {
+    "metric": "auth_token_exchanges_total",
+    "labels": [],
+    "where": [
+      "panel 60 (CI token exchanges) target 0"
+    ]
+  },
+  {
     "metric": "auth_token_tokens_active",
     "labels": [],
     "where": [

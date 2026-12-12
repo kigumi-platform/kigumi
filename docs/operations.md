@@ -389,6 +389,14 @@ A delivery has waited over 30 minutes: its channel is down or refusing. Notifica
 
 Failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords. Severity: page. Look at: auth-basic's log names the addresses and users; block the addresses upstream, and move people to single sign-on.
 
+### KigumiTokenExchangeAbuse
+
+A CI platform's token was exchanged a second time (`replay`), or a token of the issuer that lacks its locked claims, such as another organisation's, was sent (`issuer_claims`): a job never does either by mistake, so someone may hold a stolen platform token or be probing. Severity: page. Look at: auth-token's log (`token exchange refused`) names the issuer, the token's subject and claims; on the service account's page, **CI jobs** shows what was exchanged. Revoke the account's CI tokens there, and tighten its trust rule (pin ids and a protected environment, see auth-token's README).
+
+### KigumiTokenIssuerUnavailable
+
+auth-token cannot read a CI platform's discovery document or keys, so its jobs cannot get tokens. Severity: ticket. Look at: auth-token's log for the fetch error; whether the platform is down, the network or a proxy blocks it, or its certificate no longer chains to a CA kigumi trusts (`caFile`).
+
 ### KigumiDiagramsSaturated
 
 Diagrams are refused as busy or time out. Severity: ticket. Look at: Whether one diagram is too big (its page) or many are asked for at once; diagram-d2 draws half as many at once as there are CPUs.

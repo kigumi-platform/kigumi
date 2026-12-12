@@ -217,6 +217,19 @@ groups:
         annotations:
           summary: "failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords"
           runbook: operations.md#kigumipasswordguessing
+      - alert: KigumiTokenExchangeAbuse
+        expr: sum by (issuer) (increase(auth_token_exchanges_total{result=~"replay|issuer_claims"}[15m])) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "a {{ $labels.issuer }} token was exchanged twice, or one of another organisation was sent: someone may hold a stolen CI token"
+          runbook: operations.md#kigumitokenexchangeabuse
+      - alert: KigumiTokenIssuerUnavailable
+        expr: sum by (issuer) (rate(auth_token_exchanges_total{result="unavailable"}[15m])) > 0 and sum by (issuer) (rate(auth_token_exchanges_total{result="ok"}[15m])) == 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "auth-token cannot read {{ $labels.issuer }}'s keys: its CI jobs cannot get tokens"
+          runbook: operations.md#kigumitokenissuerunavailable
       - alert: KigumiDiagramsSaturated
         expr: rate(diagram_d2_renders_total{result=~"busy|timeout"}[15m]) > 0.05
         for: 15m
