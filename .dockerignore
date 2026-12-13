@@ -1,0 +1,9 @@
+# Only what the build needs goes to the builder.
+.git
+.worktrees
+.superpowers
+bin
+data
+kigumi.yml
+*.sock
+ques.txt

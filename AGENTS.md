@@ -26,6 +26,7 @@ make test      # gofmt check, then every module's tests (core, spec, monitoring)
 make vet
 make demo      # the full demo from ../kigumi-plugins, http://127.0.0.1:8080
 make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports 8080, 8090 and 5556 free)
+make image     # core's container image for this machine (docker buildx, else podman); see docs/containers.md
 ```
 
 - Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.

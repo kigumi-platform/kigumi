@@ -219,6 +219,13 @@ A plugin has a default name, but reports `KIGUMI_PLUGIN_NAME` when it is set, an
 
 A plugin never chooses its own address: one fixed in its code is one another plugin may have fixed too. Core gives a managed plugin its socket in `KIGUMI_LISTEN`, so managed plugins use no ports at all and cannot collide. An external plugin (`plugins[].url`) serves where whoever deploys it says, with `-listen` or `KIGUMI_LISTEN`, such as a Kubernetes Service's port; the Go SDK's `listener` reads it, and a plugin given no address exits with code 2 and says so. Use `-listen 127.0.0.1:0` for any free port; the plugin logs the one it took.
 
+An external plugin gets the variables above from whoever deploys it, not from core. Two more make it easy to run in a container:
+
+- **`KIGUMI_TOKEN_FILE`:** a file holding the token, read when `KIGUMI_TOKEN` is not set, so the token can come from a mounted secret instead of the environment, where `docker inspect` and `/proc` show it. The Go SDK's `envfile` reads it.
+- **`-probe`:** the plugin's binary, run with `-probe`, asks the plugin serving on its address for `/_kigumi/health` with its own token, and exits `0` when it is ready. A container's health check runs it, so neither curl nor the token is in the probe's spec. The Go SDK's `listener.Probe` does it.
+
+Every plugin in kigumi-plugins has both, and a test there fails a plugin that does not. See [Running in containers](containers.md).
+
 ## Developing a plugin
 
 Run the plugin you work on as a managed plugin of a kigumi on your machine, as every other: give `plugins[].run` the path you build it to, and core gives it its socket, token and config. After each change, build it again and restart it alone, without restarting core or the other plugins:

@@ -451,6 +451,8 @@ kigumi limits what a plugin may do through kigumi; the operating system limits w
 
 **Run any other plugin as an external one (`url:`), isolated by the platform:**
 
+The plugin images do this out of the box ([Running in containers](containers.md)): non-root, read-only, health checked with `-probe`, the token from a file (`KIGUMI_TOKEN_FILE`).
+
 - Its own container or pod, as a non-root user, with a read-only root filesystem and its own volume for its data; never a volume of core's or another plugin's.
 - `tokenFile:` from a secret mounted into core only; the plugin gets its copy from its own secret.
 - A network policy that lets core reach it, lets it reach core, and lets out only the hosts it needs.

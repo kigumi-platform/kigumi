@@ -212,6 +212,7 @@ Every command that calls a running kigumi finds it the same way: `--server URL`,
 - [Configuration](docs/configuration.md): every `kigumi.yml` option
 - [Architecture](docs/architecture.md): requests, boot, capabilities, events, self-healing and entity status
 - [Operations](docs/operations.md): what to watch, failures and recovery, limits, metrics and alerts
+- [Running in containers](docs/containers.md): the core, plugin and bundle images, running them hardened, health checks and building them
 - [Observability](docs/observability.md): setting up traces, metrics and logs with an OpenTelemetry Collector, the pages' browser telemetry (web vitals, script errors, spans), and linking them in Grafana
 - [Writing a plugin](docs/plugin-development.md): the plugin protocol, manifest and environment
 - [Contracts](spec): the OpenAPI documents for core, the plugin protocol and each capability

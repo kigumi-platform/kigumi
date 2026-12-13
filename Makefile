@@ -1,4 +1,4 @@
-.PHONY: build test vet fmt agents demo smoke
+.PHONY: build test vet fmt agents demo smoke image image-push
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
@@ -46,3 +46,38 @@ demo smoke: build
 		echo "  git clone https://kigumi.sadman.xyz/kigumi-plugins $(PLUGINS_DIR)" >&2; \
 		exit 1; }
 	KIGUMI=$(CURDIR)/bin/kigumi $(MAKE) -C $(PLUGINS_DIR) $@
+
+# image builds kigumi's container image for this machine's platform and
+# loads it locally; image-push builds it for PLATFORMS and pushes it to
+# REGISTRY. Both use docker buildx when it is installed, else podman, and
+# stamp the version, commit and commit time, so the same commit builds the
+# same image. See docs/containers.md.
+REGISTRY ?= localhost
+PLATFORMS ?= linux/amd64,linux/arm64
+REVISION := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+VERSION ?= dev-$(shell git rev-parse --short=12 HEAD 2>/dev/null)$(shell git diff --quiet HEAD -- 2>/dev/null || echo -dirty)
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+IMAGE ?= $(REGISTRY)/kigumi:$(VERSION)
+BUILDER ?= $(shell docker buildx version >/dev/null 2>&1 && echo buildx || { command -v podman >/dev/null && echo podman; })
+IMAGE_ARGS = --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) \
+	--build-arg CREATED=$(shell date -u -d @$(SOURCE_DATE_EPOCH) +%Y-%m-%dT%H:%M:%SZ) \
+	--build-arg SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)
+
+image:
+	@test -n "$(BUILDER)" || { echo "image: needs docker buildx or podman" >&2; exit 1; }
+ifeq ($(BUILDER),buildx)
+	docker buildx build --load $(IMAGE_ARGS) -t $(IMAGE) .
+else
+	podman build --format docker --source-date-epoch $(SOURCE_DATE_EPOCH) --rewrite-timestamp $(IMAGE_ARGS) -t $(IMAGE) .
+endif
+	@echo "image: $(IMAGE)"
+
+image-push:
+	@test -n "$(BUILDER)" || { echo "image-push: needs docker buildx or podman" >&2; exit 1; }
+	@test "$(REGISTRY)" != localhost || { echo "image-push: set REGISTRY, such as REGISTRY=ghcr.io/acme" >&2; exit 1; }
+ifeq ($(BUILDER),buildx)
+	docker buildx build --push --platform $(PLATFORMS) --sbom=true --provenance=mode=max $(IMAGE_ARGS) -t $(IMAGE) .
+else
+	podman build --format docker --source-date-epoch $(SOURCE_DATE_EPOCH) --rewrite-timestamp --platform $(PLATFORMS) --manifest $(IMAGE) $(IMAGE_ARGS) .
+	podman manifest push --all $(IMAGE) docker://$(IMAGE)
+endif
