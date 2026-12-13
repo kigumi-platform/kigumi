@@ -84,6 +84,39 @@ x-kigumi-events:
           items: { type: string, maxLength: 300 }
         entity: { type: string, maxLength: 300, description: "The entity kigumi started it for, a full ref, as RunInfo's entity." }
         startedBy: { type: string, maxLength: 300, description: "Who started it in kigumi, an identity ref such as user:default/alice, when the engine knows; for telling them of what the run changed." }
+x-kigumi-audit-types:
+  - type: workflow.run.start
+    description: Someone, or a trigger, started a run of a Workflow.
+    class: api_activity
+    severity: low
+    resource: entity
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        runId: { type: string, description: "The run's id." }
+  - type: workflow.run.act
+    description: Someone stopped, cancelled, retried, ran again or deleted a run.
+    class: api_activity
+    severity: low
+    resource: run
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        action: { type: string, description: "What they did: stop, cancel, retry, rerun or delete." }
+        entity: { type: string, description: "The Workflow the run belongs to." }
+  - type: workflow.trigger.suspend
+    description: Someone paused or resumed a Workflow's trigger, such as its schedule.
+    class: entity_management
+    severity: medium
+    resource: entity
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        trigger: { type: string, description: "The trigger's id." }
+        suspended: { type: boolean, description: "True when paused, false when resumed." }
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
     parameters:
@@ -112,6 +145,11 @@ paths:
       - { name: name, in: path, required: true, schema: { type: string } }
     post:
       operationId: startRun
+      x-kigumi-audit:
+        type: workflow.run.start
+        emitter: core
+        resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
+        data: { runId: $body.id }
       x-kigumi-requires: {anyOf: [workflow.run.start]}
       summary: Start a run
       description: >
@@ -244,6 +282,11 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     put:
       operationId: suspendTrigger
+      x-kigumi-audit:
+        type: workflow.trigger.suspend
+        emitter: core
+        resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
+        data: { trigger: $path.id, suspended: $body.suspended }
       x-kigumi-requires: {anyOf: [workflow.trigger.manage]}
       summary: Pause or resume a trigger
       description: >
@@ -504,6 +547,11 @@ paths:
       - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
     post:
       operationId: runAction
+      x-kigumi-audit:
+        type: workflow.run.act
+        emitter: core
+        resource: { type: run, id: $path.id }
+        data: { action: $body.action, entity: $body.entity }
       x-kigumi-requires: {anyOf: [workflow.run.start, workflow.run.stop, workflow.run.delete]}
       x-kigumi-optional: true
       summary: Act on a run

@@ -31,7 +31,8 @@ make image     # core's container image for this machine (docker buildx, else po
 
 - Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.
 - Judge test results by exit code, not by grepping output.
-- Generated docs: `docs/catalog-entities.md` is built from the entity schemas and the text in `spec/catalog/readme_test.go`. After changing either, run `go test ./catalog -update` in `spec/` and commit the result. Never hand-edit a generated file.
+- Generated docs: `docs/catalog-entities.md` is built from the entity schemas and the text in `spec/catalog/readme_test.go`; run `go test ./catalog -update` in `spec/` after changing either. `docs/audit-events.md` is built from `spec/audit` and the contracts' audit keywords; run `go test -run TestAuditReference -update` in `spec/`. Commit the result. Never hand-edit a generated file.
+- A new contract operation that is not a GET needs `x-kigumi-audit` or `x-kigumi-audit-exempt` (see docs/plugin-development.md, Audit events).
 
 ## Rules
 

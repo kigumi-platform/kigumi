@@ -21,6 +21,7 @@ paths:
   /_kigumi/cap/signin-observer.v1/signins:
     post:
       operationId: signedIn
+      x-kigumi-audit-exempt: Core tells observers of a sign-in that core.session.signin already records.
       summary: Hear of a sign-in
       description: >
         A user signed in (event signin), or their auth plugin confirmed a

@@ -59,6 +59,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
     put:
       operationId: setEntityStatus
+      x-kigumi-audit-exempt: Plugins report the status they observe, often many times a minute; it is not a change anyone made to the entity.
       summary: Report the calling plugin's status of the entity
       description: >
         Replaces what the calling plugin reported before. A condition's
@@ -92,6 +93,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
     delete:
       operationId: clearEntityStatus
+      x-kigumi-audit-exempt: Plugins clear the status they reported; it is not a change anyone made to the entity.
       summary: Forget the calling plugin's status of the entity
       description: For a plugin that no longer acts on the entity. Idempotent.
       x-kigumi-system: true

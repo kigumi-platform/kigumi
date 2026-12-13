@@ -65,6 +65,7 @@ paths:
   /_kigumi/cap/inbox.v1/inbox/read:
     post:
       operationId: markRead
+      x-kigumi-audit-exempt: A user marks their own notifications read; it is theirs alone and changes nothing shared.
       summary: Mark notifications read
       description: >
         Marks the user's notifications with the ids read, or all of them;
@@ -102,6 +103,7 @@ paths:
   /_kigumi/cap/inbox.v1/inbox/dismiss:
     post:
       operationId: dismiss
+      x-kigumi-audit-exempt: A user dismisses their own notifications; it is theirs alone and changes nothing shared.
       summary: Dismiss notifications
       description: >
         Removes the user's notifications with the ids from their inbox;

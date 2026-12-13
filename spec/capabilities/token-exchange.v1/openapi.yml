@@ -35,10 +35,25 @@ info:
     so the operation is marked x-kigumi-anonymous: core forwards it
     without an identity, whoever calls, rate-limited as anonymous callers.
 x-kigumi-browser: true
+x-kigumi-audit-types:
+  - type: token-exchange.token.exchange
+    description: A CI platform's token was exchanged for a service account's, or refused.
+    class: authentication
+    severity: medium
+    resource: serviceaccount
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        rule: { type: string, description: "The federation rule of the account that matched." }
 paths:
   /_kigumi/cap/token-exchange.v1/exchange:
     post:
       operationId: exchangeToken
+      x-kigumi-audit:
+        type: token-exchange.token.exchange
+        emitter: provider
+        resource: { type: serviceaccount, id: $body.serviceAccount }
       summary: Exchange a platform's token for a service account's
       description: >
         Gives a token of serviceAccount for subjectToken when a trust rule

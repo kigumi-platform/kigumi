@@ -12,6 +12,95 @@ info:
     generates have the Error shape.
 servers:
   - url: /
+x-kigumi-audit-types:
+  - type: core.session.signin
+    description: Someone signed in, or tried to, including signing in again for an action that asks for a recent sign-in.
+    class: authentication
+    severity: low
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        reauth: { type: boolean, description: "The user signed in again to prove a recent sign-in." }
+  - type: core.session.signout
+    description: Someone signed out of this browser.
+    class: authentication
+    severity: info
+  - type: core.session.end
+    description: An auth plugin ended sessions because their sign-in ended at the identity provider.
+    class: authentication
+    severity: low
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        ended: { type: integer, description: "How many sessions ended." }
+  - type: core.session.expire
+    description: A session ended because it ran out of time or was idle too long.
+    class: authentication
+    severity: info
+    resource: session
+    when: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions.
+  - type: core.session.revoke
+    description: Someone ended one session, their own or, with core.sessions.manage, another user's.
+    class: authentication
+    severity: low
+    resource: session
+  - type: core.session.revoke_all
+    description: Someone ended all of a user's sessions, such as when the user leaves.
+    class: account_change
+    severity: medium
+    resource: user
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        ended: { type: integer, description: "How many sessions ended." }
+  - type: core.permission.check
+    description: A permission was checked for an actor; every denial, and the grants of the permissions kigumi.yml calls sensitive.
+    class: authorization
+    severity: low
+    resource: entity
+    when: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        permission: { type: string, description: "The permission checked, such as workflow.run.start." }
+        provider: { type: string, description: "The plugin that decided it." }
+  - type: core.plugin.access
+    description: Core refused a plugin a call its manifest or kigumi.yml does not allow it.
+    class: authorization
+    severity: medium
+    resource: capability
+    when: When a plugin calls a capability, or core API, it did not declare or is not allowed, or asks for a permission it was withheld.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        operation: { type: string, description: "The operation it called, such as POST /entities/query." }
+  - type: core.plugin.restart
+    description: Someone restarted a plugin.
+    class: api_activity
+    severity: medium
+    resource: plugin
+  - type: core.serviceaccount.assume
+    description: A plugin took a service account's identity, to call capabilities as it or to check what it may do.
+    class: authorization
+    severity: low
+    resource: serviceaccount
+  - type: core.config.load
+    description: Core read kigumi.yml, at start or on a reload, and what it changed.
+    class: config_change
+    severity: medium
+    when: When core starts with kigumi.yml, and when it reloads it.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        configHash: { type: string, description: "The SHA-256 of kigumi.yml as read, before secrets are filled in." }
+        changed: { type: array, items: { type: string }, description: "The top-level settings and plugins that changed since the last load, such as plugins.catalog." }
+        trustRoot: { type: array, items: { type: string }, description: "The plugins core trusts to authenticate and decide permissions." }
 paths:
   /_kigumi/health:
     get:
@@ -59,6 +148,10 @@ paths:
   /_kigumi/plugins/{name}/restart:
     post:
       operationId: restartPlugin
+      x-kigumi-audit:
+        type: core.plugin.restart
+        emitter: core
+        resource: { type: plugin, name: $path.name }
       summary: Restart a plugin core runs
       description: >
         For users holding core.plugins.restart, from this site (a browser's
@@ -411,6 +504,7 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
     post:
       operationId: publishEvents
+      x-kigumi-audit-exempt: Plugins publish hints that something changed; the change itself is audited where it was made.
       summary: Publish events
       description: >
         For plugins (plugin token): publishes events of types the plugin's
@@ -793,6 +887,7 @@ paths:
   /_kigumi/telemetry/browser/v1/{signal}:
     post:
       operationId: sendBrowserTelemetry
+      x-kigumi-audit-exempt: Browsers send their telemetry, which changes nothing.
       summary: Take a page's telemetry
       description: >
         OTLP/HTTP for the UI's pages (telemetry.browser), JSON or protobuf:
@@ -901,6 +996,7 @@ paths:
   /_kigumi/login/tickets:
     post:
       operationId: createLoginTicket
+      x-kigumi-audit-exempt: The auth plugin hands core a sign-in it made; core.session.signin records it as the browser completes it.
       summary: Hand a sign-in to core
       description: >
         For auth plugins with auth.sessions: core (plugin token): once the
@@ -977,6 +1073,10 @@ paths:
   /_kigumi/service-identities:
     post:
       operationId: getServiceIdentity
+      x-kigumi-audit:
+        type: core.serviceaccount.assume
+        emitter: core
+        resource: { type: serviceaccount, id: $body.sub }
       summary: A service account's identity
       description: >
         The service account sub names, as its ServiceAccount entity declares
@@ -1047,6 +1147,9 @@ paths:
   /_kigumi/login/complete:
     get:
       operationId: completeLogin
+      x-kigumi-audit:
+        type: core.session.signin
+        emitter: core
       summary: Finish a sign-in
       description: >
         Redeems a ticket, which must come with the login cookie of the browser
@@ -1080,6 +1183,9 @@ paths:
   /_kigumi/logout:
     post:
       operationId: logout
+      x-kigumi-audit:
+        type: core.session.signout
+        emitter: core
       summary: Sign out
       description: >
         Ends the browser's core session and the auth plugins' own sessions,
@@ -1095,6 +1201,10 @@ paths:
   /_kigumi/sessions/end:
     post:
       operationId: endSessions
+      x-kigumi-audit:
+        type: core.session.end
+        emitter: core
+        data: { ended: $response.ended }
       summary: End sign-ins that ended at the identity provider
       description: >
         For auth plugins with auth.sessions: core (plugin token): ends the
@@ -1168,6 +1278,11 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
     delete:
       operationId: endUserSessions
+      x-kigumi-audit:
+        type: core.session.revoke_all
+        emitter: core
+        resource: { type: user, id: $query.user }
+        data: { ended: $response.ended }
       summary: End all of a user's sessions
       description: >
         Ends every session of ?user= (required): the caller's own, or any
@@ -1198,6 +1313,10 @@ paths:
   /_kigumi/sessions/{id}:
     delete:
       operationId: endSession
+      x-kigumi-audit:
+        type: core.session.revoke
+        emitter: core
+        resource: { type: session, id: $path.id }
       summary: End a session
       description: >
         Ends one of the caller's sessions, or any user's with

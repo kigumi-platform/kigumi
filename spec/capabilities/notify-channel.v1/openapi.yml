@@ -80,6 +80,7 @@ paths:
   /_kigumi/cap/notify-channel.v1/deliveries:
     post:
       operationId: deliver
+      x-kigumi-audit-exempt: The notifications plugin hands a channel a notification to deliver; the channel's metrics count deliveries.
       summary: Deliver a notification to one recipient
       security:
         - pluginToken: []
@@ -105,6 +106,7 @@ paths:
   /_kigumi/cap/notify-channel.v1/preview:
     post:
       operationId: previewDelivery
+      x-kigumi-audit-exempt: Shows how a notification would look, without sending it.
       summary: Show a delivery as the channel sends it
       description: >
         Optional: the message the channel sends, or sent, for this delivery,

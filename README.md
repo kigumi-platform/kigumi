@@ -217,6 +217,7 @@ Every command that calls a running kigumi finds it the same way: `--server URL`,
 - [Writing a plugin](docs/plugin-development.md): the plugin protocol, manifest and environment
 - [Contracts](spec): the OpenAPI documents for core, the plugin protocol and each capability
 - [Catalog entities](docs/catalog-entities.md): every entity kind, as a whole document with every field and each field described, made from the entity contract's schemas
+- [Audit events](docs/audit-events.md): every kind of audit event, its fields with their OCSF names, the hash chain, and what each operation records, made from the contracts
 
 ## Roadmap
 

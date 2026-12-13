@@ -121,6 +121,7 @@ paths:
   /_kigumi/cap/catalog.v1/entities/query:
     post:
       operationId: queryEntities
+      x-kigumi-audit-exempt: A query sent as a POST for its size; it reads entities and changes nothing.
       x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover], each: item}
       summary: Query entities with a selector
       description: >
@@ -374,6 +375,7 @@ paths:
   /_kigumi/cap/catalog.v1/check:
     post:
       operationId: checkFiles
+      x-kigumi-audit-exempt: Checks entity files before someone commits them; it reads and changes nothing.
       x-kigumi-requires: {anyOf: []}
       summary: Check entity files against the live catalog
       description: >

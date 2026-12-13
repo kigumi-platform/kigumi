@@ -55,6 +55,7 @@ paths:
   /_kigumi/cap/entity-defaults.v1/defaults:
     post:
       operationId: defaultEntities
+      x-kigumi-audit-exempt: Works out the defaults of entities a source read; it changes nothing itself.
       summary: Answer the fields to fill in
       description: >
         For each entity, the fields to fill in, an entity without any left

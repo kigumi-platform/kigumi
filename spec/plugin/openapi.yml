@@ -93,6 +93,7 @@ paths:
   /_kigumi/config:
     put:
       operationId: putConfig
+      x-kigumi-audit-exempt: Core pushes each plugin its settings from kigumi.yml; core.config.load records the configuration they come from.
       summary: Apply configuration
       description: >
         Core sends the plugin's kigumi.yml config, already validated against

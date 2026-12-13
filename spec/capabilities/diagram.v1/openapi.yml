@@ -40,6 +40,7 @@ paths:
   /_kigumi/cap/diagram.v1/render:
     post:
       operationId: render
+      x-kigumi-audit-exempt: Draws a diagram from its source; it changes nothing.
       summary: Draw a diagram as SVG
       description: >
         Draws source, in one of the provider's languages, for a page in the

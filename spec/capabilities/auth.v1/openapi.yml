@@ -29,6 +29,7 @@ paths:
   /_kigumi/cap/auth.v1/authenticate:
     post:
       operationId: authenticate
+      x-kigumi-audit-exempt: Core asks the auth plugin to check credentials during a sign-in; core.session.signin records how the sign-in ended.
       summary: Identify the caller of a proxied request
       security:
         - pluginToken: []
@@ -65,6 +66,7 @@ paths:
   /_kigumi/cap/auth.v1/session:
     post:
       operationId: checkSession
+      x-kigumi-audit-exempt: Asks whether a session the auth plugin keeps is still valid; it changes nothing.
       summary: Say whether a session core keeps still stands
       x-kigumi-optional: true
       description: >
@@ -117,6 +119,7 @@ paths:
   /_kigumi/cap/auth.v1/user:
     post:
       operationId: lookupUser
+      x-kigumi-audit-exempt: Reads a user's identity; it changes nothing.
       summary: Say who a user is now
       x-kigumi-optional: true
       description: >
@@ -180,6 +183,7 @@ paths:
   /_kigumi/cap/auth.v1/logout:
     post:
       operationId: logout
+      x-kigumi-audit-exempt: Core tells the auth plugin of a sign-out; core.session.signout or core.session.revoke records it.
       summary: Hear that a user signed out
       x-kigumi-optional: true
       description: >

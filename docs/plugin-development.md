@@ -353,6 +353,27 @@ Core keeps the one list of permissions there are, `GET /_kigumi/permissions`, an
 - `implies` lists what holding a permission grants too, such as read under manage: the permission provider honours it, and so does core for a credential's `permissions`. It names the same declarer's permissions on the same resource, without a circle.
 - Core denies a plugin's `permission.v1` check of a permission no one declares, whatever the provider would say: the result is `{"allow": false, "reason": "undeclared-permission"}`, core logs it and counts it in `kigumi_permission_undeclared_total`. A typo fails closed and visibly rather than being granted by the same typo in a policy.
 
+## Audit events
+
+Every operation of a contract that changes something says what the audit trail records of it. [Audit events](audit-events.md) lists them all, with every field of an event.
+
+- A contract declares its audit types (`x-kigumi-audit-types`), named as its permissions are: `workflow.run.start` of `workflow.v1`. Core's start with `core.`.
+- Each operation that is not a GET has `x-kigumi-audit`, the type it is recorded as, or `x-kigumi-audit-exempt`, why it is not:
+
+```yaml
+post:
+  operationId: startRun
+  x-kigumi-audit:
+    type: workflow.run.start
+    emitter: core                 # core records it as it proxies the call; provider: the provider reports it
+    resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
+    data: { runId: $body.id }     # only fields the type's schema has
+```
+
+- `resource` and `data` take literals, or `$path.`, `$query.`, `$body.` and `$response.` and a top-level field of the call.
+- A type's `schema` is closed (`additionalProperties: false`) and names no secret: no password, token, key or cookie, only ids of them.
+- spec's tests fail a contract that leaves an operation out, names a field the call does not have, or declares a type nothing records.
+
 ## Delegation
 
 A plugin that calls a capability for a person, forwarding their `X-Kigumi-Identity`, makes the provider act as that person. `delegation` in the manifest says, by capability, which of the contract's permissions (`x-kigumi-permissions`) it takes for them, as an OAuth client asks for scopes:

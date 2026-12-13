@@ -35,10 +35,28 @@ info:
     approves, gives each token once, to the tool that proves the login is
     its, and forgets a login it has answered, denied or that expired.
 x-kigumi-browser: true
+x-kigumi-audit-types:
+  - type: cli-login.token.issue
+    description: A command-line login ended in a token, for the person who approved it.
+    class: authentication
+    severity: medium
+    resource: token
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        client: { type: string, description: "The tool and host the person approved, such as kigumi on laptop-7." }
+        scopes: { type: array, items: { type: string }, description: "The scopes the token holds." }
+  - type: cli-login.token.revoke
+    description: A command-line tool ended the token it held, such as on kigumi logout.
+    class: authentication
+    severity: low
+    resource: token
 paths:
   /_kigumi/cap/cli-login.v1/start:
     post:
       operationId: startLogin
+      x-kigumi-audit-exempt: Starts a login a person must still approve; cli-login.token.issue records the token it ends in.
       summary: Start a login
       description: >
         Starts a login that the person must approve within expiresIn
@@ -148,6 +166,10 @@ paths:
   /_kigumi/cap/cli-login.v1/token:
     post:
       operationId: loginToken
+      x-kigumi-audit:
+        type: cli-login.token.issue
+        emitter: provider
+        resource: { type: token, id: $response.id }
       summary: Take the token of an approved login
       description: >
         The token, once the person has approved, to the tool that proves the
@@ -212,6 +234,10 @@ paths:
   /_kigumi/cap/cli-login.v1/logout:
     post:
       operationId: logout
+      x-kigumi-audit:
+        type: cli-login.token.revoke
+        emitter: provider
+        resource: { type: token }
       summary: End a token the tool holds
       description: >
         Ends the token, as signing the tool out, for whoever holds it:

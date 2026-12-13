@@ -20,6 +20,7 @@ paths:
   /_kigumi/cap/permission.v1/authorize:
     post:
       operationId: authorize
+      x-kigumi-audit-exempt: Decides permission checks; core records them as core.permission.check.
       summary: Decide a batch of permission checks for the current user
       description: >
         Returns one result per check, in the same order and with the same

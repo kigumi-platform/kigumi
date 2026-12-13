@@ -46,6 +46,7 @@ paths:
   /_kigumi/cap/entity-validator.v1/validate:
     post:
       operationId: validateEntities
+      x-kigumi-audit-exempt: Checks entities against rules; it changes nothing.
       summary: Check entities
       description: >
         Checks each entity and answers its problems, an entity without any

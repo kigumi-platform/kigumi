@@ -21,6 +21,7 @@ paths:
   /_kigumi/cap/notify.v1/notifications:
     post:
       operationId: sendNotification
+      x-kigumi-audit-exempt: Plugins send notifications of what happened, which is audited where it happened.
       summary: Send a notification
       description: >
         Delivers the notification to each person in to: users as they are,

@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kigumi audit event",
+  "description": "One audit event, version 1. Fields are only added in later versions; this schema is strict about version 1's own.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "time", "type", "class", "outcome", "severity", "actor", "emitter", "prevHash", "hash"],
+  "properties": {
+    "schemaVersion": { "const": 1, "description": "The version of this shape." },
+    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "A ULID: unique, sorting by time." },
+    "time": { "type": "string", "format": "date-time", "pattern": "Z$", "description": "When the action ended, UTC." },
+    "type": { "$ref": "#/$defs/auditType" },
+    "class": { "enum": ["authentication", "authorization", "account_change", "entity_management", "api_activity", "config_change"], "description": "The OCSF class of the type." },
+    "outcome": { "enum": ["success", "failure", "denied"] },
+    "severity": { "enum": ["info", "low", "medium", "high", "critical"] },
+    "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64, "description": "Why it was denied or failed, such as permission_denied." },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["user", "serviceaccount", "plugin", "anonymous", "system"] },
+        "sub": { "type": "string", "maxLength": 512, "description": "Such as user:default/alice." },
+        "groups": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 256 },
+        "provider": { "type": "string", "maxLength": 128, "description": "The auth plugin that signed the actor in." },
+        "session": { "type": "string", "maxLength": 128, "description": "The session's id, never its token." },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "enum": ["session", "token", "cli", "federation", "plugin"] },
+            "id": { "type": "string", "maxLength": 128, "description": "Such as a token's id, never its secret." }
+          }
+        },
+        "via": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "The plugins the action came through, the first the actor called first.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["plugin"],
+            "properties": {
+              "plugin": { "type": "string", "maxLength": 128 },
+              "subject": { "type": "string", "maxLength": 512, "description": "The identity the plugin acted as." }
+            }
+          }
+        },
+        "withheld": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 256, "description": "Permissions held back from the acting plugin." },
+        "federation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issuer", "subject"],
+          "properties": {
+            "issuer": { "type": "string", "maxLength": 512 },
+            "subject": { "type": "string", "maxLength": 512 },
+            "jti": { "type": "string", "maxLength": 256 }
+          }
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64, "description": "Such as entity, plugin, session or run." },
+        "kind": { "type": "string", "maxLength": 128 },
+        "namespace": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 256 },
+        "id": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ip": { "type": "string", "maxLength": 64 },
+        "userAgent": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "traceId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "method": { "type": "string", "pattern": "^[A-Z]+$", "maxLength": 16 },
+        "route": { "type": "string", "maxLength": 256, "description": "The route pattern, never a path with ids or a query." }
+      }
+    },
+    "emitter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "instance", "seq"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64, "description": "core, or a plugin's name." },
+        "instance": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The replica." },
+        "seq": { "type": "integer", "minimum": 1, "description": "The emitter's count of events, without gaps." }
+      }
+    },
+    "data": { "type": "object", "description": "What the type's schema allows." },
+    "prevHash": { "anyOf": [{ "const": "" }, { "$ref": "#/$defs/hash" }] },
+    "hash": { "$ref": "#/$defs/hash" }
+  },
+  "$defs": {
+    "auditType": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_]*){2,}$", "maxLength": 128 },
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+  }
+}
