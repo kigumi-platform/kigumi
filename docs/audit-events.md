@@ -162,6 +162,21 @@ A command-line tool ended the token it held, such as on kigumi logout.
 
 ### Core
 
+#### `core.audit.checkpoint`
+
+Core signed its audit log as it stands, so a change to the events before it is found.
+
+- Class `api_activity`, severity `info`.
+- Written: When the log opens and closes, after audit.checkpoint.every events and every audit.checkpoint.interval while events are written.
+
+| Data | Type | What it is |
+|---|---|---|
+| `hash` | string | The hash of that event, empty for an empty log. |
+| `keyId` | string | The id of the Ed25519 key that signed it. |
+| `reason` | string | Why it was signed now: recover is the first write after writes failed. |
+| `seq` | integer | The seq of the last event it signs, the one before it; 0 for an empty log. |
+| `signature` | string | The base64 Ed25519 signature of the emitter, instance, seq and hash. |
+
 #### `core.config.load`
 
 Core read kigumi.yml, at start or on a reload, and what it changed.

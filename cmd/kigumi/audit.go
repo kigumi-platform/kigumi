@@ -1,0 +1,134 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"kigumi.sadman.xyz/kigumi/internal/audit"
+	"kigumi.sadman.xyz/kigumi/internal/config"
+)
+
+const auditVerifyUsage = `usage: kigumi audit verify [-c kigumi.yml] [--key FILE]... [--json] [PATH...]
+
+Checks an audit log: that every event is one, that none was changed,
+removed or put out of order, and that its checkpoints are signed by a key
+you trust. PATH is a log file, an instance's directory or an audit
+directory of them; without one, the audit.dir of the config file.
+
+The public keys are those the audit directory keeps under keys/, and each
+--key given. Keep your own copy of the public key, away from the log, and
+give it with --key: a key read from the same disk as the log vouches for
+nothing an intruder could not have written too.
+
+Events after the last checkpoint are not signed yet; it says how many.
+It exits 1 when anything is wrong.
+`
+
+// keyFiles is a flag that may be given more than once.
+type keyFiles []string
+
+func (k *keyFiles) String() string     { return strings.Join(*k, ",") }
+func (k *keyFiles) Set(v string) error { *k = append(*k, v); return nil }
+
+func auditCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "verify" {
+		fmt.Fprint(stderr, auditVerifyUsage)
+		return 2
+	}
+	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
+	path := configFlag(fs, defaultConfig, "config file, for audit.dir when no PATH is given")
+	var keys keyFiles
+	fs.Var(&keys, "key", "a public key (PEM) checkpoints may be signed with; more than once for more")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	if code, ok := parse(fs, args[1:], auditVerifyUsage+"\nflags:\n", stdout, stderr); !ok {
+		return code
+	}
+	paths := fs.Args()
+	if len(paths) == 0 {
+		cfg, err := config.Load(*path)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		paths = []string{cfg.Audit.Dir}
+	}
+	trusted := map[string]ed25519.PublicKey{}
+	var files []string
+	for _, p := range paths {
+		f, err := audit.Files(p)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		files = append(files, f...)
+		// An audit directory's own keys; a file or an instance's directory
+		// has none.
+		kept, err := audit.PublicKeys(p)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		maps.Copy(trusted, kept)
+	}
+	for _, k := range keys {
+		pub, err := audit.ReadPublicKey(k)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		trusted[audit.KeyID(pub)] = pub
+	}
+	if len(files) == 0 {
+		fmt.Fprintf(stderr, "error: no audit log in %s\n", strings.Join(paths, ", "))
+		return 1
+	}
+	r, err := audit.Verify(files, trusted)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(struct {
+			OK       bool                          `json:"ok"`
+			Chains   map[string]*audit.ChainReport `json:"chains"`
+			Problems []string                      `json:"problems"`
+		}{r.OK(), r.Chains, cmpSlice(r.Problems)})
+	} else {
+		for _, name := range slices.Sorted(maps.Keys(r.Chains)) {
+			c := r.Chains[name]
+			fmt.Fprintf(stdout, "%s: %d events, seq %d to %d, %d checkpoints signed", name, c.Events, c.First, c.Last, c.Checkpoints)
+			if c.Unsigned > 0 {
+				fmt.Fprintf(stdout, ", %d events after the last one not signed yet", c.Unsigned)
+			}
+			if c.First > 1 {
+				fmt.Fprintf(stdout, " (the events before seq %d were not given)", c.First)
+			}
+			fmt.Fprintln(stdout)
+		}
+		for _, p := range r.Problems {
+			fmt.Fprintln(stdout, "problem:", p)
+		}
+		if r.OK() {
+			fmt.Fprintln(stdout, "ok")
+		}
+	}
+	if !r.OK() {
+		return 1
+	}
+	return 0
+}
+
+func cmpSlice(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

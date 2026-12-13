@@ -89,6 +89,21 @@ x-kigumi-audit-types:
     class: authorization
     severity: low
     resource: serviceaccount
+  - type: core.audit.checkpoint
+    description: Core signed its audit log as it stands, so a change to the events before it is found.
+    class: api_activity
+    severity: info
+    when: When the log opens and closes, after audit.checkpoint.every events and every audit.checkpoint.interval while events are written.
+    schema:
+      type: object
+      additionalProperties: false
+      required: [reason, seq, hash, keyId, signature]
+      properties:
+        reason: { type: string, enum: [start, stop, count, interval, recover], description: "Why it was signed now: recover is the first write after writes failed." }
+        seq: { type: integer, description: "The seq of the last event it signs, the one before it; 0 for an empty log." }
+        hash: { type: string, description: "The hash of that event, empty for an empty log." }
+        keyId: { type: string, description: The id of the Ed25519 key that signed it. }
+        signature: { type: string, description: "The base64 Ed25519 signature of the emitter, instance, seq and hash." }
   - type: core.config.load
     description: Core read kigumi.yml, at start or on a reload, and what it changed.
     class: config_change

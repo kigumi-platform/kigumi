@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/browser"
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/contractcheck"
@@ -89,6 +90,9 @@ type Core struct {
 	metricsExport *otlpexport.Metrics
 	// browser takes the pages' telemetry when telemetry.browser is on.
 	browser *browser.Sink
+	// audit is the audit log, opened by Start when audit is on and closed
+	// last, after the plugins, so their last calls are recorded.
+	audit *audit.Log
 
 	mu          sync.Mutex
 	hub         *server.EventHub
@@ -238,7 +242,9 @@ func (c *Core) Start(ctx context.Context) error {
 	c.mu.Unlock()
 	err = errShuttingDown
 	if !stopped {
-		err = c.boot(ctx)
+		if err = c.openAudit(); err == nil {
+			err = c.boot(ctx)
+		}
 	}
 	if err != nil {
 		if c.isStopped() {
@@ -511,6 +517,9 @@ func (c *Core) boot(ctx context.Context) error {
 	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, proc: "/proc"})
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
+	}
+	if c.audit != nil {
+		opts.Collectors = append(opts.Collectors, c.audit.Collector())
 	}
 	opts.AccessMode = c.cfg.Telemetry.Log.Access.Mode
 	if c.logs != nil {
@@ -875,12 +884,52 @@ func (c *Core) teardown(ctx context.Context) error {
 		close(stopSessions)
 		<-sessionsDone
 	}
+	c.mu.Lock()
+	al := c.audit
+	c.mu.Unlock()
+	if al != nil {
+		if err := al.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close the audit log: %w", err))
+		}
+	}
 	if runtimeDir != "" {
 		if err := os.RemoveAll(runtimeDir); err != nil {
 			errs = append(errs, fmt.Errorf("remove runtime dir: %w", err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// openAudit opens the audit log when audit is on. A log that cannot be
+// opened stops core from starting: it would run unrecorded.
+func (c *Core) openAudit() error {
+	a := c.cfg.Audit
+	if !a.On() {
+		c.logger.Warn("audit is off (audit.enabled: false): nothing core does is recorded")
+		return nil
+	}
+	instance := a.Instance
+	if instance == "" {
+		h, err := os.Hostname()
+		if err != nil {
+			return fmt.Errorf("audit: audit.instance is not set and the host has no name: %w", err)
+		}
+		instance = h
+	}
+	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
+		return fmt.Errorf("audit: %w", err)
+	}
+	l, err := audit.Open(audit.Options{
+		Dir: a.Dir, Instance: instance, SegmentSize: a.SegmentBytes(), MaxSize: a.MaxBytes(), KeyFile: a.SigningKeyFile,
+		CheckpointEvery: a.Checkpoint.Every, CheckpointInterval: a.Checkpoint.IntervalDuration(), Logger: c.logger,
+	})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.audit = l
+	c.mu.Unlock()
+	return nil
 }
 
 // openSessions opens the store of core's sessions, in core's own folder of

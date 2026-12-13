@@ -29,8 +29,10 @@ type Config struct {
 	Server      Server      `yaml:"server"`
 	Auth        Auth        `yaml:"auth"`
 	Permissions Permissions `yaml:"permissions"`
-	Telemetry   Telemetry   `yaml:"telemetry"`
-	Plugins     []PluginRef `yaml:"plugins"`
+	// Audit is core's audit trail.
+	Audit     Audit       `yaml:"audit"`
+	Telemetry Telemetry   `yaml:"telemetry"`
+	Plugins   []PluginRef `yaml:"plugins"`
 	// Pickers are the named pickers pages ask for by role, such as user,
 	// instead of naming the plugin that answers.
 	Pickers map[string]Picker `yaml:"pickers"`
@@ -231,6 +233,62 @@ type Events struct {
 // RetentionDuration is Retention, which validate has checked.
 func (e Events) RetentionDuration() time.Duration {
 	d, _ := time.ParseDuration(e.Retention)
+	return d
+}
+
+// Audit is core's audit trail: who did what, kept in a log on disk, each
+// event chained to the one before and signed every so often.
+type Audit struct {
+	// Enabled turns the trail off when false; on by default.
+	Enabled *bool `yaml:"enabled"`
+	// Dir holds the log, one directory per instance; default
+	// <dataDir>/audit. Relative paths resolve against the config
+	// directory.
+	Dir string `yaml:"dir"`
+	// Instance names this core's chain among its replicas; default the
+	// host name. Two cores must never share one.
+	Instance string `yaml:"instance"`
+	// OnFailure is what an action that must be recorded does when the log
+	// cannot take its event: AuditRefuse (default) or AuditContinue.
+	OnFailure string `yaml:"onFailure"`
+	// SegmentSize starts a new file of the log past it; default 64MB.
+	SegmentSize string `yaml:"segmentSize"`
+	// MaxSize, when set, is the most the log may hold; past it, it takes
+	// no events, as OnFailure says.
+	MaxSize string `yaml:"maxSize"`
+	// SigningKeyFile holds the Ed25519 key, PKCS #8 PEM, that signs the
+	// checkpoints; default one core makes in Dir. Relative paths resolve
+	// against the config directory.
+	SigningKeyFile string `yaml:"signingKeyFile"`
+	// Checkpoint says how often the log is signed.
+	Checkpoint AuditCheckpoint `yaml:"checkpoint"`
+}
+
+// AuditCheckpoint says how often core signs its audit log.
+type AuditCheckpoint struct {
+	// Every signs after so many events; default 1000.
+	Every int `yaml:"every"`
+	// Interval signs after so long when events were written; default 5m.
+	Interval string `yaml:"interval"`
+}
+
+// Audit.OnFailure values.
+const (
+	AuditRefuse   = "refuse"
+	AuditContinue = "continue"
+)
+
+// On reports whether the trail is on.
+func (a Audit) On() bool { return a.Enabled == nil || *a.Enabled }
+
+// SegmentBytes and MaxBytes are SegmentSize and MaxSize, which validate has
+// checked; 0 when unset.
+func (a Audit) SegmentBytes() int64 { n, _ := parseSize(a.SegmentSize); return n }
+func (a Audit) MaxBytes() int64     { n, _ := parseSize(a.MaxSize); return n }
+
+// IntervalDuration is Checkpoint.Interval, which validate has checked.
+func (a AuditCheckpoint) IntervalDuration() time.Duration {
+	d, _ := time.ParseDuration(a.Interval)
 	return d
 }
 
@@ -852,6 +910,7 @@ var (
 	eventKeys   = keysOf[Events]()
 	metricKeys  = keysOf[Metrics]()
 	rateKeys    = keysOf[RateLimit]()
+	auditKeys   = keysOf[Audit]()
 	limitKeys   = keysOf[Limit]()
 	authKeys    = keysOf[Auth]()
 	sessKeys    = keysOf[Sessions]()
@@ -881,6 +940,7 @@ var (
 		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
 		{"telemetry.browser", browserKeys}, {"telemetry.browser.rate", limitKeys},
 		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
+		{"audit", auditKeys}, {"audit.checkpoint", keysOf[AuditCheckpoint]()},
 	}
 	// movedKeys are keys that moved, and where to: an old config is told,
 	// not read as before.
@@ -1128,6 +1188,19 @@ func (c *Config) applyDefaults() {
 	}
 	if !filepath.IsAbs(c.Server.DataDir) {
 		c.Server.DataDir = filepath.Join(c.Dir, c.Server.DataDir)
+	}
+	au := &c.Audit
+	au.OnFailure = cmp.Or(au.OnFailure, AuditRefuse)
+	au.SegmentSize = cmp.Or(au.SegmentSize, "64MB")
+	au.Checkpoint.Every = cmp.Or(au.Checkpoint.Every, 1000)
+	au.Checkpoint.Interval = cmp.Or(au.Checkpoint.Interval, "5m")
+	if au.Dir == "" {
+		au.Dir = filepath.Join(c.Server.DataDir, "audit")
+	} else if !filepath.IsAbs(au.Dir) {
+		au.Dir = filepath.Join(c.Dir, au.Dir)
+	}
+	if au.SigningKeyFile != "" && !filepath.IsAbs(au.SigningKeyFile) {
+		au.SigningKeyFile = filepath.Join(c.Dir, au.SigningKeyFile)
 	}
 	if f := c.Telemetry.Metrics.TokenFile; f != "" && !filepath.IsAbs(f) {
 		c.Telemetry.Metrics.TokenFile = filepath.Join(c.Dir, f)

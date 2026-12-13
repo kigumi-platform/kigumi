@@ -45,6 +45,7 @@ commands:
   auth exchange     get a service account's token for a CI job, for its platform's token
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
+  audit verify      check an audit log: no event changed, removed or reordered, checkpoints signed
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   plugins list      list plugins
@@ -100,6 +101,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return eventsCmd(ctx, args[1:], stdout, stderr)
+	case "audit":
+		return auditCmd(args[1:], stdout, stderr)
 	case "status":
 		return overviewCmd(context.Background(), args[1:], stdout, stderr)
 	case "workflow":

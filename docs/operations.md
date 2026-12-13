@@ -133,6 +133,12 @@ scrape_configs:
 | `kigumi_browser_cls` | histogram | `plugin` | Cumulative layout shift pages measured: good at most 0.1, poor over 0.25 |
 | `kigumi_browser_page_loads_total` | counter | `plugin` | Page loads pages reported |
 | `kigumi_browser_errors_total` | counter | `plugin`, `kind` (`error`, `rejection`) | Script errors pages reported: uncaught errors and unhandled promise rejections |
+| `kigumi_audit_events_total` | counter | `type`, `outcome` | Audit events written to the [audit log](#audit-log), checkpoints included |
+| `kigumi_audit_write_errors_total` | counter | | Writes to the audit log that failed, as on a full disk; until one succeeds, the log takes no events |
+| `kigumi_audit_refused_total` | counter | | Audit events the log could not take: failing, full (`audit.maxSize`) or too busy. With `audit.onFailure: refuse` their actions were refused |
+| `kigumi_audit_invalid_total` | counter | | Audit events not written because their data was not what their type allows: a bug in core or a plugin |
+| `kigumi_audit_log_bytes` | gauge | | The size of this instance's audit log on disk |
+| `kigumi_audit_write_seconds` | histogram | | How long a write to the audit log took, fsync included; an action waits for its event |
 | `kigumi_browser_received_total` | counter | `signal` (`traces`, `logs`) | Spans and log records pages sent that core took |
 | `kigumi_browser_rejected_total` | counter | `reason` (`unauthenticated`, `cross_origin`, `too_large`, `rate_limited`, `malformed`, `unsupported_type`) | Sends core refused |
 | `kigumi_browser_dropped_total` | counter | `reason` (`queue_full`, `export_failed`, `unknown_event`, `invalid`) | What core took but did not pass on: sends that found the queue full or the collector refusing, and items that were no event pages send or held impossible values |
@@ -152,6 +158,24 @@ A plugin whose manifest has `telemetry.metrics` serves its own at its `GET /_kig
 Core measures the plugins it runs (`run:`) itself, from `/proc` at each scrape: `kigumi_plugin_cpu_seconds_total` and `kigumi_plugin_resident_memory_bytes`. A plugin has no say in them, so they hold for a plugin in any language and one that misbehaves. They need Linux, and count the plugin's own process, not those it starts.
 
 A plugin core reaches by `url:` runs where core cannot see it, so core has no figures for it, and a plugin's own `process_*` metrics are dropped as reserved: a `kigumi_` metric is one core measured. Take them from the platform the plugin runs on. On Kubernetes that is cAdvisor, which the kubelet serves and kube-prometheus and most Prometheus setups scrape already: `container_memory_working_set_bytes` (what the kubelet compares with the container's memory limit) and `container_cpu_usage_seconds_total`. Name each plugin's container as the plugin is configured in core, such as `catalog`, and give the dashboard's Kubernetes namespace: its CPU and memory panels then show core's figure for a plugin core runs and cAdvisor's, summed over replicas, for the others. Left empty, the namespace reads nothing from cAdvisor, so a container of the same name elsewhere is never taken for a plugin. `KigumiPluginMemory` reads core's figure only; for pods, set memory limits and use the platform's alerts on them.
+
+## Audit log
+
+Core records who did what in its audit log: one JSON event per line, kinds and fields listed in [Audit events](audit-events.md). It is not a log of core's own: nothing is dropped to save space, and an action waits until its event is on disk.
+
+- **Where:** `audit.dir`, by default `<dataDir>/audit`, one directory per instance (`audit.instance`, the host name by default), files named by their first event's number. Give it a volume of its own.
+- **Integrity:** each event holds the hash of the one before. Every `audit.checkpoint.every` events, every `audit.checkpoint.interval`, and as core starts and stops, core signs the chain with its Ed25519 key.
+- **Checking it:** `kigumi audit verify` reads the log and exits 1 when an event was changed, removed or reordered, or a checkpoint is not signed by a key it trusts:
+
+```sh
+kigumi audit verify -c kigumi.yml                                  # audit.dir, with the keys it keeps
+kigumi audit verify --key audit-key.pub /var/lib/kigumi/audit      # with your own copy of the public key
+```
+
+- **The key:** by default core makes one in `audit.dir` and keeps its public key under `keys/`. Whoever can write the log can then sign it again, so in production mount the key from a secret (`audit.signingKeyFile`) and keep a copy of its public key with whoever checks the log. A new key is a new file: keep the old public keys, the old checkpoints need them.
+- **When it cannot write:** with `audit.onFailure: refuse` (the default), an action that must be recorded answers `503 audit_unavailable` while the log cannot take its event, so nothing happens unrecorded. Core tries again every second and goes on once a write succeeds. `continue` lets actions go on unrecorded, counted in `kigumi_audit_refused_total`.
+- **Full:** core never deletes the log. Set `audit.maxSize` below the volume's size, so the log stops before the disk does, and move old files elsewhere. Moving the oldest files keeps the rest checkable: `verify` says where its first file starts.
+- **A crash** in the middle of a write leaves part of an event at the end of the last file. It was never acknowledged, so the next start drops it and logs a warning.
 
 ## Logs
 

@@ -153,6 +153,7 @@ func (c *Config) validate() Errors {
 		add("telemetry.log.schema", c.line("telemetry.log", 1), "must be otel or ecs, got %q", c.Telemetry.Log.Schema)
 	}
 	errs = append(errs, c.validateLogFiles()...)
+	errs = append(errs, c.validateAudit()...)
 	switch {
 	case c.Auth.UnknownUsers != "deny" && c.Auth.UnknownUsers != "claims":
 		add("auth.unknownUsers", c.line("auth", 1), "must be deny or claims, got %q", c.Auth.UnknownUsers)
@@ -412,6 +413,43 @@ func (c *Config) validateLogFiles() Errors {
 	}
 	if a.File != "" && a.Mode == AccessOff {
 		add("telemetry.log.access.file", "is never written while telemetry.log.access.mode is off")
+	}
+	return errs
+}
+
+// instanceName is what audit.instance may be: a directory's name.
+var instanceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+func (c *Config) validateAudit() Errors {
+	var errs Errors
+	add := func(path, format string, args ...any) {
+		errs = append(errs, FieldError{Path: path, Line: c.line(path, c.line("audit", 1)), Msg: fmt.Sprintf(format, args...)})
+	}
+	a := c.Audit
+	if a.Instance != "" && !instanceName.MatchString(a.Instance) {
+		add("audit.instance", "must be letters, digits, dots, dashes and underscores, as a host name, got %q", a.Instance)
+	}
+	switch a.OnFailure {
+	case AuditRefuse, AuditContinue:
+	default:
+		add("audit.onFailure", "must be refuse or continue, got %q", a.OnFailure)
+	}
+	seg, err := parseSize(a.SegmentSize)
+	if err != nil {
+		add("audit.segmentSize", "%v", err)
+	} else if seg < minLogSize || seg > maxLogSize {
+		add("audit.segmentSize", "must be 1MB to 100GB, got %s", a.SegmentSize)
+	}
+	if n, err := parseSize(a.MaxSize); err != nil {
+		add("audit.maxSize", "%v", err)
+	} else if a.MaxSize != "" && n < 2*seg {
+		add("audit.maxSize", "must be at least twice audit.segmentSize (%s), got %s", a.SegmentSize, a.MaxSize)
+	}
+	if e := a.Checkpoint.Every; e < 1 || e > 1000000 {
+		add("audit.checkpoint.every", "must be 1 to 1000000, got %d", e)
+	}
+	if d, err := time.ParseDuration(a.Checkpoint.Interval); err != nil || d < 10*time.Second || d > 24*time.Hour {
+		add("audit.checkpoint.interval", "must be a duration from 10s to 24h, got %q", a.Checkpoint.Interval)
 	}
 	return errs
 }

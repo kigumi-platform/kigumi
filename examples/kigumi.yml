@@ -47,6 +47,18 @@ permissions:
   required: true                        # refuse to start without a permission.v1 provider. Default false
   delegation: declared                  # a plugin acting for a person takes only the contract permissions it declares (manifest or plugins[].delegation). Default all
 
+audit:                                  # core's audit trail; see docs/audit-events.md
+  enabled: true                         # default true
+  dir: /var/lib/kigumi/audit            # a volume of its own; one directory per instance. Default <dataDir>/audit
+  instance: kigumi-0                    # this core's chain among replicas; default the host name
+  onFailure: refuse                     # refuse (default): an action whose event cannot be recorded answers 503; continue: it goes on, counted
+  segmentSize: 64MB                     # a new file past this size. Default 64MB
+  maxSize: 20GB                         # the most the log may hold; past it, onFailure applies. None by default
+  signingKeyFile: secrets/audit.key     # Ed25519, PKCS #8 PEM, e.g. a mounted secret; default one core makes in dir
+  checkpoint:                           # how often the log is signed
+    every: 1000                         # after so many events. Default 1000
+    interval: 5m                        # after so long when events were written. Default 5m
+
 telemetry:
   endpoint: http://localhost:4318       # the OpenTelemetry collector (OTLP/HTTP) for logs, metrics and spans that name none of their own
   log:

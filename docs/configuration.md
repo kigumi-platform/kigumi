@@ -50,6 +50,18 @@ permissions:
   required: false                # true: refuse to start without a permission.v1 provider
   delegation: declared           # all (default) or declared: what a plugin acting for a person takes of a contract it declares nothing for
 
+audit:                           # who did what, signed and chained; on by default
+  enabled: true
+  dir: /var/lib/kigumi/audit     # default <dataDir>/audit; a volume of its own
+  instance: kigumi-0             # default the host name; one chain per replica
+  onFailure: refuse              # refuse (default) or continue when an event cannot be recorded
+  segmentSize: 64MB
+  maxSize: 20GB                  # none by default
+  signingKeyFile: /run/secrets/audit.key   # default one core makes in dir
+  checkpoint:
+    every: 1000
+    interval: 5m
+
 telemetry:
   endpoint: http://otel-collector:4318  # OTLP/HTTP, for logs, metrics and spans that name no endpoint of their own
   log:
@@ -169,6 +181,17 @@ pickers:                         # optional: named pickers pages ask for by role
 | `auth.credentials.ownerRefresh` | `1h` | When what core knows of the owner is older than this and their auth plugin answers `auth.v1 user` (manifest `auth.lookup`), core asks it who they are now: new groups apply, and a user it no longer knows has their credentials refused. At least `1m`, no longer than `ownerMaxIdle`. |
 | `permissions.pluginAccess` | on when a plugin provides `permission.v1` | Core checks `plugin.access` with the `permission.v1` provider before proxying to a plugin and when building the nav. `false` turns it off; `true` without a provider fails boot (and `kigumi validate`). |
 | `permissions.required` | `false` | `true` fails boot (and `kigumi validate`) when nothing provides `permission.v1`. |
+| `audit` | | Core's [audit trail](audit-events.md): who did what, to which resource, and how it ended. Core writes each event to a log on disk before it answers, chains it to the one before by hash and signs the chain every so often, so `kigumi audit verify` finds an event changed, removed or reordered. |
+| `audit.enabled` | `true` | `false` turns the trail off. Leave it on in production. |
+| `audit.dir` | `<dataDir>/audit` | Where the log is kept: files of JSON lines in one directory per instance, the signing key and its public keys under `keys/`. Put it on a volume of its own, so a full disk elsewhere does not stop it. |
+| `audit.instance` | the host name | This core's name among its replicas: each has its own chain. Two cores must never share one, or a directory. |
+| `audit.onFailure` | `refuse` | What an action that must be recorded does when the log cannot take its event, as when its disk is full: `refuse` answers `503 audit_unavailable`, so nothing happens unrecorded; `continue` lets it go on and counts it in `kigumi_audit_refused_total`. |
+| `audit.segmentSize` | `64MB` | A new file of the log starts past this size, 1MB to 100GB. |
+| `audit.maxSize` | none | The most the log may hold, at least twice `segmentSize`; past it the log takes no events, as `onFailure` says. Core never deletes the log itself. |
+| `audit.signingKeyFile` | one core makes in `dir` | The Ed25519 key, PKCS #8 PEM, that signs the checkpoints. Mount it from a secret, apart from the log, so whoever can write the log cannot sign it again; keep its public key with whoever checks the log. |
+| `audit.checkpoint` | | How often core signs the log. |
+| `audit.checkpoint.every` | `1000` | Sign the log after so many events, 1 to 1000000. |
+| `audit.checkpoint.interval` | `5m` | Sign the log after so long when events were written, 10s to 24h. Events after the last checkpoint are unsigned. |
 | `permissions.delegation` | `all` | What a plugin calling a capability for a person takes of the contract's permissions when neither its manifest's `delegation` nor `plugins[].delegation` names the capability: `all` of them, or none with `declared`. Use `declared` in production, so every plugin, a third party's included, gets only what it declares; core logs at boot (and `kigumi validate` notes) each capability a plugin calls without declaring, and give it `plugins[].delegation` if it needs some. `all` keeps plugins written before `delegation` working. |
 | `telemetry` | | What core tells of itself and of its plugins: its log lines (`log`), its metrics (`metrics`) and its spans (`tracing`), each with where it goes. |
 | `telemetry.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL, such as `http://otel-collector:4318`, for the logs (`log.otlp`), metrics (`metrics.otlp`) and spans (`tracing`) that name no endpoint of their own. It turns tracing on, unless `telemetry.tracing.enabled` is `false`. Credentials go in `OTEL_EXPORTER_OTLP_HEADERS`, never in the file. |

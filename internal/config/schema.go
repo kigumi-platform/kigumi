@@ -162,6 +162,19 @@ func Schema() map[string]any {
 				"delegation": enum("What a plugin calling a capability for a person takes of the contract's permissions when neither its manifest nor plugins[].delegation names the capability: all of them, or none (declared). Use declared in production, so a plugin gets only what it declares",
 					DelegationAll, DelegationAll, DelegationDeclared),
 			}),
+			"audit": object("Core's audit trail: who did what, kept in a log on disk, each event chained to the one before and signed every so often", map[string]any{
+				"enabled":        map[string]any{"type": "boolean", "default": true, "description": "Turn the trail off with false; on by default"},
+				"dir":            map[string]any{"type": "string", "minLength": 1, "description": "Where the log is kept, one directory per instance; default <dataDir>/audit. Put it on a volume of its own. Relative to the config file"},
+				"instance":       map[string]any{"type": "string", "pattern": `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, "description": "This core's name among its replicas, its own chain of events; default the host name. Two cores must never share one"},
+				"onFailure":      enum("What an action that must be recorded does when the log cannot take its event: refuse it (503 audit_unavailable), or continue unrecorded and count it", AuditRefuse, AuditRefuse, AuditContinue),
+				"segmentSize":    map[string]any{"type": "string", "pattern": `^[0-9]+([KMGkmg](i?[Bb])?)?$`, "default": "64MB", "description": "Start a new file of the log past this size, 1MB to 100GB"},
+				"maxSize":        map[string]any{"type": "string", "pattern": `^[0-9]+([KMGkmg](i?[Bb])?)?$`, "description": "The most the log may hold, at least twice segmentSize; past it the log takes no events, as onFailure says. None by default"},
+				"signingKeyFile": map[string]any{"type": "string", "minLength": 1, "description": "The Ed25519 key, PKCS #8 PEM, that signs the checkpoints, such as a mounted secret; default one core makes in dir. Relative to the config file"},
+				"checkpoint": object("How often core signs its log", map[string]any{
+					"every":    map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1000, "description": "Sign after so many events"},
+					"interval": duration("Sign after so long when events were written, 10s to 24h", "5m"),
+				}),
+			}),
 			"telemetry": object("What core tells of itself and of its plugins: its logs, metrics and spans", map[string]any{
 				"endpoint": map[string]any{"type": "string", "format": "uri", "description": "The OpenTelemetry collector's OTLP/HTTP base URL, such as http://otel-collector:4318, for the logs (log.otlp), metrics (metrics.otlp) and spans (tracing) that go there and name no endpoint of their own; it turns tracing on unless tracing.enabled is false. Its credentials go in OTEL_EXPORTER_OTLP_HEADERS"},
 				"log": object("Core's log lines, and plugins' through it: stderr always, and a file and an access log if set", map[string]any{
