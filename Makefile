@@ -1,14 +1,19 @@
-.PHONY: build test vet demo smoke
+.PHONY: build test vet fmt demo smoke
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
 
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies.
-test:
+test: fmt
 	go test ./...
 	cd spec && go test ./...
 	cd monitoring && go test ./...
+
+# fmt fails on any tracked Go file gofmt would change, in every module.
+fmt:
+	@out=$$(gofmt -l $$(git ls-files '*.go')); \
+	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 vet:
 	go vet ./...
