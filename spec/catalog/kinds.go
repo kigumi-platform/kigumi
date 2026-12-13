@@ -12,6 +12,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
+
+	"kigumi.sadman.xyz/kigumi/spec"
 )
 
 // A kind is named by its group and its name, as Kubernetes names one: the
@@ -80,7 +82,8 @@ func RefOf(group, kind, namespace, name string) string {
 // x-default-kind, x-allowed-kinds, x-ref-literals, x-relation and
 // x-inverse-relation. With x-ref-targets it names the ref fields of other
 // kinds that may name it too, beyond their x-allowed-kinds: a Database may
-// be what a component dependsOn.
+// be what a component dependsOn. With x-kigumi-icon it names the icon that
+// shows its entities, one of kigumi's (spec.Icons), such as shield.
 type Kind struct {
 	Name    string     // such as Policy
 	Group   string     // such as rbac.kigumi
@@ -90,7 +93,10 @@ type Kind struct {
 	// Targets are the ref fields, by the kind that has them as written,
 	// that may name the kind: component: [dependsOn].
 	Targets map[string][]string
-	src     []byte
+	// Icon names the shell's icon for its entities, such as shield; none
+	// for the catalog's default.
+	Icon string
+	src  []byte
 	// selectors are where its spec holds entity selectors (selectorPathsOf).
 	selectors []string
 }
@@ -161,6 +167,12 @@ func ParseKind(b []byte) (Kind, error) {
 		return Kind{}, fmt.Errorf("%s: %w", k, err)
 	}
 	k.selectors = selectorPathsOf(node.Content[0], func(ref string) bool { return ref == SelectorURL })
+	if t := get(node.Content[0], "x-kigumi-icon"); t != nil {
+		if t.Kind != yaml.ScalarNode || !slices.Contains(spec.Icons, t.Value) {
+			return Kind{}, fmt.Errorf("%s: x-kigumi-icon: want one of kigumi's icons (%s)", k, strings.Join(spec.Icons, ", "))
+		}
+		k.Icon = t.Value
+	}
 	if t := get(node.Content[0], "x-ref-targets"); t != nil {
 		if err := t.Decode(&k.Targets); err != nil {
 			return Kind{}, fmt.Errorf("%s: x-ref-targets: want the ref fields of each kind that may name it, such as {component: [dependsOn]}", k)

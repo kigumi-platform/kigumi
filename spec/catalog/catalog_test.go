@@ -303,10 +303,19 @@ func TestParseKind(t *testing.T) {
 		"x-kind: Group2\nx-api-version: g.acme.com/v1\nitems: {$ref: other.yml}": "$ref other.yml",
 		"[":   "did not find expected node content",
 		"- a": "not a mapping",
+		"x-kind: Hook\nx-api-version: g.acme.com/v1\nx-kigumi-icon: rocket-ship": "x-kigumi-icon: want one of kigumi's icons",
 	} {
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", src, err, want)
 		}
+	}
+}
+
+// A kind names its icon with x-kigumi-icon.
+func TestParseKindIcon(t *testing.T) {
+	k, err := catalog.ParseKind([]byte("x-kind: Hook\nx-api-version: g.acme.com/v1\nx-kigumi-icon: shield\ntype: object"))
+	if err != nil || k.Icon != "shield" {
+		t.Fatalf("%+v %v", k, err)
 	}
 }
 

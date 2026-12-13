@@ -618,8 +618,8 @@ const (
 )
 
 // LinkIcons are the icons a link may name: link, the default, and
-// kigumi's icons (spec.Icons).
-var LinkIcons = append([]string{"link"}, spec.Icons...)
+// kigumi's other icons (spec.Icons).
+var LinkIcons = append([]string{"link"}, slices.DeleteFunc(slices.Clone(spec.Icons), func(i string) bool { return i == "link" })...)
 
 // decodeLinks reads metadata.links. A link that cannot be used is left out,
 // and a field that cannot be is left empty; each with a problem, while the
