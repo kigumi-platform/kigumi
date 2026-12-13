@@ -8,7 +8,7 @@ import (
 
 // Untested lists the documented operations CheckResponse has not seen, so a
 // test suite can fail on documentation nothing exercises. Operations marked
-// x-optional are left out unless seen.
+// x-kigumi-optional are left out unless seen.
 func (d *Doc) Untested() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

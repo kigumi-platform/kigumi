@@ -54,8 +54,8 @@ schemas of the extra kinds its catalog loads included (catalog.v1 schema).
 
 --extra-kind-schemas reads the schemas of kinds that are not built in, such as
 permission-rbac's Policy: files, or directories of *.yaml, *.yml and *.json
-files, each a JSON Schema of a kind's spec naming the kind with x-kind and
-its group and version with x-api-version, such as rbac.kigumi/v1. Those
+files, each a JSON Schema of a kind's spec naming the kind with x-kigumi-kind and
+its group and version with x-kigumi-api-version, such as rbac.kigumi/v1. Those
 kinds load as well and their entities are checked against them.
 `
 

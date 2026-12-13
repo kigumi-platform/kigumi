@@ -10,8 +10,8 @@ properties:
   profile: { $ref: ../entity.yml#/$defs/profile }
   memberOf:
     description: The groups the user is in.
-    x-default-kind: group
-    x-allowed-kinds: [group]
-    x-relation: memberOf
-    x-inverse-relation: hasMember
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group]
+    x-kigumi-relation: memberOf
+    x-kigumi-inverse-relation: hasMember
     $ref: ../entity.yml#/$defs/refs

@@ -90,7 +90,7 @@ type renderer struct{ entity, file *yaml.Node }
 // list of refs (component, or any kind), mapping of text and so on. Of the
 // kinds a ref field names, the first is the kind of a ref without one.
 func (r *renderer) typeOf(s *yaml.Node) string {
-	if t := str(get(s, "x-doc-type")); t != "" {
+	if t := str(get(s, "x-kigumi-doc-type")); t != "" {
 		return t // a type the schema's keywords cannot tell, such as a list of globs
 	}
 	if str(get(s, "$ref")) == "#" {
@@ -102,9 +102,9 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 		}
 		def := ref[strings.LastIndex(ref, "/")+1:]
 		kinds := ""
-		if k := str(get(s, "x-default-kind")); k != "" {
+		if k := str(get(s, "x-kigumi-default-kind")); k != "" {
 			var allowed []string
-			if a := get(s, "x-allowed-kinds"); a != nil {
+			if a := get(s, "x-kigumi-allowed-kinds"); a != nil {
 				_ = a.Decode(&allowed)
 			}
 			list := []string{k}

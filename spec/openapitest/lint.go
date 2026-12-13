@@ -17,7 +17,7 @@ import (
 //   - components.schemas.Error is core's error schema (examples aside, so
 //     each document can list its own codes);
 //   - every 4xx and 5xx response is JSON of that schema, or of an allOf that
-//     extends it, unless the response says x-not-error: true (it reports a
+//     extends it, unless the response says x-kigumi-not-error: true (it reports a
 //     state, such as readiness);
 //   - no description or summary has a bare <placeholder>, which Markdown
 //     takes for an HTML tag and drops from the rendered docs.
@@ -79,7 +79,7 @@ func (d *Doc) isError(ptr string) error {
 	if r == nil {
 		return fmt.Errorf("unresolved $ref")
 	}
-	if r["x-not-error"] == true {
+	if r["x-kigumi-not-error"] == true {
 		return nil
 	}
 	content, _ := r["content"].(map[string]any)

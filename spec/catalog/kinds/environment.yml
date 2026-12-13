@@ -12,10 +12,10 @@ required: [owner, tier]
 properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   tier:
     description: >

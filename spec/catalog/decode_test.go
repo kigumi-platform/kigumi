@@ -76,7 +76,7 @@ func TestKindsAndRefFields(t *testing.T) {
 		// A ref without a kind must be one the field allows, and every
 		// kind allowed must be a built-in one.
 		if f.Allowed != nil && !slices.Contains(f.Allowed, f.DefaultKind) {
-			t.Errorf("%s.%s: x-default-kind %s is not in x-allowed-kinds %v", f.Kind, f.Name, f.DefaultKind, f.Allowed)
+			t.Errorf("%s.%s: x-kigumi-default-kind %s is not in x-kigumi-allowed-kinds %v", f.Kind, f.Name, f.DefaultKind, f.Allowed)
 		}
 		for _, k := range append([]string{f.DefaultKind}, f.Allowed...) {
 			if c, ok := catalog.KindOf(k); !ok || strings.ToLower(c) != k {
@@ -170,25 +170,25 @@ func kindSet(t *testing.T, schemas ...string) *catalog.KindSet {
 }
 
 const queueKind = `
-x-kind: Queue
-x-api-version: queues.acme.com/v1
+x-kigumi-kind: Queue
+x-kigumi-api-version: queues.acme.com/v1
 type: object
 properties:
   owner:
     $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
   feeds:
     $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/refs"
-    x-default-kind: queue
-    x-allowed-kinds: [queue, ticket]
-    x-relation: feeds
-    x-inverse-relation: fedBy
+    x-kigumi-default-kind: queue
+    x-kigumi-allowed-kinds: [queue, ticket]
+    x-kigumi-relation: feeds
+    x-kigumi-inverse-relation: fedBy
 `
 
-const ticketKind2 = "x-kind: Ticket\nx-api-version: tickets.acme.com/v1\ntype: object\n"
+const ticketKind2 = "x-kigumi-kind: Ticket\nx-kigumi-api-version: tickets.acme.com/v1\ntype: object\n"
 
 // An extra kind is its group's: its documents say so in their apiVersion,
 // its refs name it with the group, and its ref fields work as a built-in
@@ -275,8 +275,8 @@ func TestKindRefOf(t *testing.T) {
 // one of them with its group, or without while only one is loaded. A
 // built-in kind's name always means the built-in kind.
 func TestKindGroups(t *testing.T) {
-	other := "x-kind: Queue\nx-api-version: queues.example.org/v1\ntype: object\n"
-	comp := "x-kind: Component\nx-api-version: acme.com/v1\ntype: object\n"
+	other := "x-kigumi-kind: Queue\nx-kigumi-api-version: queues.example.org/v1\ntype: object\n"
+	comp := "x-kigumi-kind: Component\nx-kigumi-api-version: acme.com/v1\ntype: object\n"
 	s := kindSet(t, queueKind, other, ticketKind2, comp)
 	for doc, ref := range map[string]string{
 		`{apiVersion: queues.acme.com/v1, kind: Queue, metadata: {name: a}}`:    "queue.queues.acme.com:default/a",
@@ -316,7 +316,7 @@ func TestKindGroups(t *testing.T) {
 		t.Errorf("%+v %q", e, probs)
 	}
 	// The bundle checks each group's Queue by its own schema.
-	strict := "x-kind: Queue\nx-api-version: queues.example.org/v1\ntype: object\nrequired: [size]\n"
+	strict := "x-kigumi-kind: Queue\nx-kigumi-api-version: queues.example.org/v1\ntype: object\nrequired: [size]\n"
 	sch, err := kindSet(t, queueKind, strict, ticketKind2).Compile()
 	if err != nil {
 		t.Fatal(err)
@@ -341,16 +341,16 @@ func TestKindGroups(t *testing.T) {
 // written and making no relation, such as "*" for everyone.
 func TestRefLiterals(t *testing.T) {
 	s := kindSet(t, `
-x-kind: Grant
-x-api-version: grants.acme.com/v1
+x-kigumi-kind: Grant
+x-kigumi-api-version: grants.acme.com/v1
 properties:
   subjects:
     type: array
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-ref-literals: ["*"]
-    x-relation: grantsTo
-    x-inverse-relation: grantedBy
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-ref-literals: ["*"]
+    x-kigumi-relation: grantsTo
+    x-kigumi-inverse-relation: grantedBy
 `)
 	if f := s.Fields("grants.acme.com/v1", "Grant"); len(f) != 1 || !slices.Equal(f[0].Literals, []string{"*"}) {
 		t.Fatalf("%+v", f)
@@ -370,7 +370,7 @@ properties:
 		t.Errorf("owner *: %q", probs)
 	}
 	for _, lit := range []string{"everyone", "group:x", `""`} {
-		src := "x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {s: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-ref-literals: [" + lit + "]}}"
+		src := "x-kigumi-kind: Q\nx-kigumi-api-version: q.acme.com/v1\nproperties: {s: {x-kigumi-default-kind: group, x-kigumi-relation: r, x-kigumi-inverse-relation: i, x-kigumi-ref-literals: [" + lit + "]}}"
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), "reads as a ref") {
 			t.Errorf("literal %s: %v", lit, err)
 		}
@@ -383,8 +383,8 @@ func TestNewKindSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	q.Source = "queue.yml"
-	ticketA := "x-kind: Ticket\nx-api-version: a.acme.com/v1\n"
-	ticketB := "x-kind: Ticket\nx-api-version: b.acme.com/v1\n"
+	ticketA := "x-kigumi-kind: Ticket\nx-kigumi-api-version: a.acme.com/v1\n"
+	ticketB := "x-kigumi-kind: Ticket\nx-kigumi-api-version: b.acme.com/v1\n"
 	parse := func(src string) catalog.Kind {
 		k, err := catalog.ParseKind([]byte(src))
 		if err != nil {
@@ -396,9 +396,9 @@ func TestNewKindSet(t *testing.T) {
 		kinds []catalog.Kind
 		want  string
 	}{
-		"missing kind":   {[]catalog.Kind{q}, `Queue (queues.acme.com/v1) from queue.yml: spec.feeds: x-allowed-kinds: unknown kind "ticket"`},
+		"missing kind":   {[]catalog.Kind{q}, `Queue (queues.acme.com/v1) from queue.yml: spec.feeds: x-kigumi-allowed-kinds: unknown kind "ticket"`},
 		"two schemas":    {[]catalog.Kind{q, parse(ticketKind2), q}, "two schemas for Queue queues.acme.com/v1: queue.yml and queue.yml"},
-		"ambiguous kind": {[]catalog.Kind{q, parse(ticketA), parse(ticketB)}, `x-allowed-kinds: kind "ticket" is in 2 groups: write ticket.a.acme.com or ticket.b.acme.com`},
+		"ambiguous kind": {[]catalog.Kind{q, parse(ticketA), parse(ticketB)}, `x-kigumi-allowed-kinds: kind "ticket" is in 2 groups: write ticket.a.acme.com or ticket.b.acme.com`},
 	} {
 		if _, err := catalog.NewKindSet(c.kinds...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
@@ -417,22 +417,22 @@ func TestNewKindSet(t *testing.T) {
 		t.Errorf("%v: %.400s", err, b)
 	}
 	for src, want := range map[string]string{
-		"x-kind: Q\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i}}": "no x-api-version",
-		"x-kind: Q\nx-api-version: kigumi/v1":                                                       "is the built-in kinds'",
-		"x-kind: Q\nx-api-version: kigumi/v2":                                                       "is the built-in kinds'",
-		"x-kind: Q\nx-api-version: backstage.io/v1alpha1":                                           "is the built-in kinds'",
-		"x-kind: Q\nx-api-version: acme/v1":                                                         "want a group as a lowercase DNS name",
-		"x-kind: Q\nx-api-version: Acme.com/v1":                                                     "want a group as a lowercase DNS name",
-		"x-kind: Q\nx-api-version: acme.com/1":                                                      "want a version such as v1",
-		"x-kind: Q\nx-api-version: acme.com":                                                        "want a version such as v1",
-		"x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group}}":         "o: a ref field needs x-relation",
-		"x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: user}}": "x-allowed-kinds:",
+		"x-kigumi-kind: Q\nproperties: {o: {x-kigumi-default-kind: group, x-kigumi-relation: r, x-kigumi-inverse-relation: i}}": "no x-kigumi-api-version",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: kigumi/v1":                                                                     "is the built-in kinds'",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: kigumi/v2":                                                                     "is the built-in kinds'",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: backstage.io/v1alpha1":                                                         "is the built-in kinds'",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: acme/v1":                                                                       "want a group as a lowercase DNS name",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: Acme.com/v1":                                                                   "want a group as a lowercase DNS name",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: acme.com/1":                                                                    "want a version such as v1",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: acme.com":                                                                      "want a version such as v1",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: q.acme.com/v1\nproperties: {o: {x-kigumi-default-kind: group}}":                "o: a ref field needs x-kigumi-relation",
+		"x-kigumi-kind: Q\nx-kigumi-api-version: q.acme.com/v1\nproperties: {o: {x-kigumi-default-kind: group, x-kigumi-relation: r, x-kigumi-inverse-relation: i, x-kigumi-allowed-kinds: user}}": "x-kigumi-allowed-kinds:",
 	} {
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", src, err, want)
 		}
 	}
-	if _, err := catalog.NewKindSet(parse("x-kind: Q\nx-api-version: q.acme.com/v1\nproperties: {o: {x-default-kind: group, x-relation: r, x-inverse-relation: i, x-allowed-kinds: [user]}}")); err == nil || !strings.Contains(err.Error(), "x-default-kind group is not in x-allowed-kinds") {
+	if _, err := catalog.NewKindSet(parse("x-kigumi-kind: Q\nx-kigumi-api-version: q.acme.com/v1\nproperties: {o: {x-kigumi-default-kind: group, x-kigumi-relation: r, x-kigumi-inverse-relation: i, x-kigumi-allowed-kinds: [user]}}")); err == nil || !strings.Contains(err.Error(), "x-kigumi-default-kind group is not in x-kigumi-allowed-kinds") {
 		t.Errorf("default not allowed: %v", err)
 	}
 }
@@ -478,7 +478,7 @@ func TestDecodeSchedule(t *testing.T) {
 		t.Errorf("%v\n%q", e, probs)
 	}
 	// Only the built-in kind: another group's Schedule is its own.
-	other, err := catalog.ParseKind([]byte("x-kind: Schedule\nx-api-version: acme.com/v1\ntype: object\n"))
+	other, err := catalog.ParseKind([]byte("x-kigumi-kind: Schedule\nx-kigumi-api-version: acme.com/v1\ntype: object\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,15 +493,15 @@ func TestDecodeSchedule(t *testing.T) {
 
 // pagerKind has ref fields at depth: in each item of a list of mappings,
 // in a mapping, through its own $defs, one of which refers to itself.
-const pagerKind = `x-kind: Pager
-x-api-version: pagers.acme.com/v1
+const pagerKind = `x-kigumi-kind: Pager
+x-kigumi-api-version: pagers.acme.com/v1
 type: object
 properties:
   owner:
     $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-    x-default-kind: group
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
   rotations:
     type: array
     items:
@@ -509,19 +509,19 @@ properties:
       properties:
         during:
           $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/refs"
-          x-default-kind: schedule
-          x-allowed-kinds: [schedule]
-          x-relation: usesSchedule
-          x-inverse-relation: scheduleOf
+          x-kigumi-default-kind: schedule
+          x-kigumi-allowed-kinds: [schedule]
+          x-kigumi-relation: usesSchedule
+          x-kigumi-inverse-relation: scheduleOf
         escalate: { $ref: "#/$defs/step" }
   backup:
     type: object
     properties:
       who:
         $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-        x-default-kind: user
-        x-relation: backedUpBy
-        x-inverse-relation: backsUp
+        x-kigumi-default-kind: user
+        x-kigumi-relation: backedUpBy
+        x-kigumi-inverse-relation: backsUp
   rule: { $ref: "#/$defs/rule" }
 $defs:
   step:
@@ -529,17 +529,17 @@ $defs:
     properties:
       to:
         $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-        x-default-kind: group
-        x-relation: escalatesTo
-        x-inverse-relation: escalatedFrom
+        x-kigumi-default-kind: group
+        x-kigumi-relation: escalatesTo
+        x-kigumi-inverse-relation: escalatedFrom
   rule:
     type: object
     properties:
       group:
         $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-        x-default-kind: group
-        x-relation: ruledBy
-        x-inverse-relation: rules
+        x-kigumi-default-kind: group
+        x-kigumi-relation: ruledBy
+        x-kigumi-inverse-relation: rules
       not:
         type: array
         items: { $ref: "#/$defs/rule" }
@@ -626,9 +626,9 @@ spec:
 }
 
 const databaseKind = `
-x-kind: Database
-x-api-version: data.acme.com/v1
-x-ref-targets:
+x-kigumi-kind: Database
+x-kigumi-api-version: data.acme.com/v1
+x-kigumi-ref-targets:
   component: [dependsOn, dependsOn]
   Resource: [dependsOn]
   queue: [feeds]
@@ -636,7 +636,7 @@ type: object
 `
 
 // A kind may be named by other kinds' ref fields that do not list it, as
-// its x-ref-targets say, in every version of them; the fields it does not
+// its x-kigumi-ref-targets say, in every version of them; the fields it does not
 // name, and a set without it, are as they were.
 func TestRefTargets(t *testing.T) {
 	v2 := strings.Replace(queueKind, "/v1", "/v2", 1)
@@ -679,23 +679,23 @@ func TestRefTargets(t *testing.T) {
 		t.Errorf("api: %q", probs)
 	}
 	db := func(targets string) catalog.Kind {
-		k, err := catalog.ParseKind([]byte("x-kind: Database\nx-api-version: data.acme.com/v1\nx-ref-targets: " + targets + "\n"))
+		k, err := catalog.ParseKind([]byte("x-kigumi-kind: Database\nx-kigumi-api-version: data.acme.com/v1\nx-kigumi-ref-targets: " + targets + "\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return k
 	}
 	for targets, want := range map[string]string{
-		"{nosuch: [dependsOn]}":        `x-ref-targets: unknown kind "nosuch"`,
-		"{component: [owner.x]}":       "x-ref-targets: component has no ref field spec.owner.x",
-		"{documentation: [documents]}": "x-ref-targets: documentation's spec.documents may name any kind already",
+		"{nosuch: [dependsOn]}":        `x-kigumi-ref-targets: unknown kind "nosuch"`,
+		"{component: [owner.x]}":       "x-kigumi-ref-targets: component has no ref field spec.owner.x",
+		"{documentation: [documents]}": "x-kigumi-ref-targets: documentation's spec.documents may name any kind already",
 	} {
 		if _, err := catalog.NewKindSet(db(targets)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", targets, err, want)
 		}
 	}
 	for _, targets := range []string{"[component]", "{component: dependsOn}", "{component: [[dependsOn]]}"} {
-		if _, err := catalog.ParseKind([]byte("x-kind: Database\nx-api-version: data.acme.com/v1\nx-ref-targets: " + targets + "\n")); err == nil || !strings.Contains(err.Error(), "x-ref-targets: want") {
+		if _, err := catalog.ParseKind([]byte("x-kigumi-kind: Database\nx-kigumi-api-version: data.acme.com/v1\nx-kigumi-ref-targets: " + targets + "\n")); err == nil || !strings.Contains(err.Error(), "x-kigumi-ref-targets: want") {
 			t.Errorf("%s: %v", targets, err)
 		}
 	}

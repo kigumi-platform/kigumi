@@ -94,7 +94,7 @@ func TestUntested(t *testing.T) {
 info: {title: t, version: "1"}
 paths:
   /a: {get: {responses: {"204": {description: ok}}}}
-  /b: {get: {x-optional: true, responses: {"204": {description: ok}}}}
+  /b: {get: {x-kigumi-optional: true, responses: {"204": {description: ok}}}}
   /c: {get: {responses: {"204": {description: ok}}}}
 `))
 	if err != nil {
@@ -171,5 +171,13 @@ func TestCheckResponseOpen(t *testing.T) {
 	}
 	if err := d.CheckResponseOpen("GET", "/things/a", 200, "application/json", []byte(`{"added":true}`)); err == nil {
 		t.Error("open let a missing required field through")
+	}
+}
+
+// A document with kigumi's extensions by their old names is refused.
+func TestOldExtensionNames(t *testing.T) {
+	_, err := Parse([]byte("openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      x-optional: true\n      responses: {'200': {description: ok}}\n"))
+	if err == nil || !strings.Contains(err.Error(), "x-optional is now x-kigumi-optional") {
+		t.Errorf("%v", err)
 	}
 }

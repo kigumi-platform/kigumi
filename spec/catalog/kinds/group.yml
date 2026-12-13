@@ -15,15 +15,15 @@ properties:
   profile: { $ref: ../entity.yml#/$defs/profile }
   parent:
     description: The group it is part of.
-    x-default-kind: group
-    x-allowed-kinds: [group]
-    x-relation: childOf
-    x-inverse-relation: parentOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group]
+    x-kigumi-relation: childOf
+    x-kigumi-inverse-relation: parentOf
     $ref: ../entity.yml#/$defs/ref
   members:
     description: Its members.
-    x-default-kind: user
-    x-allowed-kinds: [user]
-    x-relation: hasMember
-    x-inverse-relation: memberOf
+    x-kigumi-default-kind: user
+    x-kigumi-allowed-kinds: [user]
+    x-kigumi-relation: hasMember
+    x-kigumi-inverse-relation: memberOf
     $ref: ../entity.yml#/$defs/refs

@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +44,7 @@ type Doc struct {
 type Op struct {
 	Method string // upper case
 	Path   string // as documented, with {templates}
-	// Optional is x-optional: true on the operation: only some providers of
+	// Optional is x-kigumi-optional: true on the operation: only some providers of
 	// the contract implement it, so Untested does not ask for a test of it.
 	Optional bool
 	// Requires is x-kigumi-requires: the contract permissions a provider
@@ -75,6 +77,9 @@ func Parse(data []byte) (*Doc, error) {
 	if !ok {
 		return nil, fmt.Errorf("not an object")
 	}
+	if old := unprefixed(doc); len(old) > 0 {
+		return nil, fmt.Errorf("the document uses kigumi's extensions by their old names: %s", strings.Join(old, ", "))
+	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	if err := c.AddResource(docURL, doc); err != nil {
@@ -87,7 +92,7 @@ func Parse(data []byte) (*Doc, error) {
 		for _, m := range methods {
 			if op, ok := item[m]; ok {
 				op, _ := op.(map[string]any)
-				o := Op{Method: strings.ToUpper(m), Path: p, Optional: op["x-optional"] == true, re: template(p)}
+				o := Op{Method: strings.ToUpper(m), Path: p, Optional: op["x-kigumi-optional"] == true, re: template(p)}
 				if req, ok := op["x-kigumi-requires"].(map[string]any); ok {
 					list, _ := req["anyOf"].([]any)
 					for _, v := range list {
@@ -471,4 +476,29 @@ func normalize(v any) any {
 		return v
 	}
 	return v
+}
+
+// unprefixed names the extensions v uses, at any depth, by the names they
+// had before they took the x-kigumi- prefix: a document that still does
+// is refused, not read as if it had none.
+func unprefixed(v any) []string {
+	found := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, c := range v {
+				if k == "x-optional" || k == "x-not-error" {
+					found[k+" is now x-kigumi-"+strings.TrimPrefix(k, "x-")] = true
+				}
+				walk(c)
+			}
+		case []any:
+			for _, c := range v {
+				walk(c)
+			}
+		}
+	}
+	walk(v)
+	return slices.Sorted(maps.Keys(found))
 }

@@ -9,15 +9,15 @@ type: object
 properties:
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   subdomainOf:
     description: The domain it is part of.
-    x-default-kind: domain
-    x-allowed-kinds: [domain]
-    x-relation: partOf
-    x-inverse-relation: hasPart
+    x-kigumi-default-kind: domain
+    x-kigumi-allowed-kinds: [domain]
+    x-kigumi-relation: partOf
+    x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref

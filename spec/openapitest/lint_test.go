@@ -49,7 +49,7 @@ func TestLint(t *testing.T) {
 		{"free-form error", `        "400": { description: no, content: { application/json: { schema: { type: object } } } }`, "", "GET /x 400: schema must be"},
 		{"error without body", `        "400": { description: no }`, "", "GET /x 400: must have application/json content only"},
 		{"allOf extending Error", `        "422": { description: no, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Error" }, { properties: { fields: { type: object } } }] } } } }`, "", ""},
-		{"a state, not an error", `        "503": { description: not ready, x-not-error: true, content: { application/json: { schema: { type: object } } } }`, "", ""},
+		{"a state, not an error", `        "503": { description: not ready, x-kigumi-not-error: true, content: { application/json: { schema: { type: object } } } }`, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

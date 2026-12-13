@@ -690,31 +690,31 @@ metadata: {name: guard, namespace: kigumi-system}
 spec: {}
 ```
 
-The kind brings a schema: a JSON Schema of its `spec`, in YAML or JSON, naming the kind with `x-kind` and its group and version with `x-api-version`, one schema for each version. It may use the shared shapes below by their URL, such as `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`, and its own `$defs`. The plugin that reads the kind ships it; permission-rbac's are in its `schemas/`.
+The kind brings a schema: a JSON Schema of its `spec`, in YAML or JSON, naming the kind with `x-kigumi-kind` and its group and version with `x-kigumi-api-version`, one schema for each version. It may use the shared shapes below by their URL, such as `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`, and its own `$defs`. The plugin that reads the kind ships it; permission-rbac's are in its `schemas/`.
 
 ```yaml
-x-kind: Ticket
-x-api-version: tickets.acme.com/v1
+x-kigumi-kind: Ticket
+x-kigumi-api-version: tickets.acme.com/v1
 type: object
 required: [queue]
 properties:
   queue: { type: string, description: Where the tickets go. }
   owner:
     $ref: "https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref"
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
 ```
 
-A field with `x-default-kind` holds refs, as a built-in kind's `owner` does: one, or a list when it is an array or `$defs/refs`. It may be at any depth: in a mapping, or in each item of a list of mappings, such as a policy's `routes[].activeDuring`, the schema's own `$defs` followed; problems and relations name the place, such as `spec.routes[1].activeDuring`. It names the kind of a ref without one, `x-allowed-kinds` the kinds its refs may name (any when left out), and `x-relation` and `x-inverse-relation` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with `x-ref-literals`, such as `["*"]` for everyone: kept as written, making no relation. A literal must not read as a ref.
+A field with `x-kigumi-default-kind` holds refs, as a built-in kind's `owner` does: one, or a list when it is an array or `$defs/refs`. It may be at any depth: in a mapping, or in each item of a list of mappings, such as a policy's `routes[].activeDuring`, the schema's own `$defs` followed; problems and relations name the place, such as `spec.routes[1].activeDuring`. It names the kind of a ref without one, `x-kigumi-allowed-kinds` the kinds its refs may name (any when left out), and `x-kigumi-relation` and `x-kigumi-inverse-relation` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with `x-kigumi-ref-literals`, such as `["*"]` for everyone: kept as written, making no relation. A literal must not read as a ref.
 
-Another kind's ref field names only the kinds it allows, built-in ones for a built-in kind. A kind may ask to be named there too, with `x-ref-targets`: the ref fields of each kind that may name it, beyond their `x-allowed-kinds`. The field must have `x-allowed-kinds`; a field that allows any kind names it already.
+Another kind's ref field names only the kinds it allows, built-in ones for a built-in kind. A kind may ask to be named there too, with `x-kigumi-ref-targets`: the ref fields of each kind that may name it, beyond their `x-kigumi-allowed-kinds`. The field must have `x-kigumi-allowed-kinds`; a field that allows any kind names it already.
 
 ```yaml
-x-kind: Database
-x-api-version: data.acme.com/v1
-x-ref-targets:
+x-kigumi-kind: Database
+x-kigumi-api-version: data.acme.com/v1
+x-kigumi-ref-targets:
   component: [dependsOn]
   resource: [dependsOn]
 ```

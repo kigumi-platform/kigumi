@@ -118,7 +118,7 @@ paths:
     get:
       operationId: lookup
       summary: Name stored values
-      x-optional: true
+      x-kigumi-optional: true
       description: >
         Answers for each value given, in the order given, what suggest would
         show for it, so a stored or prefilled value appears with its label.

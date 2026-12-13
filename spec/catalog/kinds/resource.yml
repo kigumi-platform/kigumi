@@ -10,32 +10,32 @@ properties:
     examples: [database, s3-bucket, queue, cluster]
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   environment:
     description: >
       The environment it runs in, when it runs in one only. One that runs
       in several has an Instance in each, which names its environment,
       and leaves this out.
-    x-default-kind: environment
-    x-allowed-kinds: [environment]
-    x-relation: inEnvironment
-    x-inverse-relation: environmentOf
+    x-kigumi-default-kind: environment
+    x-kigumi-allowed-kinds: [environment]
+    x-kigumi-relation: inEnvironment
+    x-kigumi-inverse-relation: environmentOf
     $ref: ../entity.yml#/$defs/ref
   system:
     description: The system it belongs to.
-    x-default-kind: system
-    x-allowed-kinds: [system]
-    x-relation: partOf
-    x-inverse-relation: hasPart
+    x-kigumi-default-kind: system
+    x-kigumi-allowed-kinds: [system]
+    x-kigumi-relation: partOf
+    x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
   dependsOn:
     description: Components or resources it needs, such as the cluster a database runs on.
-    x-default-kind: component
-    x-allowed-kinds: [component, resource]
-    x-relation: dependsOn
-    x-inverse-relation: dependencyOf
+    x-kigumi-default-kind: component
+    x-kigumi-allowed-kinds: [component, resource]
+    x-kigumi-relation: dependsOn
+    x-kigumi-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs

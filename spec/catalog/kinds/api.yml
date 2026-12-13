@@ -14,17 +14,17 @@ properties:
     examples: [experimental, production, deprecated]
   owner:
     description: Who is responsible for it, a group or a user (`user:<name>`).
-    x-default-kind: group
-    x-allowed-kinds: [group, user]
-    x-relation: ownedBy
-    x-inverse-relation: ownerOf
+    x-kigumi-default-kind: group
+    x-kigumi-allowed-kinds: [group, user]
+    x-kigumi-relation: ownedBy
+    x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   system:
     description: The system it belongs to.
-    x-default-kind: system
-    x-allowed-kinds: [system]
-    x-relation: partOf
-    x-inverse-relation: hasPart
+    x-kigumi-default-kind: system
+    x-kigumi-allowed-kinds: [system]
+    x-kigumi-relation: partOf
+    x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
   definition:
     description: The API's definition, such as an OpenAPI document, inline as text or as a mapping.

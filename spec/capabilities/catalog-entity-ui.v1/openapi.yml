@@ -401,7 +401,7 @@ components:
       additionalProperties: false
       properties:
         kinds:
-          x-doc-type: list of kinds
+          x-kigumi-doc-type: list of kinds
           description: >
             Kinds the entity may be, such as `component` or `webhook.notify.kigumi`.
             Matched exactly and without regard to letter case. A kind without a
@@ -411,7 +411,7 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorKind" }
         types:
-          x-doc-type: list of patterns
+          x-kigumi-doc-type: list of patterns
           description: >
             Patterns of the entity's `spec.type`, such as `service` or `web-*`.
             Matched as a glob without regard to letter case.
@@ -419,7 +419,7 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         lifecycles:
-          x-doc-type: list of patterns
+          x-kigumi-doc-type: list of patterns
           description: >
             Patterns of the entity's `spec.lifecycle`, such as `production`.
             Matched as a glob without regard to letter case.
@@ -427,7 +427,7 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         tiers:
-          x-doc-type: list of tiers
+          x-kigumi-doc-type: list of tiers
           description: >
             Tiers of the environment the entity is in: its own `tier` when it is an
             Environment, else that of the Environment it is in. Matched exactly.
@@ -435,25 +435,25 @@ components:
           maxItems: 50
           items: { enum: [production, staging, testing, development, other] }
         namespaces:
-          x-doc-type: list of patterns
+          x-kigumi-doc-type: list of patterns
           description: Patterns of the entity's namespace, such as `team-*`. Matched as a glob, with letter case.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         names:
-          x-doc-type: list of patterns
+          x-kigumi-doc-type: list of patterns
           description: Patterns of the entity's name, such as `payments-*`. Matched as a glob, with letter case.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         tags:
-          x-doc-type: list of patterns
+          x-kigumi-doc-type: list of patterns
           description: Patterns of the entity's tags, such as `go` or `pci-*`. The entity needs one tag that matches one pattern. Matched as a glob, with letter case.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         labels:
-          x-doc-type: mapping of patterns
+          x-kigumi-doc-type: mapping of patterns
           description: >
             Label keys and the pattern each one's value must match, such as
             `env: prod*`. The entity needs every key, with a matching value; `"*"`
@@ -464,7 +464,7 @@ components:
           propertyNames: { maxLength: 256 }
           additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
         annotations:
-          x-doc-type: mapping of patterns
+          x-kigumi-doc-type: mapping of patterns
           description: >
             Annotation keys and the pattern each one's value must match, such as
             `kigumi/created-by: user:*`. Matched as `labels` are.
@@ -473,7 +473,7 @@ components:
           propertyNames: { maxLength: 256 }
           additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
         owners:
-          x-doc-type: list of refs (`group`, `me`, `my-groups`)
+          x-kigumi-doc-type: list of refs (`group`, `me`, `my-groups`)
           description: >
             Refs of the entities that own the entity, those its `ownedBy` relations
             name. A ref without a kind is a group, and without a namespace is in
@@ -486,19 +486,19 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRefOrUser" }
         systems:
-          x-doc-type: list of refs (`system`)
+          x-kigumi-doc-type: list of refs (`system`)
           description: Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRef" }
         environments:
-          x-doc-type: list of refs (`environment`)
+          x-kigumi-doc-type: list of refs (`environment`)
           description: Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRef" }
         within:
-          x-doc-type: list of refs (any kind, named)
+          x-kigumi-doc-type: list of refs (any kind, named)
           description: >
             Refs of the entities the entity is inside, at any depth: those its
             chain of containment reaches, followed to the top however deep. That
@@ -527,12 +527,12 @@ components:
             required: [type, targets]
             properties:
               type:
-                x-doc-type: text
+                x-kigumi-doc-type: text
                 description: The relation's type, such as `hasMember`. Matched exactly, with letter case.
                 type: string
                 pattern: "^[A-Za-z][A-Za-z0-9]{0,63}$"
               targets:
-                x-doc-type: list of full refs, `me` or `my-groups`
+                x-kigumi-doc-type: list of full refs, `me` or `my-groups`
                 description: >
                   Refs the relation may point to, as full refs with their kind,
                   such as `user:default/alice`, or `me` or `my-groups` as for
@@ -542,7 +542,7 @@ components:
                 maxItems: 50
                 items: { $ref: "#/components/schemas/SelectorTargetRef" }
         fields:
-          x-doc-type: mapping of patterns
+          x-kigumi-doc-type: mapping of patterns
           description: >
             Dotted paths into the entity and the pattern the value there must
             match, such as `spec.region: eu-*`. A path starts with `metadata` or
@@ -581,7 +581,7 @@ components:
             $ref: "#/components/schemas/Match"
             properties: { not: false }
         filter:
-          x-doc-type: CEL text
+          x-kigumi-doc-type: CEL text
           description: >
             A CEL expression that must give true, for entities the other fields
             select. It reads `entity`, the entity as catalog.v1 answers it

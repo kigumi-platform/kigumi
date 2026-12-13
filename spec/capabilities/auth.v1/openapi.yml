@@ -66,7 +66,7 @@ paths:
     post:
       operationId: checkSession
       summary: Say whether a session core keeps still stands
-      x-optional: true
+      x-kigumi-optional: true
       description: >
         For providers with auth.sessions: core and auth.revalidate: core asks,
         at most that often per session, whether a session the provider
@@ -118,7 +118,7 @@ paths:
     post:
       operationId: lookupUser
       summary: Say who a user is now
-      x-optional: true
+      x-kigumi-optional: true
       description: >
         For providers with auth.lookup: true. A delegated credential (see
         Identity delegated), such as an API token, acts as its owner as core
@@ -181,7 +181,7 @@ paths:
     post:
       operationId: logout
       summary: Hear that a user signed out
-      x-optional: true
+      x-kigumi-optional: true
       description: >
         For providers with auth.sessions: core and auth.logout: true: when a
         user signs out (POST /_kigumi/logout), core ends the session, then

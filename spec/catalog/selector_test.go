@@ -287,8 +287,8 @@ func TestExtensionMatchIsSelector(t *testing.T) {
 // A rule-like kind of another group, whose spec holds a selector by URL
 // and, under a $def, a list of them.
 const watchKind = `
-x-kind: Watch
-x-api-version: watch.acme.com/v1
+x-kigumi-kind: Watch
+x-kigumi-api-version: watch.acme.com/v1
 type: object
 properties:
   match: { $ref: https://kigumi.sadman.xyz/schemas/catalog/selector.yml }
@@ -301,8 +301,8 @@ $defs:
 
 // A second group's Watch, so a group-less watch is of two groups.
 const otherWatchKind = `
-x-kind: Watch
-x-api-version: watch.other.io/v1
+x-kigumi-kind: Watch
+x-kigumi-api-version: watch.other.io/v1
 type: object
 `
 

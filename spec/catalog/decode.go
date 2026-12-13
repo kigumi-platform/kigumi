@@ -88,8 +88,8 @@ var Kinds []string
 var Tiers []string
 
 // RefFields are the ref fields of every built-in kind, from the kinds'
-// schemas (x-default-kind, x-allowed-kinds, x-relation and
-// x-inverse-relation), in Kinds order, then as each schema lists them.
+// schemas (x-kigumi-default-kind, x-kigumi-allowed-kinds, x-kigumi-relation and
+// x-kigumi-inverse-relation), in Kinds order, then as each schema lists them.
 var RefFields []RefField
 
 func init() {
@@ -140,13 +140,13 @@ func init() {
 // kinds are kind refs.
 func (f RefField) check() error {
 	if f.Allowed != nil && !slices.Contains(f.Allowed, f.DefaultKind) {
-		return fmt.Errorf("spec.%s: x-default-kind %s is not in x-allowed-kinds", f.Name, f.DefaultKind)
+		return fmt.Errorf("spec.%s: x-kigumi-default-kind %s is not in x-kigumi-allowed-kinds", f.Name, f.DefaultKind)
 	}
 	return nil
 }
 
 // refFieldsOf reads the ref fields of a kind, kref, from its schema: the
-// properties with x-default-kind, a list when they are an array or refs,
+// properties with x-kigumi-default-kind, a list when they are an array or refs,
 // at any depth: in mappings and in the items of lists of mappings, the
 // schema's own $defs followed.
 func refFieldsOf(kref string, schema *yaml.Node) ([]RefField, error) {
@@ -169,7 +169,7 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 	for i := 0; i+1 < len(props.Content); i += 2 {
 		p := props.Content[i+1]
 		name := prefix + props.Content[i].Value
-		def := str(get(p, "x-default-kind"))
+		def := str(get(p, "x-kigumi-default-kind"))
 		if def == "" {
 			// A mapping, or a list of mappings, may hold ref fields.
 			inner, deeper := p, name+"."
@@ -186,26 +186,26 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 		f := RefField{
 			Kind: kref, Name: name,
 			List:        strings.HasSuffix(str(get(p, "$ref")), "/refs") || str(get(p, "type")) == "array",
-			DefaultKind: def, Relation: str(get(p, "x-relation")), Inverse: str(get(p, "x-inverse-relation")),
+			DefaultKind: def, Relation: str(get(p, "x-kigumi-relation")), Inverse: str(get(p, "x-kigumi-inverse-relation")),
 		}
-		if a := get(p, "x-allowed-kinds"); a != nil {
+		if a := get(p, "x-kigumi-allowed-kinds"); a != nil {
 			if err := a.Decode(&f.Allowed); err != nil {
-				return nil, fmt.Errorf("%s: x-allowed-kinds: %v", f.Name, err)
+				return nil, fmt.Errorf("%s: x-kigumi-allowed-kinds: %v", f.Name, err)
 			}
 		}
-		if l := get(p, "x-ref-literals"); l != nil {
+		if l := get(p, "x-kigumi-ref-literals"); l != nil {
 			if err := l.Decode(&f.Literals); err != nil {
-				return nil, fmt.Errorf("%s: x-ref-literals: %v", f.Name, err)
+				return nil, fmt.Errorf("%s: x-kigumi-ref-literals: %v", f.Name, err)
 			}
 			for _, s := range f.Literals {
 				// A literal that reads as a ref would be one or the other by accident.
 				if _, err := ParseRef(s, "group"); err == nil || s == "" || strings.Contains(s, ":") {
-					return nil, fmt.Errorf("%s: x-ref-literals: %q reads as a ref; a literal must not, such as \"*\"", f.Name, s)
+					return nil, fmt.Errorf("%s: x-kigumi-ref-literals: %q reads as a ref; a literal must not, such as \"*\"", f.Name, s)
 				}
 			}
 		}
 		if f.Relation == "" || f.Inverse == "" {
-			return nil, fmt.Errorf("%s: a ref field needs x-relation and x-inverse-relation as well as x-default-kind", f.Name)
+			return nil, fmt.Errorf("%s: a ref field needs x-kigumi-relation and x-kigumi-inverse-relation as well as x-kigumi-default-kind", f.Name)
 		}
 		out = append(out, f)
 	}

@@ -243,8 +243,8 @@ func TestBundleKind(t *testing.T) {
 }
 
 const ticketKind = `
-x-kind: Ticket
-x-api-version: tickets.acme.com/v1
+x-kigumi-kind: Ticket
+x-kigumi-api-version: tickets.acme.com/v1
 type: object
 required: [queue]
 properties:
@@ -298,12 +298,13 @@ func TestExtraKind(t *testing.T) {
 
 func TestParseKind(t *testing.T) {
 	for src, want := range map[string]string{
-		"type: object":   "no x-kind",
-		"x-kind: ticket": `x-kind "ticket": want a name such as Policy`,
-		"x-kind: Group2\nx-api-version: g.acme.com/v1\nitems: {$ref: other.yml}": "$ref other.yml",
+		"type: object":          "no x-kigumi-kind",
+		"x-kigumi-kind: ticket": `x-kigumi-kind "ticket": want a name such as Policy`,
+		"x-kigumi-kind: Group2\nx-kigumi-api-version: g.acme.com/v1\nitems: {$ref: other.yml}": "$ref other.yml",
 		"[":   "did not find expected node content",
 		"- a": "not a mapping",
-		"x-kind: Hook\nx-api-version: g.acme.com/v1\nx-kigumi-icon: rocket-ship": "x-kigumi-icon: want one of kigumi's icons",
+		"x-kigumi-kind: Hook\nx-kigumi-api-version: g.acme.com/v1\nx-kigumi-icon: rocket-ship":  "x-kigumi-icon: want one of kigumi's icons",
+		"x-kind: Hook\nx-api-version: g.acme.com/v1\nproperties: {to: {x-default-kind: group}}": "x-api-version is now x-kigumi-api-version, x-default-kind is now x-kigumi-default-kind, x-kind is now x-kigumi-kind",
 	} {
 		if _, err := catalog.ParseKind([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", src, err, want)
@@ -313,7 +314,7 @@ func TestParseKind(t *testing.T) {
 
 // A kind names its icon with x-kigumi-icon.
 func TestParseKindIcon(t *testing.T) {
-	k, err := catalog.ParseKind([]byte("x-kind: Hook\nx-api-version: g.acme.com/v1\nx-kigumi-icon: shield\ntype: object"))
+	k, err := catalog.ParseKind([]byte("x-kigumi-kind: Hook\nx-kigumi-api-version: g.acme.com/v1\nx-kigumi-icon: shield\ntype: object"))
 	if err != nil || k.Icon != "shield" {
 		t.Fatalf("%+v %v", k, err)
 	}
@@ -343,8 +344,8 @@ func TestLinkIconsMatchContract(t *testing.T) {
 }
 
 const pickerKind = `
-x-kind: Picker
-x-api-version: pickers.acme.com/v1
+x-kigumi-kind: Picker
+x-kigumi-api-version: pickers.acme.com/v1
 type: object
 properties:
   match:

@@ -74,14 +74,14 @@ func RefOf(group, kind, namespace, name string) string {
 
 // Kind is the schema of one version of a kind that is not built in, such
 // as permission-rbac's Policy: a JSON Schema of its spec, in YAML or JSON,
-// as kinds/<kind>.yml is for a built-in kind, naming the kind with x-kind
-// and its group and version with x-api-version. It may use entity.yml's
+// as kinds/<kind>.yml is for a built-in kind, naming the kind with x-kigumi-kind
+// and its group and version with x-kigumi-api-version. It may use entity.yml's
 // shared shapes by their URL, such as
 // https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref, and its
 // own $defs, and declare ref fields as a built-in kind does, with
-// x-default-kind, x-allowed-kinds, x-ref-literals, x-relation and
-// x-inverse-relation. With x-ref-targets it names the ref fields of other
-// kinds that may name it too, beyond their x-allowed-kinds: a Database may
+// x-kigumi-default-kind, x-kigumi-allowed-kinds, x-kigumi-ref-literals, x-kigumi-relation and
+// x-kigumi-inverse-relation. With x-kigumi-ref-targets it names the ref fields of other
+// kinds that may name it too, beyond their x-kigumi-allowed-kinds: a Database may
 // be what a component dependsOn. With x-kigumi-icon it names the icon that
 // shows its entities, one of kigumi's (spec.Icons), such as shield.
 type Kind struct {
@@ -122,31 +122,63 @@ const selectorDef = "Selector"
 // defName is the kind's key in the bundle's $defs.
 func (k Kind) defName() string { return k.Name + "." + k.Group + "." + k.Version }
 
+// unprefixed are kigumi's schema keywords as they were before they took
+// the x-kigumi- prefix that keeps them apart from other tools' x- keys. A
+// schema that still uses one is refused, not read without its relations.
+var unprefixed = []string{"x-kind", "x-api-version", "x-default-kind", "x-allowed-kinds", "x-ref-literals",
+	"x-relation", "x-inverse-relation", "x-ref-targets", "x-doc-type"}
+
+// oldKeys answers the unprefixed keywords n uses, at any depth.
+func oldKeys(n *yaml.Node, found map[string]bool) {
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if k := n.Content[i].Value; slices.Contains(unprefixed, k) {
+				found[k] = true
+			}
+		}
+	}
+	for _, c := range n.Content {
+		oldKeys(c, found)
+	}
+}
+
 // ParseKind reads the schema of one version of a kind that is not built in.
 func ParseKind(b []byte) (Kind, error) {
+	var root yaml.Node
+	if yaml.Unmarshal(b, &root) == nil {
+		found := map[string]bool{}
+		oldKeys(&root, found)
+		if len(found) > 0 {
+			var msgs []string
+			for _, k := range slices.Sorted(maps.Keys(found)) {
+				msgs = append(msgs, k+" is now x-kigumi-"+strings.TrimPrefix(k, "x-"))
+			}
+			return Kind{}, fmt.Errorf("the schema uses kigumi's keywords by their old names: %s", strings.Join(msgs, ", "))
+		}
+	}
 	k := Kind{src: b}
 	s, err := k.schema()
 	if err != nil {
 		return Kind{}, err
 	}
-	name, _ := s["x-kind"].(string)
+	name, _ := s["x-kigumi-kind"].(string)
 	switch {
 	case name == "":
-		return Kind{}, errors.New("no x-kind: name the kind the schema is for, such as x-kind: Policy")
+		return Kind{}, errors.New("no x-kigumi-kind: name the kind the schema is for, such as x-kigumi-kind: Policy")
 	case !kindRE.MatchString(name):
-		return Kind{}, fmt.Errorf("x-kind %q: want a name such as Policy (letters and digits, starting with a capital)", name)
+		return Kind{}, fmt.Errorf("x-kigumi-kind %q: want a name such as Policy (letters and digits, starting with a capital)", name)
 	}
-	av, _ := s["x-api-version"].(string)
+	av, _ := s["x-kigumi-api-version"].(string)
 	group, version, _ := strings.Cut(av, "/")
 	switch {
 	case av == "":
-		return Kind{}, fmt.Errorf("x-kind %s: no x-api-version: name the group that owns the kind and the version of this schema, such as x-api-version: rbac.kigumi/v1", name)
+		return Kind{}, fmt.Errorf("x-kigumi-kind %s: no x-kigumi-api-version: name the group that owns the kind and the version of this schema, such as x-kigumi-api-version: rbac.kigumi/v1", name)
 	case slices.Contains(coreAPIVersions, av) || group == CoreGroup:
-		return Kind{}, fmt.Errorf("x-kind %s: x-api-version %s is the built-in kinds'; name the group of the plugin or organization that owns the kind, such as rbac.kigumi or acme.com", name, av)
+		return Kind{}, fmt.Errorf("x-kigumi-kind %s: x-kigumi-api-version %s is the built-in kinds'; name the group of the plugin or organization that owns the kind, such as rbac.kigumi or acme.com", name, av)
 	case !groupRE.MatchString(group):
-		return Kind{}, fmt.Errorf("x-kind %s: x-api-version %q: want a group as a lowercase DNS name with at least one dot, such as rbac.kigumi or acme.com, then a version", name, av)
+		return Kind{}, fmt.Errorf("x-kigumi-kind %s: x-kigumi-api-version %q: want a group as a lowercase DNS name with at least one dot, such as rbac.kigumi or acme.com, then a version", name, av)
 	case !versionRE.MatchString(version):
-		return Kind{}, fmt.Errorf("x-kind %s: x-api-version %q: want a version such as v1, v2beta1 or v1alpha1 after the group", name, av)
+		return Kind{}, fmt.Errorf("x-kigumi-kind %s: x-kigumi-api-version %q: want a version such as v1, v2beta1 or v1alpha1 after the group", name, av)
 	}
 	k.Name, k.Group, k.Version = name, group, version
 	var bad []string
@@ -173,9 +205,9 @@ func ParseKind(b []byte) (Kind, error) {
 		}
 		k.Icon = t.Value
 	}
-	if t := get(node.Content[0], "x-ref-targets"); t != nil {
+	if t := get(node.Content[0], "x-kigumi-ref-targets"); t != nil {
 		if err := t.Decode(&k.Targets); err != nil {
-			return Kind{}, fmt.Errorf("%s: x-ref-targets: want the ref fields of each kind that may name it, such as {component: [dependsOn]}", k)
+			return Kind{}, fmt.Errorf("%s: x-kigumi-ref-targets: want the ref fields of each kind that may name it, such as {component: [dependsOn]}", k)
 		}
 	}
 	return k, nil
@@ -202,7 +234,7 @@ func (k Kind) schema() (map[string]any, error) {
 type KindSet struct {
 	extra []Kind
 	// builtin are the built-in kinds' ref fields, with the extra kinds
-	// they may name by the extra kinds' x-ref-targets.
+	// they may name by the extra kinds' x-kigumi-ref-targets.
 	builtin []RefField
 }
 
@@ -226,12 +258,12 @@ func NewKindSet(extra ...Kind) (*KindSet, error) {
 			f := &k.Fields[j]
 			var err error
 			if f.DefaultKind, err = s.resolveKind(f.DefaultKind, k.Group); err != nil {
-				return nil, fmt.Errorf("%s: spec.%s: x-default-kind: %v", *k, f.Name, err)
+				return nil, fmt.Errorf("%s: spec.%s: x-kigumi-default-kind: %v", *k, f.Name, err)
 			}
 			allowed := make([]string, len(f.Allowed))
 			for n, a := range f.Allowed {
 				if allowed[n], err = s.resolveKind(a, k.Group); err != nil {
-					return nil, fmt.Errorf("%s: spec.%s: x-allowed-kinds: %v", *k, f.Name, err)
+					return nil, fmt.Errorf("%s: spec.%s: x-kigumi-allowed-kinds: %v", *k, f.Name, err)
 				}
 			}
 			if f.Allowed != nil {
@@ -247,11 +279,11 @@ func NewKindSet(extra ...Kind) (*KindSet, error) {
 		for _, kind := range slices.Sorted(maps.Keys(k.Targets)) {
 			kref, err := s.resolveKind(kind, k.Group)
 			if err != nil {
-				return nil, fmt.Errorf("%s: x-ref-targets: %v", k, err)
+				return nil, fmt.Errorf("%s: x-kigumi-ref-targets: %v", k, err)
 			}
 			for _, name := range k.Targets[kind] {
 				if err := s.target(kref, name, k.Ref()); err != nil {
-					return nil, fmt.Errorf("%s: x-ref-targets: %v", k, err)
+					return nil, fmt.Errorf("%s: x-kigumi-ref-targets: %v", k, err)
 				}
 			}
 		}
@@ -547,7 +579,7 @@ func (s *KindSet) Bundle(kind string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		delete(sch, "x-api-version")
+		delete(sch, "x-kigumi-api-version")
 		// An extra kind's refs are to entity.yml's $defs, by URL, to the
 		// entity selector, or to its own.
 		def := x.defName()
