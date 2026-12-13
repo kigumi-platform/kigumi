@@ -1,14 +1,25 @@
-.PHONY: build test vet fmt demo smoke
+.PHONY: build test vet fmt agents demo smoke
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
 
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies.
-test: fmt
+test: fmt agents
 	go test ./...
 	cd spec && go test ./...
 	cd monitoring && go test ./...
+
+# agents fails when AGENTS.md names a make target, a layout path or a file
+# that does not exist, so it is updated with the change that breaks it.
+agents:
+	@fail=0; \
+	for t in $$(sed -n 's/^make \([a-z-]*\).*/\1/p' AGENTS.md); do \
+		grep -Eq "^([a-z/%-]+ )*$$t( [a-z/%-]+)*:" Makefile || { echo "AGENTS.md: no make target $$t"; fail=1; }; done; \
+	for p in $$(sed -n 's/^| `\([^`<]*\)` |.*/\1/p' AGENTS.md) \
+		$$(grep -o '`[a-z][a-z0-9_./-]*\.\(md\|go\|yml\)`' AGENTS.md | tr -d '`'); do \
+		[ -e "$$p" ] || { echo "AGENTS.md: no such path $$p"; fail=1; }; done; \
+	exit $$fail
 
 # fmt fails on any tracked Go file gofmt would change, in every module.
 fmt:

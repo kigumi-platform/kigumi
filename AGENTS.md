@@ -1,0 +1,52 @@
+# Working on kigumi core
+
+Instructions for anyone starting work in this repository. Read this first; the docs it links are the detail.
+
+## What this is
+
+kigumi is a plugin-first internal developer platform. This repository is the **core**: one Go binary that runs plugins, routes traffic to them, signs who the caller is, and proxies calls between plugins by capability. Everything else (sign-in, catalog, workflows, UI) is a plugin in the `kigumi-plugins` repository, checked out next to this one as `../kigumi-plugins`.
+
+## Layout
+
+| Path | What is there |
+|---|---|
+| `cmd/kigumi` | The CLI and `kigumi run` |
+| `internal/` | Core: server, routing, identity, plugin supervision, events, sessions |
+| `spec/` | Its own Go module: the contracts. `spec/core`, `spec/plugin` and `spec/capabilities/*` are OpenAPI files; `spec/catalog` holds the entity kinds and their schemas |
+| `monitoring/` | Its own Go module: dashboards and alerts |
+| `docs/` | Human docs. Some are generated (see below) |
+| `e2e/` | End-to-end test |
+| `examples/` | A commented example config, `examples/kigumi.yml` |
+
+## Commands
+
+```sh
+make build     # bin/kigumi
+make test      # gofmt check, then every module's tests (core, spec, monitoring)
+make vet
+make demo      # the full demo from ../kigumi-plugins, http://127.0.0.1:8080
+make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports 8080, 8090 and 5556 free)
+```
+
+- Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.
+- Judge test results by exit code, not by grepping output.
+- Generated docs: `docs/catalog-entities.md` is built from the entity schemas and the text in `spec/catalog/readme_test.go`. After changing either, run `go test ./catalog -update` in `spec/` and commit the result. Never hand-edit a generated file.
+
+## Rules
+
+- **Keep this file current.** Change it in the same commit as the commands, layout or rules it describes; `make test` fails when it names a make target, path or file that no longer exists.
+
+- **Contracts only grow.** Changes to OpenAPI files, manifests, schemas and host APIs are additive. No renames, no `v2`; plugins detect features instead of checking versions.
+- **No drift.** When code and docs (or two lists) must agree, there is a test that fails when they don't. Add one when you add such a pair.
+- **Keywords are prefixed.** kigumi's own schema and OpenAPI extensions are `x-kigumi-*`; annotations are `kigumi/...`.
+- **Secure by default.** Default deny, fail closed, no secrets in logs, events or status.
+- **Format:** `gofmt` is enforced by `make test`.
+- **Docs are for humans:** short sentences, lists for three or more items, examples before rules.
+
+## Git
+
+- Work in a worktree under `.worktrees/<name>`, never in the main checkout.
+- Commit messages: an imperative sentence saying what changes, then a blank line and a body explaining why. Not Conventional Commits. Commits are signed.
+- Commits name only the people who made them: no co-author or attribution lines for tools.
+- Design plans are discussed, not committed: nothing under `docs/plans` goes into commits.
+- Core and plugin changes that depend on each other: commit core first.
