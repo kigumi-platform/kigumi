@@ -3,6 +3,8 @@ package config
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,6 +39,11 @@ type Config struct {
 	// instead of naming the plugin that answers.
 	Pickers map[string]Picker `yaml:"pickers"`
 	Dir     string            `yaml:"-"` // directory of the config file
+	// Hash is the SHA-256 of the file as read, before ${NAME} references
+	// are filled in; Sections, of each top-level setting and each plugin
+	// (plugins.<name>), for the audit trail to say what changed.
+	Hash     string            `yaml:"-"`
+	Sections map[string]string `yaml:"-"`
 
 	lines map[string]int // YAML path -> line of its key
 }
@@ -262,7 +269,21 @@ type Audit struct {
 	SigningKeyFile string `yaml:"signingKeyFile"`
 	// Checkpoint says how often the log is signed.
 	Checkpoint AuditCheckpoint `yaml:"checkpoint"`
+	// SourceIP is how much of a caller's address events hold:
+	// AuditSourceFull (default), AuditSourceTruncated or AuditSourceOff,
+	// which leaves out the user agent too.
+	SourceIP string `yaml:"sourceIp"`
+	// SensitivePermissions are permissions whose granted checks are
+	// recorded too; every denial is. None by default.
+	SensitivePermissions []string `yaml:"sensitivePermissions"`
 }
+
+// Audit.SourceIP values.
+const (
+	AuditSourceFull      = "full"
+	AuditSourceTruncated = "truncated"
+	AuditSourceOff       = "off"
+)
 
 // AuditCheckpoint says how often core signs its audit log.
 type AuditCheckpoint struct {
@@ -996,10 +1017,13 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	cfg := &Config{Dir: dir, lines: map[string]int{}}
+	cfg := &Config{Dir: dir, lines: map[string]int{}, Hash: sha256Hex(data), Sections: map[string]string{}}
 	var errs Errors
 	if len(doc.Content) > 0 {
 		root := doc.Content[0]
+		if root.Kind == yaml.MappingNode {
+			cfg.Sections = sectionHashes(root)
+		}
 		if root.Kind != yaml.MappingNode {
 			return nil, errors.New("parse config: top level must be a mapping")
 		}
@@ -1194,6 +1218,7 @@ func (c *Config) applyDefaults() {
 	au.SegmentSize = cmp.Or(au.SegmentSize, "64MB")
 	au.Checkpoint.Every = cmp.Or(au.Checkpoint.Every, 1000)
 	au.Checkpoint.Interval = cmp.Or(au.Checkpoint.Interval, "5m")
+	au.SourceIP = cmp.Or(au.SourceIP, AuditSourceFull)
 	if au.Dir == "" {
 		au.Dir = filepath.Join(c.Server.DataDir, "audit")
 	} else if !filepath.IsAbs(au.Dir) {
@@ -1290,4 +1315,30 @@ func expand(n *yaml.Node, path string, lookupEnv func(string) (string, bool), li
 		})
 	}
 	return errs
+}
+
+func sha256Hex(b []byte) string {
+	h := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(h[:])
+}
+
+// sectionHashes hashes each top-level setting of root and each plugin, by
+// name, as plugins.<name>.
+func sectionHashes(root *yaml.Node) map[string]string {
+	out := map[string]string{}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		key, v := root.Content[i].Value, root.Content[i+1]
+		if key == "plugins" && v.Kind == yaml.SequenceNode {
+			for _, item := range v.Content {
+				if n := mapValue(item, "name"); n != nil && n.Value != "" {
+					b, _ := yaml.Marshal(item)
+					out["plugins."+n.Value] = sha256Hex(b)
+				}
+			}
+			continue
+		}
+		b, _ := yaml.Marshal(v)
+		out[key] = sha256Hex(b)
+	}
+	return out
 }

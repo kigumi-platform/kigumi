@@ -43,10 +43,14 @@ func (s *server) trustRoot(name string) bool {
 }
 
 // trustRootPlugins are the plugins that call as system calls, sorted.
-func (s *server) trustRootPlugins() []string {
+func (s *server) trustRootPlugins() []string { return TrustRoot(s.reg) }
+
+// TrustRoot are the plugins of reg core trusts to authenticate and decide
+// permissions, whose calls are system calls, sorted.
+func TrustRoot(reg *registry.Registry) []string {
 	var out []string
 	for _, c := range trustRootCapabilities {
-		for _, p := range s.reg.Providers(c) {
+		for _, p := range reg.Providers(c) {
 			if !slices.Contains(out, p) {
 				out = append(out, p)
 			}

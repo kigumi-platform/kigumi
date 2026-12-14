@@ -437,6 +437,7 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 	if id != nil {
 		id.AuthTime = x.AuthTime
 		id.RecentSignIn = isRecent(x.AuthTime, a.RecentSignIn, a.clock())
+		id.Session = x.ID
 	}
 	return id, true, err
 }

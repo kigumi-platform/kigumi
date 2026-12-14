@@ -276,6 +276,8 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: secureRequest(r), SameSite: http.SameSiteLaxMode,
 	})
 	s.signin(sess.Provider, signinSuccess)
+	actor := sessionActor(*sess)
+	noteAuditActor(r, &actor, map[string]any{"reauth": x.Reauth})
 	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP, "reauth", x.Reauth)
 	s.observers.tell("signin", sess.Provider, sess.Identity)
 	if x.Reauth && !s.recent(sess.AuthTime) {
@@ -337,11 +339,16 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if x, err := s.sessions.Delete(sessionToken(r)); err != nil {
 			s.log.Error("end session", "error", err)
 		} else if x != nil {
+			actor := sessionActor(*x)
+			noteAuditActor(r, &actor, nil)
 			s.log.Info("signed out", "sub", x.Identity.Subject, "provider", x.Provider, "session", x.ID)
 			if to := s.tellLogout(r, x); to != "" {
 				target = to
 			}
 		}
+	}
+	if a := access(r.Context()); a != nil && a.audit != nil && a.audit.actor == nil {
+		a.audit.skip = true // no session ended: nobody signed out
 	}
 	for _, c := range s.authProviderCookies(r, nil) {
 		http.SetCookie(w, c)

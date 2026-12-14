@@ -35,6 +35,9 @@ type metrics struct {
 	// withheld counts checks denied as withheld from the plugin that
 	// called for the user.
 	withheld *prometheus.CounterVec
+	// auditRefused counts actions refused because the audit log could not
+	// take their event.
+	auditRefused prometheus.Counter
 }
 
 func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
@@ -77,11 +80,15 @@ func newMetrics(pr *prometheus.Registry, reg *registry.Registry) *metrics {
 			Name: "kigumi_permission_withheld_total",
 			Help: "Permission checks core denied because the plugin that called for the user does not take the permission (manifest delegation), by the plugin that asked.",
 		}, []string{"plugin"}),
+		auditRefused: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "kigumi_audit_actions_refused_total",
+			Help: "Actions core refused, 503 audit_unavailable, because the audit log could not take their event (audit.onFailure: refuse).",
+		}),
 	}
 	for _, kind := range limitKinds {
 		m.rateLimited.WithLabelValues(kind)
 	}
-	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.undeclared, m.withheld, &upCollector{reg})
+	pr.MustRegister(m.requests, m.duration, m.rateLimited, m.capRequests, m.httpRequests, m.httpDuration, m.undeclared, m.withheld, m.auditRefused, &upCollector{reg})
 	return m
 }
 

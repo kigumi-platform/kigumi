@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
+
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	specaudit "kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // Access log modes, as telemetry.log.access.mode.
@@ -18,7 +21,20 @@ const (
 
 // accessInfo is what handlers learn of a request for its access line.
 type accessInfo struct {
-	subject      string // who made it: the identity's sub, or the calling plugin
+	subject string // who made it: the identity's sub, or the calling plugin
+	// id is the identity the request was made as, when core knows it;
+	// caller is the plugin that called, by its token. The audit trail's
+	// actor is made from them.
+	id     *identity.Identity
+	caller string
+	// audit is the audit trail's record of the request, when its
+	// operation is audited. rid, method, route and source say which
+	// request it was, for the events of what core decided in it.
+	audit        *auditCall
+	rid          string
+	method       string
+	route        string
+	source       *specaudit.Source
 	plugin       string // the plugin it was forwarded to
 	pluginRoute  string // that plugin's route, from X-Kigumi-Route
 	system       bool   // a plugin's own capability call
@@ -34,10 +50,11 @@ func access(ctx context.Context) *accessInfo {
 	return a
 }
 
-// noteSubject records who made the request, for its access line.
-func noteSubject(r *http.Request, sub string) {
-	if a := access(r.Context()); a != nil && sub != "" {
-		a.subject = sub
+// noteIdentity records who made the request, for its access line and the
+// audit trail.
+func noteIdentity(r *http.Request, id *identity.Identity) {
+	if a := access(r.Context()); a != nil && id != nil && id.Subject != "" {
+		a.subject, a.id = id.Subject, id
 	}
 }
 

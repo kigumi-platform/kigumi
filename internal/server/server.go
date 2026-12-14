@@ -114,6 +114,8 @@ type Options struct {
 	// Browser takes the UI's pages' telemetry (telemetry.browser); nil
 	// answers 404 at /_kigumi/telemetry/browser and tells pages nothing.
 	Browser *BrowserTelemetry
+	// Audit records who did what in the audit trail; nil records nothing.
+	Audit *Audit
 }
 
 type server struct {
@@ -172,6 +174,12 @@ type server struct {
 	hub              *hub
 	breakers         *breakers
 	tracing          *tracing.Tracing
+	// audit is Options.Audit; decisions are the permission decisions
+	// recorded lately, and refusals the plugins refused, so neither is
+	// recorded again and again.
+	audit     *Audit
+	decisions *repeats
+	refusals  *repeats
 }
 
 // New returns the core HTTP handler.
@@ -208,8 +216,16 @@ func New(opts Options) http.Handler {
 		groupMap:           opts.GroupMap,
 		observers:          opts.Observers,
 		tracing:            opts.Tracing,
+		audit:              opts.Audit,
+		decisions:          newRepeats(),
+		refusals:           newRepeats(),
 	}
 	s.breakers.refuse = s.gatewayError
+	if s.perms != nil && s.audit != nil {
+		s.perms.record = func(ctx context.Context, id identity.Identity, checks []check, allow []bool, reasons []string, provider string) {
+			s.recordDecisions(ctx, &id, "", checks, allow, reasons, provider)
+		}
+	}
 	if s.auth == nil {
 		s.auth = AnonymousAuth{}
 	}
@@ -380,16 +396,32 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("X-Request-Id", rid)
 	}
 	w.Header().Set("X-Request-Id", rid)
-	info := &accessInfo{}
+	info := &accessInfo{rid: rid, method: r.Method, route: pattern}
+	if _, p, ok := strings.Cut(pattern, " "); ok {
+		info.route = p
+	}
 	r = withClient(r.WithContext(context.WithValue(r.Context(), accessKey{}, info)), s.trustedProxies)
+	if s.audit != nil {
+		info.source = s.auditSource(r)
+	}
 	aw := &accessWriter{ResponseWriter: w, info: info}
 	start := time.Now()
 	defer s.logAccess(r, pattern, rid, aw, start)
-	cw := &codeWriter{ResponseWriter: aw}
 	caller, fromPlugin := s.callerFromToken(r)
 	if fromPlugin {
 		info.subject = "plugin:" + caller.Name // until it forwards a user's identity
+		info.caller = caller.Name
 	}
+	var inner http.ResponseWriter = aw
+	if info.audit = s.auditCallFor(r, pattern); info.audit != nil {
+		if !s.auditGate(aw, r, info.audit) {
+			return
+		}
+		auw := &auditWriter{ResponseWriter: aw}
+		inner = auw
+		defer s.recordCall(r, info, auw)
+	}
+	cw := &codeWriter{ResponseWriter: inner}
 	span := pattern
 	if !strings.Contains(span, " ") {
 		span = r.Method + " " + span

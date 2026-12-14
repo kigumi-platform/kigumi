@@ -58,6 +58,10 @@ audit:                                  # core's audit trail; see docs/audit-eve
   checkpoint:                           # how often the log is signed
     every: 1000                         # after so many events. Default 1000
     interval: 5m                        # after so long when events were written. Default 5m
+  sourceIp: truncated                   # full (default), truncated (/24, /48) or off (no address, no user agent)
+  sensitivePermissions:                 # granted checks recorded too; every denial is. None by default
+    - core.sessions.manage
+    - workflow.run.start
 
 telemetry:
   endpoint: http://localhost:4318       # the OpenTelemetry collector (OTLP/HTTP) for logs, metrics and spans that name none of their own

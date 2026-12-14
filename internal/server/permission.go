@@ -34,6 +34,9 @@ type PermissionChecker struct {
 	ttl    time.Duration
 	max    int
 	limit  time.Duration // per authorize call
+	// record, when set, is told of each decision the provider made, for
+	// the audit trail.
+	record func(ctx context.Context, id identity.Identity, checks []check, allow []bool, reasons []string, provider string)
 
 	mu    sync.Mutex
 	cache map[permKey]*list.Element // value: *permEntry
@@ -177,7 +180,8 @@ func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity,
 	}
 	var resp struct {
 		Results []struct {
-			Allow *bool `json:"allow"`
+			Allow  *bool  `json:"allow"`
+			Reason string `json:"reason"`
 		} `json:"results"`
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
@@ -194,6 +198,13 @@ func (c *PermissionChecker) authorize(ctx context.Context, id identity.Identity,
 			return nil, fmt.Errorf("authorize: result %d has no allow", i)
 		}
 		allow[i] = *r.Allow
+	}
+	if c.record != nil {
+		reasons := make([]string, len(resp.Results))
+		for i, r := range resp.Results {
+			reasons[i] = r.Reason
+		}
+		c.record(ctx, id, checks, allow, reasons, p.Name)
 	}
 	return allow, nil
 }

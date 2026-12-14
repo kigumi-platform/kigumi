@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -35,6 +36,12 @@ type AuditType struct {
 	Schema map[string]any `yaml:"schema" json:"schema,omitempty"`
 }
 
+// AuditNeverRefused are the types of actions that end access: core does
+// them even while its audit log cannot take their event, as refusing would
+// keep a session or token alive that someone is trying to end. Their event
+// is lost then, and core logs and counts it as any write that failed.
+var AuditNeverRefused = []string{"core.session.signout", "core.session.end", "core.session.revoke", "core.session.revoke_all"}
+
 // OperationAudit is what an operation says of the audit trail: the type of
 // event it is audited as (x-kigumi-audit), or why it is not
 // (x-kigumi-audit-exempt). Every operation that changes something, any but a
@@ -47,6 +54,8 @@ type OperationAudit struct {
 	OperationID string `yaml:"-" json:"-"`
 	// Exempt is why the operation is not audited, "" when it is.
 	Exempt string `yaml:"-" json:"-"`
+	// Responses are the statuses the operation documents, such as "503".
+	Responses []string `yaml:"-" json:"-"`
 
 	Type string `yaml:"type" json:"type"`
 	// Emitter writes the event: core, as it serves or proxies the call, or
@@ -103,9 +112,10 @@ var auditDocsOf = sync.OnceValue(func() auditDocs {
 					continue
 				}
 				var op struct {
-					ID     string          `yaml:"operationId"`
-					Audit  *OperationAudit `yaml:"x-kigumi-audit"`
-					Exempt string          `yaml:"x-kigumi-audit-exempt"`
+					ID        string               `yaml:"operationId"`
+					Audit     *OperationAudit      `yaml:"x-kigumi-audit"`
+					Exempt    string               `yaml:"x-kigumi-audit-exempt"`
+					Responses map[string]yaml.Node `yaml:"responses"`
 				}
 				if err := node.Decode(&op); err != nil {
 					panic(fmt.Sprintf("%s: %s %s: %v", d, method, p, err))
@@ -115,6 +125,7 @@ var auditDocsOf = sync.OnceValue(func() auditDocs {
 					a = *op.Audit
 				}
 				a.Owner, a.Method, a.Path, a.OperationID, a.Exempt = owner, strings.ToUpper(method), p, op.ID, op.Exempt
+				a.Responses = slices.Sorted(maps.Keys(op.Responses))
 				out.ops = append(out.ops, a)
 			}
 		}

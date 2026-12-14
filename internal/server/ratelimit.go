@@ -160,7 +160,7 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 		return nil, err
 	}
 	if id != nil {
-		noteSubject(r, id.Subject)
+		noteIdentity(r, id)
 	}
 	return id, nil
 }

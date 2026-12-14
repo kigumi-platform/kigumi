@@ -245,6 +245,11 @@ func (c *Core) Start(ctx context.Context) error {
 		if err = c.openAudit(); err == nil {
 			err = c.boot(ctx)
 		}
+		if err == nil {
+			if aerr := c.auditConfigLoad(); aerr != nil {
+				c.logger.Error("audit event not recorded", "type", "core.config.load", "error", aerr)
+			}
+		}
 	}
 	if err != nil {
 		if c.isStopped() {
@@ -528,6 +533,9 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	if c.cfg.Permissions.PluginAccessOn(permProvided) {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
+	}
+	if c.audit != nil {
+		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.cfg.Audit.OnFailure == config.AuditRefuse, Source: c.cfg.Audit.SourceIP, Sensitive: c.cfg.Audit.SensitivePermissions}
 	}
 	h := server.New(opts)
 	c.handler.Store(&h)
@@ -941,7 +949,7 @@ func (c *Core) openSessions() error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
-	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.cfg.Auth.Sessions.MaxPerUser})
+	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.cfg.Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded})
 	if err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}

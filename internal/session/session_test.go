@@ -361,3 +361,46 @@ func TestUsers(t *testing.T) {
 		t.Error("forgotten user still known")
 	}
 }
+
+// Policy.Ended hears of each session that ended by itself, and why: idle,
+// past its lifetime, or beyond MaxPerUser; not of one deleted.
+func TestEnded(t *testing.T) {
+	var ended []string
+	p := policy
+	p.Ended = func(x Session, why string) { ended = append(ended, x.ExternalID+" "+why) }
+	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClock()
+	s.now = c.now
+	create := func(ext string) string {
+		t.Helper()
+		c.add(time.Minute)
+		tok, _, err := s.Create("basic", alice(), ext, time.Time{}, time.Time{}, "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	idle := create("idle")
+	c.add(2 * time.Hour)
+	if _, ok := s.Lookup(idle); ok {
+		t.Fatal("idle session alive")
+	}
+	create("first")
+	create("second")
+	last := create("third")   // beyond MaxPerUser 2: first, the oldest, ends
+	gone := create("deleted") // and second
+	if _, err := s.Delete(gone); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 { // in use, so idleness never ends it; its lifetime does
+		c.add(55 * time.Minute)
+		s.Lookup(last)
+	}
+	want := []string{"idle idle", "first limit", "second limit", "third lifetime"}
+	if !slices.Equal(ended, want) {
+		t.Errorf("ended %v, want %v", ended, want)
+	}
+}

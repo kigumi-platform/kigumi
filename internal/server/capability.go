@@ -107,11 +107,13 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slices.Contains(pluginReserved, capability) {
+		s.recordRefusal(r, caller.Name, capability, outPath, "capability_reserved")
 		writeCapabilityReserved(sw, capability)
 		return
 	}
 	tracing.Annotate(r.Context(), attribute.String("kigumi.capability", capability), attribute.String("kigumi.caller", caller.Name))
 	if !declares(caller, capability) {
+		s.recordRefusal(r, caller.Name, capability, outPath, "capability_not_required")
 		writeCapabilityNotRequired(sw, caller, capability)
 		return
 	}
@@ -126,7 +128,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 			writeError(sw, http.StatusUnauthorized, "invalid_identity", "invalid identity")
 			return
 		}
-		noteSubject(r, id.Subject)
+		noteIdentity(r, &id)
 		if spec.chain, ok = extendChain(sw, s.chains.get(id.TokenID), capability); !ok {
 			return
 		}
@@ -138,7 +140,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if spec.id != nil {
-			noteSubject(r, spec.id.Subject)
+			noteIdentity(r, spec.id)
 			spec.chain, _ = extendChain(sw, nil, capability)
 		}
 	}
@@ -295,6 +297,7 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !declares(caller, capability) {
+		s.recordRefusal(r, caller.Name, capability, "", "capability_not_required")
 		writeCapabilityNotRequired(w, caller, capability)
 		return
 	}

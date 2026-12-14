@@ -61,6 +61,8 @@ audit:                           # who did what, signed and chained; on by defau
   checkpoint:
     every: 1000
     interval: 5m
+  sourceIp: full                 # full (default), truncated or off
+  sensitivePermissions: [core.sessions.manage]   # granted checks recorded too
 
 telemetry:
   endpoint: http://otel-collector:4318  # OTLP/HTTP, for logs, metrics and spans that name no endpoint of their own
@@ -192,6 +194,8 @@ pickers:                         # optional: named pickers pages ask for by role
 | `audit.checkpoint` | | How often core signs the log. |
 | `audit.checkpoint.every` | `1000` | Sign the log after so many events, 1 to 1000000. |
 | `audit.checkpoint.interval` | `5m` | Sign the log after so long when events were written, 10s to 24h. Events after the last checkpoint are unsigned. |
+| `audit.sourceIp` | `full` | How much of a caller's address events hold: `full`; `truncated`, its /24 (IPv4) or /48 (IPv6), so it names a network rather than a person, where privacy law asks for less; or `off`, no address and no user agent. |
+| `audit.sensitivePermissions` | none | Permissions whose granted checks are recorded too, such as `core.sessions.manage`. Every denied check is recorded, the same one once in 5 minutes, so pages asking on every load do not bury the rest. |
 | `permissions.delegation` | `all` | What a plugin calling a capability for a person takes of the contract's permissions when neither its manifest's `delegation` nor `plugins[].delegation` names the capability: `all` of them, or none with `declared`. Use `declared` in production, so every plugin, a third party's included, gets only what it declares; core logs at boot (and `kigumi validate` notes) each capability a plugin calls without declaring, and give it `plugins[].delegation` if it needs some. `all` keeps plugins written before `delegation` working. |
 | `telemetry` | | What core tells of itself and of its plugins: its log lines (`log`), its metrics (`metrics`) and its spans (`tracing`), each with where it goes. |
 | `telemetry.endpoint` | none | The OpenTelemetry collector's OTLP/HTTP base URL, such as `http://otel-collector:4318`, for the logs (`log.otlp`), metrics (`metrics.otlp`) and spans (`tracing`) that name no endpoint of their own. It turns tracing on, unless `telemetry.tracing.enabled` is `false`. Credentials go in `OTEL_EXPORTER_OTLP_HEADERS`, never in the file. |

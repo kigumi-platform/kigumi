@@ -36,11 +36,16 @@ x-kigumi-audit-types:
       properties:
         ended: { type: integer, description: "How many sessions ended." }
   - type: core.session.expire
-    description: A session ended because it ran out of time or was idle too long.
+    description: "A session ended by itself: past its lifetime, idle too long, or one of the user's oldest beyond auth.sessions.maxPerUser."
     class: authentication
     severity: info
     resource: session
-    when: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions.
+    when: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions, and when a sign-in ends a user's oldest.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, enum: [lifetime, idle, limit], description: "Why it ended: lifetime, idle or limit." }
   - type: core.session.revoke
     description: Someone ended one session, their own or, with core.sessions.manage, another user's.
     class: authentication
@@ -57,17 +62,17 @@ x-kigumi-audit-types:
       properties:
         ended: { type: integer, description: "How many sessions ended." }
   - type: core.permission.check
-    description: A permission was checked for an actor; every denial, and the grants of the permissions kigumi.yml calls sensitive.
+    description: "A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer."
     class: authorization
     severity: low
-    resource: entity
-    when: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive.
+    when: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive; the same decision once in 5 minutes. One check names its resource; checks asked together, as a list is filtered, say how many there were instead.
     schema:
       type: object
       additionalProperties: false
       properties:
         permission: { type: string, description: "The permission checked, such as workflow.run.start." }
         provider: { type: string, description: "The plugin that decided it." }
+        checks: { type: integer, minimum: 2, description: "How many checks of the permission, asked together, had this answer; absent for one check." }
   - type: core.plugin.access
     description: Core refused a plugin a call its manifest or kigumi.yml does not allow it.
     class: authorization
@@ -201,6 +206,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/me:
     get:
       operationId: getMe
@@ -1195,6 +1201,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/logout:
     post:
       operationId: logout

@@ -130,10 +130,20 @@ func asString(v any) string { s, _ := v.(string); return s }
 // the operation has, data the type allows. Every type is recorded by some
 // operation, or says when it is written.
 func TestOperationAudits(t *testing.T) {
+	for _, typ := range spec.AuditNeverRefused {
+		if _, ok := spec.ContractAuditType(typ); !ok {
+			t.Errorf("AuditNeverRefused names %s, which no contract declares", typ)
+		}
+	}
 	refs := operationFields(t)
 	used := map[string]bool{}
 	for _, op := range spec.OperationAudits() {
 		at := op.Owner + ": " + op.Method + " " + op.Path
+		// Core refuses an action it records when its log cannot take the
+		// event (audit.onFailure: refuse).
+		if op.Emitter == "core" && !slices.Contains(spec.AuditNeverRefused, op.Type) && !slices.Contains(op.Responses, "503") {
+			t.Errorf("%s: recorded by core, so it may answer 503 audit_unavailable: document 503", at)
+		}
 		switch {
 		case op.Type != "" && op.Exempt != "":
 			t.Errorf("%s: both x-kigumi-audit and x-kigumi-audit-exempt", at)

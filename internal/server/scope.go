@@ -91,7 +91,8 @@ func permitted(id identity.Identity, name string, reg permissionSet) bool {
 
 // checkName is the part of an authorize check core narrows by.
 type checkName struct {
-	Permission string `json:"permission"`
+	Permission string    `json:"permission"`
+	Resource   *resource `json:"resource,omitempty"`
 }
 
 // maxAuthorizeBody bounds an authorize request core reads to narrow.
@@ -135,7 +136,8 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 			s.metrics.undeclared.WithLabelValues(caller).Inc()
 		}
 	}
-	if !undeclared && (spec.id == nil || len(spec.id.Permissions) == 0 && len(spec.id.Withheld) == 0) {
+	// The audit trail reads every answer, so it is buffered then too.
+	if s.audit == nil && !undeclared && (spec.id == nil || len(spec.id.Permissions) == 0 && len(spec.id.Withheld) == 0) {
 		s.forward(w, r, spec) // nothing to deny: the answer goes as it is
 		return
 	}
@@ -153,6 +155,7 @@ func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec f
 			return
 		}
 		body = narrowed
+		s.recordAnswer(r.Context(), spec.id, caller, in.Checks, body, spec.target.Name)
 		if withheldN > 0 {
 			s.log.Info("denied permission checks withheld from the plugin that called for the user", "plugin", caller, "subject", spec.id.Subject, "withheld", spec.id.Withheld, "checks", withheldN)
 			s.metrics.withheld.WithLabelValues(caller).Add(float64(withheldN))

@@ -68,6 +68,10 @@ type Identity struct {
 	// signs has its own, so core can tell which call a plugin forwards it
 	// from. Never signed from here; Sign makes a new one.
 	TokenID string `json:"-"`
+	// Session is the id, never the token, of the browser session core
+	// keeps that the request came with, for the audit trail. Core only;
+	// never signed.
+	Session string `json:"-"`
 }
 
 // ServiceAccountKind is the kind of a service account's sub,

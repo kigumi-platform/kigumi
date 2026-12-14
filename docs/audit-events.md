@@ -192,13 +192,14 @@ Core read kigumi.yml, at start or on a reload, and what it changed.
 
 #### `core.permission.check`
 
-A permission was checked for an actor; every denial, and the grants of the permissions kigumi.yml calls sensitive.
+A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer.
 
-- Class `authorization`, severity `low`, resource `entity`.
-- Written: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive.
+- Class `authorization`, severity `low`.
+- Written: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive; the same decision once in 5 minutes. One check names its resource; checks asked together, as a list is filtered, say how many there were instead.
 
 | Data | Type | What it is |
 |---|---|---|
+| `checks` | integer | How many checks of the permission, asked together, had this answer; absent for one check. |
 | `permission` | string | The permission checked, such as workflow.run.start. |
 | `provider` | string | The plugin that decided it. |
 
@@ -240,10 +241,14 @@ An auth plugin ended sessions because their sign-in ended at the identity provid
 
 #### `core.session.expire`
 
-A session ended because it ran out of time or was idle too long.
+A session ended by itself: past its lifetime, idle too long, or one of the user's oldest beyond auth.sessions.maxPerUser.
 
 - Class `authentication`, severity `info`, resource `session`.
-- Written: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions.
+- Written: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions, and when a sign-in ends a user's oldest.
+
+| Data | Type | What it is |
+|---|---|---|
+| `reason` | string | Why it ended: lifetime, idle or limit. |
 
 #### `core.session.revoke`
 

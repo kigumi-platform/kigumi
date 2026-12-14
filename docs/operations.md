@@ -136,6 +136,7 @@ scrape_configs:
 | `kigumi_audit_events_total` | counter | `type`, `outcome` | Audit events written to the [audit log](#audit-log), checkpoints included |
 | `kigumi_audit_write_errors_total` | counter | | Writes to the audit log that failed, as on a full disk; until one succeeds, the log takes no events |
 | `kigumi_audit_refused_total` | counter | | Audit events the log could not take: failing, full (`audit.maxSize`) or too busy. With `audit.onFailure: refuse` their actions were refused |
+| `kigumi_audit_actions_refused_total` | counter | | Actions core refused with `503 audit_unavailable` because the audit log could not take their event (`audit.onFailure: refuse`). Any is an incident: people cannot act |
 | `kigumi_audit_invalid_total` | counter | | Audit events not written because their data was not what their type allows: a bug in core or a plugin |
 | `kigumi_audit_log_bytes` | gauge | | The size of this instance's audit log on disk |
 | `kigumi_audit_write_seconds` | histogram | | How long a write to the audit log took, fsync included; an action waits for its event |
@@ -163,6 +164,16 @@ A plugin core reaches by `url:` runs where core cannot see it, so core has no fi
 
 Core records who did what in its audit log: one JSON event per line, kinds and fields listed in [Audit events](audit-events.md). It is not a log of core's own: nothing is dropped to save space, and an action waits until its event is on disk.
 
+What core records:
+
+- **Sign-ins and sessions:** each sign-in (and whether it proved again who the user is), sign-out, ended or revoked session, and each session that ended by itself: idle, past its lifetime, or one of a user's oldest beyond `auth.sessions.maxPerUser`.
+- **Actions:** each operation a contract marks `x-kigumi-audit` with `emitter: core`, such as restarting a plugin or starting a workflow run, whether it succeeded, failed or was denied, with who did it, through which plugin, and the request's id and trace.
+- **Permission decisions:** every denial, and the grants of the permissions in `audit.sensitivePermissions`. Pages ask the same checks on every load, so the same decision (actor, permission, resource, answer, reason) is recorded once in 5 minutes. Checks asked together, as when a list is filtered to what the user may see, are one event per permission and answer, with how many there were (`data.checks`) and no resource.
+- **Plugins refused:** a plugin calling a capability it does not require, or one reserved to core, once in 5 minutes for the same plugin, capability and reason.
+- **Config:** each load of `kigumi.yml`, with its hash, the settings and plugins that changed since the last load, and the plugins core trusts to authenticate and decide permissions.
+
+Who called from where is kept as `audit.sourceIp` says: the whole address (default), its network only (`truncated`), or nothing (`off`).
+
 - **Where:** `audit.dir`, by default `<dataDir>/audit`, one directory per instance (`audit.instance`, the host name by default), files named by their first event's number. Give it a volume of its own.
 - **Integrity:** each event holds the hash of the one before. Every `audit.checkpoint.every` events, every `audit.checkpoint.interval`, and as core starts and stops, core signs the chain with its Ed25519 key.
 - **Checking it:** `kigumi audit verify` reads the log and exits 1 when an event was changed, removed or reordered, or a checkpoint is not signed by a key it trusts:
@@ -173,7 +184,8 @@ kigumi audit verify --key audit-key.pub /var/lib/kigumi/audit      # with your o
 ```
 
 - **The key:** by default core makes one in `audit.dir` and keeps its public key under `keys/`. Whoever can write the log can then sign it again, so in production mount the key from a secret (`audit.signingKeyFile`) and keep a copy of its public key with whoever checks the log. A new key is a new file: keep the old public keys, the old checkpoints need them.
-- **When it cannot write:** with `audit.onFailure: refuse` (the default), an action that must be recorded answers `503 audit_unavailable` while the log cannot take its event, so nothing happens unrecorded. Core tries again every second and goes on once a write succeeds. `continue` lets actions go on unrecorded, counted in `kigumi_audit_refused_total`.
+- **When it cannot write:** with `audit.onFailure: refuse` (the default), an action that must be recorded answers `503 audit_unavailable` while the log cannot take its event, so nothing happens unrecorded; each refusal counts in `kigumi_audit_actions_refused_total`. Core tries again every second and goes on once a write succeeds. `continue` lets actions go on unrecorded, counted in `kigumi_audit_refused_total`.
+- **Ending access is never refused:** signing out, ending sessions and revoking them go ahead while the log cannot write, so nobody is kept signed in by a full disk. Their events are lost then, logged and counted as failed writes.
 - **Full:** core never deletes the log. Set `audit.maxSize` below the volume's size, so the log stops before the disk does, and move old files elsewhere. Moving the oldest files keeps the rest checkable: `verify` says where its first file starts.
 - **A crash** in the middle of a write leaves part of an event at the end of the last file. It was never acknowledged, so the next start drops it and logs a warning.
 

@@ -37,7 +37,19 @@ type Policy struct {
 	IdleTimeout time.Duration // ends a session not used for this long
 	MaxAge      time.Duration // ends a session this long after sign-in
 	MaxPerUser  int           // a user's oldest sessions end beyond this many
+	// Ended, when set, is told of each session that ended by itself: past
+	// its lifetime (EndLifetime), idle too long (EndIdle) or one of a
+	// user's oldest beyond MaxPerUser (EndLimit). It is called without
+	// the store's lock held.
+	Ended func(x Session, why string)
 }
+
+// Why a session ended by itself, for Policy.Ended.
+const (
+	EndLifetime = "lifetime"
+	EndIdle     = "idle"
+	EndLimit    = "limit"
+)
 
 // Identity is who signed in, as the provider said.
 type Identity struct {
@@ -83,6 +95,43 @@ type Store struct {
 	checking map[string]bool     // sessions a revalidation is under way for
 	users    map[string]*User    // by sub
 	looking  map[string]bool     // users a lookup is under way for
+	// ended are the sessions that ended by themselves while the lock was
+	// held, for unlock to tell Policy.Ended of.
+	ended []endedSession
+}
+
+type endedSession struct {
+	x   Session
+	why string
+}
+
+// unlock lets go of the lock, then tells Policy.Ended of the sessions that
+// ended while it was held.
+func (s *Store) unlock() {
+	ended := s.ended
+	s.ended = nil
+	s.mu.Unlock()
+	if s.policy.Ended != nil {
+		for _, e := range ended {
+			s.policy.Ended(e.x, e.why)
+		}
+	}
+}
+
+// endLocked drops the session at h, which ended by itself.
+func (s *Store) endLocked(h, why string) {
+	if x, ok := s.byHash[h]; ok {
+		s.ended = append(s.ended, endedSession{*x, why})
+		delete(s.byHash, h)
+	}
+}
+
+// whyEnded says why x, no longer live at now, ended.
+func (s *Store) whyEnded(x *Session, now time.Time) string {
+	if now.Before(x.Expires) {
+		return EndIdle
+	}
+	return EndLifetime
 }
 
 // file is the store on disk.
@@ -114,7 +163,7 @@ func Open(path string, policy Policy) (*Store, error) {
 		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	s.expireLocked()
 	return s, s.writeLocked()
 }
@@ -141,7 +190,7 @@ func (s *Store) expireLocked() {
 	now := s.now()
 	for h, x := range s.byHash {
 		if !s.live(x, now) {
-			delete(s.byHash, h)
+			s.endLocked(h, s.whyEnded(x, now))
 		}
 	}
 }
@@ -165,7 +214,7 @@ func (s *Store) Create(provider string, id Identity, externalID string, notAfter
 	}
 	token := random(32)
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	s.expireLocked()
 	if replaces != "" {
 		delete(s.byHash, Hash(replaces))
@@ -181,7 +230,7 @@ func (s *Store) Create(provider string, id Identity, externalID string, notAfter
 	if extra := len(mine) - s.policy.MaxPerUser; extra > 0 {
 		slices.SortFunc(mine, func(a, b string) int { return s.byHash[a].Created.Compare(s.byHash[b].Created) })
 		for _, h := range mine[:extra] {
-			delete(s.byHash, h)
+			s.endLocked(h, EndLimit)
 		}
 	}
 	if err := s.writeLocked(); err != nil {
@@ -200,13 +249,13 @@ func (s *Store) Lookup(token string) (*Session, bool) {
 	h := Hash(token)
 	now := s.now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	x, ok := s.byHash[h]
 	if !ok {
 		return nil, false
 	}
 	if !s.live(x, now) {
-		delete(s.byHash, h)
+		s.endLocked(h, s.whyEnded(x, now))
 		s.dirty = true
 		return nil, false
 	}
@@ -225,7 +274,7 @@ func (s *Store) Delete(token string) (*Session, error) {
 	}
 	h := Hash(token)
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	x, ok := s.byHash[h]
 	if !ok {
 		return nil, nil
@@ -238,7 +287,7 @@ func (s *Store) Delete(token string) (*Session, error) {
 func (s *Store) Active() int {
 	now := s.now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	n := 0
 	for _, x := range s.byHash {
 		if s.live(x, now) {
@@ -252,7 +301,7 @@ func (s *Store) Active() int {
 func (s *Store) List(subject string) []Session {
 	now := s.now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	var out []Session
 	for _, x := range s.byHash {
 		if x.Identity.Subject == subject && s.live(x, now) {
@@ -272,7 +321,7 @@ func (s *Store) List(subject string) []Session {
 func (s *Store) Get(id string) (*Session, bool) {
 	now := s.now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	for _, x := range s.byHash {
 		if x.ID == id && s.live(x, now) {
 			out := *x
@@ -289,7 +338,7 @@ func (s *Store) DeleteID(id string) (*Session, error) {
 		return nil, nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	for h, x := range s.byHash {
 		if x.ID == id {
 			delete(s.byHash, h)
@@ -302,7 +351,7 @@ func (s *Store) DeleteID(id string) (*Session, error) {
 // DeleteUser ends all of subject's sessions, reporting those it ended.
 func (s *Store) DeleteUser(subject string) ([]*Session, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	var out []*Session
 	for h, x := range s.byHash {
 		if x.Identity.Subject == subject {
@@ -323,7 +372,7 @@ func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {
 		return nil, nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	var out []*Session
 	for h, x := range s.byHash {
 		if x.Provider == provider && x.ExternalID == externalID {
@@ -343,7 +392,7 @@ func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {
 func (s *Store) StartCheck(token string, every time.Duration) bool {
 	h := Hash(token)
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	x, ok := s.byHash[h]
 	if !ok || s.checking[h] || s.now().Sub(x.Checked) < every {
 		return false
@@ -358,7 +407,7 @@ func (s *Store) StartCheck(token string, every time.Duration) bool {
 func (s *Store) EndCheck(token string, answered bool, id *Identity) error {
 	h := Hash(token)
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	delete(s.checking, h)
 	x, ok := s.byHash[h]
 	if !ok || !answered {
@@ -376,7 +425,7 @@ func (s *Store) EndCheck(token string, answered bool, id *Identity) error {
 // Flush writes the LastSeen changes not written yet.
 func (s *Store) Flush() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	if !s.dirty {
 		return nil
 	}

@@ -420,6 +420,10 @@ func (c *Config) validateLogFiles() Errors {
 // instanceName is what audit.instance may be: a directory's name.
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
+// permissionName is what a permission is named like, as permission.v1's
+// checks take it.
+var permissionName = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`)
+
 func (c *Config) validateAudit() Errors {
 	var errs Errors
 	add := func(path, format string, args ...any) {
@@ -444,6 +448,16 @@ func (c *Config) validateAudit() Errors {
 		add("audit.maxSize", "%v", err)
 	} else if a.MaxSize != "" && n < 2*seg {
 		add("audit.maxSize", "must be at least twice audit.segmentSize (%s), got %s", a.SegmentSize, a.MaxSize)
+	}
+	switch a.SourceIP {
+	case AuditSourceFull, AuditSourceTruncated, AuditSourceOff:
+	default:
+		add("audit.sourceIp", "must be full, truncated or off, got %q", a.SourceIP)
+	}
+	for i, p := range a.SensitivePermissions {
+		if !permissionName.MatchString(p) {
+			add(fmt.Sprintf("audit.sensitivePermissions[%d]", i), "must be a permission such as core.plugins.restart, got %q", p)
+		}
 	}
 	if e := a.Checkpoint.Every; e < 1 || e > 1000000 {
 		add("audit.checkpoint.every", "must be 1 to 1000000, got %d", e)
