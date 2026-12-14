@@ -343,6 +343,7 @@ Every operation that changes something is audited, or says here why not.
 
 | Operation | Why not |
 |---|---|
+| `POST /_kigumi/cap/audit-sink.v1/events` | Core sends events its log already holds; sending them is not an action of its own. |
 | `POST /_kigumi/cap/auth.v1/authenticate` | Core asks the auth plugin to check credentials during a sign-in; core.session.signin records how the sign-in ended. |
 | `POST /_kigumi/cap/auth.v1/logout` | Core tells the auth plugin of a sign-out; core.session.signout or core.session.revoke records it. |
 | `POST /_kigumi/cap/auth.v1/session` | Asks whether a session the auth plugin keeps is still valid; it changes nothing. |

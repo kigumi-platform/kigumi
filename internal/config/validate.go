@@ -459,6 +459,28 @@ func (c *Config) validateAudit() Errors {
 			add(fmt.Sprintf("audit.sensitivePermissions[%d]", i), "must be a permission such as core.plugins.restart, got %q", p)
 		}
 	}
+	seen := map[string]bool{}
+	for i, s := range a.Sinks {
+		path := fmt.Sprintf("audit.sinks[%d]", i)
+		switch {
+		case s.Plugin == "":
+			add(path+".plugin", "names the plugin, a provider of audit-sink.v1")
+		case seen[s.Plugin]:
+			add(path+".plugin", "%s is named twice", s.Plugin)
+		case !slices.ContainsFunc(c.Plugins, func(p PluginRef) bool { return p.Name == s.Plugin }):
+			add(path+".plugin", "%s is not one of plugins", s.Plugin)
+		}
+		seen[s.Plugin] = true
+		if d, err := time.ParseDuration(s.MaxDelay); s.MaxDelay != "" && (err != nil || d < time.Minute || d > 24*time.Hour) {
+			add(path+".maxDelay", "must be a duration from 1m to 24h, got %q", s.MaxDelay)
+		}
+		if d, err := time.ParseDuration(s.BatchWait); s.BatchWait != "" && (err != nil || d < 0 || d > 15*time.Minute) {
+			add(path+".batchWait", "must be a duration up to 15m, got %q", s.BatchWait)
+		}
+		if md, bw := s.Durations(); md > 0 && bw >= md {
+			add(path+".batchWait", "must be shorter than maxDelay (%s), got %s", s.MaxDelay, s.BatchWait)
+		}
+	}
 	if e := a.Checkpoint.Every; e < 1 || e > 1000000 {
 		add("audit.checkpoint.every", "must be 1 to 1000000, got %d", e)
 	}

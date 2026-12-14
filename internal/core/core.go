@@ -503,6 +503,9 @@ func (c *Core) boot(ctx context.Context) error {
 	if len(g.AllProviders["signin-observer.v1"]) > 0 {
 		auth.Observers = server.NewSigninObservers(reg, c.logger)
 	}
+	if err := c.shipAudit(reg); err != nil {
+		return err
+	}
 	metricsToken, err := c.metricsToken()
 	if err != nil {
 		return err
@@ -877,29 +880,46 @@ func (c *Core) teardown(ctx context.Context) error {
 		stopMonitor()
 		<-monitorDone
 	}
-	if reg != nil {
-		for _, n := range order {
-			reg.SetStopped(n)
+	c.mu.Lock()
+	al := c.audit
+	c.mu.Unlock()
+	// The audit sinks stop last: closing the audit log sends them what is
+	// left, what stopping the other plugins recorded included.
+	sinks := map[string]bool{}
+	if al != nil {
+		for _, s := range c.cfg.Audit.Sinks {
+			sinks[s.Plugin] = true
 		}
 	}
 	var errs []error
-	for _, n := range slices.Backward(stopOrder) {
-		if err := procs[n].Stop(ctx); err != nil {
-			errs = append(errs, err)
+	stop := func(sink bool) {
+		if reg != nil {
+			for _, n := range order {
+				if sinks[n] == sink {
+					reg.SetStopped(n)
+				}
+			}
+		}
+		for _, n := range slices.Backward(stopOrder) {
+			if sinks[n] != sink {
+				continue
+			}
+			if err := procs[n].Stop(ctx); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
+	stop(false)
 	if stopSessions != nil {
 		close(stopSessions)
 		<-sessionsDone
 	}
-	c.mu.Lock()
-	al := c.audit
-	c.mu.Unlock()
 	if al != nil {
 		if err := al.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("close the audit log: %w", err))
 		}
 	}
+	stop(true)
 	if runtimeDir != "" {
 		if err := os.RemoveAll(runtimeDir); err != nil {
 			errs = append(errs, fmt.Errorf("remove runtime dir: %w", err))

@@ -276,6 +276,31 @@ type Audit struct {
 	// SensitivePermissions are permissions whose granted checks are
 	// recorded too; every denial is. None by default.
 	SensitivePermissions []string `yaml:"sensitivePermissions"`
+	// Sinks are the plugins, providers of audit-sink.v1, that keep the
+	// log somewhere else as well; core sends nothing to a provider not
+	// named here. None by default.
+	Sinks []AuditSink `yaml:"sinks"`
+}
+
+// AuditSink is a plugin core sends its audit log to.
+type AuditSink struct {
+	// Plugin names the plugin, which must provide audit-sink.v1.
+	Plugin string `yaml:"plugin"`
+	// MaxDelay, when set, is how long the sink may go without taking an
+	// event: past it, actions that must be recorded are refused (with
+	// onFailure refuse), as when the log cannot write.
+	MaxDelay string `yaml:"maxDelay"`
+	// BatchWait is how long core waits for more events before sending a
+	// smaller batch; default 0, at once.
+	BatchWait string `yaml:"batchWait"`
+}
+
+// Durations are MaxDelay and BatchWait, which validate has checked; 0 when
+// unset.
+func (s AuditSink) Durations() (maxDelay, batchWait time.Duration) {
+	maxDelay, _ = time.ParseDuration(s.MaxDelay)
+	batchWait, _ = time.ParseDuration(s.BatchWait)
+	return maxDelay, batchWait
 }
 
 // Audit.SourceIP values.
@@ -961,7 +986,7 @@ var (
 		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
 		{"telemetry.browser", browserKeys}, {"telemetry.browser.rate", limitKeys},
 		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
-		{"audit", auditKeys}, {"audit.checkpoint", keysOf[AuditCheckpoint]()},
+		{"audit", auditKeys}, {"audit.checkpoint", keysOf[AuditCheckpoint]()}, {"audit.sinks[]", keysOf[AuditSink]()},
 	}
 	// movedKeys are keys that moved, and where to: an old config is told,
 	// not read as before.

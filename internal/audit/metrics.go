@@ -9,6 +9,7 @@ type metrics struct {
 	invalid      prometheus.Counter
 	bytes        prometheus.Gauge
 	writeSeconds prometheus.Histogram
+	sinks        *sinkMetrics
 }
 
 func newMetrics() *metrics {
@@ -46,6 +47,7 @@ func (l *Log) Collector() prometheus.Collector { return l.m }
 
 func (m *metrics) Describe(ch chan<- *prometheus.Desc) {
 	m.events.Describe(ch)
+	m.sinks.Describe(ch)
 	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds} {
 		c.Describe(ch)
 	}
@@ -53,6 +55,7 @@ func (m *metrics) Describe(ch chan<- *prometheus.Desc) {
 
 func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 	m.events.Collect(ch)
+	m.sinks.Collect(ch)
 	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds} {
 		c.Collect(ch)
 	}

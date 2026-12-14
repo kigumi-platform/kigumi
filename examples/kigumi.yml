@@ -62,6 +62,10 @@ audit:                                  # core's audit trail; see docs/audit-eve
   sensitivePermissions:                 # granted checks recorded too; every denial is. None by default
     - core.sessions.manage
     - workflow.run.start
+  sinks:                                # plugins (audit-sink.v1) that keep the log elsewhere too; none by default
+    - plugin: audit-sink-s3             # every event, in order, from the first
+      maxDelay: 30m                     # refuse recorded actions once it is this far behind. Unset, never
+      batchWait: 1m                     # wait for more events before a smaller batch. Default at once
 
 telemetry:
   endpoint: http://localhost:4318       # the OpenTelemetry collector (OTLP/HTTP) for logs, metrics and spans that name none of their own
@@ -146,6 +150,10 @@ plugins:                                # at least one auth plugin (auth.v1)
     requires: [catalog.v1]              # added to the manifest's requires: start after the catalog it reads policies from
     trustRoot: true
     config: {}                          # sources is required; see its README
+
+  - name: audit-sink-s3                 # a second copy of the audit log; named in audit.sinks
+    run: ./kigumi-plugins/audit-sink-s3/bin/audit-sink-s3
+    config: { endpoint: https://s3.eu-central-1.amazonaws.com, bucket: kigumi-audit, objectLock: { mode: compliance, retainDays: 2555 } }
 
   # External plugin: something else runs it (compose, Kubernetes, another
   # host). Core needs its URL and the bearer token it sends.

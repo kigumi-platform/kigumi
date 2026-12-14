@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kigumi.sadman.xyz/kigumi/spec"
@@ -111,6 +112,12 @@ type Log struct {
 	// failWrite, set by tests, fails the next writes as a disk would.
 	failWrite func() error
 
+	// durable is the seq of the last event on disk; shippers send the
+	// log to sinks (see ship.go), and Close waits for them.
+	durable  atomic.Uint64
+	shippers []*shipper // guarded by mu
+	shipping sync.WaitGroup
+
 	mu       sync.Mutex // guards total and failure, read by Ready
 	total    int64
 	failure  error
@@ -137,6 +144,7 @@ func Open(o Options) (*Log, error) {
 		o: o, dir: filepath.Join(o.Dir, o.Instance), log: o.Logger, now: o.Now,
 		reqs: make(chan *pending, 1024), done: make(chan struct{}), gone: make(chan struct{}), m: newMetrics(),
 	}
+	l.m.sinks = newSinkMetrics(l)
 	if l.log == nil {
 		l.log = slog.New(slog.DiscardHandler)
 	}
@@ -356,9 +364,16 @@ func (l *Log) event(r Record) (*audit.Event, error) {
 }
 
 // Ready returns nil when Write can take events, else why not: the last
-// write failed and the disk has not taken one since, or the log holds
-// MaxSize.
+// write failed and the disk has not taken one since, the log holds
+// MaxSize, or a sink with a MaxDelay is further behind.
 func (l *Log) Ready() error {
+	if err := l.logReady(); err != nil {
+		return err
+	}
+	return l.sinksReady()
+}
+
+func (l *Log) logReady() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.failure != nil {
@@ -513,6 +528,7 @@ func (l *Log) writeBatch(batch []*pending) error {
 	l.mu.Unlock()
 	l.m.bytes.Set(float64(total))
 	l.m.writeSeconds.Observe(time.Since(start).Seconds())
+	l.written(l.seq)
 	for _, e := range counted {
 		l.m.events.WithLabelValues(e.Type, e.Outcome).Inc()
 		if e.Type == checkpointType {
@@ -540,6 +556,7 @@ func (l *Log) setFailure(err error) {
 func (l *Log) Close() error {
 	l.stop.Do(func() { close(l.done) })
 	<-l.gone
+	l.shipping.Wait()
 	return l.closeErr
 }
 

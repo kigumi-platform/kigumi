@@ -63,6 +63,10 @@ audit:                           # who did what, signed and chained; on by defau
     interval: 5m
   sourceIp: full                 # full (default), truncated or off
   sensitivePermissions: [core.sessions.manage]   # granted checks recorded too
+  sinks:                         # plugins that keep the log elsewhere too; none by default
+    - plugin: audit-sink-s3
+      maxDelay: 30m              # unset, never
+      batchWait: 1m              # default at once
 
 telemetry:
   endpoint: http://otel-collector:4318  # OTLP/HTTP, for logs, metrics and spans that name no endpoint of their own
@@ -195,6 +199,10 @@ pickers:                         # optional: named pickers pages ask for by role
 | `audit.checkpoint.every` | `1000` | Sign the log after so many events, 1 to 1000000. |
 | `audit.checkpoint.interval` | `5m` | Sign the log after so long when events were written, 10s to 24h. Events after the last checkpoint are unsigned. |
 | `audit.sourceIp` | `full` | How much of a caller's address events hold: `full`; `truncated`, its /24 (IPv4) or /48 (IPv6), so it names a network rather than a person, where privacy law asks for less; or `off`, no address and no user agent. |
+| `audit.sinks` | none | Plugins, providers of `audit-sink.v1`, that keep the log somewhere else as well, such as object storage, a syslog server or a SIEM. Core sends each one every event, in order, from the first, and sends nothing to a provider not named here. See [Audit sinks](operations.md#audit-sinks). |
+| `audit.sinks[].plugin` | | The plugin, by its name in `plugins`. |
+| `audit.sinks[].maxDelay` | none | How long the sink may go without taking an event, `1m` to `24h`. Past it, actions that must be recorded are refused as when the log cannot write (with `onFailure: refuse`). Set it where the copy elsewhere is what your auditors rely on. |
+| `audit.sinks[].batchWait` | `0` | How long to wait for more events before sending a smaller batch, up to `15m`: object storage keeps each batch as an object, and fewer, bigger ones cost less. Shorter than `maxDelay`. |
 | `audit.sensitivePermissions` | none | Permissions whose granted checks are recorded too, such as `core.sessions.manage`. Every denied check is recorded, the same one once in 5 minutes, so pages asking on every load do not bury the rest. |
 | `permissions.delegation` | `all` | What a plugin calling a capability for a person takes of the contract's permissions when neither its manifest's `delegation` nor `plugins[].delegation` names the capability: `all` of them, or none with `declared`. Use `declared` in production, so every plugin, a third party's included, gets only what it declares; core logs at boot (and `kigumi validate` notes) each capability a plugin calls without declaring, and give it `plugins[].delegation` if it needs some. `all` keeps plugins written before `delegation` working. |
 | `telemetry` | | What core tells of itself and of its plugins: its log lines (`log`), its metrics (`metrics`) and its spans (`tracing`), each with where it goes. |

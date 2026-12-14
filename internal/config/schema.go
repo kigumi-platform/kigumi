@@ -172,6 +172,12 @@ func Schema() map[string]any {
 				"signingKeyFile":       map[string]any{"type": "string", "minLength": 1, "description": "The Ed25519 key, PKCS #8 PEM, that signs the checkpoints, such as a mounted secret; default one core makes in dir. Relative to the config file"},
 				"sourceIp":             enum("How much of a caller's address events hold: full, truncated (its /24 or /48, so it names a network, not a person) or off, which leaves out the user agent too", AuditSourceFull, AuditSourceFull, AuditSourceTruncated, AuditSourceOff),
 				"sensitivePermissions": map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`}, "uniqueItems": true, "description": "Permissions whose granted checks are recorded too, such as core.sessions.manage; every denial is. None by default"},
+				"sinks": map[string]any{"type": "array", "description": "Plugins, providers of audit-sink.v1, that keep the log somewhere else as well, such as object storage or a SIEM; core sends nothing to a provider not named here. None by default",
+					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"plugin"}, "properties": map[string]any{
+						"plugin":    map[string]any{"type": "string", "minLength": 1, "description": "The plugin, by its name in plugins"},
+						"maxDelay":  map[string]any{"type": "string", "description": "How long the sink may go without taking an event, 1m to 24h: past it, actions that must be recorded are refused (with onFailure refuse). Unset, never"},
+						"batchWait": map[string]any{"type": "string", "description": "How long to wait for more events before sending a smaller batch, up to 15m, such as for object storage that keeps each batch as an object; default at once"},
+					}}},
 				"checkpoint": object("How often core signs its log", map[string]any{
 					"every":    map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1000, "description": "Sign after so many events"},
 					"interval": duration("Sign after so long when events were written, 10s to 24h", "5m"),

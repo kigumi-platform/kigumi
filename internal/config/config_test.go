@@ -331,6 +331,9 @@ func TestValidation(t *testing.T) {
 		{"title spaces", hdr + "plugins:\n  - name: a\n    run: ./a\n    title: \"A \"\n", []string{"plugins[0].title: must be at most 60"}},
 		{"title long", hdr + "plugins:\n  - name: a\n    run: ./a\n    title: " + strings.Repeat("é", 61) + "\n", []string{"plugins[0].title: must be at most 60"}},
 		{"listen invalid", hdr + "server:\n  listen: nope\n" + okPlugin, []string{"line 3: server.listen:"}},
+		{"audit sinks", hdr + "audit:\n  sinks:\n    - plugin: nope\n    - maxDelay: 10s\n      batchWait: 20m\n    - plugin: a\n      maxDelay: 5m\n      batchWait: 5m\n    - plugin: a\n" + okPlugin,
+			[]string{"audit.sinks[0].plugin: nope is not one of plugins", "audit.sinks[1].plugin: names the plugin", "audit.sinks[1].maxDelay: must be a duration from 1m", "audit.sinks[1].batchWait: must be a duration up to 15m",
+				"audit.sinks[2].batchWait: must be shorter than maxDelay", "audit.sinks[3].plugin: a is named twice"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

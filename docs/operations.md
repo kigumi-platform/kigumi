@@ -140,6 +140,10 @@ scrape_configs:
 | `kigumi_audit_invalid_total` | counter | | Audit events not written because their data was not what their type allows: a bug in core or a plugin |
 | `kigumi_audit_log_bytes` | gauge | | The size of this instance's audit log on disk |
 | `kigumi_audit_write_seconds` | histogram | | How long a write to the audit log took, fsync included; an action waits for its event |
+| `kigumi_audit_sink_events_total` | counter | `sink` | Audit events a sink (`audit.sinks`) took |
+| `kigumi_audit_sink_errors_total` | counter | `sink` | Sends to a sink that failed; core sends the same events again |
+| `kigumi_audit_sink_lag_events` | gauge | `sink` | Audit events in the log a sink has not taken yet |
+| `kigumi_audit_sink_delay_seconds` | gauge | `sink` | How long ago the oldest event a sink has not taken was written; 0 when it has them all. Alert on it |
 | `kigumi_browser_received_total` | counter | `signal` (`traces`, `logs`) | Spans and log records pages sent that core took |
 | `kigumi_browser_rejected_total` | counter | `reason` (`unauthenticated`, `cross_origin`, `too_large`, `rate_limited`, `malformed`, `unsupported_type`) | Sends core refused |
 | `kigumi_browser_dropped_total` | counter | `reason` (`queue_full`, `export_failed`, `unknown_event`, `invalid`) | What core took but did not pass on: sends that found the queue full or the collector refusing, and items that were no event pages send or held impossible values |
@@ -188,6 +192,29 @@ kigumi audit verify --key audit-key.pub /var/lib/kigumi/audit      # with your o
 - **Ending access is never refused:** signing out, ending sessions and revoking them go ahead while the log cannot write, so nobody is kept signed in by a full disk. Their events are lost then, logged and counted as failed writes.
 - **Full:** core never deletes the log. Set `audit.maxSize` below the volume's size, so the log stops before the disk does, and move old files elsewhere. Moving the oldest files keeps the rest checkable: `verify` says where its first file starts.
 - **A crash** in the middle of a write leaves part of an event at the end of the last file. It was never acknowledged, so the next start drops it and logs a warning.
+
+### Audit sinks
+
+The log on disk is the first copy. Sinks keep a second one away from the host, where whoever runs core cannot change it: object storage with a retention lock, a syslog server, a SIEM.
+
+```yaml
+plugins:
+  - name: audit-sink-s3
+    config: { bucket: kigumi-audit, objectLock: { mode: compliance, retainDays: 2555 } }
+audit:
+  sinks:
+    - plugin: audit-sink-s3
+      maxDelay: 30m
+      batchWait: 1m
+```
+
+- **Which plugins:** those `audit.sinks` names, each a provider of `audit-sink.v1`. Core sends nothing to a provider it does not name, and logs a warning for it, so installing a plugin never sends it the trail.
+- **What they get:** every event of the log, checkpoints included, in order, from the first, as the lines core wrote, with the public keys of the checkpoints. A sink can therefore be checked on its own, without core.
+- **Delivery:** each sink has a cursor, kept in `<audit.dir>/<instance>/sinks/<plugin>.json`. A sink that is down or refuses falls behind and gets the same events again, a minute apart at most, until it takes them: an event is never skipped. After a crash a few events may come twice; the same instance and seq is the same event. One sink falling behind holds up neither the log nor the other sinks.
+- **Stopping:** core stops the sinks after the other plugins, once the audit log has sent them what is left, the stop checkpoint included, without waiting for `batchWait`. It gives them 10 seconds; what a sink has not taken by then stays in the log and is sent when core starts again. Give core's shutdown that long, such as `terminationGracePeriodSeconds` on Kubernetes.
+- **Falling behind:** `kigumi_audit_sink_lag_events` and `kigumi_audit_sink_delay_seconds` say how far. With `maxDelay` set, once the oldest event a sink has not taken is older, actions that must be recorded answer `503 audit_unavailable` until it catches up.
+- **Starting a sink later** sends it the whole log from its first file. To start from now instead, write `{"seq": N}` to its cursor file before naming it, N being the last event's `emitter.seq`.
+- **Moving old files away** (see Full) while a sink is behind them leaves it stuck, logging that the event is not in the log: wait until `kigumi_audit_sink_lag_events` is low.
 
 ## Logs
 
