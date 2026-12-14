@@ -97,7 +97,8 @@
       "properties": {
         "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64, "description": "core, or a plugin's name." },
         "instance": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The replica." },
-        "seq": { "type": "integer", "minimum": 1, "description": "The emitter's count of events, without gaps." }
+        "seq": { "type": "integer", "minimum": 1, "description": "The emitter's count of events, without gaps." },
+        "reporter": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64, "description": "The plugin that reported the event for the emitter to write; absent for the emitter's own." }
       }
     },
     "data": { "type": "object", "description": "What the type's schema allows." },

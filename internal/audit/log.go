@@ -70,6 +70,11 @@ type Record struct {
 	Source   *audit.Source
 	Request  *audit.Request
 	Data     map[string]any
+	// Declared is the type as a plugin's manifest declares it, for an
+	// event a plugin reports; nil looks Type up in the contracts.
+	Declared *spec.AuditType
+	// Reporter is the plugin that reported the event, "" for core's own.
+	Reporter string
 }
 
 // ErrClosed is Write's error after Close.
@@ -112,10 +117,11 @@ type Log struct {
 	closeErr error
 }
 
-// pending is an event handed to the writer, or a checkpoint (a reason
-// and no event), which the writer makes as it writes it.
+// pending is events handed to the writer, all written or none, or a
+// checkpoint (a reason and no event), which the writer makes as it writes
+// it.
 type pending struct {
-	rec        *audit.Event
+	recs       []*audit.Event
 	checkpoint string
 	done       chan error
 }
@@ -267,19 +273,32 @@ func (l *Log) closeFile() {
 }
 
 // Write records r and returns once it is on disk, or why it is not. The
-// event's type must be one a contract declares, and its data what the
-// type's schema allows.
+// event's type must be one a contract declares, or r.Declared, and its
+// data what the type's schema allows.
 func (l *Log) Write(ctx context.Context, r Record) error {
-	e, err := l.event(r)
-	if err != nil {
-		l.m.invalid.Inc()
-		return err
+	return l.WriteAll(ctx, r)
+}
+
+// WriteAll writes rs as Write does one, all or none: when one is not a
+// valid event, or the log cannot take them, none is written.
+func (l *Log) WriteAll(ctx context.Context, rs ...Record) error {
+	es := make([]*audit.Event, len(rs))
+	for i, r := range rs {
+		e, err := l.event(r)
+		if err != nil {
+			l.m.invalid.Inc()
+			if len(rs) > 1 {
+				err = fmt.Errorf("event %d: %w", i, err)
+			}
+			return err
+		}
+		es[i] = e
 	}
 	if err := l.Ready(); err != nil {
 		l.m.refused.Inc()
 		return err
 	}
-	p := &pending{rec: e, done: make(chan error, 1)}
+	p := &pending{recs: es, done: make(chan error, 1)}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
 	select {
@@ -299,9 +318,19 @@ func (l *Log) Write(ctx context.Context, r Record) error {
 	}
 }
 
+// Check returns why r would not be written, nil when it would be but for
+// the log's state.
+func (l *Log) Check(r Record) error {
+	_, err := l.event(r)
+	return err
+}
+
 // event checks r and makes it an event, but for its place in the chain.
 func (l *Log) event(r Record) (*audit.Event, error) {
 	t, ok := spec.ContractAuditType(r.Type)
+	if r.Declared != nil {
+		t, ok = *r.Declared, r.Declared.Type == r.Type
+	}
 	if !ok {
 		return nil, fmt.Errorf("audit: type %q is declared by no contract", r.Type)
 	}
@@ -322,6 +351,7 @@ func (l *Log) event(r Record) (*audit.Event, error) {
 		SchemaVersion: audit.SchemaVersion, ID: newULID(l.now()), Time: l.now().UTC(),
 		Type: r.Type, Class: t.Class, Outcome: r.Outcome, Severity: sev, Reason: r.Reason,
 		Actor: r.Actor, Resource: r.Resource, Source: r.Source, Request: r.Request, Data: r.Data,
+		Emitter: audit.Emitter{Reporter: r.Reporter},
 	}, nil
 }
 
@@ -409,7 +439,7 @@ func (l *Log) writeBatch(batch []*pending) error {
 	var counted []*audit.Event
 	add := func(e *audit.Event) error {
 		l.seq++
-		e.Emitter = audit.Emitter{Name: Emitter, Instance: l.o.Instance, Seq: l.seq}
+		e.Emitter = audit.Emitter{Name: Emitter, Instance: l.o.Instance, Seq: l.seq, Reporter: e.Emitter.Reporter}
 		raw, err := audit.Seal(e, l.prev)
 		if err != nil {
 			return err
@@ -435,15 +465,17 @@ func (l *Log) writeBatch(batch []*pending) error {
 				l.since = 0
 				continue
 			}
-			if err := add(p.rec); err != nil {
-				return err
-			}
-			l.since++
-			if l.o.CheckpointEvery > 0 && l.since >= l.o.CheckpointEvery {
-				if err := add(l.checkpoint("count")); err != nil {
+			for _, e := range p.recs {
+				if err := add(e); err != nil {
 					return err
 				}
-				l.since = 0
+				l.since++
+				if l.o.CheckpointEvery > 0 && l.since >= l.o.CheckpointEvery {
+					if err := add(l.checkpoint("count")); err != nil {
+						return err
+					}
+					l.since = 0
+				}
 			}
 		}
 		if l.failWrite != nil {

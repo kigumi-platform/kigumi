@@ -425,6 +425,38 @@ components:
               maxItems: 32
               description: The types the plugin may watch, each a type or a prefix of types ending in .*.
               items: { type: string, maxLength: 128, examples: ["catalog.*"] }
+        audit:
+          type: object
+          description: >
+            What the plugin records in core's audit trail (POST
+            /_kigumi/audit). It may record the types of the capabilities it
+            provides, which their contracts declare, and its own, here.
+          properties:
+            types:
+              type: array
+              maxItems: 32
+              description: >
+                The plugin's own audit types, held to the rules of the
+                contracts' (see docs/plugin-development.md, Audit events): a
+                name starting with the plugin's, a closed data schema of
+                strings, integers, booleans and lists of them, no field named
+                like a secret.
+              items:
+                type: object
+                required: [type, description, class, severity]
+                properties:
+                  type:
+                    type: string
+                    maxLength: 128
+                    pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_]*){2,}$"
+                    description: The plugin's name, the resource, the action.
+                    examples: [auth-token.token.create]
+                  description: { type: string, minLength: 1, maxLength: 200 }
+                  class: { type: string, enum: [authentication, authorization, account_change, entity_management, api_activity, config_change] }
+                  severity: { type: string, enum: [info, low, medium, high, critical] }
+                  resource: { type: string, pattern: "^[a-z][a-z0-9-]*$", description: "What its events are about, such as entity or token." }
+                  when: { type: string, maxLength: 300, description: When the plugin records it. }
+                  schema: { type: object, description: "A closed JSON Schema of the events' data; without one, events carry no data." }
         telemetry:
           type: object
           description: What the plugin tells core of itself.

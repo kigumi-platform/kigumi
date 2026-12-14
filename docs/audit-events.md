@@ -95,6 +95,7 @@ Each field maps to an attribute of the [Open Cybersecurity Schema Framework](htt
 | `emitter` | `metadata.product` |
 | `emitter.instance` | `metadata.product.uid` |
 | `emitter.name` | `metadata.product.name` |
+| `emitter.reporter` | `metadata.reporter.name` |
 | `emitter.seq` | `metadata.sequence` |
 | `hash` | `unmapped.hash` |
 | `id` | `metadata.uid` |
@@ -349,6 +350,7 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/catalog.v1/check` | Checks entity files before someone commits them; it reads and changes nothing. |
 | `POST /_kigumi/cap/catalog.v1/entities/query` | A query sent as a POST for its size; it reads entities and changes nothing. |
 | `POST /_kigumi/cap/cli-login.v1/start` | Starts a login a person must still approve; cli-login.token.issue records the token it ends in. |
+| `POST /_kigumi/audit` | Plugins report audit events here; each event it takes is itself recorded. |
 | `POST /_kigumi/events` | Plugins publish hints that something changed; the change itself is audited where it was made. |
 | `POST /_kigumi/login/tickets` | The auth plugin hands core a sign-in it made; core.session.signin records it as the browser completes it. |
 | `POST /_kigumi/telemetry/browser/v1/{signal}` | Browsers send their telemetry, which changes nothing. |

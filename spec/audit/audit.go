@@ -170,6 +170,9 @@ type Emitter struct {
 	Name     string `json:"name"`
 	Instance string `json:"instance"`
 	Seq      uint64 `json:"seq"`
+	// Reporter is the plugin that reported the event for the emitter to
+	// write (POST /_kigumi/audit), "" for the emitter's own.
+	Reporter string `json:"reporter,omitempty"`
 }
 
 // OCSF maps each field of an event, by its JSON path, to the OCSF
@@ -218,6 +221,7 @@ var OCSF = map[string]string{
 	"emitter.name":             "metadata.product.name",
 	"emitter.instance":         "metadata.product.uid",
 	"emitter.seq":              "metadata.sequence",
+	"emitter.reporter":         "metadata.reporter.name",
 	"data":                     "unmapped",
 	"prevHash":                 "unmapped.prev_hash",
 	"hash":                     "unmapped.hash",

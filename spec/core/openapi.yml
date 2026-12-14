@@ -725,6 +725,107 @@ paths:
                             trips: { type: integer, minimum: 0 }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/audit:
+    post:
+      operationId: reportAuditEvents
+      x-kigumi-audit-exempt: Plugins report audit events here; each event it takes is itself recorded.
+      summary: Record audit events
+      description: >
+        For plugins (plugin token): records events in core's audit trail,
+        all or none, once they are on disk. Each is of a type the plugin may
+        record: its own (manifest audit.types) or one a contract of a
+        capability it provides declares; 403 audit_type_not_declared for
+        another. data must match the type's schema. Core stamps the time,
+        the chain and the plugin as reporter; the actor is who the identity
+        says, the X-Kigumi-Identity core signed for the plugin with the
+        request acted on (accepted up to 10 minutes after it expired), or
+        the plugin itself without one, so a plugin cannot name anyone it
+        was not called for. Only a trust-root plugin, which core already
+        trusts to say who people are (a provider of auth.v1, permission.v1
+        or catalog.v1), may name the actor itself (actor), for an action no
+        request of the person's carried, such as a CI job's token
+        exchanged; 403
+        actor_not_allowed for another. 429 over 600 events a minute per plugin, with
+        Retry-After; 503 audit_unavailable while the log cannot take them,
+        when the plugin should refuse an action it must record, or retry.
+        With audit.enabled false core takes the events and records nothing.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              additionalProperties: false
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [type, outcome]
+                    additionalProperties: false
+                    properties:
+                      type: { type: string, maxLength: 128, examples: [workflow.run.cancel] }
+                      outcome: { type: string, enum: [success, failure, denied] }
+                      reason: { type: string, pattern: "^[a-z][a-z0-9_]*$", maxLength: 64, description: "Why it was denied or failed, such as not_found." }
+                      severity: { type: string, enum: [info, low, medium, high, critical], description: Raises the type's; never lowers it. }
+                      identity: { type: string, maxLength: 8192, description: "The X-Kigumi-Identity of the request acted on, which names the actor." }
+                      actor:
+                        type: object
+                        additionalProperties: false
+                        required: [type]
+                        description: "Who acted, from a trust-root plugin only, instead of identity; sub is required but for anonymous."
+                        properties:
+                          type: { type: string, enum: [user, serviceaccount, anonymous] }
+                          sub: { type: string, maxLength: 512, examples: ["serviceaccount:default/deploy-bot"] }
+                          credential:
+                            type: object
+                            additionalProperties: false
+                            required: [type]
+                            properties:
+                              type: { type: string, enum: [session, token, cli, federation] }
+                              id: { type: string, maxLength: 256, description: "Its id, never its secret." }
+                          federation:
+                            type: object
+                            additionalProperties: false
+                            required: [issuer, subject]
+                            properties:
+                              issuer: { type: string, maxLength: 512 }
+                              subject: { type: string, maxLength: 512 }
+                              jti: { type: string, maxLength: 256 }
+                      requestId: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9._-]+$", description: "The X-Request-Id of the request acted on." }
+                      traceparent: { type: string, description: "W3C Trace Context's traceparent of the request acted on." }
+                      resource:
+                        type: object
+                        additionalProperties: false
+                        required: [type]
+                        properties:
+                          type: { type: string, pattern: "^[a-z][a-z0-9-]*$", maxLength: 64, examples: [entity, run, token] }
+                          kind: { type: string, maxLength: 256 }
+                          namespace: { type: string, maxLength: 256 }
+                          name: { type: string, maxLength: 256 }
+                          id: { type: string, maxLength: 256 }
+                      data: { type: object, description: Matches the type's schema. }
+      responses:
+        "200":
+          description: Recorded; recorded is 0 with audit.enabled false.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded]
+                properties:
+                  recorded: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/event-types:
     get:
       operationId: listEventTypes

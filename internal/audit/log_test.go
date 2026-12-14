@@ -3,15 +3,19 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"kigumi.sadman.xyz/kigumi/spec"
 	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
@@ -327,5 +331,50 @@ func TestULID(t *testing.T) {
 	}
 	if strings.ContainsAny(a+b, "ILOU") || a[0] > '7' {
 		t.Errorf("%s, %s: not Crockford base 32 of 128 bits", a, b)
+	}
+}
+
+// A plugin's batch is written all or none, of the types its manifest
+// declares, each saying which plugin reported it.
+func TestWriteAllFromPlugin(t *testing.T) {
+	dir := t.TempDir()
+	l := open(t, dir)
+	ctx := context.Background()
+	own := &spec.AuditType{Owner: "app", Type: "app.thing.make", Description: "A thing was made.", Class: "entity_management", Severity: "low",
+		Schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+			"count": map[string]any{"type": "integer", "description": "How many."}}}}
+	made := func(n any) Record {
+		return Record{Type: own.Type, Outcome: "success", Actor: audit.Actor{Type: "plugin", Sub: "plugin:default/app"},
+			Declared: own, Reporter: "app", Data: map[string]any{"count": n}}
+	}
+	if err := l.WriteAll(ctx, made(1), made("two")); err == nil || !strings.Contains(err.Error(), "event 1") {
+		t.Fatalf("a batch with a bad event: %v", err)
+	}
+	if err := l.WriteAll(ctx, Record{Type: own.Type, Outcome: "success", Actor: audit.Actor{Type: "system"}}); err == nil {
+		t.Error("a plugin's type without its declaration was written")
+	}
+	if err := l.WriteAll(ctx, made(1), made(2)); err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	if r := verify(t, dir); len(r.Problems) > 0 {
+		t.Fatal(r.Problems)
+	}
+	files, _ := Files(dir)
+	var got []string
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for line := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
+			var e audit.Event
+			if err := json.Unmarshal([]byte(line), &e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Type == own.Type {
+				got = append(got, fmt.Sprint(e.Data["count"], " ", e.Emitter.Reporter, " ", e.Emitter.Name))
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"1 app core", "2 app core"}) {
+		t.Errorf("written %v; the bad batch must leave nothing", got)
 	}
 }

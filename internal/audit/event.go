@@ -54,9 +54,12 @@ func checkData(t spec.AuditType, data map[string]any) error {
 		}
 		return nil
 	}
-	s, ok := schemas.Load(t.Type)
+	// A plugin's type may change as it is restarted: the schema is part of
+	// the key.
+	raw, _ := json.Marshal(t.Schema)
+	key := t.Owner + "\x00" + t.Type + "\x00" + string(raw)
+	s, ok := schemas.Load(key)
 	if !ok {
-		raw, _ := json.Marshal(t.Schema)
 		doc, err := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
 		if err != nil {
 			return err
@@ -69,7 +72,7 @@ func checkData(t spec.AuditType, data map[string]any) error {
 		if err != nil {
 			return err
 		}
-		s, _ = schemas.LoadOrStore(t.Type, compiled)
+		s, _ = schemas.LoadOrStore(key, compiled)
 	}
 	// Validate the data as JSON reads it, so Go types such as int64 or
 	// []string are what an event's reader sees.

@@ -30,7 +30,15 @@
 //     the plugin has no core, or remembers there is no provider;
 //   - with Config, an option of the manifest's configSchema that the README
 //     does not document, or a documented one the schema does not have, or an
-//     option at any depth without a description.
+//     option at any depth without a description;
+//   - an operation of a provided contract whose provider reports its audit
+//     event (x-kigumi-audit, emitter provider) answered 2xx while the
+//     plugin reported no event of that type to core (POST /_kigumi/audit,
+//     which Core answers); or an event it reported of a type neither its
+//     manifest (audit.types) nor a provided capability declares, or with
+//     data the type's schema does not allow; with Config, a type in the
+//     manifest's audit.types the README does not name. AuditEvents gives
+//     tests what it reported, and AuditStatus makes Core refuse it.
 //
 // Use it from TestMain, and send every test request through Handler:
 //
@@ -85,13 +93,20 @@ type Suite struct {
 	asked      map[string]map[string]bool
 	unprovided map[string]bool
 	inflight   map[string]int
+	// reported are the audit events the plugin reported through Core;
+	// audited the types of the operations it served whose provider reports
+	// them, by type; auditStatus what Core answers them.
+	reported    []AuditEvent
+	audited     map[string]string
+	auditTypes  map[string]spec.AuditType // of every manifest fetched
+	auditStatus int
 }
 
 // New returns a suite with the plugin protocol. token is the plugin token the
 // tests send; requests without it are left out, since a plugin answers them
 // 401 before any document applies.
 func New(token string) *Suite {
-	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}, unseen: map[string]bool{}, asked: map[string]map[string]bool{}, unprovided: map[string]bool{}, inflight: map[string]int{}}
+	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}, unseen: map[string]bool{}, asked: map[string]map[string]bool{}, unprovided: map[string]bool{}, inflight: map[string]int{}, audited: map[string]string{}, auditTypes: map[string]spec.AuditType{}}
 }
 
 // Provides names the capabilities the plugin provides, whose operations its
@@ -138,12 +153,17 @@ func (s *Suite) Config(readme string) *Suite {
 const NoPermissionProvider = "X-Plugintest-No-Permission-Provider"
 
 // Core wraps the fake core the plugin's tests run against, so the suite
-// sees the permission checks the plugin asks permission.v1 (see Main).
+// sees the permission checks the plugin asks permission.v1, and answers the
+// audit events it reports (POST /_kigumi/audit) as core does (see Main).
 func (s *Suite) Core(h http.Handler) http.Handler {
 	s.mu.Lock()
 	s.core = true
 	s.mu.Unlock()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == auditPath {
+			s.serveAudit(w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/_kigumi/cap/permission.v1/authorize" {
 			h.ServeHTTP(w, r)
 			return
@@ -254,6 +274,7 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 	if r.Method == http.MethodGet && path == "/_kigumi/manifest" && code == http.StatusOK {
 		s.mu.Lock()
 		s.manifest = bytes.Clone(body)
+		s.noteAuditTypes(body)
 		s.mu.Unlock()
 	}
 	if r.Method == http.MethodGet && path == "/_kigumi/metrics" && code == http.StatusOK {
@@ -271,6 +292,9 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 		s.fail(doc + ": " + err.Error())
 	}
 	s.checkRequires(r, code, body)
+	if capability, op, ok := s.checker.Op(r.Method, path); ok && slices.Contains(s.provides, capability) {
+		s.noteAudited(capability, op.Method, op.Path, code)
+	}
 }
 
 // checkRequires holds an answer for a caller to its operation's
@@ -364,6 +388,7 @@ func (s *Suite) Main(m *testing.M) int {
 	}
 	s.mu.Unlock()
 	bad = append(bad, s.metricsOwned()...)
+	bad = append(bad, s.auditProblems()...)
 	if s.readme != "" {
 		bad = append(bad, s.configDocumented()...)
 	}

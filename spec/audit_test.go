@@ -1,128 +1,70 @@
 package spec_test
 
 import (
-	"encoding/json"
 	"io/fs"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec"
-	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
-
-// secretName is a data field name that would hold a secret. An id of one,
-// such as tokenId, is not one.
-var secretName = regexp.MustCompile(`(?i)(password|secret|token|credential|key|cookie|authorization)s?$`)
 
 // Every audit type is named for its owner, says what it records, has a
 // class, a severity and, if it holds data, a closed schema of plain fields
-// none of which is named like a secret: an event holds only what its type
-// allows.
+// none of which is named like a secret (AuditType.Problems).
 func TestContractAuditTypes(t *testing.T) {
-	typeRE := regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9_]*){2,}$`)
 	all := spec.ContractAuditTypes()
 	if len(all) == 0 {
 		t.Fatal("no contract declares an audit type")
 	}
 	for _, a := range all {
-		if !typeRE.MatchString(a.Type) || len(a.Type) > 128 {
-			t.Errorf("%s (%s): not an audit type: <owner>.<resource>.<action>", a.Type, a.Owner)
-		}
-		if !strings.HasPrefix(a.Type, spec.AuditPrefix(a.Owner)) {
-			t.Errorf("%s: must start with %s, its owner %s's", a.Type, spec.AuditPrefix(a.Owner), a.Owner)
-		}
-		if n := utf8.RuneCountInString(a.Description); n < 1 || n > 200 {
-			t.Errorf("%s: description of %d characters, 1 to 200", a.Type, n)
-		}
-		if n := utf8.RuneCountInString(a.When); n > 300 {
-			t.Errorf("%s: when of %d characters, at most 300", a.Type, n)
-		}
-		if !slices.Contains(audit.Classes, a.Class) {
-			t.Errorf("%s: class %q, one of %v", a.Type, a.Class, audit.Classes)
-		}
-		if !slices.Contains(audit.Severities, a.Severity) {
-			t.Errorf("%s: severity %q, one of %v", a.Type, a.Severity, audit.Severities)
-		}
-		if a.Resource != "" && !regexp.MustCompile(`^[a-z][a-z0-9-]*$`).MatchString(a.Resource) {
-			t.Errorf("%s: resource %q, a type such as entity or session", a.Type, a.Resource)
+		for _, p := range a.Problems(spec.AuditPrefix(a.Owner)) {
+			t.Errorf("%s (%s): %s", a.Type, a.Owner, p)
 		}
 		if got, ok := spec.ContractAuditType(a.Type); !ok || got.Owner != a.Owner {
 			t.Errorf("%s: not found by its type", a.Type)
 		}
-		if a.Schema != nil {
-			checkDataSchema(t, a)
-		}
 	}
 }
 
-func checkDataSchema(t *testing.T, a spec.AuditType) {
-	t.Helper()
-	if a.Schema["type"] != "object" || a.Schema["additionalProperties"] != false {
-		t.Errorf("%s: schema must be type: object, additionalProperties: false, so data holds only what it names", a.Type)
+// The rules catch what they are for.
+func TestAuditTypeProblems(t *testing.T) {
+	good := spec.AuditType{Type: "app.thing.make", Description: "A thing was made.", Class: "entity_management", Severity: "low",
+		Schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+			"count": map[string]any{"type": "integer", "description": "How many."}}}}
+	if p := good.Problems("app."); len(p) != 0 {
+		t.Fatalf("good type: %v", p)
 	}
-	var fields func(at string, s map[string]any)
-	fields = func(at string, s map[string]any) {
-		props, _ := s["properties"].(map[string]any)
-		for k, v := range props {
-			p, ok := v.(map[string]any)
-			if !ok || p["type"] == nil {
-				t.Errorf("%s: %s%s is not a schema with a type", a.Type, at, k)
-				continue
-			}
-			for kw, x := range p {
-				if x == nil {
-					t.Errorf("%s: %s%s has %q with no value: quote a description with a comma", a.Type, at, k, kw)
-				}
-			}
-			if !regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`).MatchString(k) {
-				t.Errorf("%s: %s%s: field names are lowerCamelCase ASCII", a.Type, at, k)
-			}
-			if secretName.MatchString(k) {
-				t.Errorf("%s: %s%s: named like a secret; audit events never hold one", a.Type, at, k)
-			}
-			if n := utf8.RuneCountInString(asString(p["description"])); n < 1 || n > 200 {
-				t.Errorf("%s: %s%s: description of %d characters, 1 to 200", a.Type, at, k, n)
-			}
-			switch p["type"] {
-			case "string", "integer", "boolean":
-			case "array":
-				items, _ := p["items"].(map[string]any)
-				if !slices.Contains([]any{"string", "integer", "boolean"}, items["type"]) {
-					t.Errorf("%s: %s%s: an array of strings, integers or booleans", a.Type, at, k)
-				}
-			case "object":
-				if p["additionalProperties"] != false {
-					t.Errorf("%s: %s%s: an object must say additionalProperties: false", a.Type, at, k)
-				}
-				fields(at+k+".", p)
-			default:
-				// Events hash their canonical JSON, which has no one way to
-				// write a fraction.
-				t.Errorf("%s: %s%s: type %v; string, integer, boolean, array or object", a.Type, at, k, p["type"])
-			}
+	for name, c := range map[string]struct {
+		change func(*spec.AuditType)
+		want   string
+	}{
+		"prefix":      {func(a *spec.AuditType) { a.Type = "other.thing.make" }, "must start with app."},
+		"two words":   {func(a *spec.AuditType) { a.Type = "app.thing" }, "not an audit type"},
+		"class":       {func(a *spec.AuditType) { a.Class = "nope" }, "class"},
+		"open schema": {func(a *spec.AuditType) { a.Schema["additionalProperties"] = true }, "additionalProperties: false"},
+		"secret field": {func(a *spec.AuditType) {
+			a.Schema["properties"].(map[string]any)["apiToken"] = map[string]any{"type": "string", "description": "x"}
+		}, "named like a secret"},
+		"fraction": {func(a *spec.AuditType) {
+			a.Schema["properties"].(map[string]any)["ratio"] = map[string]any{"type": "number", "description": "x"}
+		}, "type number"},
+		"no value": {func(a *spec.AuditType) {
+			a.Schema["properties"].(map[string]any)["n"] = map[string]any{"type": "string", "description": nil}
+		}, "no value"},
+	} {
+		a := good
+		a.Schema = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+			"count": map[string]any{"type": "integer", "description": "How many."}}}
+		c.change(&a)
+		if p := a.Problems("app."); !slices.ContainsFunc(p, func(s string) bool { return strings.Contains(s, c.want) }) {
+			t.Errorf("%s: %v, want one saying %q", name, p, c.want)
 		}
-	}
-	fields("", a.Schema)
-	raw, _ := json.Marshal(a.Schema)
-	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
-	if err == nil {
-		c := jsonschema.NewCompiler()
-		if err = c.AddResource("urn:x", doc); err == nil {
-			_, err = c.Compile("urn:x")
-		}
-	}
-	if err != nil {
-		t.Errorf("%s: schema: %v", a.Type, err)
 	}
 }
-
-func asString(v any) string { s, _ := v.(string); return s }
 
 // Every operation that changes something says what the audit trail records
 // of it, or why it records nothing; what it says is right by its own
@@ -225,7 +167,7 @@ func checkRef(t *testing.T, at, field, v string, fields map[string]map[string]bo
 	if !fields[where][name] {
 		t.Errorf("%s: %s: %s: the operation has no %s field %s", at, field, v, where, name)
 	}
-	if secretName.MatchString(name) {
+	if spec.SecretName(name) {
 		t.Errorf("%s: %s: %s is named like a secret; audit events never hold one", at, field, v)
 	}
 }
@@ -316,3 +258,5 @@ func operationFields(t *testing.T) map[string]map[string]map[string]bool {
 }
 
 func asList(v any) []any { l, _ := v.([]any); return l }
+
+func asString(v any) string { s, _ := v.(string); return s }

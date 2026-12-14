@@ -374,6 +374,46 @@ post:
 - A type's `schema` is closed (`additionalProperties: false`) and names no secret: no password, token, key or cookie, only ids of them.
 - spec's tests fail a contract that leaves an operation out, names a field the call does not have, or declares a type nothing records.
 
+### Recording events from a plugin
+
+A plugin records what only it knows: a provider's `emitter: provider` operations, and its own domain events, such as a token created or a policy loaded. It posts them to core with its token:
+
+```http
+POST /_kigumi/audit
+Authorization: Bearer <plugin token>
+
+{"events": [{
+  "type": "auth-token.token.create",
+  "outcome": "success",
+  "resource": {"type": "token", "id": "tok_7f3a"},
+  "data": {"scopes": ["*:read"]},
+  "identity": "<the X-Kigumi-Identity of the request>",
+  "requestId": "<its X-Request-Id>"
+}]}
+```
+
+- **Types:** those of the capabilities the plugin provides, and its own, declared in its manifest. Its own start with its name and follow the contracts' rules:
+
+```yaml
+audit:
+  types:
+    - type: auth-token.token.create
+      description: An API token was made.
+      class: authentication
+      severity: medium
+      resource: token
+      schema:
+        type: object
+        additionalProperties: false
+        properties:
+          scopes: { type: array, items: { type: string }, description: The scopes it holds. }
+```
+
+- **Actor:** pass the `X-Kigumi-Identity` core sent with the request acted on. Core checks it signed it for this plugin and records that person; without one, the actor is the plugin. A plugin cannot name anyone else.
+- **All or none:** a batch of up to 100 is recorded whole, once on disk, or not at all.
+- **When it fails:** `503 audit_unavailable` means the trail cannot take events now. For an action that must be recorded, record first and refuse the action on 503; otherwise retry. `sdk/go/audit` does both.
+- **Limits:** 600 events a minute per plugin (`429`, with `Retry-After`).
+
 ## Delegation
 
 A plugin that calls a capability for a person, forwarding their `X-Kigumi-Identity`, makes the provider act as that person. `delegation` in the manifest says, by capability, which of the contract's permissions (`x-kigumi-permissions`) it takes for them, as an OAuth client asks for scopes:

@@ -58,6 +58,8 @@ type Manifest struct {
 	// Events are the event types the plugin publishes through core's
 	// event hub and the ones it watches.
 	Events *Events `yaml:"events" json:"events,omitempty"`
+	// Audit is what the plugin records in core's audit trail.
+	Audit *Audit `yaml:"audit" json:"audit,omitempty"`
 	// Badges are the badges the plugin serves as a badge.v1 provider, so
 	// an item may show one by its plugin/id.
 	Badges []Badge `yaml:"badges" json:"badges,omitempty"`
@@ -749,6 +751,9 @@ func (m *Manifest) Validate() error {
 
 	if m.Events != nil {
 		m.Events.validate(m.Name, m.Provides, add)
+	}
+	if m.Audit != nil {
+		m.Audit.validate(m.Name, add)
 	}
 
 	if m.API != nil {

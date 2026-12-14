@@ -180,6 +180,8 @@ type server struct {
 	audit     *Audit
 	decisions *repeats
 	refusals  *repeats
+	// auditReports limits the events each plugin reports.
+	auditReports *limiter
 }
 
 // New returns the core HTTP handler.
@@ -219,6 +221,7 @@ func New(opts Options) http.Handler {
 		audit:              opts.Audit,
 		decisions:          newRepeats(),
 		refusals:           newRepeats(),
+		auditReports:       newLimiter(auditReportRate, time.Now),
 	}
 	s.breakers.refuse = s.gatewayError
 	if s.perms != nil && s.audit != nil {
@@ -334,6 +337,7 @@ func (s *server) routes() []route {
 		{pattern: "GET /_kigumi/notification-topics", handler: s.handleTopics},
 		{pattern: "GET " + eventsPath, handler: s.handleEvents},
 		{pattern: "POST " + eventsPath, handler: s.handlePublishEvents},
+		{pattern: "POST " + auditReportPath, handler: s.handleAuditReport},
 		{pattern: "GET " + eventWatchersPath, handler: s.handleEventWatchers},
 		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
 		{pattern: "GET " + statusPath, handler: s.handleStatus},
