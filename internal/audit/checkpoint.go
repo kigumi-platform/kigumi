@@ -3,22 +3,19 @@ package audit
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // checkpointType is the event that signs the chain up to it.
-const checkpointType = "core.audit.checkpoint"
+const checkpointType = audit.CheckpointType
 
 // keyFile and keysDir are where Open keeps the key it makes, and the public
 // keys of every key the log was signed with, for Verify.
@@ -44,19 +41,13 @@ func (l *Log) checkpoint(reason string) *audit.Event {
 	}
 }
 
-// CheckpointMessage is what a checkpoint signs: the emitter, its instance,
-// and the seq and hash of the last event it covers.
+// CheckpointMessage is what a checkpoint signs (audit.CheckpointMessage).
 func CheckpointMessage(emitter, instance string, seq uint64, hash string) []byte {
-	return []byte("kigumi-audit-checkpoint/v1\n" + emitter + "\n" + instance + "\n" + strconv.FormatUint(seq, 10) + "\n" + hash)
+	return audit.CheckpointMessage(emitter, instance, seq, hash)
 }
 
-// KeyID names a public key: the first 16 hex digits of the SHA-256 of its
-// DER form.
-func KeyID(pub ed25519.PublicKey) string {
-	der, _ := x509.MarshalPKIXPublicKey(pub)
-	sum := sha256.Sum256(der)
-	return hex.EncodeToString(sum[:8])
-}
+// KeyID names a public key (audit.KeyID).
+func KeyID(pub ed25519.PublicKey) string { return audit.KeyID(pub) }
 
 // loadKey reads the signing key at path, or, with no path, the one Open
 // keeps in dir, made the first time. Its public key is kept in
@@ -135,17 +126,9 @@ func ReadPublicKey(path string) (ed25519.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, _ := pem.Decode(data)
-	if b == nil || b.Type != "PUBLIC KEY" {
-		return nil, fmt.Errorf("%s: not a PEM PUBLIC KEY", path)
-	}
-	k, err := x509.ParsePKIXPublicKey(b.Bytes)
+	pub, err := audit.ParsePublicKey(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	pub, ok := k.(ed25519.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("%s: not an Ed25519 key", path)
 	}
 	return pub, nil
 }

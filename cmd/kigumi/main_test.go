@@ -478,6 +478,7 @@ func TestHelp(t *testing.T) {
 		{"help", "validate"}, {"validate", "--help"}, {"run", "-h"}, {"schema", "--help"},
 		{"help", "plugins", "list"}, {"help", "catalog"}, {"catalog", "--help"}, {"catalog", "schema", "--help"},
 		{"help", "catalog", "validate"}, {"audit", "verify", "--help"}, {"help", "audit", "verify"},
+		{"audit", "--help"}, {"audit", "query", "--help"}, {"help", "audit", "export"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "usage") || stderr.Len() > 0 {

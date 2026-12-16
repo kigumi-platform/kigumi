@@ -216,6 +216,19 @@ audit:
 - **Starting a sink later** sends it the whole log from its first file. To start from now instead, write `{"seq": N}` to its cursor file before naming it, N being the last event's `emitter.seq`.
 - **Moving old files away** (see Full) while a sink is behind them leaves it stuck, logging that the event is not in the log: wait until `kigumi_audit_sink_lag_events` is low.
 
+### Searching it
+
+The log is for keeping, not for searching. The [audit plugin](../../kigumi-plugins/audit/README.md) is a sink that keeps recent weeks in a store of its own and shows them on an **Audit** page and an **Audit** tab of catalog entities, checking each event's place in the chain as it arrives. The same is there from a terminal:
+
+```sh
+kigumi audit query --since 24h --type 'core.session.*'            # newest first
+kigumi audit query --entity component:default/payments --json      # one event per line, for jq
+kigumi audit tail --outcome denied                                 # as they are stored
+kigumi audit export --bundle --from 2026-10-01T00:00:00Z --to 2027-01-01T00:00:00Z -o q4.tar.gz
+```
+
+Those with `audit.event.read` read every event; everyone else signed in, only what they did. Reading others' events, and every export, is itself recorded. A bundle holds every event of the range on to the checkpoint signing it, with the public keys: check it with your own copy of the key, `kigumi audit verify --key audit-key.pub audit/<instance>`.
+
 ## Logs
 
 Core writes its log, with every managed plugin's lines (`plugin=<name>`), to stderr, as `telemetry.log.format` says: JSON by default, or text for a terminal. Under systemd, Docker or Kubernetes that is all you need: journald, the container runtime or the kubelet keep and rotate it, and an agent reading them ships it.

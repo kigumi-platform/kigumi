@@ -46,6 +46,9 @@ commands:
   events watch      stream events from a kigumi's event hub (kigumi events --help)
   events types      list the event types plugins publish
   audit verify      check an audit log: no event changed, removed or reordered, checkpoints signed
+  audit query       search the audit trail the audit plugin keeps (kigumi audit --help)
+  audit tail        follow the audit trail as events are stored
+  audit export      export audit events, or a signed bundle for auditors
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   plugins list      list plugins
@@ -102,7 +105,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		return eventsCmd(ctx, args[1:], stdout, stderr)
 	case "audit":
-		return auditCmd(args[1:], stdout, stderr)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return auditCmd(ctx, args[1:], stdout, stderr)
 	case "status":
 		return overviewCmd(context.Background(), args[1:], stdout, stderr)
 	case "workflow":

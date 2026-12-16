@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"flag"
@@ -36,11 +37,28 @@ type keyFiles []string
 func (k *keyFiles) String() string     { return strings.Join(*k, ",") }
 func (k *keyFiles) Set(v string) error { *k = append(*k, v); return nil }
 
-func auditCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "verify" {
-		fmt.Fprint(stderr, auditVerifyUsage)
-		return 2
+// auditCmd runs kigumi audit <subcommand>.
+func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "verify":
+			return auditVerify(args, stdout, stderr)
+		case "query":
+			return auditQuery(ctx, args[1:], stdout, stderr)
+		case "tail":
+			return auditTail(ctx, args[1:], stdout, stderr)
+		case "export":
+			return auditExport(ctx, args[1:], stdout, stderr)
+		case "-h", "-help", "--help", "help":
+			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage)
+			return 0
+		}
 	}
+	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage)
+	return 2
+}
+
+func auditVerify(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
 	path := configFlag(fs, defaultConfig, "config file, for audit.dir when no PATH is given")
 	var keys keyFiles
