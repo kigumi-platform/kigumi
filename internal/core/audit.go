@@ -90,6 +90,11 @@ func (c *Core) auditConfigLoad() error {
 		data["trustRoot"] = trust
 	}
 	rec := audit.Record{Type: "core.config.load", Outcome: "success", Actor: specaudit.Actor{Type: "system", Sub: "core"}, Data: data}
+	// The sections' values may hold secrets: the event says which changed,
+	// as data.changed does, in the shape every type's changes take.
+	for _, k := range changed[:min(len(changed), specaudit.MaxChanges)] {
+		rec.Changes = append(rec.Changes, specaudit.Change{Field: k.(string)})
+	}
 	if err := l.Write(context.Background(), rec); err != nil {
 		return err
 	}

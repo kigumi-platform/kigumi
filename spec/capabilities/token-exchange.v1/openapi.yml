@@ -40,6 +40,7 @@ x-kigumi-audit-types:
     description: A CI platform's token was exchanged for a service account's, or refused.
     class: authentication
     severity: medium
+    activity: logon
     resource: serviceaccount
     schema:
       type: object

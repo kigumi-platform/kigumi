@@ -3,6 +3,9 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -169,8 +172,8 @@ func TestCanonicalStrings(t *testing.T) {
 	}
 }
 
-// Every field of an event, as its JSON names it, is in the schema and maps
-// to an OCSF attribute, and nothing else is.
+// Every field of an event, as its JSON names it, is in the schema with a
+// description and maps to an OCSF attribute, and nothing else is.
 func TestFieldsSchemaAndOCSFAgree(t *testing.T) {
 	var fields []string
 	var walk func(prefix string, t reflect.Type)
@@ -204,6 +207,9 @@ func TestFieldsSchemaAndOCSFAgree(t *testing.T) {
 		for name, v := range p {
 			path := strings.TrimPrefix(prefix+"."+name, ".")
 			inSchema = append(inSchema, path)
+			if d, _ := v.(map[string]any)["description"].(string); d == "" {
+				t.Errorf("%s: no description in the schema; docs/audit-events.md shows it", path)
+			}
 			if name != "data" {
 				props(path, v.(map[string]any))
 			}
@@ -228,7 +234,7 @@ func TestFieldsSchemaAndOCSFAgree(t *testing.T) {
 	}
 
 	enums := map[string][]string{
-		"class": Classes, "outcome": Outcomes, "severity": Severities,
+		"class": Classes, "outcome": Outcomes, "severity": Severities, "activity": Activities,
 		"actor.type": ActorTypes, "actor.credential.type": CredentialTypes,
 	}
 	for path, want := range enums {
@@ -243,5 +249,121 @@ func TestFieldsSchemaAndOCSFAgree(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: schema says %v, Go %v", path, got, want)
 		}
+	}
+}
+
+var updatePublished = flag.Bool("update-published", false, "write testdata/event.schema.published.json from event.schema.json")
+
+// The event's shape only grows: every field of the schema as published is
+// still there with its type, its enums keep their values, and no field of
+// it became required, so a reader of an older event, or of an older
+// reader's, still works. Publishing a new field refreshes the snapshot with
+// go test -run TestSchemaOnlyGrows -update-published.
+func TestSchemaOnlyGrows(t *testing.T) {
+	const snapshot = "testdata/event.schema.published.json"
+	if *updatePublished {
+		if err := os.WriteFile(snapshot, Schema, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, err := os.ReadFile(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var was, is map[string]any
+	if err := json.Unmarshal(old, &was); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(Schema, &is); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range shrunk("", was, is) {
+		t.Error(p)
+	}
+	if !bytes.Equal(old, Schema) {
+		t.Errorf("the schema grew since its snapshot: if that is meant, run go test -run TestSchemaOnlyGrows -update-published")
+	}
+}
+
+// shrunk is how is lost what was had: fields, their types, enum values, or
+// fields made required.
+func shrunk(at string, was, is map[string]any) []string {
+	var out []string
+	for _, k := range []string{"type", "const", "$ref", "format"} {
+		if !reflect.DeepEqual(was[k], is[k]) {
+			out = append(out, fmt.Sprintf("%s: %s was %v, is %v", at, k, was[k], is[k]))
+		}
+	}
+	if e, ok := was["enum"].([]any); ok {
+		now, _ := is["enum"].([]any)
+		for _, v := range e {
+			if !slices.Contains(now, v) {
+				out = append(out, fmt.Sprintf("%s: enum lost %v", at, v))
+			}
+		}
+	}
+	wasReq, _ := was["required"].([]any)
+	isReq, _ := is["required"].([]any)
+	for _, r := range isReq {
+		if !slices.Contains(wasReq, r) {
+			out = append(out, fmt.Sprintf("%s: %v became required", at, r))
+		}
+	}
+	for _, key := range []string{"properties", "$defs"} {
+		wp, _ := was[key].(map[string]any)
+		ip, _ := is[key].(map[string]any)
+		for k, v := range wp {
+			now, ok := ip[k].(map[string]any)
+			if !ok {
+				out = append(out, fmt.Sprintf("%s.%s: removed", at, k))
+				continue
+			}
+			out = append(out, shrunk(at+"."+k, v.(map[string]any), now)...)
+		}
+	}
+	if wi, ok := was["items"].(map[string]any); ok {
+		ii, _ := is["items"].(map[string]any)
+		out = append(out, shrunk(at+"[]", wi, ii)...)
+	}
+	return out
+}
+
+// shrunk catches what it is for.
+func TestShrunk(t *testing.T) {
+	var base map[string]any
+	if err := json.Unmarshal(Schema, &base); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(map[string]any){
+		"removed": func(s map[string]any) { delete(s["properties"].(map[string]any), "reason") },
+		"retyped": func(s map[string]any) {
+			s["properties"].(map[string]any)["request"].(map[string]any)["properties"].(map[string]any)["status"].(map[string]any)["type"] = "string"
+		},
+		"enum": func(s map[string]any) {
+			s["properties"].(map[string]any)["outcome"].(map[string]any)["enum"] = []any{"success"}
+		},
+		"required": func(s map[string]any) { s["required"] = append(s["required"].([]any), "reason") },
+	} {
+		var is map[string]any
+		_ = json.Unmarshal(Schema, &is)
+		change(is)
+		if len(shrunk("", base, is)) == 0 {
+			t.Errorf("%s: not caught", name)
+		}
+	}
+}
+
+// CorrelationID is the schema's pattern for correlationId.
+func TestCorrelationIDPattern(t *testing.T) {
+	var doc struct {
+		Properties map[string]struct {
+			Pattern string `json:"pattern"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(Schema, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Properties["correlationId"].Pattern; got != CorrelationID.String() {
+		t.Errorf("schema %q, CorrelationID %q", got, CorrelationID)
 	}
 }

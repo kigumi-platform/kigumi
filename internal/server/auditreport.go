@@ -40,6 +40,12 @@ type reportedEvent struct {
 	TraceParent string              `json:"traceparent"`
 	Resource    *specaudit.Resource `json:"resource"`
 	Data        map[string]any      `json:"data"`
+	// Changes, CorrelationID, Status and DurationMS are as the event's
+	// changes, correlationId, request.status and request.durationMs.
+	Changes       []specaudit.Change `json:"changes"`
+	CorrelationID string             `json:"correlationId"`
+	Status        int                `json:"status"`
+	DurationMS    int64              `json:"durationMs"`
 }
 
 // reportedActor is who acted, as a trust-root plugin says.
@@ -114,9 +120,13 @@ func (s *server) handleAuditReport(w http.ResponseWriter, r *http.Request) {
 				Via: []specaudit.Hop{{Plugin: caller.Name, Subject: pluginSubject(caller.Name)}}}
 		}
 		rec := audit.Record{Type: e.Type, Outcome: e.Outcome, Reason: e.Reason, Severity: e.Severity, Actor: actor,
-			Resource: e.Resource, Data: e.Data, Declared: &t, Reporter: caller.Name}
-		if e.RequestID != "" || e.TraceParent != "" {
-			rec.Request = &specaudit.Request{ID: clip(e.RequestID)}
+			Resource: e.Resource, Data: e.Data, Changes: e.Changes, CorrelationID: e.CorrelationID, Declared: &t, Reporter: caller.Name}
+		if e.Status != 0 && (e.Status < 100 || e.Status > 599) || e.DurationMS < 0 {
+			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("events[%d]: status is an HTTP status and durationMs not negative", i))
+			return
+		}
+		if e.RequestID != "" || e.TraceParent != "" || e.Status != 0 || e.DurationMS != 0 {
+			rec.Request = &specaudit.Request{ID: clip(e.RequestID), Status: e.Status, DurationMS: e.DurationMS}
 			if traceParent.MatchString(e.TraceParent) {
 				rec.Request.TraceID = e.TraceParent[3:35]
 			}

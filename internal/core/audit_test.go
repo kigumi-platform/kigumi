@@ -61,6 +61,15 @@ func TestAuditConfigLoad(t *testing.T) {
 			t.Fatalf("event %+v, want hash %s", last, cfg.Hash)
 		}
 		changed, _ := last.Data["changed"].([]any)
+		// changes say the same, values left out: they may hold secrets.
+		if len(last.Changes) != len(changed) || last.Activity != "update" {
+			t.Errorf("changes %+v, activity %q; want one per changed %v", last.Changes, last.Activity, changed)
+		}
+		for i, c := range last.Changes {
+			if c.Field != changed[i] || !c.Redacted || c.From != nil || c.To != nil {
+				t.Errorf("change %+v", c)
+			}
+		}
 		return changed
 	}
 	base := "apiVersion: kigumi/v1\nserver:\n  listen: \":8080\"\nplugins:\n  - name: a\n    url: http://a\n    tokenFile: t\n  - name: b\n    url: http://b\n    tokenFile: t\n"

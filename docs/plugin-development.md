@@ -358,6 +358,7 @@ Core keeps the one list of permissions there are, `GET /_kigumi/permissions`, an
 Every operation of a contract that changes something says what the audit trail records of it. [Audit events](audit-events.md) lists them all, with every field of an event.
 
 - A contract declares its audit types (`x-kigumi-audit-types`), named as its permissions are: `workflow.run.start` of `workflow.v1`. Core's start with `core.`.
+- Each type says its `activity`, what its actions do to their resource: `create`, `read`, `update`, `delete`, `execute`, `logon`, `logoff` or `other`. SIEM rules such as "every delete" match on it.
 - Each operation that is not a GET has `x-kigumi-audit`, the type it is recorded as, or `x-kigumi-audit-exempt`, why it is not:
 
 ```yaml
@@ -368,9 +369,10 @@ post:
     emitter: core                 # core records it as it proxies the call; provider: the provider reports it
     resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
     data: { runId: $body.id }     # only fields the type's schema has
+    correlation: $response.runId  # ties the run's later events to this one
 ```
 
-- `resource` and `data` take literals, or `$path.`, `$query.`, `$body.` and `$response.` and a top-level field of the call.
+- `resource`, `data` and `correlation` take literals, or `$path.`, `$query.`, `$body.` and `$response.` and a top-level field of the call. `resource.owner` may name the resource's owner, an entity ref.
 - A type's `schema` is closed (`additionalProperties: false`) and names no secret: no password, token, key or cookie, only ids of them.
 - spec's tests fail a contract that leaves an operation out, names a field the call does not have, or declares a type nothing records.
 
@@ -387,6 +389,7 @@ Authorization: Bearer <plugin token>
   "outcome": "success",
   "resource": {"type": "token", "id": "tok_7f3a"},
   "data": {"scopes": ["*:read"]},
+  "correlationId": "tok_7f3a",
   "identity": "<the X-Kigumi-Identity of the request>",
   "requestId": "<its X-Request-Id>"
 }]}
@@ -401,13 +404,25 @@ audit:
       description: An API token was made.
       class: authentication
       severity: medium
+      activity: create
       resource: token
       schema:
         type: object
         additionalProperties: false
         properties:
           scopes: { type: array, items: { type: string }, description: The scopes it holds. }
+    - type: auth-token.token.rename
+      description: An API token was renamed.
+      class: account_change
+      severity: low
+      activity: update
+      resource: token
+      changes:
+        name: { description: The token's name. }
 ```
+
+- **Changes:** an event of a type that declares `changes` may say what changed, as `"changes": [{"field": "name", "from": "ci", "to": "ci-deploy"}]`. Only declared fields are taken; core leaves out the values of one marked `sensitive: true`, or named like a secret, and keeps only that it changed. Fill it only when you know the value before.
+- **Correlation and request:** `correlationId` ties events of one action, such as a run's id; `status` and `durationMs` say how the request acted on was answered.
 
 - **Actor:** pass the `X-Kigumi-Identity` core sent with the request acted on. Core checks it signed it for this plugin and records that person; without one, the actor is the plugin. A plugin cannot name anyone else.
 - **All or none:** a batch of up to 100 is recorded whole, once on disk, or not at all.

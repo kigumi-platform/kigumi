@@ -1,7 +1,10 @@
 package spec_test
 
 import (
+	"flag"
 	"io/fs"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec"
+	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // Every audit type is named for its owner, says what it records, has a
@@ -23,6 +27,9 @@ func TestContractAuditTypes(t *testing.T) {
 	for _, a := range all {
 		for _, p := range a.Problems(spec.AuditPrefix(a.Owner)) {
 			t.Errorf("%s (%s): %s", a.Type, a.Owner, p)
+		}
+		if a.Activity == "" {
+			t.Errorf("%s (%s): no activity: a contract's type says what its actions do, one of %v", a.Type, a.Owner, audit.Activities)
 		}
 		if got, ok := spec.ContractAuditType(a.Type); !ok || got.Owner != a.Owner {
 			t.Errorf("%s: not found by its type", a.Type)
@@ -52,6 +59,14 @@ func TestAuditTypeProblems(t *testing.T) {
 		"fraction": {func(a *spec.AuditType) {
 			a.Schema["properties"].(map[string]any)["ratio"] = map[string]any{"type": "number", "description": "x"}
 		}, "type number"},
+		"activity": {func(a *spec.AuditType) { a.Activity = "frobnicate" }, "activity"},
+		"change name": {func(a *spec.AuditType) {
+			a.Changes = map[string]spec.AuditChange{"a..b": {Description: "x"}}
+		}, "a field name"},
+		"change described": {func(a *spec.AuditType) { a.Changes = map[string]spec.AuditChange{"paused": {}} }, "description"},
+		"secret change": {func(a *spec.AuditType) {
+			a.Changes = map[string]spec.AuditChange{"spec.apiToken": {Description: "x"}}
+		}, "must be sensitive"},
 		"no value": {func(a *spec.AuditType) {
 			a.Schema["properties"].(map[string]any)["n"] = map[string]any{"type": "string", "description": nil}
 		}, "no value"},
@@ -125,13 +140,16 @@ func TestOperationAudits(t *testing.T) {
 			}
 		}
 		for k, v := range op.Resource {
-			if !slices.Contains([]string{"type", "kind", "namespace", "name", "id"}, k) {
-				t.Errorf("%s: resource.%s: a resource has type, kind, namespace, name and id", at, k)
+			if !slices.Contains([]string{"type", "kind", "namespace", "name", "id", "owner"}, k) {
+				t.Errorf("%s: resource.%s: a resource has type, kind, namespace, name, id and owner", at, k)
 			}
 			if k == "type" && strings.HasPrefix(v, "$") {
 				t.Errorf("%s: resource.type is the type's, not taken from the call", at)
 			}
 			checkRef(t, at, "resource."+k, v, refs[at])
+		}
+		if op.Correlation != "" {
+			checkRef(t, at, "correlation", op.Correlation, refs[at])
 		}
 		props, _ := typ.Schema["properties"].(map[string]any)
 		for k, v := range op.Data {
@@ -260,3 +278,85 @@ func operationFields(t *testing.T) map[string]map[string]map[string]bool {
 func asList(v any) []any { l, _ := v.([]any); return l }
 
 func asString(v any) string { s, _ := v.(string); return s }
+
+// An event's changes keep only what the type declares, and never the value
+// of a sensitive field or an outsized one.
+func TestFitChanges(t *testing.T) {
+	typ := spec.AuditType{Type: "app.thing.update", Changes: map[string]spec.AuditChange{
+		"paused": {Description: "Paused."}, "spec.secretRef": {Description: "The secret.", Sensitive: true}, "labels": {Description: "Labels."}}}
+	big := strings.Repeat("x", audit.MaxChangeValue)
+	got, err := typ.FitChanges([]audit.Change{
+		{Field: "paused", From: false, To: true},
+		{Field: "spec.secretRef", From: "a", To: "b"},
+		{Field: "labels", From: []any{"a", float64(2)}, To: big},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []audit.Change{
+		{Field: "paused", From: false, To: true},
+		{Field: "spec.secretRef", Redacted: true},
+		{Field: "labels", Truncated: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got, _ := (spec.AuditType{Changes: map[string]spec.AuditChange{"*": {Description: "Any."}}}).FitChanges(
+		[]audit.Change{{Field: "server.listen", From: "a", To: "b"}, {Field: "auth.signingKey", From: "a"}}); !reflect.DeepEqual(got, []audit.Change{
+		{Field: "server.listen", From: "a", To: "b"}, {Field: "auth.signingKey", Redacted: true}}) {
+		t.Errorf("any field: %+v", got)
+	}
+	for name, cs := range map[string][]audit.Change{
+		"undeclared": {{Field: "other", To: 1}},
+		"twice":      {{Field: "paused"}, {Field: "paused"}},
+		"fraction":   {{Field: "paused", To: 1.5}},
+		"object":     {{Field: "paused", To: map[string]any{"a": 1}}},
+		"bad name":   {{Field: "a b"}},
+		"too many":   slices.Repeat([]audit.Change{{Field: "paused"}}, audit.MaxChanges+1),
+	} {
+		if _, err := typ.FitChanges(cs); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+var updateTypes = flag.Bool("update-published", false, "write testdata/audit-types.published.txt from the contracts")
+
+// No contract's audit type is removed, renamed, or given another class or
+// activity, which SIEM rules match on. New types refresh the snapshot with
+// go test -run TestAuditTypesOnlyGrow -update-published.
+func TestAuditTypesOnlyGrow(t *testing.T) {
+	const snapshot = "testdata/audit-types.published.txt"
+	var b strings.Builder
+	b.WriteString("# The contracts' audit types as published: type class activity. Made by TestAuditTypesOnlyGrow.\n")
+	now := map[string]string{}
+	for _, a := range spec.ContractAuditTypes() {
+		line := a.Type + " " + a.Class + " " + a.Activity
+		now[a.Type] = line
+		b.WriteString(line + "\n")
+	}
+	if *updateTypes {
+		if err := os.WriteFile(snapshot, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, err := os.ReadFile(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(old)), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		typ, _, _ := strings.Cut(line, " ")
+		switch got, ok := now[typ]; {
+		case !ok:
+			t.Errorf("%s: removed; a type is never removed or renamed, only described as no longer written", typ)
+		case got != line:
+			t.Errorf("%s: was %q, is %q; a type keeps its class and activity", typ, line, got)
+		}
+	}
+	if string(old) != b.String() {
+		t.Errorf("types were added since the snapshot: if that is meant, run go test -run TestAuditTypesOnlyGrow -update-published")
+	}
+}

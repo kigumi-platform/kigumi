@@ -60,3 +60,21 @@ func TestManyProviderLists(t *testing.T) {
 		t.Error("found no list of many-provider capabilities in the docs")
 	}
 }
+
+// Core's docs link to the plugins' by their site, never by a path into a
+// checkout beside this one: the docs site serves each repository on its
+// own, so such a link leads nowhere there.
+func TestNoLinksIntoPluginsCheckout(t *testing.T) {
+	docs, _ := filepath.Glob("../docs/*.md")
+	docs = append(docs, "../README.md", "../AGENTS.md")
+	link := regexp.MustCompile(`\]\((\.\./)+kigumi-plugins/`)
+	for _, d := range docs {
+		src, err := os.ReadFile(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := link.Find(src); m != nil {
+			t.Errorf("%s: %s…: link to https://kigumi.sadman.xyz/kigumi-plugins instead", d, m)
+		}
+	}
+}

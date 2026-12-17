@@ -40,6 +40,7 @@ x-kigumi-audit-types:
     description: A command-line login ended in a token, for the person who approved it.
     class: authentication
     severity: medium
+    activity: create
     resource: token
     schema:
       type: object
@@ -51,6 +52,7 @@ x-kigumi-audit-types:
     description: A command-line tool ended the token it held, such as on kigumi logout.
     class: authentication
     severity: low
+    activity: delete
     resource: token
 paths:
   /_kigumi/cap/cli-login.v1/start:

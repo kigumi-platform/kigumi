@@ -1,0 +1,19 @@
+# The contracts' audit types as published: type class activity. Made by TestAuditTypesOnlyGrow.
+cli-login.token.issue authentication create
+cli-login.token.revoke authentication delete
+core.audit.checkpoint api_activity other
+core.config.load config_change update
+core.permission.check authorization other
+core.plugin.access authorization other
+core.plugin.restart api_activity execute
+core.serviceaccount.assume authorization logon
+core.session.end authentication logoff
+core.session.expire authentication logoff
+core.session.revoke authentication logoff
+core.session.revoke_all account_change logoff
+core.session.signin authentication logon
+core.session.signout authentication logoff
+token-exchange.token.exchange authentication logon
+workflow.run.act api_activity update
+workflow.run.start api_activity execute
+workflow.trigger.suspend entity_management update

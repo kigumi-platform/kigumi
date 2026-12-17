@@ -218,7 +218,7 @@ audit:
 
 ### Searching it
 
-The log is for keeping, not for searching. The [audit plugin](../../kigumi-plugins/audit/README.md) is a sink that keeps recent weeks in a store of its own and shows them on an **Audit** page and an **Audit** tab of catalog entities, checking each event's place in the chain as it arrives. The same is there from a terminal:
+The log is for keeping, not for searching. The [audit plugin](https://kigumi.sadman.xyz/kigumi-plugins) is a sink that keeps recent weeks in a store of its own and shows them on an **Audit** page and an **Audit** tab of catalog entities, checking each event's place in the chain as it arrives. The same is there from a terminal:
 
 ```sh
 kigumi audit query --since 24h --type 'core.session.*'            # newest first

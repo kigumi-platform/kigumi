@@ -71,6 +71,10 @@ type Record struct {
 	Source   *audit.Source
 	Request  *audit.Request
 	Data     map[string]any
+	// Changes are the fields the action changed, as the type declares
+	// them; CorrelationID ties the event to others of the same action.
+	Changes       []audit.Change
+	CorrelationID string
 	// Declared is the type as a plugin's manifest declares it, for an
 	// event a plugin reports; nil looks Type up in the contracts.
 	Declared *spec.AuditType
@@ -355,10 +359,22 @@ func (l *Log) event(r Record) (*audit.Event, error) {
 	if err := checkData(t, r.Data); err != nil {
 		return nil, fmt.Errorf("audit: %s: %w", r.Type, err)
 	}
+	changes, err := t.FitChanges(r.Changes)
+	if err != nil {
+		return nil, fmt.Errorf("audit: %s: %w", r.Type, err)
+	}
+	if r.CorrelationID != "" && !audit.CorrelationID.MatchString(r.CorrelationID) {
+		return nil, fmt.Errorf("audit: %s: correlationId %q: 1 to 256 letters, digits and . _ : ~ / -", r.Type, r.CorrelationID)
+	}
+	activity := t.Activity
+	if activity == "" {
+		activity = "other"
+	}
 	return &audit.Event{
 		SchemaVersion: audit.SchemaVersion, ID: newULID(l.now()), Time: l.now().UTC(),
-		Type: r.Type, Class: t.Class, Outcome: r.Outcome, Severity: sev, Reason: r.Reason,
-		Actor: r.Actor, Resource: r.Resource, Source: r.Source, Request: r.Request, Data: r.Data,
+		Type: r.Type, Class: t.Class, Activity: activity, Outcome: r.Outcome, Severity: sev, Reason: r.Reason,
+		CorrelationID: r.CorrelationID, Actor: r.Actor, Resource: r.Resource, Source: r.Source, Request: r.Request,
+		Data: r.Data, Changes: changes,
 		Emitter: audit.Emitter{Reporter: r.Reporter},
 	}, nil
 }

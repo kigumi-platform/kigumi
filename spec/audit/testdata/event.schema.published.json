@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kigumi audit event",
+  "description": "One audit event, version 1. Fields are only added in later versions; this schema is strict about version 1's own.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "time",
+    "type",
+    "class",
+    "outcome",
+    "severity",
+    "actor",
+    "emitter",
+    "prevHash",
+    "hash"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "The version of this shape. Fields are only added, so a reader of version 1 reads any later event."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "A ULID: unique, sorting by time."
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "When the action ended, UTC."
+    },
+    "type": {
+      "$ref": "#/$defs/auditType",
+      "description": "The kind of event, as a contract or plugin declares it, such as workflow.run.start."
+    },
+    "class": {
+      "enum": [
+        "authentication",
+        "authorization",
+        "account_change",
+        "entity_management",
+        "api_activity",
+        "config_change"
+      ],
+      "description": "The OCSF class of the type."
+    },
+    "outcome": {
+      "enum": [
+        "success",
+        "failure",
+        "denied"
+      ],
+      "description": "How the action ended. Denied means refused before it was tried, such as for want of a permission."
+    },
+    "severity": {
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "description": "How much the event matters, the type's or raised for this event, such as for a denial."
+    },
+    "reason": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64,
+      "description": "Why it was denied or failed, such as permission_denied."
+    },
+    "activity": {
+      "enum": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "execute",
+        "logon",
+        "logoff",
+        "other"
+      ],
+      "description": "What the action does to its resource, as the type declares."
+    },
+    "correlationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~/-]{1,256}$",
+      "description": "Ties the events of one action that spans requests."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "serviceaccount",
+            "plugin",
+            "anonymous",
+            "system"
+          ],
+          "description": "The kind of actor."
+        },
+        "sub": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Such as user:default/alice."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 256,
+          "description": "The groups the actor was in when they acted."
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The auth plugin that signed the actor in."
+        },
+        "session": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The session's id, never its token."
+        },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "session",
+                "token",
+                "cli",
+                "federation",
+                "plugin"
+              ],
+              "description": "The kind of credential."
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Such as a token's id, never its secret."
+            }
+          },
+          "description": "What the actor proved who they are with."
+        },
+        "via": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "The plugins the action came through, the first the actor called first.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "plugin"
+            ],
+            "properties": {
+              "plugin": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The plugin's name."
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "The identity the plugin acted as."
+              }
+            }
+          }
+        },
+        "withheld": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "maxItems": 256,
+          "description": "Permissions held back from the acting plugin."
+        },
+        "federation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "issuer",
+            "subject"
+          ],
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The CI platform's token issuer."
+            },
+            "subject": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The subject of the CI platform's token, such as a repository's pipeline."
+            },
+            "jti": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "The id of the CI platform's token."
+            }
+          },
+          "description": "The CI platform's token a service account's was exchanged for."
+        }
+      },
+      "description": "Who acted, and the chain of plugins the action came through."
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64,
+          "description": "Such as entity, plugin, session or run."
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "A catalog entity's kind."
+        },
+        "namespace": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "A catalog entity's namespace."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "A catalog entity's name."
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The id of a resource that is not an entity, such as a run's or a token's."
+        },
+        "owner": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "The resource's owner when the action was taken, an entity ref."
+        }
+      },
+      "description": "What was acted on."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ip": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The client's address, shortened or left out as kigumi.yml says."
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "The client's User-Agent."
+        }
+      },
+      "description": "Where the request came from, as far as core can tell."
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The request's X-Request-Id."
+        },
+        "traceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "The W3C trace id, to find the request's spans."
+        },
+        "method": {
+          "type": "string",
+          "pattern": "^[A-Z]+$",
+          "maxLength": 16,
+          "description": "The HTTP method."
+        },
+        "route": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The route pattern, never a path with ids or a query."
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599,
+          "description": "The HTTP status of the answer."
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How long answering took, in milliseconds."
+        }
+      },
+      "description": "The request the action was made in."
+    },
+    "emitter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "instance",
+        "seq"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64,
+          "description": "core, or a plugin's name."
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The replica."
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The emitter's count of events, without gaps."
+        },
+        "reporter": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64,
+          "description": "The plugin that reported the event for the emitter to write; absent for the emitter's own."
+        }
+      },
+      "description": "Who wrote the event."
+    },
+    "data": {
+      "type": "object",
+      "description": "What the type's schema allows."
+    },
+    "changes": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "The fields the action changed, as the type declares them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/changeField",
+            "description": "The field that changed, dotted for a nested one."
+          },
+          "from": {
+            "$ref": "#/$defs/changeValue",
+            "description": "Its value before; absent when the field was added."
+          },
+          "to": {
+            "$ref": "#/$defs/changeValue",
+            "description": "Its value after; absent when the field was removed."
+          },
+          "redacted": {
+            "const": true,
+            "description": "The field is sensitive: its values are left out."
+          },
+          "truncated": {
+            "const": true,
+            "description": "The values were too long to keep."
+          }
+        }
+      }
+    },
+    "prevHash": {
+      "anyOf": [
+        {
+          "const": ""
+        },
+        {
+          "$ref": "#/$defs/hash"
+        }
+      ],
+      "description": "The hash of the emitter's event before this one, empty for its first."
+    },
+    "hash": {
+      "$ref": "#/$defs/hash",
+      "description": "sha256: and the hex SHA-256 of the event's canonical JSON (RFC 8785) without this field."
+    }
+  },
+  "$defs": {
+    "auditType": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_]*){2,}$",
+      "maxLength": 128
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "changeField": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+      "maxLength": 128
+    },
+    "changeScalar": {
+      "type": [
+        "string",
+        "integer",
+        "boolean",
+        "null"
+      ]
+    },
+    "changeValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/changeScalar"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/changeScalar"
+          }
+        }
+      ]
+    }
+  }
+}

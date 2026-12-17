@@ -31,10 +31,12 @@ with audit.event.read every event, else only what you did yourself.
            keys, which kigumi audit verify --key <key> audit/<instance>
            checks; needs audit.export.create and is recorded in the trail
 
-Filters: --type (repeatable; core.session.* for a prefix), --actor,
---group, --outcome, --severity, --resource, --plugin, --trace,
---request, --entity (events about it, by it or by its members),
---instance, --since (such as 24h), --from and --to (RFC 3339).
+Filters: --type (repeatable; core.session.* for a prefix), --activity
+(such as delete), --actor, --group, --outcome, --severity, --resource,
+--owner (the resource's owner then), --plugin, --trace, --request,
+--correlation (every event of one action, such as a run), --entity
+(events about it, by it or by its members), --instance, --since (such
+as 24h), --from and --to (RFC 3339).
 
 --json prints each event as core wrote it, one per line, for jq.
 
@@ -45,15 +47,19 @@ type auditFilters struct {
 	types                                                         multiFlag
 	actor, group, outcome, severity, resource, plugin, trace, req string
 	entity, instance, since, from, to                             string
+	activity, owner, correlation                                  string
 }
 
 func (a *auditFilters) declare(fs *flag.FlagSet) {
 	fs.Var(&a.types, "type", "an event `type`, or a prefix ending in *; repeatable")
 	fs.StringVar(&a.actor, "actor", "", "who did it, such as user:default/alice")
 	fs.StringVar(&a.group, "group", "", "done by a member of this group, such as group:default/dev")
+	fs.StringVar(&a.activity, "activity", "", "create, read, update, delete, execute, logon, logoff or other")
 	fs.StringVar(&a.outcome, "outcome", "", "success, failure, denied or unknown")
 	fs.StringVar(&a.severity, "severity", "", "info, low, medium, high or critical")
 	fs.StringVar(&a.resource, "resource", "", "what it was done to: kind:namespace/name, else its id")
+	fs.StringVar(&a.owner, "owner", "", "the resource's owner when it was done, such as group:default/platform")
+	fs.StringVar(&a.correlation, "correlation", "", "the action's correlation id, such as a run's id")
 	fs.StringVar(&a.plugin, "plugin", "", "the plugin the actor acted through")
 	fs.StringVar(&a.trace, "trace", "", "the request's trace id")
 	fs.StringVar(&a.req, "request", "", "the request id")
@@ -71,7 +77,8 @@ func (a *auditFilters) values() url.Values {
 	}
 	for k, v := range map[string]string{"actor": a.actor, "group": a.group, "outcome": a.outcome, "severity": a.severity,
 		"resource": a.resource, "plugin": a.plugin, "trace": a.trace, "request": a.req, "entity": a.entity,
-		"instance": a.instance, "since": a.since, "from": a.from, "to": a.to} {
+		"instance": a.instance, "since": a.since, "from": a.from, "to": a.to,
+		"activity": a.activity, "owner": a.owner, "correlation": a.correlation} {
 		if v != "" {
 			q.Set(k, v)
 		}

@@ -89,6 +89,7 @@ x-kigumi-audit-types:
     description: Someone, or a trigger, started a run of a Workflow.
     class: api_activity
     severity: low
+    activity: execute
     resource: entity
     schema:
       type: object
@@ -99,6 +100,7 @@ x-kigumi-audit-types:
     description: Someone stopped, cancelled, retried, ran again or deleted a run.
     class: api_activity
     severity: low
+    activity: update
     resource: run
     schema:
       type: object
@@ -110,6 +112,7 @@ x-kigumi-audit-types:
     description: Someone paused or resumed a Workflow's trigger, such as its schedule.
     class: entity_management
     severity: medium
+    activity: update
     resource: entity
     schema:
       type: object
@@ -150,6 +153,7 @@ paths:
         emitter: core
         resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
         data: { runId: $body.id }
+        correlation: $response.runId
       x-kigumi-requires: {anyOf: [workflow.run.start]}
       summary: Start a run
       description: >
@@ -552,6 +556,7 @@ paths:
         emitter: core
         resource: { type: run, id: $path.id }
         data: { action: $body.action, entity: $body.entity }
+        correlation: $path.id
       x-kigumi-requires: {anyOf: [workflow.run.start, workflow.run.stop, workflow.run.delete]}
       x-kigumi-optional: true
       summary: Act on a run

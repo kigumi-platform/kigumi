@@ -32,6 +32,13 @@ type AuditEvent struct {
 	Actor     map[string]any    `json:"actor"`
 	Resource  map[string]string `json:"resource"`
 	Data      map[string]any    `json:"data"`
+	// Changes, CorrelationID, Status and DurationMS are as core takes
+	// them: what changed, the action the event is part of, and the
+	// request's answer.
+	Changes       []audit.Change `json:"changes"`
+	CorrelationID string         `json:"correlationId"`
+	Status        int            `json:"status"`
+	DurationMS    int64          `json:"durationMs"`
 }
 
 // AuditEvents are the events the plugin reported through Core so far,
@@ -161,6 +168,12 @@ func (s *Suite) auditProblems() []string {
 			}
 			if err := checkAuditData(t, e.Data); err != nil {
 				out = append(out, fmt.Sprintf("audit: %s: %v", e.Type, err))
+			}
+			if _, err := t.FitChanges(e.Changes); err != nil {
+				out = append(out, fmt.Sprintf("audit: %s: %v", e.Type, err))
+			}
+			if e.CorrelationID != "" && !audit.CorrelationID.MatchString(e.CorrelationID) {
+				out = append(out, fmt.Sprintf("audit: %s: correlationId %q is not one core takes", e.Type, e.CorrelationID))
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	kspec "kigumi.sadman.xyz/kigumi/spec"
+	specaudit "kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // reportEnv is eventsSetup with plugin app, which provides cli-login.v1
@@ -27,6 +29,7 @@ func reportSetup(t *testing.T, log *audit.Log) reportEnv {
 		Type: "app.thing.make", Description: "A thing was made.", Class: "entity_management", Severity: "low", Resource: "thing",
 		Schema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"count": map[string]any{"type": "integer", "description": "How many."}}},
+		Changes: map[string]kspec.AuditChange{"paused": {Description: "Paused."}, "spec.secretRef": {Description: "The secret.", Sensitive: true}},
 	}}}}
 	var env reportEnv
 	env.h = eventsSetupWith(t, EventsOptions{}, extraPlugins{
@@ -100,6 +103,39 @@ func TestAuditReport(t *testing.T) {
 	}
 	if c := got[1]; c.Actor.Type != "plugin" || c.Actor.Sub != "plugin:default/app" || c.Emitter.Reporter != "app" || c.Class != "authentication" {
 		t.Errorf("capability's type without identity: %+v", c)
+	}
+}
+
+// A plugin's event says what changed, only in fields its type declares and
+// never a sensitive one's values, and which action it is part of; its
+// activity is the type's, other when the type says none.
+func TestAuditReportChanges(t *testing.T) {
+	_, l := auditSetup(t, audit.Options{})
+	e := reportSetup(t, l)
+	for _, c := range []struct {
+		name, event string
+		code        int
+	}{
+		{"undeclared field", `{"type":"app.thing.make","outcome":"success","changes":[{"field":"owner","from":"a","to":"b"}]}`, 400},
+		{"object value", `{"type":"app.thing.make","outcome":"success","changes":[{"field":"paused","to":{"a":1}}]}`, 400},
+		{"bad correlation", `{"type":"app.thing.make","outcome":"success","correlationId":"a b"}`, 400},
+		{"bad status", `{"type":"app.thing.make","outcome":"success","status":42}`, 400},
+		{"ok", `{"type":"app.thing.make","outcome":"success","correlationId":"run-7","status":201,"durationMs":12,
+			"changes":[{"field":"paused","from":false,"to":true},{"field":"spec.secretRef","from":"vault:a","to":"vault:b"}]}`, 200},
+	} {
+		if rec := e.report(t, "app", `{"events":[`+c.event+`]}`); rec.Code != c.code {
+			t.Errorf("%s: %d %s", c.name, rec.Code, rec.Body)
+		}
+	}
+	got := auditEvents(t, l, "app.thing.make")
+	if len(got) != 1 {
+		t.Fatalf("%d events, want 1", len(got))
+	}
+	g := got[0]
+	want := []specaudit.Change{{Field: "paused", From: false, To: true}, {Field: "spec.secretRef", Redacted: true}}
+	if !reflect.DeepEqual(g.Changes, want) || g.CorrelationID != "run-7" || g.Activity != "other" ||
+		g.Request == nil || g.Request.Status != 201 || g.Request.DurationMS != 12 {
+		t.Errorf("event: %+v %+v", g, g.Request)
 	}
 }
 

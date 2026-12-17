@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +115,11 @@ func TestAuditRecordsCoreAction(t *testing.T) {
 		}
 		if g.Request == nil || g.Request.Method != "POST" || g.Request.Route != "/_kigumi/plugins/{name}/restart" || g.Request.ID == "" {
 			t.Errorf("event %d: request %+v", i, g.Request)
+		} else if g.Request.Status != []int{202, 403, 409}[i] || g.Request.DurationMS < 0 {
+			t.Errorf("event %d: status %d, duration %d", i, g.Request.Status, g.Request.DurationMS)
+		}
+		if g.Activity != "execute" {
+			t.Errorf("event %d: activity %q, the type's execute", i, g.Activity)
 		}
 		if g.Source == nil || g.Source.IP == "" {
 			t.Errorf("event %d: source %+v", i, g.Source)
@@ -329,5 +335,40 @@ func TestAuditDecisionBatches(t *testing.T) {
 	}
 	if a := got[3].Actor; a.Type != "plugin" || a.Sub != "plugin:default/notifications" || len(a.Via) != 1 || a.Via[0].Plugin != "catalog" {
 		t.Errorf("plugin for itself: actor %+v", a)
+	}
+}
+
+// An operation's event takes its correlationId as the contract maps it:
+// the run's id (runId) from the answer that started it, or from the path of an
+// action on it; an id that cannot be one leaves the event without.
+func TestAuditCorrelation(t *testing.T) {
+	_, l := auditSetup(t, audit.Options{})
+	s := &server{audit: &Audit{Log: l, Source: AuditSourceFull}, log: slog.New(slog.DiscardHandler)}
+	call := func(method, path, body string, code int, answer string) {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		c := s.auditCallFor(r, pluginCapPrefix+"/")
+		if c == nil {
+			t.Fatalf("%s %s: not audited", method, path)
+		}
+		c.body = []byte(body)
+		w := &auditWriter{ResponseWriter: httptest.NewRecorder(), code: code}
+		w.body.WriteString(answer)
+		s.recordCall(r, &accessInfo{audit: c}, w)
+	}
+	call("POST", "/_kigumi/cap/workflow.v1/workflows/default/deploy/runs", `{"id":"k1","values":{}}`, 201, `{"id":"k1","href":"/x","external":false,"runId":"deploy-7"}`)
+	call("POST", "/_kigumi/cap/workflow.v1/runs/deploy-7/actions", `{"action":"cancel"}`, 200, `{}`)
+	call("POST", "/_kigumi/cap/workflow.v1/runs/"+strings.Repeat("x", 300)+"/actions", `{"action":"cancel"}`, 200, `{}`)
+	got := auditEvents(t, l, "workflow.run.start", "workflow.run.act")
+	if len(got) != 3 {
+		t.Fatalf("%d events, want 3", len(got))
+	}
+	for i, want := range []string{"deploy-7", "deploy-7", ""} {
+		if got[i].CorrelationID != want {
+			t.Errorf("event %d (%s): correlationId %q, want %q", i, got[i].Type, got[i].CorrelationID, want)
+		}
+	}
+	if got[0].Activity != "execute" || got[1].Activity != "update" || got[0].Request.Status != 201 {
+		t.Errorf("activities %q %q, status %d", got[0].Activity, got[1].Activity, got[0].Request.Status)
 	}
 }

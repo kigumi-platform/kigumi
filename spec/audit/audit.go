@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,23 @@ var ActorTypes = []string{"user", "serviceaccount", "plugin", "anonymous", "syst
 // CI platform's (federation) or a plugin's own token.
 var CredentialTypes = []string{"session", "token", "cli", "federation", "plugin"}
 
+// Activities are what an action does to its resource, whatever its type
+// (OCSF activity_id): create, read, update, delete, execute (start or act
+// on something that runs), logon, logoff, or other. A type declares its
+// activity, so a rule such as "every delete" needs no list of types.
+var Activities = []string{"create", "read", "update", "delete", "execute", "logon", "logoff", "other"}
+
+// MaxChanges is how many changes an event holds at most, and MaxChangeValue
+// how long, as JSON, a value of one may be: a longer one is left out and the
+// change marked Truncated.
+const (
+	MaxChanges     = 50
+	MaxChangeValue = 1024
+)
+
+// CorrelationID matches what an event's correlationId may be.
+var CorrelationID = regexp.MustCompile(`^[A-Za-z0-9._:~/-]{1,256}$`)
+
 // Event is one audit event.
 type Event struct {
 	SchemaVersion int `json:"schemaVersion"`
@@ -78,15 +96,24 @@ type Event struct {
 	Severity string `json:"severity"`
 	// Reason is why it was denied or failed, a code such as
 	// permission_denied or recent_sign_in_required.
-	Reason   string    `json:"reason,omitempty"`
-	Actor    Actor     `json:"actor"`
-	Resource *Resource `json:"resource,omitempty"`
-	Source   *Source   `json:"source,omitempty"`
-	Request  *Request  `json:"request,omitempty"`
-	Emitter  Emitter   `json:"emitter"`
+	Reason string `json:"reason,omitempty"`
+	// Activity is the type's activity, one of Activities; absent in events
+	// written before types declared one.
+	Activity string `json:"activity,omitempty"`
+	// CorrelationID ties the events of one action that spans requests,
+	// such as a workflow run's start, approvals and end.
+	CorrelationID string    `json:"correlationId,omitempty"`
+	Actor         Actor     `json:"actor"`
+	Resource      *Resource `json:"resource,omitempty"`
+	Source        *Source   `json:"source,omitempty"`
+	Request       *Request  `json:"request,omitempty"`
+	Emitter       Emitter   `json:"emitter"`
 	// Data is what the type's schema allows, nothing else: never a secret
 	// or a request's body.
 	Data map[string]any `json:"data,omitempty"`
+	// Changes are the fields the action changed, from and to: only fields
+	// the type declares, and of a sensitive one only that it changed.
+	Changes []Change `json:"changes,omitempty"`
 	// PrevHash is the Hash of the emitter's event before this one, "" for
 	// its first.
 	PrevHash string `json:"prevHash"`
@@ -123,6 +150,17 @@ type Credential struct {
 	ID   string `json:"id,omitempty"`
 }
 
+// Change is one field an action changed. From is absent when the field was
+// added, To when it was removed. Redacted says the field is sensitive, so
+// its values are left out; Truncated that they were too long to keep.
+type Change struct {
+	Field     string `json:"field"`
+	From      any    `json:"from,omitempty"`
+	To        any    `json:"to,omitempty"`
+	Redacted  bool   `json:"redacted,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
 // Hop is a plugin an action came through, and the identity it acted as.
 type Hop struct {
 	Plugin  string `json:"plugin"`
@@ -146,6 +184,10 @@ type Resource struct {
 	Namespace string `json:"namespace,omitempty"`
 	Name      string `json:"name,omitempty"`
 	ID        string `json:"id,omitempty"`
+	// Owner is the resource's owner when the action was taken, an entity
+	// ref such as group:default/platform, so the event stays its owner's
+	// after the resource changes hands.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Source is where the request came from, as far as core can tell. IP may
@@ -162,6 +204,10 @@ type Request struct {
 	TraceID string `json:"traceId,omitempty"`
 	Method  string `json:"method,omitempty"`
 	Route   string `json:"route,omitempty"`
+	// Status is the HTTP status the request was answered with, and
+	// DurationMS how long answering took, in milliseconds.
+	Status     int   `json:"status,omitempty"`
+	DurationMS int64 `json:"durationMs,omitempty"`
 }
 
 // Emitter is who wrote the event: core or a plugin's name, the replica
@@ -186,6 +232,8 @@ var OCSF = map[string]string{
 	"outcome":                  "status",
 	"severity":                 "severity",
 	"reason":                   "status_code",
+	"activity":                 "activity_id",
+	"correlationId":            "metadata.correlation_uid",
 	"actor":                    "actor",
 	"actor.type":               "actor.user.type",
 	"actor.sub":                "actor.user.uid",
@@ -209,6 +257,7 @@ var OCSF = map[string]string{
 	"resource.namespace":       "resources.namespace",
 	"resource.name":            "resources.name",
 	"resource.id":              "resources.uid",
+	"resource.owner":           "resources.owner.uid",
 	"source":                   "src_endpoint",
 	"source.ip":                "src_endpoint.ip",
 	"source.userAgent":         "http_request.user_agent",
@@ -217,12 +266,20 @@ var OCSF = map[string]string{
 	"request.traceId":          "trace.uid",
 	"request.method":           "http_request.http_method",
 	"request.route":            "http_request.url.path",
+	"request.status":           "http_response.code",
+	"request.durationMs":       "duration",
 	"emitter":                  "metadata.product",
 	"emitter.name":             "metadata.product.name",
 	"emitter.instance":         "metadata.product.uid",
 	"emitter.seq":              "metadata.sequence",
 	"emitter.reporter":         "metadata.reporter.name",
 	"data":                     "unmapped",
+	"changes":                  "unmapped.changes",
+	"changes.field":            "unmapped.changes.field",
+	"changes.from":             "unmapped.changes.from",
+	"changes.to":               "unmapped.changes.to",
+	"changes.redacted":         "unmapped.changes.redacted",
+	"changes.truncated":        "unmapped.changes.truncated",
 	"prevHash":                 "unmapped.prev_hash",
 	"hash":                     "unmapped.hash",
 }

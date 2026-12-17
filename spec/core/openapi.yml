@@ -17,6 +17,7 @@ x-kigumi-audit-types:
     description: Someone signed in, or tried to, including signing in again for an action that asks for a recent sign-in.
     class: authentication
     severity: low
+    activity: logon
     schema:
       type: object
       additionalProperties: false
@@ -26,10 +27,12 @@ x-kigumi-audit-types:
     description: Someone signed out of this browser.
     class: authentication
     severity: info
+    activity: logoff
   - type: core.session.end
     description: An auth plugin ended sessions because their sign-in ended at the identity provider.
     class: authentication
     severity: low
+    activity: logoff
     schema:
       type: object
       additionalProperties: false
@@ -39,6 +42,7 @@ x-kigumi-audit-types:
     description: "A session ended by itself: past its lifetime, idle too long, or one of the user's oldest beyond auth.sessions.maxPerUser."
     class: authentication
     severity: info
+    activity: logoff
     resource: session
     when: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions, and when a sign-in ends a user's oldest.
     schema:
@@ -50,11 +54,13 @@ x-kigumi-audit-types:
     description: Someone ended one session, their own or, with core.sessions.manage, another user's.
     class: authentication
     severity: low
+    activity: logoff
     resource: session
   - type: core.session.revoke_all
     description: Someone ended all of a user's sessions, such as when the user leaves.
     class: account_change
     severity: medium
+    activity: logoff
     resource: user
     schema:
       type: object
@@ -65,6 +71,7 @@ x-kigumi-audit-types:
     description: "A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer."
     class: authorization
     severity: low
+    activity: other
     when: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive; the same decision once in 5 minutes. One check names its resource; checks asked together, as a list is filtered, say how many there were instead.
     schema:
       type: object
@@ -77,6 +84,7 @@ x-kigumi-audit-types:
     description: Core refused a plugin a call its manifest or kigumi.yml does not allow it.
     class: authorization
     severity: medium
+    activity: other
     resource: capability
     when: When a plugin calls a capability, or core API, it did not declare or is not allowed, or asks for a permission it was withheld.
     schema:
@@ -88,16 +96,19 @@ x-kigumi-audit-types:
     description: Someone restarted a plugin.
     class: api_activity
     severity: medium
+    activity: execute
     resource: plugin
   - type: core.serviceaccount.assume
     description: A plugin took a service account's identity, to call capabilities as it or to check what it may do.
     class: authorization
     severity: low
+    activity: logon
     resource: serviceaccount
   - type: core.audit.checkpoint
     description: Core signed its audit log as it stands, so a change to the events before it is found.
     class: api_activity
     severity: info
+    activity: other
     when: When the log opens and closes, after audit.checkpoint.every events and every audit.checkpoint.interval while events are written.
     schema:
       type: object
@@ -113,6 +124,7 @@ x-kigumi-audit-types:
     description: Core read kigumi.yml, at start or on a reload, and what it changed.
     class: config_change
     severity: medium
+    activity: update
     when: When core starts with kigumi.yml, and when it reloads it.
     schema:
       type: object
@@ -121,6 +133,8 @@ x-kigumi-audit-types:
         configHash: { type: string, description: "The SHA-256 of kigumi.yml as read, before secrets are filled in." }
         changed: { type: array, items: { type: string }, description: "The top-level settings and plugins that changed since the last load, such as plugins.catalog." }
         trustRoot: { type: array, items: { type: string }, description: "The plugins core trusts to authenticate and decide permissions." }
+    changes:
+      "*": { sensitive: true, description: "A top-level setting or plugin that changed since the last load, such as plugins.catalog; its values may hold secrets, so they are left out." }
 paths:
   /_kigumi/health:
     get:
@@ -735,7 +749,9 @@ paths:
         all or none, once they are on disk. Each is of a type the plugin may
         record: its own (manifest audit.types) or one a contract of a
         capability it provides declares; 403 audit_type_not_declared for
-        another. data must match the type's schema. Core stamps the time,
+        another. data must match the type's schema, and changes name only
+        fields the type declares (core leaves out a sensitive field's
+        values). Core stamps the time, the type's class and activity,
         the chain and the plugin as reporter; the actor is who the identity
         says, the X-Kigumi-Identity core signed for the plugin with the
         request acted on (accepted up to 10 minutes after it expired), or
@@ -809,7 +825,25 @@ paths:
                           namespace: { type: string, maxLength: 256 }
                           name: { type: string, maxLength: 256 }
                           id: { type: string, maxLength: 256 }
+                          owner: { type: string, maxLength: 512, description: "The resource's owner when the action was taken, an entity ref." }
                       data: { type: object, description: Matches the type's schema. }
+                      changes:
+                        type: array
+                        maxItems: 50
+                        description: The fields the action changed, each one the type declares among its changes.
+                        items:
+                          type: object
+                          required: [field]
+                          additionalProperties: false
+                          properties:
+                            field: { type: string, maxLength: 128, examples: [spec.paused] }
+                            from: { description: "Its value before: a string, integer, boolean, null or an array of them; absent when added." }
+                            to: { description: "Its value after; absent when removed." }
+                            redacted: { type: boolean, description: "Leave the values out yourself; core also does for a sensitive field." }
+                            truncated: { type: boolean }
+                      correlationId: { type: string, pattern: "^[A-Za-z0-9._:~/-]{1,256}$", description: "Ties the event to others of the same action, such as a run's id." }
+                      status: { type: integer, minimum: 100, maximum: 599, description: "The HTTP status the request acted on was answered with." }
+                      durationMs: { type: integer, minimum: 0, description: "How long answering it took, in milliseconds." }
       responses:
         "200":
           description: Recorded; recorded is 0 with audit.enabled false.

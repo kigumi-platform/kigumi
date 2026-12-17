@@ -70,6 +70,8 @@ type auditCall struct {
 	// say, such as who signed in.
 	actor *specaudit.Actor
 	data  map[string]any
+	// start is when core began serving the request.
+	start time.Time
 	// skip is set by a handler for a request that did nothing to record,
 	// such as a sign-out without a session.
 	skip bool
@@ -182,7 +184,7 @@ func (s *server) auditCallFor(r *http.Request, pattern string) *auditCall {
 		}
 		path = r.URL.Path
 	}
-	call := &auditCall{op: a.op, params: map[string]string{}}
+	call := &auditCall{op: a.op, params: map[string]string{}, start: time.Now()}
 	if m := a.re.FindStringSubmatch(path); m != nil {
 		for i, n := range a.names {
 			call.params[n] = m[i+1]
@@ -223,6 +225,9 @@ func (s *server) auditGate(w http.ResponseWriter, r *http.Request, call *auditCa
 }
 
 func refersTo(op kspec.OperationAudit, prefix string) bool {
+	if strings.HasPrefix(op.Correlation, prefix) {
+		return true
+	}
 	for _, m := range []map[string]string{op.Resource, op.Data} {
 		for _, v := range m {
 			if strings.HasPrefix(v, prefix) {
@@ -290,6 +295,10 @@ func (s *server) recordCall(r *http.Request, info *accessInfo, w *auditWriter) {
 		code = http.StatusOK
 	}
 	rec := audit.Record{Type: call.op.Type, Outcome: "success", Source: s.auditSource(r), Request: auditRequest(r, info, call.op.Path)}
+	rec.Request.Status = code
+	if !call.start.IsZero() {
+		rec.Request.DurationMS = time.Since(call.start).Milliseconds()
+	}
 	switch {
 	case code == http.StatusUnauthorized, code == http.StatusForbidden, code == http.StatusTooManyRequests:
 		rec.Outcome = "denied"
@@ -327,7 +336,7 @@ func (s *server) recordCall(r *http.Request, info *accessInfo, w *auditWriter) {
 	}
 	if call.op.Resource != nil {
 		res := &specaudit.Resource{Type: call.op.Resource["type"]}
-		for k, dst := range map[string]*string{"kind": &res.Kind, "namespace": &res.Namespace, "name": &res.Name, "id": &res.ID} {
+		for k, dst := range map[string]*string{"kind": &res.Kind, "namespace": &res.Namespace, "name": &res.Name, "id": &res.ID, "owner": &res.Owner} {
 			if v, ok := call.op.Resource[k]; ok {
 				s, _ := resolve(v).(string)
 				*dst = clip(s)
@@ -343,6 +352,13 @@ func (s *server) recordCall(r *http.Request, info *accessInfo, w *auditWriter) {
 	}
 	for k, v := range call.data {
 		data[k] = v
+	}
+	if call.op.Correlation != "" {
+		// A value that is no correlation id, such as a run id too long,
+		// leaves the event without one rather than unrecorded.
+		if c, _ := resolve(call.op.Correlation).(string); specaudit.CorrelationID.MatchString(c) {
+			rec.CorrelationID = c
+		}
 	}
 	t, _ := kspec.ContractAuditType(call.op.Type)
 	rec.Data = fitData(t, data)

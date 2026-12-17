@@ -25,6 +25,10 @@ type AuditType struct {
 	// Class and Severity are audit.Classes' and audit.Severities'.
 	Class    string `yaml:"class" json:"class"`
 	Severity string `yaml:"severity" json:"severity"`
+	// Activity is what its actions do to their resource, one of
+	// audit.Activities. A contract's types say it; a plugin's may leave it
+	// out, and its events say other.
+	Activity string `yaml:"activity" json:"activity,omitempty"`
 	// Resource is the type of resource its events are about, "" when
 	// they are about none.
 	Resource string `yaml:"resource" json:"resource,omitempty"`
@@ -34,6 +38,16 @@ type AuditType struct {
 	// Schema is the JSON Schema of its events' data: what they may hold,
 	// nothing else.
 	Schema map[string]any `yaml:"schema" json:"schema,omitempty"`
+	// Changes are the fields its events may say changed (audit.Event
+	// Changes), by name; "*" stands for any field. A sensitive field's
+	// values never reach an event, only that it changed.
+	Changes map[string]AuditChange `yaml:"changes" json:"changes,omitempty"`
+}
+
+// AuditChange is a field an audit type's events may say changed.
+type AuditChange struct {
+	Description string `yaml:"description" json:"description"`
+	Sensitive   bool   `yaml:"sensitive" json:"sensitive,omitempty"`
 }
 
 // AuditNeverRefused are the types of actions that end access: core does
@@ -68,6 +82,9 @@ type OperationAudit struct {
 	// only. Data holds only fields the type's schema has.
 	Resource map[string]string `yaml:"resource" json:"resource,omitempty"`
 	Data     map[string]string `yaml:"data" json:"data,omitempty"`
+	// Correlation is the event's correlationId, a literal or a reference
+	// as Resource's values are, such as the run an action is part of.
+	Correlation string `yaml:"correlation" json:"correlation,omitempty"`
 }
 
 // AuditEmitters are who may write an operation's event.

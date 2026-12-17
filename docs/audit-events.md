@@ -20,6 +20,8 @@ kigumi records who did what, to which resource, when, and how it ended, as audit
   "class": "api_activity",
   "outcome": "success",
   "severity": "low",
+  "activity": "execute",
+  "correlationId": "deploy-api-20261213-0930",
   "actor": {
     "type": "user",
     "sub": "user:default/alice",
@@ -42,7 +44,8 @@ kigumi records who did what, to which resource, when, and how it ended, as audit
     "type": "entity",
     "kind": "Workflow",
     "namespace": "default",
-    "name": "deploy-api"
+    "name": "deploy-api",
+    "owner": "group:default/platform"
   },
   "source": {
     "ip": "192.0.2.0",
@@ -52,7 +55,9 @@ kigumi records who did what, to which resource, when, and how it ended, as audit
     "id": "b7c2d1",
     "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
     "method": "POST",
-    "route": "/_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/runs"
+    "route": "/_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/runs",
+    "status": 201,
+    "durationMs": 184
   },
   "emitter": {
     "name": "core",
@@ -63,67 +68,79 @@ kigumi records who did what, to which resource, when, and how it ended, as audit
     "runId": "deploy-api-20261213-0930"
   },
   "prevHash": "sha256:5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
-  "hash": "sha256:d90e78199cd5578096f02625db734b7ef1fedbd7c61e55cf533314638d1d0ac9"
+  "hash": "sha256:d09bf80375c20586a94584a863c92a9b03ea8144ac817e14c3b405659d1b0d04"
 }
 ```
 
 ## Fields
 
-Each field maps to an attribute of the [Open Cybersecurity Schema Framework](https://schema.ocsf.io) (OCSF), so a SIEM can map events one to one.
+The JSON Schema of an event is `event.schema.json` in [`spec/audit`](../spec/audit); this table is made from it. A nested field is required when its parent is there. Each field maps to an attribute of the [Open Cybersecurity Schema Framework](https://schema.ocsf.io) (OCSF), so a SIEM can map events one to one.
 
-| Field | OCSF |
-|---|---|
-| `actor` | `actor` |
-| `actor.credential` | `actor.session` |
-| `actor.credential.id` | `actor.session.credential_uid` |
-| `actor.credential.type` | `auth_protocol` |
-| `actor.federation` | `actor.idp` |
-| `actor.federation.issuer` | `actor.idp.uid` |
-| `actor.federation.jti` | `actor.session.uuid` |
-| `actor.federation.subject` | `actor.user.credential_uid` |
-| `actor.groups` | `actor.user.groups` |
-| `actor.provider` | `actor.idp.name` |
-| `actor.session` | `actor.session.uid` |
-| `actor.sub` | `actor.user.uid` |
-| `actor.type` | `actor.user.type` |
-| `actor.via` | `actor.invoked_by` |
-| `actor.via.plugin` | `actor.app_name` |
-| `actor.via.subject` | `actor.app_uid` |
-| `actor.withheld` | `unmapped.withheld` |
-| `class` | `class_name` |
-| `data` | `unmapped` |
-| `emitter` | `metadata.product` |
-| `emitter.instance` | `metadata.product.uid` |
-| `emitter.name` | `metadata.product.name` |
-| `emitter.reporter` | `metadata.reporter.name` |
-| `emitter.seq` | `metadata.sequence` |
-| `hash` | `unmapped.hash` |
-| `id` | `metadata.uid` |
-| `outcome` | `status` |
-| `prevHash` | `unmapped.prev_hash` |
-| `reason` | `status_code` |
-| `request` | `http_request` |
-| `request.id` | `http_request.uid` |
-| `request.method` | `http_request.http_method` |
-| `request.route` | `http_request.url.path` |
-| `request.traceId` | `trace.uid` |
-| `resource` | `resources` |
-| `resource.id` | `resources.uid` |
-| `resource.kind` | `resources.labels` |
-| `resource.name` | `resources.name` |
-| `resource.namespace` | `resources.namespace` |
-| `resource.type` | `resources.type` |
-| `schemaVersion` | `metadata.version` |
-| `severity` | `severity` |
-| `source` | `src_endpoint` |
-| `source.ip` | `src_endpoint.ip` |
-| `source.userAgent` | `http_request.user_agent` |
-| `time` | `time` |
-| `type` | `activity_name` |
+| Field | Type | Required | What it is | OCSF |
+|---|---|---|---|---|
+| `activity` | enum |  | What the action does to its resource, as the type declares. | `activity_id` |
+| `actor` | object | yes | Who acted, and the chain of plugins the action came through. | `actor` |
+| `actor.credential` | object |  | What the actor proved who they are with. | `actor.session` |
+| `actor.credential.id` | string |  | Such as a token's id, never its secret. At most 128 characters. | `actor.session.credential_uid` |
+| `actor.credential.type` | enum | yes | The kind of credential. | `auth_protocol` |
+| `actor.federation` | object |  | The CI platform's token a service account's was exchanged for. | `actor.idp` |
+| `actor.federation.issuer` | string | yes | The CI platform's token issuer. At most 512 characters. | `actor.idp.uid` |
+| `actor.federation.jti` | string |  | The id of the CI platform's token. At most 256 characters. | `actor.session.uuid` |
+| `actor.federation.subject` | string | yes | The subject of the CI platform's token, such as a repository's pipeline. At most 512 characters. | `actor.user.credential_uid` |
+| `actor.groups` | array of string |  | The groups the actor was in when they acted. At most 256. | `actor.user.groups` |
+| `actor.provider` | string |  | The auth plugin that signed the actor in. At most 128 characters. | `actor.idp.name` |
+| `actor.session` | string |  | The session's id, never its token. At most 128 characters. | `actor.session.uid` |
+| `actor.sub` | string |  | Such as user:default/alice. At most 512 characters. | `actor.user.uid` |
+| `actor.type` | enum | yes | The kind of actor. | `actor.user.type` |
+| `actor.via` | array of object |  | The plugins the action came through, the first the actor called first. At most 16. | `actor.invoked_by` |
+| `actor.via.plugin` | string | yes | The plugin's name. At most 128 characters. | `actor.app_name` |
+| `actor.via.subject` | string |  | The identity the plugin acted as. At most 512 characters. | `actor.app_uid` |
+| `actor.withheld` | array of string |  | Permissions held back from the acting plugin. At most 256. | `unmapped.withheld` |
+| `changes` | array of object |  | The fields the action changed, as the type declares them. At most 50. | `unmapped.changes` |
+| `changes.field` | string | yes | The field that changed, dotted for a nested one. At most 128 characters. | `unmapped.changes.field` |
+| `changes.from` | string, integer, boolean or null, or an array of them |  | Its value before; absent when the field was added. | `unmapped.changes.from` |
+| `changes.redacted` | `true` |  | The field is sensitive: its values are left out. | `unmapped.changes.redacted` |
+| `changes.to` | string, integer, boolean or null, or an array of them |  | Its value after; absent when the field was removed. | `unmapped.changes.to` |
+| `changes.truncated` | `true` |  | The values were too long to keep. | `unmapped.changes.truncated` |
+| `class` | enum | yes | The OCSF class of the type. | `class_name` |
+| `correlationId` | string |  | Ties the events of one action that spans requests. Matches `^[A-Za-z0-9._:~/-]{1,256}$`. | `metadata.correlation_uid` |
+| `data` | object |  | What the type's schema allows. | `unmapped` |
+| `emitter` | object | yes | Who wrote the event. | `metadata.product` |
+| `emitter.instance` | string | yes | The replica. At most 128 characters. | `metadata.product.uid` |
+| `emitter.name` | string | yes | core, or a plugin's name. At most 64 characters. | `metadata.product.name` |
+| `emitter.reporter` | string |  | The plugin that reported the event for the emitter to write; absent for the emitter's own. At most 64 characters. | `metadata.reporter.name` |
+| `emitter.seq` | integer | yes | The emitter's count of events, without gaps. | `metadata.sequence` |
+| `hash` | string | yes | sha256: and the hex SHA-256 of the event's canonical JSON (RFC 8785) without this field. Matches `^sha256:[0-9a-f]{64}$`. | `unmapped.hash` |
+| `id` | string | yes | A ULID: unique, sorting by time. Matches `^[0-9A-HJKMNP-TV-Z]{26}$`. | `metadata.uid` |
+| `outcome` | enum | yes | How the action ended. Denied means refused before it was tried, such as for want of a permission. | `status` |
+| `prevHash` | empty or string | yes | The hash of the emitter's event before this one, empty for its first. | `unmapped.prev_hash` |
+| `reason` | string |  | Why it was denied or failed, such as permission_denied. At most 64 characters. | `status_code` |
+| `request` | object |  | The request the action was made in. | `http_request` |
+| `request.durationMs` | integer |  | How long answering took, in milliseconds. | `duration` |
+| `request.id` | string |  | The request's X-Request-Id. At most 128 characters. | `http_request.uid` |
+| `request.method` | string |  | The HTTP method. At most 16 characters. | `http_request.http_method` |
+| `request.route` | string |  | The route pattern, never a path with ids or a query. At most 256 characters. | `http_request.url.path` |
+| `request.status` | integer |  | The HTTP status of the answer. | `http_response.code` |
+| `request.traceId` | string |  | The W3C trace id, to find the request's spans. Matches `^[0-9a-f]{32}$`. | `trace.uid` |
+| `resource` | object |  | What was acted on. | `resources` |
+| `resource.id` | string |  | The id of a resource that is not an entity, such as a run's or a token's. At most 256 characters. | `resources.uid` |
+| `resource.kind` | string |  | A catalog entity's kind. At most 128 characters. | `resources.labels` |
+| `resource.name` | string |  | A catalog entity's name. At most 256 characters. | `resources.name` |
+| `resource.namespace` | string |  | A catalog entity's namespace. At most 128 characters. | `resources.namespace` |
+| `resource.owner` | string |  | The resource's owner when the action was taken, an entity ref. At most 512 characters. | `resources.owner.uid` |
+| `resource.type` | string | yes | Such as entity, plugin, session or run. At most 64 characters. | `resources.type` |
+| `schemaVersion` | `1` | yes | The version of this shape. Fields are only added, so a reader of version 1 reads any later event. | `metadata.version` |
+| `severity` | enum | yes | How much the event matters, the type's or raised for this event, such as for a denial. | `severity` |
+| `source` | object |  | Where the request came from, as far as core can tell. | `src_endpoint` |
+| `source.ip` | string |  | The client's address, shortened or left out as kigumi.yml says. At most 64 characters. | `src_endpoint.ip` |
+| `source.userAgent` | string |  | The client's User-Agent. At most 512 characters. | `http_request.user_agent` |
+| `time` | RFC 3339 time | yes | When the action ended, UTC. | `time` |
+| `type` | string | yes | The kind of event, as a contract or plugin declares it, such as workflow.run.start. At most 128 characters. | `activity_name` |
 
 Values:
 
 - **class**: `authentication`, `authorization`, `account_change`, `entity_management`, `api_activity`, `config_change`.
+- **activity**: `create`, `read`, `update`, `delete`, `execute`, `logon`, `logoff`, `other`. Each type declares its activity; events written before types did have none.
 - **outcome**: `success`, `failure`, `denied`. Denied means refused before it was tried, such as for want of a permission.
 - **severity**: `info`, `low`, `medium`, `high`, `critical`. A writer may raise a type's severity for one event, such as for a denial.
 - **actor.type**: `user`, `serviceaccount`, `plugin`, `anonymous`, `system`.
@@ -138,6 +155,33 @@ Each writer (`emitter.name` on one replica, `emitter.instance`) numbers its even
 
 An edited event no longer matches its hash. A removed or reordered one leaves a gap in `seq` and a `prevHash` that does not match. Events hold integers only, never fractions, so their canonical JSON is the same everywhere.
 
+## Changes
+
+An event of a type that declares changes may list the fields the action changed, with their values before (`from`) and after (`to`):
+
+```json
+"changes": [
+  { "field": "paused", "from": false, "to": true },
+  { "field": "spec.secretRef", "redacted": true }
+]
+```
+
+- Only the fields the type declares appear; core refuses an event with others.
+- A field the type marks sensitive, or one named like a secret, keeps no values: `redacted` says it changed.
+- Values are strings, integers, booleans, null or arrays of them. One longer than 1024 bytes as JSON is left out, and `truncated` says so.
+- An event lists at most 50 changes.
+
+## How the shape changes
+
+The event's shape only grows, so a SIEM, a sink or a script written today keeps working:
+
+- New fields are optional. A reader ignores fields it does not know.
+- No field is renamed, removed or given another type, and no value of an enum is dropped.
+- A type is never removed or renamed; one no longer written says so in its description.
+- `schemaVersion` stays 1 for as long as this holds.
+
+Tests hold kigumi to this: the schema and the list of types are compared with snapshots of what was published, and a field or type that disappears, or changes its type, fails them.
+
 ## Types
 
 ### `cli-login.v1`
@@ -146,7 +190,7 @@ An edited event no longer matches its hash. A removed or reordered one leaves a 
 
 A command-line login ended in a token, for the person who approved it.
 
-- Class `authentication`, severity `medium`, resource `token`.
+- Class `authentication`, activity `create`, severity `medium`, resource `token`.
 - Written by the capability's provider for `POST /_kigumi/cap/cli-login.v1/token`.
 
 | Data | Type | What it is |
@@ -158,7 +202,7 @@ A command-line login ended in a token, for the person who approved it.
 
 A command-line tool ended the token it held, such as on kigumi logout.
 
-- Class `authentication`, severity `low`, resource `token`.
+- Class `authentication`, activity `delete`, severity `low`, resource `token`.
 - Written by the capability's provider for `POST /_kigumi/cap/cli-login.v1/logout`.
 
 ### Core
@@ -167,7 +211,7 @@ A command-line tool ended the token it held, such as on kigumi logout.
 
 Core signed its audit log as it stands, so a change to the events before it is found.
 
-- Class `api_activity`, severity `info`.
+- Class `api_activity`, activity `other`, severity `info`.
 - Written: When the log opens and closes, after audit.checkpoint.every events and every audit.checkpoint.interval while events are written.
 
 | Data | Type | What it is |
@@ -182,7 +226,7 @@ Core signed its audit log as it stands, so a change to the events before it is f
 
 Core read kigumi.yml, at start or on a reload, and what it changed.
 
-- Class `config_change`, severity `medium`.
+- Class `config_change`, activity `update`, severity `medium`.
 - Written: When core starts with kigumi.yml, and when it reloads it.
 
 | Data | Type | What it is |
@@ -191,11 +235,15 @@ Core read kigumi.yml, at start or on a reload, and what it changed.
 | `configHash` | string | The SHA-256 of kigumi.yml as read, before secrets are filled in. |
 | `trustRoot` | array of string | The plugins core trusts to authenticate and decide permissions. |
 
+| Changes | Values | What it is |
+|---|---|---|
+| any field | left out | A top-level setting or plugin that changed since the last load, such as plugins.catalog; its values may hold secrets, so they are left out. |
+
 #### `core.permission.check`
 
 A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer.
 
-- Class `authorization`, severity `low`.
+- Class `authorization`, activity `other`, severity `low`.
 - Written: When core, or a plugin through core, asks the permission provider whether an actor holds a permission, and it is denied or the permission is sensitive; the same decision once in 5 minutes. One check names its resource; checks asked together, as a list is filtered, say how many there were instead.
 
 | Data | Type | What it is |
@@ -208,7 +256,7 @@ A permission was checked for an actor: every denial, and the grants of audit.sen
 
 Core refused a plugin a call its manifest or kigumi.yml does not allow it.
 
-- Class `authorization`, severity `medium`, resource `capability`.
+- Class `authorization`, activity `other`, severity `medium`, resource `capability`.
 - Written: When a plugin calls a capability, or core API, it did not declare or is not allowed, or asks for a permission it was withheld.
 
 | Data | Type | What it is |
@@ -219,21 +267,21 @@ Core refused a plugin a call its manifest or kigumi.yml does not allow it.
 
 Someone restarted a plugin.
 
-- Class `api_activity`, severity `medium`, resource `plugin`.
+- Class `api_activity`, activity `execute`, severity `medium`, resource `plugin`.
 - Written by core for `POST /_kigumi/plugins/{name}/restart`.
 
 #### `core.serviceaccount.assume`
 
 A plugin took a service account's identity, to call capabilities as it or to check what it may do.
 
-- Class `authorization`, severity `low`, resource `serviceaccount`.
+- Class `authorization`, activity `logon`, severity `low`, resource `serviceaccount`.
 - Written by core for `POST /_kigumi/service-identities`.
 
 #### `core.session.end`
 
 An auth plugin ended sessions because their sign-in ended at the identity provider.
 
-- Class `authentication`, severity `low`.
+- Class `authentication`, activity `logoff`, severity `low`.
 - Written by core for `POST /_kigumi/sessions/end`.
 
 | Data | Type | What it is |
@@ -244,7 +292,7 @@ An auth plugin ended sessions because their sign-in ended at the identity provid
 
 A session ended by itself: past its lifetime, idle too long, or one of the user's oldest beyond auth.sessions.maxPerUser.
 
-- Class `authentication`, severity `info`, resource `session`.
+- Class `authentication`, activity `logoff`, severity `info`, resource `session`.
 - Written: When core finds a session past its lifetime or its idle time, as the browser next uses it or as core sweeps old sessions, and when a sign-in ends a user's oldest.
 
 | Data | Type | What it is |
@@ -255,14 +303,14 @@ A session ended by itself: past its lifetime, idle too long, or one of the user'
 
 Someone ended one session, their own or, with core.sessions.manage, another user's.
 
-- Class `authentication`, severity `low`, resource `session`.
+- Class `authentication`, activity `logoff`, severity `low`, resource `session`.
 - Written by core for `DELETE /_kigumi/sessions/{id}`.
 
 #### `core.session.revoke_all`
 
 Someone ended all of a user's sessions, such as when the user leaves.
 
-- Class `account_change`, severity `medium`, resource `user`.
+- Class `account_change`, activity `logoff`, severity `medium`, resource `user`.
 - Written by core for `DELETE /_kigumi/sessions`.
 
 | Data | Type | What it is |
@@ -273,7 +321,7 @@ Someone ended all of a user's sessions, such as when the user leaves.
 
 Someone signed in, or tried to, including signing in again for an action that asks for a recent sign-in.
 
-- Class `authentication`, severity `low`.
+- Class `authentication`, activity `logon`, severity `low`.
 - Written by core for `GET /_kigumi/login/complete`.
 
 | Data | Type | What it is |
@@ -284,7 +332,7 @@ Someone signed in, or tried to, including signing in again for an action that as
 
 Someone signed out of this browser.
 
-- Class `authentication`, severity `info`.
+- Class `authentication`, activity `logoff`, severity `info`.
 - Written by core for `POST /_kigumi/logout`.
 
 ### `token-exchange.v1`
@@ -293,7 +341,7 @@ Someone signed out of this browser.
 
 A CI platform's token was exchanged for a service account's, or refused.
 
-- Class `authentication`, severity `medium`, resource `serviceaccount`.
+- Class `authentication`, activity `logon`, severity `medium`, resource `serviceaccount`.
 - Written by the capability's provider for `POST /_kigumi/cap/token-exchange.v1/exchange`.
 
 | Data | Type | What it is |
@@ -306,8 +354,9 @@ A CI platform's token was exchanged for a service account's, or refused.
 
 Someone stopped, cancelled, retried, ran again or deleted a run.
 
-- Class `api_activity`, severity `low`, resource `run`.
+- Class `api_activity`, activity `update`, severity `low`, resource `run`.
 - Written by core for `POST /_kigumi/cap/workflow.v1/runs/{id}/actions`.
+  Its `correlationId` is `$path.id`.
 
 | Data | Type | What it is |
 |---|---|---|
@@ -318,8 +367,9 @@ Someone stopped, cancelled, retried, ran again or deleted a run.
 
 Someone, or a trigger, started a run of a Workflow.
 
-- Class `api_activity`, severity `low`, resource `entity`.
+- Class `api_activity`, activity `execute`, severity `low`, resource `entity`.
 - Written by core for `POST /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/runs`.
+  Its `correlationId` is `$response.runId`.
 
 | Data | Type | What it is |
 |---|---|---|
@@ -329,7 +379,7 @@ Someone, or a trigger, started a run of a Workflow.
 
 Someone paused or resumed a Workflow's trigger, such as its schedule.
 
-- Class `entity_management`, severity `medium`, resource `entity`.
+- Class `entity_management`, activity `update`, severity `medium`, resource `entity`.
 - Written by core for `PUT /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/triggers/{id}/suspended`.
 
 | Data | Type | What it is |

@@ -65,6 +65,7 @@ func TestAuditEnumsInProtocol(t *testing.T) {
 										Properties struct {
 											Class    struct{ Enum []string }
 											Severity struct{ Enum []string }
+											Activity struct{ Enum []string }
 										}
 									}
 								}
@@ -79,6 +80,9 @@ func TestAuditEnumsInProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := doc.Components.Schemas.Manifest.Properties.Audit.Properties.Types.Items.Properties
+	if !slices.Equal(p.Activity.Enum, audit.Activities) {
+		t.Errorf("Manifest.audit.types: activity %v; the audit trail's are %v", p.Activity.Enum, audit.Activities)
+	}
 	if !slices.Equal(p.Class.Enum, audit.Classes) || !slices.Equal(p.Severity.Enum, audit.Severities) {
 		t.Errorf("Manifest.audit.types: class %v, severity %v; the audit trail's are %v, %v", p.Class.Enum, p.Severity.Enum, audit.Classes, audit.Severities)
 	}

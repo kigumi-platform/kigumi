@@ -41,9 +41,11 @@ func TestAuditReported(t *testing.T) {
 	if got := s.auditProblems(); len(got) != 0 {
 		t.Errorf("reported: %v", got)
 	}
-	report(s, core, `{"events":[{"type":"workflow.run.start","outcome":"success"},{"type":"token-exchange.token.exchange","outcome":"maybe","data":{"secret":"x"}}]}`)
+	report(s, core, `{"events":[{"type":"workflow.run.start","outcome":"success"},{"type":"token-exchange.token.exchange","outcome":"maybe","data":{"secret":"x"},
+		"changes":[{"field":"rule","to":"x"}],"correlationId":"a b"}]}`)
 	got := strings.Join(s.auditProblems(), "\n")
-	for _, want := range []string{"reported workflow.run.start, which is neither", `outcome "maybe"`, "data:"} {
+	for _, want := range []string{"reported workflow.run.start, which is neither", `outcome "maybe"`, "data:",
+		"does not declare field rule among its changes", `correlationId "a b"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

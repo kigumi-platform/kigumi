@@ -454,9 +454,24 @@ components:
                   description: { type: string, minLength: 1, maxLength: 200 }
                   class: { type: string, enum: [authentication, authorization, account_change, entity_management, api_activity, config_change] }
                   severity: { type: string, enum: [info, low, medium, high, critical] }
+                  activity: { type: string, enum: [create, read, update, delete, execute, logon, logoff, other], description: "What its actions do to their resource; other when left out." }
                   resource: { type: string, pattern: "^[a-z][a-z0-9-]*$", description: "What its events are about, such as entity or token." }
                   when: { type: string, maxLength: 300, description: When the plugin records it. }
                   schema: { type: object, description: "A closed JSON Schema of the events' data; without one, events carry no data." }
+                  changes:
+                    type: object
+                    description: >
+                      The fields its events may say changed, by name, dotted
+                      for a nested one; * for any field. Core leaves out the
+                      values of a sensitive one, and of one named like a
+                      secret, which must be sensitive.
+                    additionalProperties:
+                      type: object
+                      required: [description]
+                      additionalProperties: false
+                      properties:
+                        description: { type: string, minLength: 1, maxLength: 200 }
+                        sensitive: { type: boolean }
         telemetry:
           type: object
           description: What the plugin tells core of itself.

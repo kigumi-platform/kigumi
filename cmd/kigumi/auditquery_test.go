@@ -95,7 +95,8 @@ func TestAuditQuery(t *testing.T) {
 	f := &fakeAuditPlugin{n: 7, scope: "all"}
 	auditServer(t, f)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"audit", "query", "--type", "core.session.*", "--type", "x.y", "--actor", "user:default/bob", "--limit", "5"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"audit", "query", "--type", "core.session.*", "--type", "x.y", "--actor", "user:default/bob", "--limit", "5",
+		"--activity", "delete", "--owner", "group:default/platform", "--correlation", "run-7"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -105,7 +106,9 @@ func TestAuditQuery(t *testing.T) {
 		!strings.Contains(lines[1], "user:default/alice x") || !strings.Contains(lines[1], "not signed yet") {
 		t.Fatalf("%q", stdout.String())
 	}
-	if !strings.Contains(f.queries[0], "type=core.session.%2A%2Cx.y") || !strings.Contains(f.queries[0], "actor=user%3Adefault%2Fbob") {
+	if !strings.Contains(f.queries[0], "type=core.session.%2A%2Cx.y") || !strings.Contains(f.queries[0], "actor=user%3Adefault%2Fbob") ||
+		!strings.Contains(f.queries[0], "activity=delete") || !strings.Contains(f.queries[0], "owner=group%3Adefault%2Fplatform") ||
+		!strings.Contains(f.queries[0], "correlation=run-7") {
 		t.Errorf("query %v", f.queries)
 	}
 
