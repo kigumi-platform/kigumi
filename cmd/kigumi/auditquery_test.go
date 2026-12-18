@@ -89,6 +89,23 @@ func (f *fakeAuditPlugin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/_kigumi/audit/holds/nope/release":
 		w.WriteHeader(http.StatusNotFound)
 		w.Write([]byte(`{"error":{"code":"not_found","message":"no active hold nope"}}`))
+	case "/api/audit/restrictions":
+		if r.Method == http.MethodPost {
+			raw, _ := io.ReadAll(r.Body)
+			f.bodies = append(f.bodies, string(raw))
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{"id":"restriction-1","subject":"user:default/bob","pseudonym":"pseudo:0123456789abcdef","cutoff":"2026-12-01T10:00:00Z","reason":"DSR-42","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice"}`))
+			return
+		}
+		w.Write([]byte(`{"items":[
+			{"id":"restriction-1","subject":"user:default/bob","pseudonym":"pseudo:0123456789abcdef","cutoff":"2026-12-01T10:00:00Z","reason":"DSR-42","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice"},
+			{"id":"restriction-0","subject":"user:default/carol","pseudonym":"pseudo:fedcba9876543210","cutoff":"2026-11-01T10:00:00Z","reason":"DSR-7","created":"2026-11-01T10:00:00Z","createdBy":"user:default/alice","lifted":"2026-11-02T10:00:00Z","liftedBy":"user:default/alice","liftReason":"Withdrawn"}]}`))
+	case "/api/audit/restrictions/preview":
+		fmt.Fprintf(w, `{"subject":%q,"pseudonym":"pseudo:0123456789abcdef","cutoff":"2026-12-01T10:00:00Z","did":3,"about":1}`, q.Get("subject"))
+	case "/api/audit/restrictions/restriction-1/lift":
+		raw, _ := io.ReadAll(r.Body)
+		f.bodies = append(f.bodies, string(raw))
+		w.Write([]byte(`{"id":"restriction-1","subject":"user:default/bob","pseudonym":"pseudo:0123456789abcdef","cutoff":"2026-12-01T10:00:00Z","reason":"DSR-42","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice","lifted":"2026-12-02T10:00:00Z"}`))
 	case "/api/audit/export":
 		fmt.Fprintf(w, "%s\n", f.event(1))
 	case "/api/audit/bundle":
@@ -291,5 +308,57 @@ func TestAuditHold(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}
+	}
+}
+
+func TestAuditRestriction(t *testing.T) {
+	f := &fakeAuditPlugin{}
+	auditServer(t, f)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"audit", "restriction", "list"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("list: %d %s", code, stderr.String())
+	}
+	if out := stdout.String(); !strings.Contains(out, "restriction-1") || !strings.Contains(out, "pseudo:0123456789abcdef") || strings.Contains(out, "restriction-0") {
+		t.Errorf("list %q", out)
+	}
+	stdout.Reset()
+	run([]string{"audit", "restriction", "list", "--all"}, &stdout, &stderr)
+	if out := stdout.String(); !strings.Contains(out, "restriction-0") || !strings.Contains(out, "lifted 2026-11-02") {
+		t.Errorf("list --all %q", out)
+	}
+
+	stdout.Reset()
+	if code := run([]string{"audit", "restriction", "create", "user:default/bob", "--reason", "DSR-42", "--cutoff", "2026-12-01"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("create: %d %s", code, stderr.String())
+	}
+	var body map[string]string
+	json.Unmarshal([]byte(f.bodies[0]), &body)
+	if body["subject"] != "user:default/bob" || body["confirm"] != "user:default/bob" || body["reason"] != "DSR-42" || body["cutoff"] != "2026-12-01" {
+		t.Errorf("body %v", body)
+	}
+	if !strings.Contains(stdout.String(), "3 events they did and 1 about them") {
+		t.Errorf("create %q", stdout.String())
+	}
+	stdout.Reset()
+	if code := run([]string{"audit", "restriction", "lift", "restriction-1", "--reason", "Withdrawn"}, &stdout, &stderr); code != 0 || f.bodies[1] != `{"reason":"Withdrawn"}` {
+		t.Errorf("lift: %d %q %v", code, stdout.String(), f.bodies)
+	}
+	for _, args := range [][]string{
+		{"audit", "restriction"}, {"audit", "restriction", "bogus"}, {"audit", "restriction", "create", "--reason", "x"},
+		{"audit", "restriction", "create", "user:default/bob"}, {"audit", "restriction", "lift", "restriction-1"},
+		{"audit", "restriction", "list", "--reason", "x"}, {"audit", "restriction", "lift", "restriction-1", "--reason", "x", "--cutoff", "2026-01-01"},
+	} {
+		if code := run(args, &stdout, &stderr); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+
+	// What you did yourself.
+	f.queries = nil
+	if code := run([]string{"audit", "export", "--mine"}, &stdout, &stderr); code != 0 || !strings.Contains(f.queries[0], "mine=true") {
+		t.Errorf("export --mine: %d %v", code, f.queries)
+	}
+	if code := run([]string{"audit", "export", "--mine", "--bundle", "-o", "x"}, &stdout, &stderr); code != 2 {
+		t.Errorf("--mine --bundle: %d", code)
 	}
 }

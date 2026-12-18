@@ -26,7 +26,7 @@ import (
 // accessSetup is core with catalog and app, tracing on, writing its access
 // lines, debug ones too, as mode says to the returned buffer; core's other
 // lines go elsewhere.
-func accessSetup(t *testing.T, mode string) (http.Handler, *bytes.Buffer) {
+func accessSetup(t *testing.T, mode string, more ...func(*Options)) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	g, err := graph.Resolve([]graph.Node{
 		{Name: "catalog", Provides: []string{"catalog.v1"}, Mount: "/catalog"},
@@ -59,7 +59,11 @@ func accessSetup(t *testing.T, mode string) (http.Handler, *bytes.Buffer) {
 	}
 	var buf bytes.Buffer
 	access := logging.New(&buf, false, slog.LevelDebug, slog.LevelDebug) // core's, which adds trace_id
-	return New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), Tracing: tr, AccessLog: access, AccessMode: mode}), &buf
+	o := Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), Tracing: tr, AccessLog: access, AccessMode: mode}
+	for _, f := range more {
+		f(&o)
+	}
+	return New(o), &buf
 }
 
 // accessLines are the access lines in buf, from its start.

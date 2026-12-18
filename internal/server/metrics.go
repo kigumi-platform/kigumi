@@ -357,7 +357,7 @@ func (s *server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.metricsToken)) != 1 {
 			if key != "" {
 				if _, started := s.scrapeFails.take(key); started {
-					s.log.Warn("too many wrong metrics tokens", "ip", c.ip)
+					s.log.Warn("too many wrong metrics tokens", "ip", s.keptIP(c.ip))
 				}
 			}
 			w.Header().Set("WWW-Authenticate", `Bearer realm="kigumi metrics"`)

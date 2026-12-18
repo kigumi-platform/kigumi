@@ -56,12 +56,14 @@ func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return auditExport(ctx, args[1:], stdout, stderr)
 		case "hold":
 			return auditHold(ctx, args[1:], stdout, stderr)
+		case "restriction":
+			return auditRestriction(ctx, args[1:], stdout, stderr)
 		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage)
+			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage+"\n"+auditRestrictionUsage)
 			return 0
 		}
 	}
-	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage)
+	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage+"\n"+auditRestrictionUsage)
 	return 2
 }
 

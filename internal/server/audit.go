@@ -437,6 +437,20 @@ func (s *server) auditSource(r *http.Request) *specaudit.Source {
 	return &specaudit.Source{IP: clientFrom(r).ip, UserAgent: clip(r.UserAgent())}
 }
 
+// keptIP is ip as much as audit.sourceIp keeps, for logs as for events:
+// an address left out of the trail is not written to the logs either.
+func (s *server) keptIP(ip string) string {
+	switch {
+	case s.audit == nil:
+		return ip
+	case s.audit.Source == AuditSourceOff:
+		return ""
+	case s.audit.Source == AuditSourceTruncated:
+		return truncateIP(ip)
+	}
+	return ip
+}
+
 // truncateIP keeps an address's network: a /24 of IPv4, a /48 of IPv6, as
 // web analytics do to keep an address from naming one person.
 func truncateIP(ip string) string {

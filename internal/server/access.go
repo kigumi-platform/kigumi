@@ -131,8 +131,14 @@ func (s *server) logAccess(r *http.Request, pattern, rid string, w *accessWriter
 	if a.subject != "" {
 		attrs = append(attrs, slog.String("user.id", a.subject))
 	}
+	// The address and browser as much as audit.sourceIp keeps them:
+	// with it off, neither.
+	ip := s.keptIP(clientIP(r))
+	if ip == "" {
+		ua = ""
+	}
 	attrs = append(attrs,
-		slog.String("client.address", clientIP(r)),
+		slog.String("client.address", ip),
 		slog.Int("http.response.status_code", code), slog.Int64("http.response.body.size", a.bytesWritten),
 		slog.Float64("http.server.request.duration", time.Since(start).Seconds()),
 		slog.String("user_agent.original", ua), slog.String("request_id", rid))

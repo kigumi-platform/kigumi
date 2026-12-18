@@ -200,7 +200,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `audit.checkpoint` | | How often core signs the log. |
 | `audit.checkpoint.every` | `1000` | Sign the log after so many events, 1 to 1000000. |
 | `audit.checkpoint.interval` | `5m` | Sign the log after so long when events were written, 10s to 24h. Events after the last checkpoint are unsigned. |
-| `audit.sourceIp` | `full` | How much of a caller's address events hold: `full`; `truncated`, its /24 (IPv4) or /48 (IPv6), so it names a network rather than a person, where privacy law asks for less; or `off`, no address and no user agent. |
+| `audit.sourceIp` | `full` | How much of a caller's address events hold: `full`; `truncated`, its /24 (IPv4) or /48 (IPv6), so it names a network rather than a person, where privacy law asks for less; or `off`, no address and no user agent. Core's log lines and access log keep as much. |
 | `audit.sinks` | none | Plugins, providers of `audit-sink.v1`, that keep the log somewhere else as well, such as object storage, a syslog server or a SIEM. Core sends each one every event, in order, from the first, and sends nothing to a provider not named here. See [Audit sinks](operations.md#audit-sinks). |
 | `audit.sinks[].plugin` | | The plugin, by its name in `plugins`. |
 | `audit.sinks[].maxDelay` | none | How long the sink may go without taking an event, `1m` to `24h`. Past it, actions that must be recorded are refused as when the log cannot write (with `onFailure: refuse`). Set it where the copy elsewhere is what your auditors rely on. |

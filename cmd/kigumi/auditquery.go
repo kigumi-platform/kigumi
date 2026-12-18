@@ -26,11 +26,13 @@ with audit.event.read every event, else only what you did yourself.
 
   query    the events the filters pick, newest first (--limit, 50)
   tail     events as they are stored, oldest first, until interrupted
-  export   the events the filters pick as JSON lines exactly as core
-           wrote them (--format csv for CSV); with --bundle, a tar.gz of
-           every event from --from (or --since) to --to with the public
-           keys, which kigumi audit verify --key <key> audit/<instance>
-           checks; needs audit.export.create and is recorded in the trail
+  export   the events the filters pick as JSON lines as core wrote
+           them (--format csv for CSV), recorded in the trail; anyone
+           may export what they did themselves (--mine, and all there is
+           without audit.export.create). With --bundle, a tar.gz of every
+           event from --from (or --since) to --to with the public keys,
+           which kigumi audit verify --key <key> audit/<instance> checks;
+           needs audit.export.create
 
 Filters: --type (repeatable; core.session.* for a prefix), --activity
 (such as delete), --actor, --group, --outcome, --severity, --resource,
@@ -283,8 +285,9 @@ func auditTail(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 func auditExport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var format, output string
-	var bundle bool
+	var bundle, mine bool
 	c, f, _, code, ok := auditSetup("export", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&mine, "mine", false, "only what you did yourself (GDPR's right of access)")
 		fs.StringVar(&format, "format", "jsonl", "jsonl (as core wrote them) or csv")
 		fs.BoolVar(&bundle, "bundle", false, "a tar.gz for auditors: every event from --from (or --since) to --to, signed, with the keys")
 		fs.StringVar(&output, "o", "", "write to `FILE`, not stdout")
@@ -294,6 +297,13 @@ func auditExport(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	q := f.values()
 	path := "/export"
+	if bundle && mine {
+		fmt.Fprintln(stderr, "error: --bundle holds every event of a time range: --mine does not go with it")
+		return 2
+	}
+	if mine {
+		q.Set("mine", "true")
+	}
 	if bundle {
 		path = "/bundle"
 		for k := range q {

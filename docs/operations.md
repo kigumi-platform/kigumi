@@ -252,6 +252,37 @@ kigumi audit export --bundle --from 2026-10-01T00:00:00Z --to 2027-01-01T00:00:0
 
 Those with `audit.event.read` read every event; everyone else signed in, only what they did. Reading others' events, and every export, is itself recorded. A bundle holds every event of the range on to the checkpoint signing it, with the public keys: check it with your own copy of the key, `kigumi audit verify --key audit-key.pub audit/<instance>`.
 
+### Privacy
+
+The audit trail holds personal data: who did what, when, from which address. Privacy law, such as the GDPR, lets you keep it for security and for legal obligations, and asks you to keep no more than you need, for no longer than you need.
+
+- **Where a person's data is**, and how long each copy keeps it:
+
+  | Copy | What of a person | Kept |
+  |---|---|---|
+  | Core's audit log | Their ref, sessions, tokens, address and browser in each event | `audit.retentionDays`, longer under a legal hold |
+  | Audit sinks | The same | Their own retention, such as S3 Object Lock |
+  | The audit plugin's store | The same | Its retention rules |
+  | Core's logs, the access log | Their ref; the address and browser as `audit.sourceIp` says | Your log system's retention |
+  | Traces, metrics | Nothing of a person: spans carry no user, and browser telemetry drops one | |
+
+- **Keep less:** `audit.sourceIp: truncated` keeps an address's network only, `off` no address and no browser. It applies to core's log lines and access log as to the trail.
+- **Keep it shorter:** set each copy's retention to what your law asks; retention is the only thing that deletes events.
+- **A person asks for their data** (GDPR Art. 15): everyone signed in can export what they did themselves, from the Audit page or with `kigumi audit export --mine`. Events others did about them can name those others, so answer those through your data protection officer, with an export of `--entity user:<namespace>/<name>`.
+- **A person asks to be erased** (Art. 17): the law lets you keep the trail for your legal obligations and claims (Art. 17(3)), until its retention ends. Restrict them meanwhile (Art. 18): the audit plugin then shows them as a pseudonym in their events and in others' events about them, on the page, in searches and in exports.
+
+  ```sh
+  kigumi audit restriction create user:default/bob --reason "DSR-2026-042"
+  kigumi audit restriction list
+  ```
+
+  - Nothing is changed or deleted, in the plugin's store, core's log or the sinks: the trail stays as core signed it, and `kigumi audit verify` checks it as before. The signed bundle for auditors keeps the originals, as the evidence the law keeps them for.
+  - It needs `audit.restriction.manage`, which nobody has by default. Nobody may restrict their own events, so nobody hides their own actions from those who review them. Restricting and lifting are recorded, naming the person only by the pseudonym.
+  - It covers events up to its cutoff, now by default, not later ones: a person still at work still shows in what they do. Erasure is usually refused while they work for you, for this reason.
+  - The pseudonym is the same for the same person, so their actions can still be followed. It is a pseudonym, not anonymity: the originals are kept, and someone who guesses who it is could check their guess against the chain's hashes.
+  - Text someone typed that names the person another way, such as a reason, is not changed.
+- **Personal data that should not be there,** such as a secret or an ID number typed into a reason, cannot be taken out of a signed log. When a court or your data protection officer orders it, delete the files that hold it from core's log and the sinks, by hand, and keep a signed record of why: `kigumi audit verify` then shows where the chain breaks. There is no button for it, on purpose: an audit trail anyone can cut is not one.
+
 
 
 ## Logs
@@ -296,7 +327,7 @@ When a file cannot be written, such as on a full disk, core keeps serving: the l
 
 Core logs an `access` line for each request it takes, its own endpoints and those it forwards to plugins, one line a request, with who made it, from where, its route, status, size and duration; its fields are in the [log schema](#log-schema). `telemetry.log.access.mode` is `all`, `errors` (answers of 400 and up) or `off`; health checks, metrics scrapes and plugins' own calls that succeed are logged at debug. With `telemetry.log.access.file` the access lines go to that file alone, as nginx's `access.log`; otherwise they go with the rest of the log.
 
-The access log names people and their addresses. Keep it as your rules for personal data say, such as rotating it out after a set time. It is for running kigumi, not an audit trail: lines can be lost, as on a full disk.
+The access log names people, and their addresses and browsers as `audit.sourceIp` keeps them (see [Privacy](#privacy)). Keep it as your rules for personal data say, such as rotating it out after a set time. It is for running kigumi, not an audit trail: lines can be lost, as on a full disk.
 
 ### Log schema
 

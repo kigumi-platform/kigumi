@@ -278,7 +278,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 	s.signin(sess.Provider, signinSuccess)
 	actor := sessionActor(*sess)
 	noteAuditActor(r, &actor, map[string]any{"reauth": x.Reauth})
-	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", sess.IP, "reauth", x.Reauth)
+	s.log.Info("signed in", "sub", sess.Identity.Subject, "provider", sess.Provider, "session", sess.ID, "ip", s.keptIP(sess.IP), "reauth", x.Reauth)
 	s.observers.tell("signin", sess.Provider, sess.Identity)
 	if x.Reauth && !s.recent(sess.AuthTime) {
 		// Going on would ask for a recent sign-in again, and again.

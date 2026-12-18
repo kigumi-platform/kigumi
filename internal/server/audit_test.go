@@ -372,3 +372,50 @@ func TestAuditCorrelation(t *testing.T) {
 		t.Errorf("activities %q %q, status %d", got[0].Activity, got[1].Activity, got[0].Request.Status)
 	}
 }
+
+// Logs keep a caller's address only as far as audit.sourceIp keeps it in
+// the trail.
+func TestKeptIP(t *testing.T) {
+	for _, c := range []struct {
+		audit *Audit
+		want  string
+	}{
+		{nil, "203.0.113.7"},
+		{&Audit{Source: AuditSourceFull}, "203.0.113.7"},
+		{&Audit{Source: AuditSourceTruncated}, "203.0.113.0"},
+		{&Audit{Source: AuditSourceOff}, ""},
+	} {
+		s := &server{audit: c.audit}
+		if got := s.keptIP("203.0.113.7"); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.audit, got, c.want)
+		}
+	}
+}
+
+// The access log keeps a caller's address and browser only as far as
+// audit.sourceIp keeps them in the trail.
+func TestAccessLogKeepsSourceAsAudit(t *testing.T) {
+	for _, c := range []struct{ source, ip, ua string }{
+		{AuditSourceFull, "192.0.2.1", "Probe/1"},
+		{AuditSourceTruncated, "192.0.2.0", "Probe/1"},
+		{AuditSourceOff, "", ""},
+	} {
+		l, err := audit.Open(audit.Options{Dir: t.TempDir(), Instance: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		h, buf := accessSetup(t, "", func(o *Options) { o.Audit = &Audit{Log: l, Source: c.source} })
+		req := httptest.NewRequest("GET", "/catalog/x", nil)
+		req.RemoteAddr = "192.0.2.1:5000"
+		req.Header.Set("User-Agent", "Probe/1")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		lines := accessLines(t, buf)
+		if len(lines) == 0 {
+			t.Fatalf("%s: no access line", c.source)
+		}
+		if got := lines[0]; got["client.address"] != c.ip || got["user_agent.original"] != c.ua {
+			t.Errorf("%s: address %v, browser %v", c.source, got["client.address"], got["user_agent.original"])
+		}
+	}
+}
