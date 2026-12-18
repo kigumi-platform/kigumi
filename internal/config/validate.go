@@ -487,5 +487,8 @@ func (c *Config) validateAudit() Errors {
 	if d, err := time.ParseDuration(a.Checkpoint.Interval); err != nil || d < 10*time.Second || d > 24*time.Hour {
 		add("audit.checkpoint.interval", "must be a duration from 10s to 24h, got %q", a.Checkpoint.Interval)
 	}
+	if d := a.RetentionDays; d < 0 || d > 36500 {
+		add("audit.retentionDays", "must be 1 to 36500 days, or unset to keep everything, got %d", d)
+	}
 	return errs
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ type fakeAuditPlugin struct {
 	n       int
 	scope   string
 	queries []string
+	bodies  []string
 }
 
 func (f *fakeAuditPlugin) event(seq int) json.RawMessage {
@@ -69,6 +71,24 @@ func (f *fakeAuditPlugin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ans["next"] = strconv.Itoa(seqs[len(seqs)-1])
 		}
 		json.NewEncoder(w).Encode(ans)
+	case "/_kigumi/audit/holds":
+		if r.Method == http.MethodPost {
+			raw, _ := io.ReadAll(r.Body)
+			f.bodies = append(f.bodies, string(raw))
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{"id":"hold-1","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice","reason":"Case 7","actor":"user:default/bob","type":"core.*"}`))
+			return
+		}
+		w.Write([]byte(`{"manage":true,"items":[
+			{"id":"hold-1","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice","reason":"Case 7","actor":"user:default/bob","reviewBy":"2026-01-01T00:00:00Z"},
+			{"id":"hold-0","created":"2026-11-01T10:00:00Z","createdBy":"user:default/alice","reason":"Old\ncase","released":"2026-11-02T10:00:00Z","releasedBy":"user:default/alice","releaseReason":"Done"}]}`))
+	case "/_kigumi/audit/holds/hold-1/release":
+		raw, _ := io.ReadAll(r.Body)
+		f.bodies = append(f.bodies, string(raw))
+		w.Write([]byte(`{"id":"hold-1","created":"2026-12-01T10:00:00Z","createdBy":"user:default/alice","reason":"Case 7","released":"2026-12-02T10:00:00Z"}`))
+	case "/_kigumi/audit/holds/nope/release":
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":{"code":"not_found","message":"no active hold nope"}}`))
 	case "/api/audit/export":
 		fmt.Fprintf(w, "%s\n", f.event(1))
 	case "/api/audit/bundle":
@@ -219,6 +239,55 @@ func TestAuditExport(t *testing.T) {
 		t.Errorf("left %v", entries)
 	}
 	for _, args := range [][]string{{"audit", "export", "--bundle", "--since", "1h"}, {"audit", "export", "--bundle", "--type", "x", "-o", out}} {
+		if code := run(args, &stdout, &stderr); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+func TestAuditHold(t *testing.T) {
+	f := &fakeAuditPlugin{}
+	auditServer(t, f)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"audit", "hold", "list"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("list: %d %s", code, stderr.String())
+	}
+	if out := stdout.String(); !strings.Contains(out, "hold-1") || !strings.Contains(out, "actor=user:default/bob") ||
+		!strings.Contains(out, "review overdue") || strings.Contains(out, "hold-0") {
+		t.Errorf("list %q", out)
+	}
+	stdout.Reset()
+	run([]string{"audit", "hold", "list", "--all"}, &stdout, &stderr)
+	if out := stdout.String(); !strings.Contains(out, "hold-0") || !strings.Contains(out, "Old case") || !strings.Contains(out, "released 2026-11-02") {
+		t.Errorf("list --all %q", out)
+	}
+
+	stdout.Reset()
+	if code := run([]string{"audit", "hold", "create", "--reason", "Case 7", "--actor", "user:default/bob", "--type", "core.*", "--review-by", "2027-01-31"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("create: %d %s", code, stderr.String())
+	}
+	var body map[string]string
+	json.Unmarshal([]byte(f.bodies[0]), &body)
+	if body["reason"] != "Case 7" || body["actor"] != "user:default/bob" || body["type"] != "core.*" || body["reviewBy"] != "2027-01-31" || len(body) != 4 {
+		t.Errorf("body %v", body)
+	}
+	if !strings.Contains(stdout.String(), "placed hold-1: keeps actor=user:default/bob type=core.*") {
+		t.Errorf("create %q", stdout.String())
+	}
+
+	stdout.Reset()
+	if code := run([]string{"audit", "hold", "release", "hold-1", "--reason", "Settled"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "released hold-1") || f.bodies[1] != `{"reason":"Settled"}` {
+		t.Errorf("release: %d %q %v", code, stdout.String(), f.bodies)
+	}
+	stderr.Reset()
+	if code := run([]string{"audit", "hold", "release", "nope", "--reason", "x"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "no active hold") {
+		t.Errorf("unknown: %d %s", code, stderr.String())
+	}
+	for _, args := range [][]string{
+		{"audit", "hold"}, {"audit", "hold", "bogus"}, {"audit", "hold", "create"}, {"audit", "hold", "release", "--reason", "x"},
+		{"audit", "hold", "release", "hold-1"}, {"audit", "hold", "list", "--reason", "x"}, {"audit", "hold", "create", "--reason", "x", "--all"},
+		{"audit", "hold", "release", "hold-1", "--reason", "x", "--actor", "y"},
+	} {
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}

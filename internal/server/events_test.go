@@ -112,7 +112,8 @@ func eventsSetupWith(t *testing.T, opts EventsOptions, extra extraPlugins, more 
 		json.NewDecoder(r.Body).Decode(&in)
 		var res []map[string]bool
 		for _, c := range in.Checks {
-			res = append(res, map[string]bool{"allow": err == nil && id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead || c.Permission == pluginsRestart)})
+			res = append(res, map[string]bool{"allow": err == nil && (id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead || c.Permission == pluginsRestart || c.Permission == holdManage) ||
+				id.Subject == "user:default/auditor" && c.Permission == holdRead)})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": res})
 	}))

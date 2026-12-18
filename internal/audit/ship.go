@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // Sinks keep the log somewhere else as well (audit-sink.v1). Each sink is
@@ -52,6 +54,18 @@ type Batch struct {
 	// Keys are the public keys, PEM, of the checkpoints among Events, by
 	// key id.
 	Keys map[string]string `json:"keys,omitempty"`
+	// Log says how core keeps its own log, for a sink to show.
+	Log *BatchLog `json:"log,omitempty"`
+}
+
+// BatchLog is how core keeps the log a batch is from.
+type BatchLog struct {
+	// RetentionDays is audit.retentionDays; 0 keeps the whole log.
+	RetentionDays int `json:"retentionDays"`
+	// Holds are the active legal holds, which a sink keeps what they
+	// cover for, as core does. Each change is an event, so the batch that
+	// holds it brings the holds as they are after it.
+	Holds []audit.Hold `json:"holds"`
 }
 
 // Batches are at most shipBatch events and about shipBytes.
@@ -262,7 +276,17 @@ func (sh *shipper) ship(r *reader) {
 				continue
 			}
 		}
-		b, oldest, err := r.read(from, durable, l.o.Instance)
+		if r.f == nil {
+			if first := r.first(); first > from {
+				// Retention deleted files this sink never took, as when it
+				// was added after: it starts at the oldest event kept, after
+				// the gap the core.audit.prune event it will get explains.
+				l.log.Warn("audit sink starts after events deleted for retention it never took", "sink", sh.sink.Name, "from", from, "first", first)
+				sh.took(Batch{Last: first - 1})
+				continue
+			}
+		}
+		b, oldest, err := r.read(from, durable, l.o)
 		if err != nil {
 			l.log.Error("audit log cannot be read for a sink", "sink", sh.sink.Name, "from", from, "error", err)
 			sh.fail(err)
@@ -310,7 +334,7 @@ func (sh *shipper) drain(r *reader) {
 		var b Batch
 		err := context.DeadlineExceeded
 		if left > 0 {
-			if b, _, err = r.read(from, durable, l.o.Instance); err == nil {
+			if b, _, err = r.read(from, durable, l.o); err == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), min(shipTimeout, left))
 				err = sh.sink.Send(ctx, b)
 				cancel()
@@ -430,6 +454,16 @@ func (r *reader) untilOf(name string) (uint64, error) {
 	return 0, nil
 }
 
+// first is the seq of the oldest event the log keeps; 0 when it cannot
+// tell.
+func (r *reader) first() uint64 {
+	segs, err := segments(r.dir)
+	if err != nil || len(segs) == 0 {
+		return 0
+	}
+	return startOf(segs[0])
+}
+
 func startOf(path string) uint64 {
 	m := segmentName.FindStringSubmatch(filepath.Base(path))
 	if m == nil {
@@ -527,8 +561,11 @@ func (r *reader) lineAt(off int64) ([]byte, error) {
 
 // read reads the events from seq through at most last, as a batch, and
 // when the first was written.
-func (r *reader) read(seq, last uint64, instance string) (Batch, time.Time, error) {
-	b := Batch{Instance: instance, First: seq}
+func (r *reader) read(seq, last uint64, o Options) (Batch, time.Time, error) {
+	b := Batch{Instance: o.Instance, First: seq, Log: &BatchLog{RetentionDays: int(o.Retention / (24 * time.Hour)), Holds: []audit.Hold{}}}
+	if o.Holds != nil {
+		b.Log.Holds = append(b.Log.Holds, o.Holds()...)
+	}
 	var oldest time.Time
 	size := 0
 	for seq <= last && len(b.Events) < shipBatch && size < shipBytes {

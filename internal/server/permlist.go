@@ -46,6 +46,11 @@ func (s *server) declaredPermissions() []declaredPermission {
 	if s.restart != nil {
 		core(pluginsRestart, "Restart a plugin core runs")
 	}
+	if s.holds != nil {
+		core(holdRead, "See the legal holds on the audit trail, and why each was placed")
+		items = append(items, declaredPermission{Name: holdManage, Description: "Place and release legal holds, which keep the audit events they cover whatever the retention says",
+			Implies: []string{holdRead}, Plugin: naming.ReservedPluginName})
+	}
 	var provided []string
 	for _, st := range s.reg.States() {
 		e, ok := s.reg.Get(st.Name)

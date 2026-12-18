@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,10 +109,15 @@ type auditPage struct {
 // auditClient calls the audit plugin's API through core.
 type auditClient struct {
 	base, token, mount string
+	// core calls core's own API, /_kigumi/audit, rather than the plugin's.
+	core bool
 }
 
 func (c auditClient) url(path string, q url.Values) string {
 	u := c.base + "/api" + strings.TrimRight(c.mount, "/") + path
+	if c.core {
+		u = c.base + "/_kigumi/audit" + path
+	}
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -119,15 +125,31 @@ func (c auditClient) url(path string, q url.Values) string {
 }
 
 func (c auditClient) get(ctx context.Context, path string, q url.Values, out any) error {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(path, q), nil)
+	return c.do(ctx, http.MethodGet, path, q, nil, out)
+}
+
+// do calls the plugin's API with in, if not nil, as the JSON body.
+func (c auditClient) do(ctx context.Context, method, path string, q url.Values, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, c.url(path, q), body)
 	if err != nil {
 		return err
 	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("Accept", "application/json")
+	if in != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
 	err = doJSON(r, out)
 	var api *apiError
-	if errors.As(err, &api) && api.Status == http.StatusNotFound && api.Code == "" {
+	if errors.As(err, &api) && api.Status == http.StatusNotFound && api.Code == "" && !c.core {
 		return fmt.Errorf("%w (is the audit plugin installed, mounted at %s? set --mount)", err, c.mount)
 	}
 	if errors.As(err, &api) && api.Status == http.StatusUnauthorized {
@@ -159,7 +181,7 @@ func auditSetup(name string, args []string, extra func(*flag.FlagSet), stdout, s
 		fmt.Fprintln(stderr, "error:", err)
 		return auditClient{}, nil, false, 1, false
 	}
-	return auditClient{base, token, *mount}, f, *jsonOut, 0, true
+	return auditClient{base: base, token: token, mount: *mount}, f, *jsonOut, 0, true
 }
 
 func auditQuery(ctx context.Context, args []string, stdout, stderr io.Writer) int {

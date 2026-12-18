@@ -99,3 +99,18 @@ components:
             The public keys, PEM, of the checkpoints among the events, by
             keyId, so a sink can keep what verifying them needs.
           additionalProperties: { type: string }
+        log:
+          type: object
+          description: How core keeps its own log, for a sink to show, such as next to its own legal holds.
+          required: [retentionDays, holds]
+          additionalProperties: false
+          properties:
+            retentionDays: { type: integer, minimum: 0, description: "audit.retentionDays: days core keeps its log; 0 keeps all of it." }
+            holds:
+              type: array
+              description: >
+                The active legal holds (GET /_kigumi/audit/holds of core's API
+                describes them): keep what they cover whatever your retention
+                says. Each placing and release is an event, so the batch that
+                holds it brings the holds as they are after it.
+              items: { type: object }

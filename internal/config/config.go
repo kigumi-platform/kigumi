@@ -269,6 +269,10 @@ type Audit struct {
 	SigningKeyFile string `yaml:"signingKeyFile"`
 	// Checkpoint says how often the log is signed.
 	Checkpoint AuditCheckpoint `yaml:"checkpoint"`
+	// RetentionDays, when set, deletes the log's oldest files once their
+	// events are older, every sink has taken them and a checkpoint signs
+	// them. Unset, the log keeps everything.
+	RetentionDays int `yaml:"retentionDays"`
 	// SourceIP is how much of a caller's address events hold:
 	// AuditSourceFull (default), AuditSourceTruncated or AuditSourceOff,
 	// which leaves out the user agent too.

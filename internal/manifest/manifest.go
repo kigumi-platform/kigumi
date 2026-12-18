@@ -313,10 +313,14 @@ const (
 	CoreStatusRead = "core.status.read"
 	// CorePluginsRestart lets a user restart a plugin core runs.
 	CorePluginsRestart = "core.plugins.restart"
+	// CoreAuditHoldRead lets a user see the legal holds on the audit
+	// trail; CoreAuditHoldManage, also place and release them.
+	CoreAuditHoldRead   = "core.audit.hold.read"
+	CoreAuditHoldManage = "core.audit.hold.manage"
 )
 
 // CorePermissions are core's own global permissions.
-var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch, CoreStatusRead, CorePluginsRestart}
+var CorePermissions = []string{CoreSessionsManage, CoreEventsWatch, CoreStatusRead, CorePluginsRestart, CoreAuditHoldRead, CoreAuditHoldManage}
 
 // topicID is a notification topic's id within its plugin.
 var topicID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)

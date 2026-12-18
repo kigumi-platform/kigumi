@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/trace"
 
+	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
@@ -178,6 +179,7 @@ type server struct {
 	// recorded lately, and refusals the plugins refused, so neither is
 	// recorded again and again.
 	audit     *Audit
+	holds     *audit.Holds
 	decisions *repeats
 	refusals  *repeats
 	// auditReports limits the events each plugin reports.
@@ -219,6 +221,7 @@ func New(opts Options) http.Handler {
 		observers:          opts.Observers,
 		tracing:            opts.Tracing,
 		audit:              opts.Audit,
+		holds:              auditHolds(opts.Audit),
 		decisions:          newRepeats(),
 		refusals:           newRepeats(),
 		auditReports:       newLimiter(auditReportRate, time.Now),
@@ -342,6 +345,9 @@ func (s *server) routes() []route {
 		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
 		{pattern: "GET " + statusPath, handler: s.handleStatus},
 		{pattern: "POST /_kigumi/plugins/{name}/restart", handler: s.handleRestart},
+		{pattern: "GET " + holdsPath, handler: s.handleHolds},
+		{pattern: "POST " + holdsPath, handler: s.handlePlaceHold},
+		{pattern: "POST " + holdsPath + "/{id}/release", handler: s.handleReleaseHold},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},

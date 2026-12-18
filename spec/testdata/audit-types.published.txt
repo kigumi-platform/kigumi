@@ -2,6 +2,9 @@
 cli-login.token.issue authentication create
 cli-login.token.revoke authentication delete
 core.audit.checkpoint api_activity other
+core.audit.hold.create config_change create
+core.audit.hold.release config_change update
+core.audit.prune api_activity delete
 core.config.load config_change update
 core.permission.check authorization other
 core.plugin.access authorization other

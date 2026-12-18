@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 func init() {
@@ -273,9 +275,13 @@ func TestReaderSkipsUnacknowledged(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, fmt.Sprintf("%020d.jsonl", 6)), []byte(b.String()), 0o600)
 	r := &reader{dir: dir}
 	defer r.close()
-	batch, _, err := r.read(1, 8, "i")
+	batch, _, err := r.read(1, 8, Options{Instance: "i", Retention: 400 * 24 * time.Hour, Holds: func() []audit.Hold { return []audit.Hold{{ID: "matter-1", Reason: "r"}} }})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Each batch says how core keeps its log, for the sink to show.
+	if batch.Log == nil || batch.Log.RetentionDays != 400 || len(batch.Log.Holds) != 1 || batch.Log.Holds[0].ID != "matter-1" {
+		t.Errorf("log %+v", batch.Log)
 	}
 	if batch.First != 1 || batch.Last != 8 || len(batch.Events) != 8 {
 		t.Fatalf("%d-%d, %d events", batch.First, batch.Last, len(batch.Events))
@@ -286,10 +292,10 @@ func TestReaderSkipsUnacknowledged(t *testing.T) {
 	// Reading on from the middle finds its place again.
 	r2 := &reader{dir: dir}
 	defer r2.close()
-	if b, _, err := r2.read(7, 8, "i"); err != nil || b.First != 7 || len(b.Events) != 2 {
+	if b, _, err := r2.read(7, 8, Options{Instance: "i"}); err != nil || b.First != 7 || len(b.Events) != 2 {
 		t.Errorf("from 7: %+v %v", b, err)
 	}
-	if _, _, err := r2.read(9, 9, "i"); err == nil {
+	if _, _, err := r2.read(9, 9, Options{Instance: "i"}); err == nil {
 		t.Error("an event past the log was read")
 	}
 }

@@ -15,7 +15,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/config"
 )
 
-const auditVerifyUsage = `usage: kigumi audit verify [-c kigumi.yml] [--key FILE]... [--json] [PATH...]
+const auditVerifyUsage = `usage: kigumi audit verify [-c kigumi.yml] [--key FILE]... [--whole] [--json] [PATH...]
 
 Checks an audit log: that every event is one, that none was changed,
 removed or put out of order, and that its checkpoints are signed by a key
@@ -28,6 +28,11 @@ give it with --key: a key read from the same disk as the log vouches for
 nothing an intruder could not have written too.
 
 Events after the last checkpoint are not signed yet; it says how many.
+A log whose oldest files audit.retentionDays deleted starts after a gap,
+which the core.audit.prune event core wrote says it made. With --whole, and
+always for the config file's log, a gap no such event explains is a
+problem: events were removed from the start. Without it, files that start
+late are taken as given, such as an export of a time span.
 It exits 1 when anything is wrong.
 `
 
@@ -49,12 +54,14 @@ func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return auditTail(ctx, args[1:], stdout, stderr)
 		case "export":
 			return auditExport(ctx, args[1:], stdout, stderr)
+		case "hold":
+			return auditHold(ctx, args[1:], stdout, stderr)
 		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage)
+			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage)
 			return 0
 		}
 	}
-	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage)
+	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage)
 	return 2
 }
 
@@ -64,6 +71,7 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 	var keys keyFiles
 	fs.Var(&keys, "key", "a public key (PEM) checkpoints may be signed with; more than once for more")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	whole := fs.Bool("whole", false, "PATH is a whole log: events missing at its start must be ones retention deleted")
 	if code, ok := parse(fs, args[1:], auditVerifyUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
@@ -75,6 +83,7 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		paths = []string{cfg.Audit.Dir}
+		*whole = true
 	}
 	trusted := map[string]ed25519.PublicKey{}
 	var files []string
@@ -111,6 +120,9 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	if *whole {
+		r.RequireWhole()
+	}
 	if *jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -126,7 +138,10 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 			if c.Unsigned > 0 {
 				fmt.Fprintf(stdout, ", %d events after the last one not signed yet", c.Unsigned)
 			}
-			if c.First > 1 {
+			switch {
+			case c.PrunedTo > 0:
+				fmt.Fprintf(stdout, " (the events before seq %d were deleted after their retention, as the log records)", c.First)
+			case c.First > 1:
 				fmt.Fprintf(stdout, " (the events before seq %d were not given)", c.First)
 			}
 			fmt.Fprintln(stdout)

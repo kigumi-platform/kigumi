@@ -222,9 +222,57 @@ Core signed its audit log as it stands, so a change to the events before it is f
 | `seq` | integer | The seq of the last event it signs, the one before it; 0 for an empty log. |
 | `signature` | string | The base64 Ed25519 signature of the emitter, instance, seq and hash. |
 
+#### `core.audit.hold.create`
+
+Someone placed a legal hold: the events it covers are kept, in core's log and in the audit sinks, whatever their retention says, until it is released.
+
+- Class `config_change`, activity `create`, severity `high`, resource `audit-hold`.
+- Written by core for `POST /_kigumi/audit/holds`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `actor` | string | It covers the events of this actor. |
+| `correlationId` | string | It covers the events of this action. |
+| `from` | string | It covers the events from this time. |
+| `id` | string | The hold's id. |
+| `reason` | string | Why, as its placer wrote it, such as a case number. |
+| `resource` | string | It covers the events on this resource, or on what it owned. |
+| `reviewBy` | string | When its placer means to review whether it is still needed. |
+| `to` | string | It covers the events before this time. |
+| `type` | string | It covers the events of this type, or of the types this prefix ending in * names. |
+
+#### `core.audit.hold.release`
+
+Someone released a legal hold: the events it covered are deleted once past their retention, unless another hold covers them.
+
+- Class `config_change`, activity `update`, severity `high`, resource `audit-hold`.
+- Written by core for `POST /_kigumi/audit/holds/{id}/release`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `heldFor` | string | Why it had been placed. |
+| `id` | string | The hold's id. |
+| `reason` | string | Why it is released. |
+
+#### `core.audit.prune`
+
+Core deleted the oldest files of its audit log, past audit.retentionDays, so the chain now starts after them.
+
+- Class `api_activity`, activity `delete`, severity `medium`.
+- Written: Once the oldest files are past audit.retentionDays, every audit sink has taken their events, a checkpoint signs them and no legal hold covers any of their events. Written before the files are deleted.
+
+| Data | Type | What it is |
+|---|---|---|
+| `bytes` | integer | How many bytes they held. |
+| `files` | integer | How many files were deleted. |
+| `fromSeq` | integer | The seq of the first event deleted. |
+| `lastHash` | string | The hash of the last event deleted, the prevHash of the first one kept, so verify can tell the gap is this one. |
+| `retentionDays` | integer | audit.retentionDays as it was set. |
+| `toSeq` | integer | The seq of the last event deleted: the chain now starts at the one after it. |
+
 #### `core.config.load`
 
-Core read kigumi.yml, at start or on a reload, and what it changed.
+Core read kigumi.yml, at start or on a reload, and what it changed: its security settings with their values, the others, which may hold secrets, only named.
 
 - Class `config_change`, activity `update`, severity `medium`.
 - Written: When core starts with kigumi.yml, and when it reloads it.
@@ -238,6 +286,28 @@ Core read kigumi.yml, at start or on a reload, and what it changed.
 | Changes | Values | What it is |
 |---|---|---|
 | any field | left out | A top-level setting or plugin that changed since the last load, such as plugins.catalog; its values may hold secrets, so they are left out. |
+| `audit.checkpoint.every` | kept | Events between checkpoints. |
+| `audit.checkpoint.interval` | kept | Time between checkpoints. |
+| `audit.enabled` | kept | Whether core keeps an audit trail; unset is on. |
+| `audit.maxSize` | kept | The most the log may hold. |
+| `audit.onFailure` | kept | What an action does when its event cannot be recorded: refuse or continue. |
+| `audit.retentionDays` | kept | Days the log keeps events; 0 is unset, the whole log kept. |
+| `audit.sensitivePermissions` | kept | Permissions whose granted checks are recorded too. |
+| `audit.sinks` | kept | The plugins core sends the log to, each with its maxDelay. |
+| `audit.sourceIp` | kept | How much of a caller's address events hold. |
+| `auth.credentials.ownerMaxIdle` | kept | How long a credential works while its owner is not seen. |
+| `auth.credentials.ownerRefresh` | kept | How often core asks who a credential's owner is now. |
+| `auth.sessions.idleTimeout` | kept | How long an unused session lasts. |
+| `auth.sessions.maxAge` | kept | How long a session lasts at most. |
+| `auth.sessions.maxPerUser` | kept | How many sessions a user may have. |
+| `auth.sessions.recentSignIn` | kept | How long a sign-in counts as recent. |
+| `auth.unknownUsers` | kept | What users: catalog does with a user who has no User entity. |
+| `auth.users` | kept | Where users' groups and profile come from: auth or catalog. |
+| `permissions.delegation` | kept | What a plugin takes for a person when nothing says: all or declared. |
+| `permissions.pluginAccess` | kept | Whether the permission provider decides who may use each plugin. |
+| `permissions.required` | kept | Whether core refuses to run without a permission provider. |
+| `server.contractCheck` | kept | How core holds plugins to the contracts: off, warn or enforce. |
+| `server.trustedProxies` | kept | The proxies whose X-Forwarded-For core believes. |
 
 #### `core.permission.check`
 

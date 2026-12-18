@@ -36,6 +36,9 @@ type Audit struct {
 	// Sensitive are permissions whose granted checks are recorded too;
 	// every denial is.
 	Sensitive []string
+	// Holds are the legal holds, which /_kigumi/audit/holds lists, places
+	// and releases.
+	Holds *audit.Holds
 }
 
 // Audit.Source values, as audit.sourceIp.

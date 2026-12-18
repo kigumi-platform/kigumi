@@ -58,6 +58,7 @@ audit:                                  # core's audit trail; see docs/audit-eve
   checkpoint:                           # how often the log is signed
     every: 1000                         # after so many events. Default 1000
     interval: 5m                        # after so long when events were written. Default 5m
+  retentionDays: 400                    # delete older files once every sink took them and a checkpoint signs them; legal holds (kigumi audit hold) keep more. Unset, keep all
   sourceIp: truncated                   # full (default), truncated (/24, /48) or off (no address, no user agent)
   sensitivePermissions:                 # granted checks recorded too; every denial is. None by default
     - core.sessions.manage

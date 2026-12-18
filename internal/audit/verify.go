@@ -32,6 +32,25 @@ type ChainReport struct {
 	// Unsigned are the events after the last checkpoint: nothing signs
 	// them yet, so their removal would go unseen.
 	Unsigned int `json:"unsigned"`
+	// PrunedTo, when First is above 1, is First-1 when a core.audit.prune
+	// event read says the events up to it were deleted after their
+	// retention, and their last hash is the first event's prevHash.
+	PrunedTo uint64 `json:"prunedTo,omitempty"`
+
+	firstPrev string // the first event's prevHash
+}
+
+// RequireWhole makes a problem of every chain that starts after seq 1
+// without a prune event explaining it: for a whole log, as core keeps it,
+// where events are only ever missing at the start because retention
+// deleted them. Files exported for a time span start where they start.
+func (r *Report) RequireWhole() {
+	for name, c := range r.Chains {
+		if c.First > 1 && c.PrunedTo == 0 {
+			r.Problems = append(r.Problems, fmt.Sprintf("%s: the events before seq %d are missing, and no core.audit.prune event in the log says they were deleted after their retention", name, c.First))
+		}
+	}
+	slices.Sort(r.Problems)
 }
 
 // OK reports whether nothing is wrong.
@@ -114,8 +133,15 @@ func Verify(files []string, keys map[string]ed25519.PublicKey) (*Report, error) 
 		key := e.Emitter.Name + "/" + e.Emitter.Instance
 		c := r.Chains[key]
 		if c == nil {
-			c = &ChainReport{First: e.Emitter.Seq}
+			c = &ChainReport{First: e.Emitter.Seq, firstPrev: e.PrevHash}
 			r.Chains[key] = c
+		}
+		if e.Type == pruneType && c.First > 1 {
+			to, _ := e.Data["toSeq"].(float64)
+			last, _ := e.Data["lastHash"].(string)
+			if uint64(to) == c.First-1 && last == c.firstPrev {
+				c.PrunedTo = c.First - 1
+			}
 		}
 		c.Events++
 		c.Last = e.Emitter.Seq

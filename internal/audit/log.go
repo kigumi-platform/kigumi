@@ -52,6 +52,13 @@ type Options struct {
 	// CheckpointInterval after so long when any were written.
 	CheckpointEvery    int
 	CheckpointInterval time.Duration
+	// Retention, when set, deletes the oldest files once their events are
+	// older, every sink took them and a checkpoint signs them, unless a
+	// legal hold Holds answers covers one of their events.
+	Retention time.Duration
+	// Holds answers the active legal holds; nil is none. Sinks get them
+	// with each batch.
+	Holds func() []audit.Hold
 	// Logger takes core's own warnings about the log; nil discards them.
 	Logger *slog.Logger
 	// Now is the clock; nil is time.Now.
@@ -112,9 +119,13 @@ type Log struct {
 	prev    string
 	since   int       // events since the last checkpoint
 	lastCP  time.Time // when the last checkpoint was signed
+	signed  uint64    // the seq the last checkpoint signs
+	pruned  time.Time // when prune last looked; zero to look at once
 
 	// failWrite, set by tests, fails the next writes as a disk would.
 	failWrite func() error
+	// pruneNow has the writer prune at once, for tests.
+	pruneNow chan chan struct{}
 
 	// durable is the seq of the last event on disk; shippers send the
 	// log to sinks (see ship.go), and Close waits for them.
@@ -147,6 +158,7 @@ func Open(o Options) (*Log, error) {
 	l := &Log{
 		o: o, dir: filepath.Join(o.Dir, o.Instance), log: o.Logger, now: o.Now,
 		reqs: make(chan *pending, 1024), done: make(chan struct{}), gone: make(chan struct{}), m: newMetrics(),
+		pruneNow: make(chan chan struct{}),
 	}
 	l.m.sinks = newSinkMetrics(l)
 	if l.log == nil {
@@ -421,6 +433,9 @@ func (l *Log) run() {
 			for _, p := range batch {
 				p.done <- err
 			}
+		case ack := <-l.pruneNow:
+			l.prune()
+			close(ack)
 		case <-tick.C:
 			// A log that failed to write tries again, by signing a
 			// checkpoint, and takes events once it could.
@@ -434,6 +449,10 @@ func (l *Log) run() {
 				if err := l.writeBatch([]*pending{{checkpoint: "interval"}}); err != nil {
 					l.log.Error("audit checkpoint not written", "error", err)
 				}
+			}
+			if l.now().Sub(l.pruned) >= pruneEvery {
+				l.pruned = l.now()
+				l.prune()
 			}
 		case <-l.done:
 			// Take what was handed over before Close, then sign the end.
@@ -549,6 +568,8 @@ func (l *Log) writeBatch(batch []*pending) error {
 		l.m.events.WithLabelValues(e.Type, e.Outcome).Inc()
 		if e.Type == checkpointType {
 			l.lastCP = l.now()
+			seq, _ := e.Data["seq"].(int64)
+			l.signed = uint64(seq)
 		}
 	}
 	if l.o.SegmentSize > 0 && l.segSize >= l.o.SegmentSize {

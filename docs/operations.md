@@ -144,6 +144,9 @@ scrape_configs:
 | `kigumi_audit_sink_errors_total` | counter | `sink` | Sends to a sink that failed; core sends the same events again |
 | `kigumi_audit_sink_lag_events` | gauge | `sink` | Audit events in the log a sink has not taken yet |
 | `kigumi_audit_sink_delay_seconds` | gauge | `sink` | How long ago the oldest event a sink has not taken was written; 0 when it has them all. Alert on it |
+| `kigumi_audit_pruned_files_total` | counter | | Audit log files deleted after `audit.retentionDays`, each after a `core.audit.prune` event |
+| `kigumi_audit_pruned_bytes_total` | counter | | Bytes of the audit log files deleted after their retention |
+| `kigumi_audit_prune_blocked` | gauge | `reason` | 1 while files past their retention are kept, by why: `hold` (a legal hold covers one of their events), `sink_behind` (a sink has not taken them) or `unsigned` (no checkpoint signs them yet). A sink behind for long is worth a look |
 | `kigumi_browser_received_total` | counter | `signal` (`traces`, `logs`) | Spans and log records pages sent that core took |
 | `kigumi_browser_rejected_total` | counter | `reason` (`unauthenticated`, `cross_origin`, `too_large`, `rate_limited`, `malformed`, `unsupported_type`) | Sends core refused |
 | `kigumi_browser_dropped_total` | counter | `reason` (`queue_full`, `export_failed`, `unknown_event`, `invalid`) | What core took but did not pass on: sends that found the queue full or the collector refusing, and items that were no event pages send or held impossible values |
@@ -189,8 +192,28 @@ kigumi audit verify --key audit-key.pub /var/lib/kigumi/audit      # with your o
 
 - **The key:** by default core makes one in `audit.dir` and keeps its public key under `keys/`. Whoever can write the log can then sign it again, so in production mount the key from a secret (`audit.signingKeyFile`) and keep a copy of its public key with whoever checks the log. A new key is a new file: keep the old public keys, the old checkpoints need them.
 - **When it cannot write:** with `audit.onFailure: refuse` (the default), an action that must be recorded answers `503 audit_unavailable` while the log cannot take its event, so nothing happens unrecorded; each refusal counts in `kigumi_audit_actions_refused_total`. Core tries again every second and goes on once a write succeeds. `continue` lets actions go on unrecorded, counted in `kigumi_audit_refused_total`.
+- **Changes to kigumi.yml:** each start and reload writes `core.config.load` with the file's hash and the settings and plugins that changed. Core's security and compliance settings come with their values, before and after, and all of them at the first load, so the trail shows, for example, `audit.retentionDays` lowered or `audit.onFailure` set to `continue`. Those are the `audit`, `auth` and `permissions` controls, `server.trustedProxies` and `server.contractCheck`; [audit-events.md](audit-events.md) lists them. Plugins' settings may hold secrets and are only named. Who changed the file is in your git history.
 - **Ending access is never refused:** signing out, ending sessions and revoking them go ahead while the log cannot write, so nobody is kept signed in by a full disk. Their events are lost then, logged and counted as failed writes.
-- **Full:** core never deletes the log. Set `audit.maxSize` below the volume's size, so the log stops before the disk does, and move old files elsewhere. Moving the oldest files keeps the rest checkable: `verify` says where its first file starts.
+- **Full:** set `audit.maxSize` below the volume's size, so the log stops before the disk does, and `audit.retentionDays` so old files go.
+- **Retention:** by default core keeps the whole log. With `audit.retentionDays: 400`, it deletes the oldest files once all three hold:
+  - their events are older than 400 days;
+  - every sink has taken them, so a copy is kept elsewhere first;
+  - a checkpoint signs them.
+
+  Core looks every 10 minutes, deletes from the oldest on, never the file it writes to, and first writes a `core.audit.prune` event saying which events go (their seqs and the last one's hash). `kigumi audit verify` then accepts that the log starts late, and says why; a log that starts late with no such event fails, as someone removed its start. Choose the days from what your auditors and your law ask for, such as a year for SOC 2 evidence; keep the copy in your sinks as long as you must, with their own retention (S3 Object Lock, your SIEM's).
+- **Legal holds** keep the events they cover whatever `retentionDays` says, such as while a lawsuit or an investigation needs them: those of one person, on one entity or what it owned, of a type, of one action, in a time span, or with none of these, every event. They are placed through core's API, never in kigumi.yml, so they take effect at once, record who placed them and why, and keep a matter's name out of git:
+
+  ```sh
+  kigumi audit hold create --reason "Matter 114: contract dispute" --actor user:default/bob --from 2026-06-01 --review-by 2027-06-30
+  kigumi audit hold list                                           # --all with the released
+  kigumi audit hold release hold-3f2a91c0e1d2b4a5 --reason "Settled"
+  ```
+
+  - **Who:** `core.audit.hold.manage` places and releases them, from the Audit page or the CLI (a token with `core:write`); `core.audit.hold.read` only sees them. Grant them to legal or compliance; nobody has them by default.
+  - **Recorded:** each placing and release is an event of the trail itself (`core.audit.hold.create`, `core.audit.hold.release`), with the reason, and is refused when the trail cannot record it. Holds are released, never deleted; they are kept in `<audit.dir>/holds.json`, which a backup of the audit directory takes.
+  - **In the log:** core keeps the file holding the oldest event a hold covers, and every file after it, so the log stays one chain. A hold over old events can keep much: `kigumi_audit_prune_blocked{reason="hold"}` says so.
+  - **In the sinks:** each batch brings the active holds (`log.holds` of [`audit-sink.v1`](../spec/capabilities/audit-sink.v1/openapi.yml)), and each change to them is an event, so a sink hears of it at once. The audit plugin keeps what they cover in its store, and shows them. A storage's own retention, such as S3 Object Lock, is set apart from them.
+  - A hold only keeps more: it never shortens a retention, and releasing it lets the retention delete what it kept, unless another hold covers it.
 - **A crash** in the middle of a write leaves part of an event at the end of the last file. It was never acknowledged, so the next start drops it and logs a warning.
 
 ### Audit sinks
@@ -228,6 +251,8 @@ kigumi audit export --bundle --from 2026-10-01T00:00:00Z --to 2027-01-01T00:00:0
 ```
 
 Those with `audit.event.read` read every event; everyone else signed in, only what they did. Reading others' events, and every export, is itself recorded. A bundle holds every event of the range on to the checkpoint signing it, with the public keys: check it with your own copy of the key, `kigumi audit verify --key audit-key.pub audit/<instance>`.
+
+
 
 ## Logs
 

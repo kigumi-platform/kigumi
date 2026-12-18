@@ -61,6 +61,7 @@ audit:                           # who did what, signed and chained; on by defau
   checkpoint:
     every: 1000
     interval: 5m
+  retentionDays: 400             # delete older files once shipped and signed; unset, keep all
   sourceIp: full                 # full (default), truncated or off
   sensitivePermissions: [core.sessions.manage]   # granted checks recorded too
   sinks:                         # plugins that keep the log elsewhere too; none by default
@@ -193,7 +194,8 @@ pickers:                         # optional: named pickers pages ask for by role
 | `audit.instance` | the host name | This core's name among its replicas: each has its own chain. Two cores must never share one, or a directory. |
 | `audit.onFailure` | `refuse` | What an action that must be recorded does when the log cannot take its event, as when its disk is full: `refuse` answers `503 audit_unavailable`, so nothing happens unrecorded; `continue` lets it go on and counts it in `kigumi_audit_refused_total`. |
 | `audit.segmentSize` | `64MB` | A new file of the log starts past this size, 1MB to 100GB. |
-| `audit.maxSize` | none | The most the log may hold, at least twice `segmentSize`; past it the log takes no events, as `onFailure` says. Core never deletes the log itself. |
+| `audit.maxSize` | none | The most the log may hold, at least twice `segmentSize`; past it the log takes no events, as `onFailure` says. Set `retentionDays` too, so old files go before it is reached. |
+| `audit.retentionDays` | none | Delete the log's oldest files once their events are older than this many days (1 to 36500), every sink has taken them and a checkpoint signs them. Core records each deletion in the log first (`core.audit.prune`), so `kigumi audit verify` can tell it from tampering. Unset, the log keeps everything. Legal holds, placed through core's API, keep what they cover whatever it says. See [Audit log](operations.md#audit-log). |
 | `audit.signingKeyFile` | one core makes in `dir` | The Ed25519 key, PKCS #8 PEM, that signs the checkpoints. Mount it from a secret, apart from the log, so whoever can write the log cannot sign it again; keep its public key with whoever checks the log. |
 | `audit.checkpoint` | | How often core signs the log. |
 | `audit.checkpoint.every` | `1000` | Sign the log after so many events, 1 to 1000000. |

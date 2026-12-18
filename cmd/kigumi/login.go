@@ -219,8 +219,8 @@ func userAgent() string {
 	return "kigumi/" + version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
 }
 
-// doJSON sends r and decodes a 200 answer into out; any other answer is an
-// *apiError.
+// doJSON sends r and decodes a 2xx answer, such as 200 or 201, into out;
+// any other answer is an *apiError.
 func doJSON(r *http.Request, out any) error {
 	r.Header.Set("User-Agent", userAgent())
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
@@ -229,7 +229,7 @@ func doJSON(r *http.Request, out any) error {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var e struct {
 			Error struct{ Code, Message string }
 		}

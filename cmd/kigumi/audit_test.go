@@ -73,3 +73,32 @@ func TestAuditVerify(t *testing.T) {
 		t.Errorf("--key: exit %d: %s", code, stdout.String())
 	}
 }
+
+// A log missing its start fails as a whole (--whole, or the config's log)
+// and passes as files given, such as an export of a time span.
+func TestAuditVerifyWhole(t *testing.T) {
+	dir := t.TempDir()
+	l, err := audit.Open(audit.Options{Dir: dir, Instance: "kigumi-0", SegmentSize: 2048, CheckpointEvery: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		err := l.Write(context.Background(), audit.Record{Type: "core.plugin.restart", Outcome: "success",
+			Actor: specaudit.Actor{Type: "user", Sub: "user:default/alice"}, Resource: &specaudit.Resource{Type: "plugin", Name: "catalog"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Close()
+	files, _ := audit.Files(dir)
+	os.Remove(files[0])
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"audit", "verify", dir}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "were not given") {
+		t.Fatalf("as given: exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	if code := run([]string{"audit", "verify", "--whole", dir}, &stdout, &stderr); code != 1 || !strings.Contains(stdout.String(), "no core.audit.prune event") {
+		t.Errorf("--whole: exit %d: %s", code, stdout.String())
+	}
+}

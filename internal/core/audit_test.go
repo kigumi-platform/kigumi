@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,14 +19,17 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/config"
+	kspec "kigumi.sadman.xyz/kigumi/spec"
 	specaudit "kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
 // Each load of kigumi.yml is recorded with its hash and what changed since
 // the last load: at first everything, then only what differs, a setting
-// or plugin gone included.
+// or plugin gone included. The settings an auditor must see turned off,
+// such as audit.onFailure, come with their values.
 func TestAuditConfigLoad(t *testing.T) {
 	dir := t.TempDir()
+	var values []string
 	load := func(yml string) []any {
 		t.Helper()
 		cfg, err := config.Parse([]byte(yml), dir, func(string) (string, bool) { return "", false })
@@ -61,11 +65,19 @@ func TestAuditConfigLoad(t *testing.T) {
 			t.Fatalf("event %+v, want hash %s", last, cfg.Hash)
 		}
 		changed, _ := last.Data["changed"].([]any)
-		// changes say the same, values left out: they may hold secrets.
-		if len(last.Changes) != len(changed) || last.Activity != "update" {
+		// changes say the same, values left out: they may hold secrets;
+		// but for the few that hold none, which come first.
+		values = nil
+		redacted := last.Changes
+		for len(redacted) > 0 && !redacted[0].Redacted {
+			c := redacted[0]
+			values = append(values, fmt.Sprintf("%s %v>%v", c.Field, c.From, c.To))
+			redacted = redacted[1:]
+		}
+		if len(redacted) != len(changed) || last.Activity != "update" {
 			t.Errorf("changes %+v, activity %q; want one per changed %v", last.Changes, last.Activity, changed)
 		}
-		for i, c := range last.Changes {
+		for i, c := range redacted {
 			if c.Field != changed[i] || !c.Redacted || c.From != nil || c.To != nil {
 				t.Errorf("change %+v", c)
 			}
@@ -76,12 +88,50 @@ func TestAuditConfigLoad(t *testing.T) {
 	if got := load(base); !slices.Equal(got, []any{"apiVersion", "plugins.a", "plugins.b", "server"}) {
 		t.Errorf("first load: changed %v", got)
 	}
-	if got := load(base); len(got) != 0 {
-		t.Errorf("same again: changed %v", got)
+	// The first load says every control's value, as a baseline.
+	if len(values) != len(configValues(&config.Config{})) || !slices.Contains(values, "audit.onFailure <nil>>refuse") ||
+		!slices.Contains(values, "permissions.pluginAccess <nil>>unset") || !slices.Contains(values, "audit.sinks <nil>>[]") {
+		t.Errorf("first load: values %v", values)
+	}
+	if got := load(base); len(got) != 0 || len(values) != 0 {
+		t.Errorf("same again: changed %v %v", got, values)
+	}
+	load(base + "audit:\n  retentionDays: 400\n  onFailure: continue\n")
+	if !slices.Equal(values, []string{"audit.onFailure refuse>continue", "audit.retentionDays 0>400"}) {
+		t.Errorf("weakened: values %v", values)
+	}
+	load(base + "audit:\n  retentionDays: 400\n")
+	if !slices.Equal(values, []string{"audit.onFailure continue>refuse"}) {
+		t.Errorf("restored: values %v", values)
 	}
 	next := "apiVersion: kigumi/v1\nserver:\n  listen: \":8080\"\nplugins:\n  - name: a\n    url: http://a2\n    tokenFile: t\n"
-	if got := load(next); !slices.Equal(got, []any{"plugins.a", "plugins.b"}) {
-		t.Errorf("a changed, b gone: changed %v", got)
+	if got := load(next); !slices.Equal(got, []any{"plugins.a", "audit", "plugins.b"}) {
+		t.Errorf("a changed, b and audit gone: changed %v", got)
+	}
+	if !slices.Equal(values, []string{"audit.retentionDays 400>0"}) {
+		t.Errorf("audit gone: values %v", values)
+	}
+}
+
+// Every setting whose value core.config.load records is declared by the
+// type, not sensitive, and nothing else is.
+func TestConfigValuesDeclared(t *testing.T) {
+	typ, ok := kspec.ContractAuditType("core.config.load")
+	if !ok {
+		t.Fatal("no core.config.load")
+	}
+	var declared []string
+	for f, c := range typ.Changes {
+		if f != "*" {
+			declared = append(declared, f)
+			if c.Sensitive {
+				t.Errorf("%s is sensitive: its value would be left out", f)
+			}
+		}
+	}
+	slices.Sort(declared)
+	if got := slices.Sorted(maps.Keys(configValues(&config.Config{}))); !slices.Equal(got, declared) {
+		t.Errorf("recorded %v, declared %v", got, declared)
 	}
 }
 

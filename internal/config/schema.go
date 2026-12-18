@@ -178,6 +178,7 @@ func Schema() map[string]any {
 						"maxDelay":  map[string]any{"type": "string", "description": "How long the sink may go without taking an event, 1m to 24h: past it, actions that must be recorded are refused (with onFailure refuse). Unset, never"},
 						"batchWait": map[string]any{"type": "string", "description": "How long to wait for more events before sending a smaller batch, up to 15m, such as for object storage that keeps each batch as an object; default at once"},
 					}}},
+				"retentionDays": map[string]any{"type": "integer", "minimum": 1, "maximum": 36500, "description": "Delete the log's oldest files once their events are older than this many days, every sink has taken them and a checkpoint signs them; core records each deletion in the log. Unset, the log keeps everything"},
 				"checkpoint": object("How often core signs its log", map[string]any{
 					"every":    map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1000, "description": "Sign after so many events"},
 					"interval": duration("Sign after so long when events were written, 10s to 24h", "5m"),

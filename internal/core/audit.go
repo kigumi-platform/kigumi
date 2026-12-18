@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"kigumi.sadman.xyz/kigumi/internal/audit"
+	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
@@ -26,6 +27,60 @@ const configStateFile = "config-state.json"
 type configState struct {
 	Hash     string            `json:"hash"`
 	Sections map[string]string `json:"sections"`
+	Values   map[string]any    `json:"values,omitempty"`
+}
+
+// configValues are the settings whose values core.config.load records,
+// before and after, when they change, and all of them at the first load:
+// the security and compliance controls of core, none of which can hold a
+// secret, so that an auditor sees each one weakened. Plugins' settings
+// may hold secrets and are only named. core.config.load declares each.
+func configValues(cfg *config.Config) map[string]any {
+	a := cfg.Audit
+	sinks := []string{}
+	for _, s := range a.Sinks {
+		v := s.Plugin
+		if s.MaxDelay != "" {
+			v += " maxDelay=" + s.MaxDelay
+		}
+		sinks = append(sinks, v)
+	}
+	optBool := func(b *bool) any {
+		if b == nil {
+			return "unset"
+		}
+		return *b
+	}
+	orEmpty := func(s []string) []string {
+		if s == nil {
+			return []string{}
+		}
+		return s
+	}
+	return map[string]any{
+		"audit.enabled":                 optBool(a.Enabled),
+		"audit.onFailure":               a.OnFailure,
+		"audit.maxSize":                 a.MaxSize,
+		"audit.retentionDays":           a.RetentionDays,
+		"audit.sourceIp":                a.SourceIP,
+		"audit.sensitivePermissions":    orEmpty(a.SensitivePermissions),
+		"audit.sinks":                   sinks,
+		"audit.checkpoint.every":        a.Checkpoint.Every,
+		"audit.checkpoint.interval":     a.Checkpoint.Interval,
+		"auth.users":                    cfg.Auth.Users,
+		"auth.unknownUsers":             cfg.Auth.UnknownUsers,
+		"auth.sessions.idleTimeout":     cfg.Auth.Sessions.IdleTimeout,
+		"auth.sessions.maxAge":          cfg.Auth.Sessions.MaxAge,
+		"auth.sessions.maxPerUser":      cfg.Auth.Sessions.MaxPerUser,
+		"auth.sessions.recentSignIn":    cfg.Auth.Sessions.RecentSignIn,
+		"auth.credentials.ownerMaxIdle": cfg.Auth.Credentials.OwnerMaxIdle,
+		"auth.credentials.ownerRefresh": cfg.Auth.Credentials.OwnerRefresh,
+		"permissions.pluginAccess":      optBool(cfg.Permissions.PluginAccess),
+		"permissions.required":          cfg.Permissions.Required,
+		"permissions.delegation":        cfg.Permissions.Delegation,
+		"server.trustedProxies":         orEmpty(cfg.Server.TrustedProxies),
+		"server.contractCheck":          cfg.Server.ContractCheck,
+	}
 }
 
 // auditSessionEnded records a session that ended by itself.
@@ -92,13 +147,25 @@ func (c *Core) auditConfigLoad() error {
 	rec := audit.Record{Type: "core.config.load", Outcome: "success", Actor: specaudit.Actor{Type: "system", Sub: "core"}, Data: data}
 	// The sections' values may hold secrets: the event says which changed,
 	// as data.changed does, in the shape every type's changes take.
-	for _, k := range changed[:min(len(changed), specaudit.MaxChanges)] {
+	values := configValues(c.cfg)
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		// A state from before values were kept has none: the first load
+		// after says what they are, as if they were added.
+		if was, ok := last.Values[k]; !ok || fmt.Sprint(was) != fmt.Sprint(values[k]) {
+			ch := specaudit.Change{Field: k, To: values[k]}
+			if ok {
+				ch.From = was
+			}
+			rec.Changes = append(rec.Changes, ch)
+		}
+	}
+	for _, k := range changed[:min(len(changed), specaudit.MaxChanges-len(rec.Changes))] {
 		rec.Changes = append(rec.Changes, specaudit.Change{Field: k.(string)})
 	}
 	if err := l.Write(context.Background(), rec); err != nil {
 		return err
 	}
-	b, err = json.Marshal(configState{Hash: c.cfg.Hash, Sections: c.cfg.Sections})
+	b, err = json.Marshal(configState{Hash: c.cfg.Hash, Sections: c.cfg.Sections, Values: values})
 	if err != nil {
 		return err
 	}

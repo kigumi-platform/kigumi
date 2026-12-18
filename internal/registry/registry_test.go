@@ -532,9 +532,11 @@ func TestMonitorLiveness(t *testing.T) {
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 
-	waitFor(t, "ready", func() bool { return r.Status("a") == StatusReady })
+	// Since is set when the tick that polled records the move, just after
+	// the status turns.
+	waitFor(t, "ready", func() bool { return r.Status("a") == StatusReady && !r.Details()[0].Since.IsZero() })
 	d := r.Details()[0]
-	if d.Message != "ok" || len(d.Conditions) != 1 || d.Conditions[0].Type != "Synced" || d.Conditions[0].Message != "line one" || d.Since.IsZero() {
+	if d.Message != "ok" || len(d.Conditions) != 1 || d.Conditions[0].Type != "Synced" || d.Conditions[0].Message != "line one" {
 		t.Errorf("detail %+v", d)
 	}
 	mode.Store(1)

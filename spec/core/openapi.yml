@@ -120,8 +120,70 @@ x-kigumi-audit-types:
         hash: { type: string, description: "The hash of that event, empty for an empty log." }
         keyId: { type: string, description: The id of the Ed25519 key that signed it. }
         signature: { type: string, description: "The base64 Ed25519 signature of the emitter, instance, seq and hash." }
+  - type: core.audit.hold.create
+    description: >-
+      Someone placed a legal hold: the events it covers are kept, in core's
+      log and in the audit sinks, whatever their retention says, until it is
+      released.
+    class: config_change
+    severity: high
+    activity: create
+    resource: audit-hold
+    schema:
+      type: object
+      additionalProperties: false
+      required: [id, reason]
+      properties:
+        id: { type: string, description: "The hold's id." }
+        reason: { type: string, description: "Why, as its placer wrote it, such as a case number." }
+        actor: { type: string, description: It covers the events of this actor. }
+        resource: { type: string, description: "It covers the events on this resource, or on what it owned." }
+        type: { type: string, description: "It covers the events of this type, or of the types this prefix ending in * names." }
+        correlationId: { type: string, description: It covers the events of this action. }
+        from: { type: string, description: It covers the events from this time. }
+        to: { type: string, description: It covers the events before this time. }
+        reviewBy: { type: string, description: When its placer means to review whether it is still needed. }
+  - type: core.audit.hold.release
+    description: >-
+      Someone released a legal hold: the events it covered are deleted once
+      past their retention, unless another hold covers them.
+    class: config_change
+    severity: high
+    activity: update
+    resource: audit-hold
+    schema:
+      type: object
+      additionalProperties: false
+      required: [id, reason]
+      properties:
+        id: { type: string, description: "The hold's id." }
+        reason: { type: string, description: Why it is released. }
+        heldFor: { type: string, description: Why it had been placed. }
+  - type: core.audit.prune
+    description: Core deleted the oldest files of its audit log, past audit.retentionDays, so the chain now starts after them.
+    class: api_activity
+    severity: medium
+    activity: delete
+    when: >-
+      Once the oldest files are past audit.retentionDays, every audit sink has
+      taken their events, a checkpoint signs them and no legal hold covers any
+      of their events. Written before the files are deleted.
+    schema:
+      type: object
+      additionalProperties: false
+      required: [fromSeq, toSeq, lastHash, files, bytes, retentionDays]
+      properties:
+        fromSeq: { type: integer, description: "The seq of the first event deleted." }
+        toSeq: { type: integer, description: "The seq of the last event deleted: the chain now starts at the one after it." }
+        lastHash: { type: string, description: "The hash of the last event deleted, the prevHash of the first one kept, so verify can tell the gap is this one." }
+        files: { type: integer, description: "How many files were deleted." }
+        bytes: { type: integer, description: "How many bytes they held." }
+        retentionDays: { type: integer, description: "audit.retentionDays as it was set." }
   - type: core.config.load
-    description: Core read kigumi.yml, at start or on a reload, and what it changed.
+    description: >-
+      Core read kigumi.yml, at start or on a reload, and what it changed: its
+      security settings with their values, the others, which may hold
+      secrets, only named.
     class: config_change
     severity: medium
     activity: update
@@ -135,6 +197,28 @@ x-kigumi-audit-types:
         trustRoot: { type: array, items: { type: string }, description: "The plugins core trusts to authenticate and decide permissions." }
     changes:
       "*": { sensitive: true, description: "A top-level setting or plugin that changed since the last load, such as plugins.catalog; its values may hold secrets, so they are left out." }
+      audit.enabled: { description: "Whether core keeps an audit trail; unset is on." }
+      audit.onFailure: { description: "What an action does when its event cannot be recorded: refuse or continue." }
+      audit.maxSize: { description: "The most the log may hold." }
+      audit.retentionDays: { description: "Days the log keeps events; 0 is unset, the whole log kept." }
+      audit.sourceIp: { description: "How much of a caller's address events hold." }
+      audit.sensitivePermissions: { description: "Permissions whose granted checks are recorded too." }
+      audit.sinks: { description: "The plugins core sends the log to, each with its maxDelay." }
+      audit.checkpoint.every: { description: "Events between checkpoints." }
+      audit.checkpoint.interval: { description: "Time between checkpoints." }
+      auth.users: { description: "Where users' groups and profile come from: auth or catalog." }
+      auth.unknownUsers: { description: "What users: catalog does with a user who has no User entity." }
+      auth.sessions.idleTimeout: { description: "How long an unused session lasts." }
+      auth.sessions.maxAge: { description: "How long a session lasts at most." }
+      auth.sessions.maxPerUser: { description: "How many sessions a user may have." }
+      auth.sessions.recentSignIn: { description: "How long a sign-in counts as recent." }
+      auth.credentials.ownerMaxIdle: { description: "How long a credential works while its owner is not seen." }
+      auth.credentials.ownerRefresh: { description: "How often core asks who a credential's owner is now." }
+      permissions.pluginAccess: { description: "Whether the permission provider decides who may use each plugin." }
+      permissions.required: { description: "Whether core refuses to run without a permission provider." }
+      permissions.delegation: { description: "What a plugin takes for a person when nothing says: all or declared." }
+      server.trustedProxies: { description: "The proxies whose X-Forwarded-For core believes." }
+      server.contractCheck: { description: "How core holds plugins to the contracts: off, warn or enforce." }
 paths:
   /_kigumi/health:
     get:
@@ -1355,6 +1439,116 @@ paths:
         "303":
           description: Signed out; to /, or where the provider said.
         "403": { $ref: "#/components/responses/Error" }
+  /_kigumi/audit/holds:
+    get:
+      operationId: listAuditHolds
+      summary: The legal holds
+      description: >
+        For users holding core.audit.hold.read or core.audit.hold.manage:
+        every legal hold, active first, each newest first, released ones
+        too. A hold keeps the events it covers, in core's audit log and in
+        the audit sinks that honour holds (they get them with each batch),
+        whatever their retention says, until it is released. Holds are
+        placed through this API only, never in kigumi.yml.
+      responses:
+        "200":
+          description: The holds.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, manage]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AuditHold" } }
+                  manage: { type: boolean, description: "The caller may place and release holds (core.audit.hold.manage)." }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404":
+          description: The audit trail is off (audit.enabled false), so there are no legal holds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: placeAuditHold
+      x-kigumi-audit:
+        type: core.audit.hold.create
+        emitter: core
+        resource: { type: audit-hold, id: $response.id }
+      summary: Place a legal hold
+      description: >
+        For users holding core.audit.hold.manage, from this site or the
+        CLI. Covers the events of the actor, on the resource (or what it
+        owned), of the type, of one action (correlationId) and in the time
+        span, each when set; with none, every event. Recorded in the audit
+        trail; refused when the trail cannot record it (503
+        audit_unavailable).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: "Why, such as a case number; one line." }
+                actor: { type: string, maxLength: 256, description: "The events of this actor, such as user:default/bob." }
+                resource: { type: string, maxLength: 256, description: "The events on this resource, or on what it owned: an entity ref such as component:default/payments, or a resource's id." }
+                type: { type: string, maxLength: 129, description: "The events of this type, or of a prefix ending in *, such as core.session.*." }
+                correlationId: { type: string, maxLength: 256, description: The events of this action. }
+                from: { type: string, description: "The events from this time: RFC 3339, or a date, its midnight in UTC." }
+                to: { type: string, description: "The events before this time: RFC 3339, or a date." }
+                reviewBy: { type: string, description: "When to review whether it is still needed: RFC 3339, or a date. Past it the hold is shown as overdue, and still holds." }
+      responses:
+        "201":
+          description: The hold placed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditHold" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/audit/holds/{id}/release:
+    post:
+      operationId: releaseAuditHold
+      x-kigumi-audit:
+        type: core.audit.hold.release
+        emitter: core
+        resource: { type: audit-hold, id: $path.id }
+      summary: Release a legal hold
+      description: >
+        For users holding core.audit.hold.manage, from this site or the
+        CLI. The events it covered are deleted once past their retention,
+        unless another hold covers them; the hold stays in the list, as
+        released. Recorded in the audit trail; refused when the trail cannot
+        record it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: "Why it is released; one line." }
+      responses:
+        "200":
+          description: The hold, released.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditHold" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/sessions/end:
     post:
       operationId: endSessions
@@ -1507,6 +1701,27 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    AuditHold:
+      type: object
+      additionalProperties: false
+      required: [id, reason, source, created, createdBy]
+      description: A legal hold. Each scope field set must match; with none it covers every event.
+      properties:
+        id: { type: string }
+        reason: { type: string }
+        source: { type: string, enum: [api], description: "Where it was placed: api, through this API." }
+        created: { type: string, format: date-time }
+        createdBy: { type: string, description: Who placed it. }
+        actor: { type: string }
+        resource: { type: string }
+        type: { type: string }
+        correlationId: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        reviewBy: { type: string, format: date-time }
+        released: { type: string, format: date-time, description: "When it was released; absent while active." }
+        releasedBy: { type: string }
+        releaseReason: { type: string }
     Condition:
       type: object
       description: >

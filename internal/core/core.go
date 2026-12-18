@@ -93,6 +93,8 @@ type Core struct {
 	// audit is the audit log, opened by Start when audit is on and closed
 	// last, after the plugins, so their last calls are recorded.
 	audit *audit.Log
+	// holds are the legal holds on the audit trail.
+	holds *audit.Holds
 
 	mu          sync.Mutex
 	hub         *server.EventHub
@@ -538,7 +540,7 @@ func (c *Core) boot(ctx context.Context) error {
 		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	}
 	if c.audit != nil {
-		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.cfg.Audit.OnFailure == config.AuditRefuse, Source: c.cfg.Audit.SourceIP, Sensitive: c.cfg.Audit.SensitivePermissions}
+		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.cfg.Audit.OnFailure == config.AuditRefuse, Source: c.cfg.Audit.SourceIP, Sensitive: c.cfg.Audit.SensitivePermissions, Holds: c.holds}
 	}
 	h := server.New(opts)
 	c.handler.Store(&h)
@@ -947,15 +949,22 @@ func (c *Core) openAudit() error {
 	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
 		return fmt.Errorf("audit: %w", err)
 	}
+	// The holds are kept beside the instances' logs, for every core that
+	// shares the audit directory.
+	holds, err := audit.OpenHolds(a.Dir, nil)
+	if err != nil {
+		return fmt.Errorf("audit: legal holds: %w", err)
+	}
 	l, err := audit.Open(audit.Options{
 		Dir: a.Dir, Instance: instance, SegmentSize: a.SegmentBytes(), MaxSize: a.MaxBytes(), KeyFile: a.SigningKeyFile,
+		Retention: time.Duration(a.RetentionDays) * 24 * time.Hour, Holds: holds.Active,
 		CheckpointEvery: a.Checkpoint.Every, CheckpointInterval: a.Checkpoint.IntervalDuration(), Logger: c.logger,
 	})
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.audit = l
+	c.audit, c.holds = l, holds
 	c.mu.Unlock()
 	return nil
 }
