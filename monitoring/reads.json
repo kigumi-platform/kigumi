@@ -217,6 +217,37 @@
     ]
   },
   {
+    "metric": "kigumi_audit_actions_refused_total",
+    "labels": [],
+    "where": [
+      "rule KigumiAuditActionsRefused"
+    ]
+  },
+  {
+    "metric": "kigumi_audit_condition",
+    "labels": [
+      "severity",
+      "status",
+      "type"
+    ],
+    "where": [
+      "rule KigumiAuditNotRecording",
+      "rule KigumiAuditLogFilling",
+      "rule KigumiAuditPruneBlocked"
+    ]
+  },
+  {
+    "metric": "kigumi_audit_condition",
+    "labels": [
+      "status",
+      "type"
+    ],
+    "where": [
+      "rule KigumiAuditSinkBehind",
+      "rule KigumiAuditUnsigned"
+    ]
+  },
+  {
     "metric": "kigumi_auth_signins_total",
     "labels": [
       "result"
@@ -499,10 +530,21 @@
   {
     "metric": "kigumi_plugin_condition",
     "labels": [
+      "severity",
       "status"
     ],
     "where": [
       "rule KigumiPluginConditionFalse"
+    ]
+  },
+  {
+    "metric": "kigumi_plugin_condition",
+    "labels": [
+      "status",
+      "type"
+    ],
+    "where": [
+      "rule KigumiAuditChainBroken"
     ]
   },
   {

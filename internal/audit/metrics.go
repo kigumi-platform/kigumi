@@ -1,19 +1,30 @@
 package audit
 
-import "github.com/prometheus/client_golang/prometheus"
+import (
+	"cmp"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
 
 type metrics struct {
-	events       *prometheus.CounterVec
-	writeErrors  prometheus.Counter
-	refused      prometheus.Counter
-	invalid      prometheus.Counter
-	bytes        prometheus.Gauge
-	writeSeconds prometheus.Histogram
-	prunedFiles  prometheus.Counter
-	prunedBytes  prometheus.Counter
-	blocked      *prometheus.GaugeVec
-	sinks        *sinkMetrics
+	events         *prometheus.CounterVec
+	writeErrors    prometheus.Counter
+	refused        prometheus.Counter
+	invalid        prometheus.Counter
+	bytes          prometheus.Gauge
+	writeSeconds   prometheus.Histogram
+	prunedFiles    prometheus.Counter
+	prunedBytes    prometheus.Counter
+	blocked        *prometheus.GaugeVec
+	maxBytes       prometheus.Gauge
+	checkpointTime prometheus.Gauge
+	sinks          *sinkMetrics
+	log            *Log // for its conditions, at scrape time
 }
+
+var conditionDesc = prometheus.NewDesc("kigumi_audit_condition",
+	"1 for the status of each of the audit log's conditions, as core's status shows them, 0 for the others: True, False or Unknown; severity is how bad False is: Error, Warning or Info.",
+	[]string{"type", "status", "severity"}, nil)
 
 func newMetrics() *metrics {
 	return &metrics{
@@ -36,6 +47,14 @@ func newMetrics() *metrics {
 		bytes: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "kigumi_audit_log_bytes",
 			Help: "The size of this instance's audit log on disk.",
+		}),
+		maxBytes: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "kigumi_audit_log_max_bytes",
+			Help: "How much this instance's audit log may hold, audit.maxSize; 0 when it has no limit.",
+		}),
+		checkpointTime: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "kigumi_audit_checkpoint_timestamp_seconds",
+			Help: "When the last checkpoint of this instance's audit log was signed, in Unix seconds.",
 		}),
 		writeSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "kigumi_audit_write_seconds",
@@ -74,7 +93,8 @@ func (l *Log) Collector() prometheus.Collector { return l.m }
 func (m *metrics) Describe(ch chan<- *prometheus.Desc) {
 	m.events.Describe(ch)
 	m.sinks.Describe(ch)
-	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds, m.prunedFiles, m.prunedBytes, m.blocked} {
+	ch <- conditionDesc
+	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds, m.prunedFiles, m.prunedBytes, m.blocked, m.maxBytes, m.checkpointTime} {
 		c.Describe(ch)
 	}
 }
@@ -82,7 +102,18 @@ func (m *metrics) Describe(ch chan<- *prometheus.Desc) {
 func (m *metrics) Collect(ch chan<- prometheus.Metric) {
 	m.events.Collect(ch)
 	m.sinks.Collect(ch)
-	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds, m.prunedFiles, m.prunedBytes, m.blocked} {
+	if m.log != nil {
+		for _, c := range m.log.Conditions() {
+			for _, s := range []string{"True", "False", "Unknown"} {
+				v := 0.0
+				if c.Status == s {
+					v = 1
+				}
+				ch <- prometheus.MustNewConstMetric(conditionDesc, prometheus.GaugeValue, v, c.Type, s, cmp.Or(c.Severity, "Error"))
+			}
+		}
+	}
+	for _, c := range []prometheus.Collector{m.writeErrors, m.refused, m.invalid, m.bytes, m.writeSeconds, m.prunedFiles, m.prunedBytes, m.blocked, m.maxBytes, m.checkpointTime} {
 		c.Collect(ch)
 	}
 }

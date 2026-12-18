@@ -226,6 +226,18 @@ func TestPruneBlocked(t *testing.T) {
 					t.Errorf("blocked %s = %v, want %v", r, got, want)
 				}
 			}
+			// The conditions say so too, Held as no problem.
+			conds := conditionsOf(l)
+			want := map[string]string{blockedHold: "Held", blockedSinkBehind: "SinkBehind", blockedUnsigned: "Unsigned"}[tc.reason]
+			if p := conds[CondPruning]; p.Status != "False" || p.Reason != want || (p.Severity == "Info") != (tc.reason == blockedHold) {
+				t.Errorf("AuditPruning %+v, want False %s", p, want)
+			}
+			if s := conds[CondSinksCurrent]; (s.Status == "False") != (tc.reason == blockedSinkBehind) || (s.Status == "False" && s.Reason != "Behind") {
+				t.Errorf("AuditSinksCurrent %+v", s)
+			}
+			if s := conds[CondSigned]; (s.Status == "False") != (tc.reason == blockedUnsigned) {
+				t.Errorf("AuditSigned %+v", s)
+			}
 		})
 	}
 }

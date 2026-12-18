@@ -160,6 +160,14 @@ components:
         reason: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", description: A CamelCase word for programs. }
         message: { type: string, description: A sentence for people. }
         lastTransitionTime: { type: string, format: date-time }
+        severity:
+          type: string
+          enum: [Error, Warning, Info]
+          description: >
+            How bad being False is, as entity-status.v1 says it: Error (the
+            default), Warning, or Info for one that is no problem, such as an
+            optional provider away. Alerts and health notifications leave
+            Info out. Core drops a value it does not know.
     Manifest:
       type: object
       required: [apiVersion, name, version]

@@ -137,6 +137,14 @@ type Log struct {
 	total    int64
 	failure  error
 	closeErr error
+	// unsigned is when the oldest event no checkpoint signs yet was
+	// written, zero when every one is signed; blocked is why files past
+	// retention are kept, "" when none are. Guarded by mu, for Conditions.
+	unsigned time.Time
+	blocked  string
+	// conds are the last conditions Conditions answered, by type, for
+	// their lastTransitionTime.
+	conds map[string]Condition
 }
 
 // pending is events handed to the writer, all written or none, or a
@@ -161,6 +169,8 @@ func Open(o Options) (*Log, error) {
 		pruneNow: make(chan chan struct{}),
 	}
 	l.m.sinks = newSinkMetrics(l)
+	l.m.log = l
+	l.m.maxBytes.Set(float64(o.MaxSize))
 	if l.log == nil {
 		l.log = slog.New(slog.DiscardHandler)
 	}
@@ -560,6 +570,12 @@ func (l *Log) writeBatch(batch []*pending) error {
 	l.total += int64(buf.Len())
 	l.failure = nil
 	total := l.total
+	switch {
+	case l.since == 0:
+		l.unsigned = time.Time{}
+	case l.unsigned.IsZero():
+		l.unsigned = l.now()
+	}
 	l.mu.Unlock()
 	l.m.bytes.Set(float64(total))
 	l.m.writeSeconds.Observe(time.Since(start).Seconds())
@@ -568,6 +584,7 @@ func (l *Log) writeBatch(batch []*pending) error {
 		l.m.events.WithLabelValues(e.Type, e.Outcome).Inc()
 		if e.Type == checkpointType {
 			l.lastCP = l.now()
+			l.m.checkpointTime.Set(float64(l.lastCP.Unix()))
 			seq, _ := e.Data["seq"].(int64)
 			l.signed = uint64(seq)
 		}

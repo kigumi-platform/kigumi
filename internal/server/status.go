@@ -5,6 +5,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -83,5 +84,21 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// The version is for admins even with server.hideVersion, which keeps
 	// it from users.
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart, "version": s.version})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart, "version": s.version,
+		"core": map[string]any{"conditions": s.coreConditions()}})
+}
+
+// coreConditions are core's own conditions, as a plugin reports its own:
+// its audit log's, when it keeps one.
+func (s *server) coreConditions() []plugin.Condition {
+	out := []plugin.Condition{}
+	if s.audit == nil || s.audit.Log == nil {
+		return out
+	}
+	for _, c := range s.audit.Log.Conditions() {
+		t := c.LastTransitionTime.UTC()
+		out = append(out, plugin.Condition{Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message,
+			Severity: c.Severity, LastTransitionTime: &t})
+	}
+	return out
 }

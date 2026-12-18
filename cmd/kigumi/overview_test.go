@@ -80,7 +80,9 @@ func TestOverviewHiddenVersion(t *testing.T) {
 				w.Write([]byte(`{"error":"forbidden"}`))
 				return
 			}
-			w.Write([]byte(`{"items":[],"restart":false,"version":"v1.2.3"}`))
+			w.Write([]byte(`{"items":[],"restart":false,"version":"v1.2.3","core":{"conditions":[
+				{"type":"AuditRecording","status":"True"},{"type":"AuditPruning","status":"False","reason":"Held","severity":"Info"},
+				{"type":"AuditSinksCurrent","status":"False","reason":"Behind","severity":"Warning"}]}}`))
 		}
 	}))
 	defer srv.Close()
@@ -88,6 +90,12 @@ func TestOverviewHiddenVersion(t *testing.T) {
 	overviewCmd(context.Background(), []string{"--server", srv.URL, "--json"}, &out, &errs)
 	if !strings.Contains(out.String(), `"version":"v1.2.3"`) {
 		t.Errorf("admin: %s", out.String())
+	}
+	// An admin sees core's problems, not what is of severity Info.
+	out.Reset()
+	if code := overviewCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 1 ||
+		!strings.Contains(out.String(), "core:     AuditSinksCurrent (Behind)\n") {
+		t.Errorf("admin: exit %d\n%s", code, out.String())
 	}
 	admin = false
 	out.Reset()

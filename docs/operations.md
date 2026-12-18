@@ -107,7 +107,7 @@ scrape_configs:
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds; `time() - kigumi_start_time_seconds` is its uptime |
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
 | `kigumi_plugin_status` | gauge | `plugin`, `status` (`starting`, `ready`, `degraded`, `unhealthy`, `stopped`) | 1 for the plugin's status, 0 for the others, so `degraded` (it answers, and says something is wrong) is told from down |
-| `kigumi_plugin_condition` | gauge | `plugin`, `type`, `status` (`True`, `False`, `Unknown`) | 1 for the status of each condition the plugin reports in its health answer, such as notify-webhook's `Delivering`, 0 for the others; at most 16 conditions a plugin |
+| `kigumi_plugin_condition` | gauge | `plugin`, `type`, `status` (`True`, `False`, `Unknown`), `severity` (`Error`, `Warning`, `Info`: how bad `False` is) | 1 for the status of each condition the plugin reports in its health answer, such as notify-webhook's `Delivering`, 0 for the others; at most 16 conditions a plugin |
 | `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` (`Exited`, `LivenessFailed`, `Requested`) | Restarts of a managed plugin's process: it ended by itself, core ended it for not answering its health checks, or someone asked (`kigumi plugins restart`) |
 | `kigumi_plugin_cpu_seconds_total` | counter | `plugin` | CPU a managed plugin's process has used, user and system, since it last started; read from `/proc` (Linux only), not counting processes it starts |
 | `kigumi_plugin_resident_memory_bytes` | gauge | `plugin` | Resident memory of a managed plugin's process, from `/proc` (Linux only) |
@@ -139,6 +139,8 @@ scrape_configs:
 | `kigumi_audit_actions_refused_total` | counter | | Actions core refused with `503 audit_unavailable` because the audit log could not take their event (`audit.onFailure: refuse`). Any is an incident: people cannot act |
 | `kigumi_audit_invalid_total` | counter | | Audit events not written because their data was not what their type allows: a bug in core or a plugin |
 | `kigumi_audit_log_bytes` | gauge | | The size of this instance's audit log on disk |
+| `kigumi_audit_log_max_bytes` | gauge | | How much it may hold, `audit.maxSize`; 0 when it has no limit |
+| `kigumi_audit_checkpoint_timestamp_seconds` | gauge | | When its last checkpoint was signed, in Unix seconds |
 | `kigumi_audit_write_seconds` | histogram | | How long a write to the audit log took, fsync included; an action waits for its event |
 | `kigumi_audit_sink_events_total` | counter | `sink` | Audit events a sink (`audit.sinks`) took |
 | `kigumi_audit_sink_errors_total` | counter | `sink` | Sends to a sink that failed; core sends the same events again |
@@ -146,6 +148,7 @@ scrape_configs:
 | `kigumi_audit_sink_delay_seconds` | gauge | `sink` | How long ago the oldest event a sink has not taken was written; 0 when it has them all. Alert on it |
 | `kigumi_audit_pruned_files_total` | counter | | Audit log files deleted after `audit.retentionDays`, each after a `core.audit.prune` event |
 | `kigumi_audit_pruned_bytes_total` | counter | | Bytes of the audit log files deleted after their retention |
+| `kigumi_audit_condition` | gauge | `type`, `status`, `severity` | 1 for the status of each of the audit log's conditions, as `kigumi plugins status core` shows them (`AuditRecording`, `AuditSinksCurrent`, `AuditSigned`, `AuditPruning`), 0 for the others; `severity` is how bad `False` is |
 | `kigumi_audit_prune_blocked` | gauge | `reason` | 1 while files past their retention are kept, by why: `hold` (a legal hold covers one of their events), `sink_behind` (a sink has not taken them) or `unsigned` (no checkpoint signs them yet). A sink behind for long is worth a look |
 | `kigumi_browser_received_total` | counter | `signal` (`traces`, `logs`) | Spans and log records pages sent that core took |
 | `kigumi_browser_rejected_total` | counter | `reason` (`unauthenticated`, `cross_origin`, `too_large`, `rate_limited`, `malformed`, `unsupported_type`) | Sends core refused |
@@ -413,6 +416,24 @@ Core is the gate:
 
 **One trace, browser to plugin.** A sampled page load sends `traceparent` on its calls to kigumi's origin only, and core continues it (`Sec-Fetch-Site: same-origin`): the page's click, core's span and the plugin's are one trace. An unsampled page sends none, and core samples its calls as any other's. A caller forging the header only picks its own trace's id. Script errors are log records carrying the page's trace, so an error opens the trace it happened in, and that trace the server's log lines; a vital's exemplar opens the trace of a page that measured it.
 
+## Health notifications
+
+Admins hear of problems two ways:
+
+- **Prometheus and Alertmanager,** with the [alerts](#alerts-and-slos) below. For a kigumi with an operations team and its pager.
+- **kigumi's own notifications,** with the [notifications plugin](https://kigumi.sadman.xyz/kigumi-plugins)'s `platformHealth.routes`: it reads `/_kigumi/status` and tells the groups you name when a plugin or core has a problem for two minutes, again while it lasts, and when it is well again. For a kigumi without Prometheus, or for the teams that own a plugin.
+
+Both start from the same place: what core sees of each plugin, the conditions each plugin reports of itself, and core's own conditions, all on the Status page and in `kigumi plugins status`:
+
+| Core's condition | `False` when | Severity |
+|---|---|---|
+| `AuditRecording` | The audit log cannot write (`WriteFailed`) or holds `audit.maxSize` (`Full`); over 80% of it (`NearlyFull`) | Error; Warning when nearly full |
+| `AuditSinksCurrent` | A sink has not taken events for 5 minutes, or half its `maxDelay` (`Behind`); past its `maxDelay`, when core takes no events (`PastMaxDelay`) | Warning; Error past `maxDelay` |
+| `AuditSigned` | Events have waited twice `audit.checkpointInterval`, 5 minutes at least, for a checkpoint (`CheckpointLate`) | Warning |
+| `AuditPruning` | Files past `audit.retentionDays` are kept: by a legal hold (`Held`), a sink behind (`SinkBehind`) or no checkpoint (`Unsigned`) | Info when held; else Warning |
+
+A condition's severity says how bad `False` is: `Error`, `Warning`, or `Info` for one that is no problem, such as files a legal hold keeps. Neither alerts nor notifications tell of `Info`.
+
 ## Alerts and SLOs
 
 [`monitoring/prometheus/kigumi-rules.yml`](../monitoring/prometheus/kigumi-rules.yml) holds kigumi's alerts and SLOs as Prometheus rules; load it as it is (`rule_files:`). Every alert has a `severity`: `page` wakes someone, as when users are affected, and `ticket` waits for working hours, as when a cause shows before users feel it. Each alert's `runbook` annotation names its runbook below; prefix it with where you publish these docs. [`monitoring/grafana/kigumi.json`](../monitoring/grafana/kigumi.json) is a Grafana dashboard of the same metrics: import it and pick the Prometheus. Tests check every rule and panel against the metrics core and the plugins serve, and against a running kigumi, so they never name a metric that is not there.
@@ -431,7 +452,7 @@ A plugin answers but says, in its health answer, that something is wrong. Severi
 
 ### KigumiPluginConditionFalse
 
-A condition a plugin reports of itself has been `False` for 15 minutes. A health condition says what is well (`Synced`, `Configured`), so `False` is the problem. Severity: ticket. Look at: The condition's reason and message on `kigumi plugins status`; the plugin's README says what each of its conditions means.
+A condition a plugin reports of itself has been `False` for 15 minutes, other than one of severity `Info`. A health condition says what is well (`Synced`, `Configured`), so `False` is the problem. Severity: ticket. Look at: The condition's reason and message on `kigumi plugins status`; the plugin's README says what each of its conditions means.
 
 ### KigumiPluginRestarting
 
@@ -516,6 +537,34 @@ permission-rbac rejected a policy change; the policies before it stay in force. 
 ### KigumiNotificationsStuck
 
 A delivery has waited over 30 minutes: its channel is down or refusing. Notifications can carry security warnings, such as a leaked token, so this pages. Severity: page. Look at: The channel plugin's status and log (notify-email's mail server, notify-webhook's receiver).
+
+### KigumiAuditNotRecording
+
+Core's audit log cannot write: the disk failed or filled, or the log holds `audit.maxSize`. With `audit.onFailure: refuse` core refuses every action it should record; with `keep`, those actions go unrecorded. Severity: page. Look at: `kigumi plugins status core` (the reason and message), the disk under `audit.dir`, and core's log for `audit events not written`. Free space or raise `audit.maxSize`; the log writes again on its own, within a second.
+
+### KigumiAuditLogFilling
+
+The audit log holds over 80% of `audit.maxSize`. Past it, it takes no events. Severity: ticket. Look at: `kigumi_audit_log_bytes` against `kigumi_audit_log_max_bytes`, `kigumi_audit_prune_blocked` (a hold or a sink keeping old files), and `audit.retentionDays`. Raise `audit.maxSize`, or let the files go: release holds no longer needed, fix the sink.
+
+### KigumiAuditActionsRefused
+
+Core refused actions, `503 audit_unavailable`, because its audit log could not take their events (`audit.onFailure: refuse`). People cannot do what they came to do. Severity: page. Look at: `kigumi plugins status core`: `AuditRecording` (the log cannot write) or `AuditSinksCurrent` (a sink past its `maxDelay`).
+
+### KigumiAuditSinkBehind
+
+An audit sink has not taken events for 10 minutes, or half its `maxDelay`. Past its `maxDelay` core takes no more events. Until it catches up, the log keeps every file it has not taken. Severity: ticket. Look at: `kigumi plugins status core` names the sink and its last error; then the sink plugin's status and log, and what it sends to (the bucket, the syslog server, the endpoint).
+
+### KigumiAuditUnsigned
+
+Events have waited longer than twice `audit.checkpointInterval` (five minutes at least) for a checkpoint to sign them, so `kigumi audit verify` cannot yet tell they are whole. Severity: ticket. Look at: core's log for `audit checkpoint not written`, and the signing key (`audit.keyFile`).
+
+### KigumiAuditPruneBlocked
+
+Files past `audit.retentionDays` have been kept for a day because a sink has not taken them or no checkpoint signs them. A legal hold keeping them is no problem and does not alert. Severity: ticket. Look at: `kigumi_audit_prune_blocked`, then KigumiAuditSinkBehind or KigumiAuditUnsigned, whichever says why.
+
+### KigumiAuditChainBroken
+
+The audit plugin found events that do not link to the one before, or a checkpoint that does not verify: events were changed, removed or forged on the way, or in core's log. Severity: page. Look at: the Audit page's status, which names the first event; check core's log itself with `kigumi audit verify audit/<instance>`. Treat it as a security incident: place a legal hold, keep copies of the log and the sinks, and find who could write to them.
 
 ### KigumiPasswordGuessing
 

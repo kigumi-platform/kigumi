@@ -21,7 +21,7 @@ groups:
           summary: "{{ $labels.plugin }} answers but says it is degraded: kigumi plugins status shows its conditions"
           runbook: operations.md#kigumiplugindegraded
       - alert: KigumiPluginConditionFalse
-        expr: kigumi_plugin_condition{status="False"} == 1
+        expr: kigumi_plugin_condition{status="False", severity!="Info"} == 1
         for: 15m
         labels: {severity: ticket}
         annotations:
@@ -210,6 +210,53 @@ groups:
         annotations:
           summary: "a {{ $labels.channel }} delivery has waited over 30 minutes: its channel is down or refusing"
           runbook: operations.md#kiguminotificationsstuck
+      - alert: KigumiAuditNotRecording
+        expr: kigumi_audit_condition{type="AuditRecording", status="False", severity="Error"} == 1
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "core's audit log cannot write: kigumi plugins status core says why"
+          runbook: operations.md#kigumiauditnotrecording
+      - alert: KigumiAuditLogFilling
+        expr: kigumi_audit_condition{type="AuditRecording", status="False", severity="Warning"} == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core's audit log holds over 80% of audit.maxSize; past it, it takes no events"
+          runbook: operations.md#kigumiauditlogfilling
+      - alert: KigumiAuditActionsRefused
+        expr: increase(kigumi_audit_actions_refused_total[5m]) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "core refuses actions because its audit log cannot take their events"
+          runbook: operations.md#kigumiauditactionsrefused
+      - alert: KigumiAuditSinkBehind
+        expr: kigumi_audit_condition{type="AuditSinksCurrent", status="False"} == 1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "an audit sink does not take events: kigumi plugins status core names it"
+          runbook: operations.md#kigumiauditsinkbehind
+      - alert: KigumiAuditUnsigned
+        expr: kigumi_audit_condition{type="AuditSigned", status="False"} == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "audit events wait for a checkpoint to sign them"
+          runbook: operations.md#kigumiauditunsigned
+      - alert: KigumiAuditPruneBlocked
+        expr: kigumi_audit_condition{type="AuditPruning", status="False", severity!="Info"} == 1
+        for: 1d
+        labels: {severity: ticket}
+        annotations:
+          summary: "audit log files past retention are kept: a sink is behind or they are unsigned"
+          runbook: operations.md#kigumiauditpruneblocked
+      - alert: KigumiAuditChainBroken
+        expr: kigumi_plugin_condition{type="ChainIntact", status="False"} == 1
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.plugin }} found audit events changed, removed or forged: treat it as a security incident"
+          runbook: operations.md#kigumiauditchainbroken
       - alert: KigumiPasswordGuessing
         expr: sum(rate(auth_basic_password_checks_total{result=~"wrong_password|unknown_user"}[10m])) > 1 or increase(auth_basic_lockouts_total{by="address"}[1h]) > 0
         for: 5m

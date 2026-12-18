@@ -25,7 +25,21 @@ type Condition struct {
 	Reason             string     `json:"reason,omitempty"`
 	Message            string     `json:"message,omitempty"`
 	LastTransitionTime *time.Time `json:"lastTransitionTime,omitempty"`
+	// Severity is how bad being False is: Error ("", the default),
+	// Warning or Info, as entity-status.v1's conditions say it.
+	Severity string `json:"severity,omitempty"`
 }
+
+// Severities of a False condition.
+const (
+	SeverityError   = "Error"
+	SeverityWarning = "Warning"
+	SeverityInfo    = "Info"
+)
+
+// Problem says whether c is a problem to tell people of: False, and not
+// Info.
+func (c Condition) Problem() bool { return c.Status == "False" && c.Severity != SeverityInfo }
 
 const (
 	maxConditions       = 16
@@ -114,6 +128,11 @@ func conditions(raw []json.RawMessage) []Condition {
 		}
 		if !conditionReason.MatchString(c.Reason) {
 			c.Reason = ""
+		}
+		switch c.Severity {
+		case SeverityWarning, SeverityInfo:
+		default:
+			c.Severity = "" // Error, or a word core does not know
 		}
 		c.Message = clip(c.Message, maxConditionMessage)
 		seen[c.Type] = true

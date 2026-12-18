@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/subtle"
 	"net/http"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
@@ -101,7 +103,7 @@ var (
 	statusDesc = prometheus.NewDesc("kigumi_plugin_status",
 		"1 for the plugin's status, 0 for the others: starting, ready, degraded, unhealthy or stopped.", []string{"plugin", "status"}, nil)
 	conditionDesc = prometheus.NewDesc("kigumi_plugin_condition",
-		"1 for the status of each condition the plugin reports of itself (its health answer), 0 for the others: True, False or Unknown.", []string{"plugin", "type", "status"}, nil)
+		"1 for the status of each condition the plugin reports of itself (its health answer), 0 for the others: True, False or Unknown; severity is how bad False is: Error, Warning or Info.", []string{"plugin", "type", "status", "severity"}, nil)
 )
 
 // pluginStatuses are the registry's, for kigumi_plugin_status.
@@ -131,7 +133,7 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 		for _, cond := range d.Conditions {
 			for _, s := range conditionStatuses {
-				oneHot(conditionDesc, cond.Status == s, d.Name, cond.Type, s)
+				oneHot(conditionDesc, cond.Status == s, d.Name, cond.Type, s, cmp.Or(cond.Severity, plugin.SeverityError))
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,12 +18,15 @@ const overviewUsage = `usage: kigumi status [--server URL] [--json]
 Prints this CLI's version and a running kigumi at a glance: whether it is healthy, how many of
 its plugins are ready and which are not, who you are signed in as, and
 its version when it tells you: to signed-in users who are not guests, and
-with server.hideVersion only to admins with core.status.read.
-It reads only what core answers anyone (GET /_kigumi/health and
-/_kigumi/plugins), and /_kigumi/me with your token; kigumi plugins status
-[PLUGIN] shows the plugins in detail. With no kigumi to call, it prints
-the version and how to name one. It exits 1 when there is no kigumi to
-look at, or it is not healthy or does not answer.
+with server.hideVersion only to admins with core.status.read. Admins with
+core.status.read also see core's own problems, such as an audit sink
+behind.
+It reads what core answers anyone (GET /_kigumi/health and
+/_kigumi/plugins), and /_kigumi/me and /_kigumi/status with your token;
+kigumi plugins status [PLUGIN] shows the plugins in detail. With no kigumi
+to call, it prints the version and how to name one. It exits 1 when there
+is no kigumi to look at, it is not healthy or does not answer, or core
+reports a problem.
 
 ` + connectNote
 
@@ -38,6 +42,9 @@ type overview struct {
 	Plugins  int              `json:"plugins"`
 	Ready    int              `json:"ready"`
 	NotReady []overviewPlugin `json:"notReady"`
+	// CoreProblems are core's own conditions that are problems, such as
+	// its audit log's, for those who may read the status.
+	CoreProblems []statusCondition `json:"coreProblems,omitempty"`
 }
 
 type overviewPlugin struct {
@@ -120,21 +127,28 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			resp.Body.Close()
 		}
 		// With server.hideVersion /me leaves it out; an admin still sees
-		// it in the status, as on the Status page. Anyone else gets 403.
-		if o.User != "" && o.Version == "" {
+		// it in the status, as on the Status page, and core's own
+		// conditions. Anyone else gets 403.
+		if o.User != "" {
 			if resp, err = get("/_kigumi/status", true); err == nil {
 				var st struct {
 					Version string `json:"version"`
+					Core    struct{ Conditions []statusCondition }
 				}
 				if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&st) == nil {
-					o.Version = st.Version
+					o.Version = cmp.Or(o.Version, st.Version)
+					for _, c := range st.Core.Conditions {
+						if c.problem() {
+							o.CoreProblems = append(o.CoreProblems, c)
+						}
+					}
 				}
 				resp.Body.Close()
 			}
 		}
 	}
 	code := 0
-	if !o.Healthy {
+	if !o.Healthy || len(o.CoreProblems) > 0 {
 		code = 1
 	}
 	if *asJSON {
@@ -160,6 +174,14 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 		fmt.Fprintf(stdout, "not ready: %s\n", strings.Join(names, ", "))
 		fmt.Fprintln(stdout, "          kigumi plugins status PLUGIN says why")
+	}
+	if len(o.CoreProblems) > 0 {
+		var cs []string
+		for _, c := range o.CoreProblems {
+			cs = append(cs, c.Type+" ("+c.Reason+")")
+		}
+		fmt.Fprintf(stdout, "core:     %s\n", strings.Join(cs, ", "))
+		fmt.Fprintln(stdout, "          kigumi plugins status core says why")
 	}
 	fmt.Fprintf(stdout, "you:      %s\n", or(o.User, "not signed in"))
 	return code

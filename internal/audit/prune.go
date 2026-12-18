@@ -105,6 +105,9 @@ func (l *Log) prune() {
 		del, to, lastHash, size = append(del, segs[i]), last, next.PrevHash, size+st.Size()
 	}
 	l.m.setBlocked(blocked)
+	l.mu.Lock()
+	l.blocked = blocked
+	l.mu.Unlock()
 	if len(del) == 0 {
 		return
 	}

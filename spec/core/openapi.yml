@@ -741,8 +741,22 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items, restart, version]
+                required: [items, restart, version, core]
                 properties:
+                  core:
+                    type: object
+                    required: [conditions]
+                    description: Core's own state, as a plugin's.
+                    properties:
+                      conditions:
+                        type: array
+                        description: >
+                          Core's conditions: with an audit log, AuditRecording
+                          (it takes events), AuditSinksCurrent (every sink
+                          takes them), AuditSigned (checkpoints sign them in
+                          time) and, with audit.retentionDays, AuditPruning
+                          (old files are deleted). Empty without one.
+                        items: { $ref: "#/components/schemas/Condition" }
                   version:
                     type: string
                     examples: [v0.4.0, dev+b20082e]
@@ -1736,6 +1750,13 @@ components:
         reason: { type: string, pattern: "^[A-Z][A-Za-z0-9]{0,63}$", description: A CamelCase word for programs. }
         message: { type: string, description: A sentence for people. }
         lastTransitionTime: { type: string, format: date-time }
+        severity:
+          type: string
+          enum: [Error, Warning, Info]
+          description: >
+            How bad being False is: Error when left out, Warning, or Info for
+            one that is no problem. Alerts and health notifications leave
+            Info out.
     CloudEvent:
       type: object
       description: An event, CloudEvents 1.0 in JSON, with the hub's resourceversion extension.

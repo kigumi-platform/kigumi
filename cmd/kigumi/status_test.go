@@ -120,3 +120,28 @@ func TestRestartCmd(t *testing.T) {
 		t.Errorf("no name: %d", code)
 	}
 }
+
+// Core's own conditions come first in the list, and in full as core; a
+// problem among them exits 1, one of severity Info does not.
+func TestStatusCore(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	body := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+	defer srv.Close()
+	body = `{"items":[{"name":"catalog","status":"ready","conditions":[],"breaker":{"state":"closed"}}],
+		"core":{"conditions":[{"type":"AuditRecording","status":"True","reason":"Writing"},{"type":"AuditPruning","status":"False","reason":"Held","severity":"Info","message":"A legal hold keeps files past retention"}]}}`
+	var out, errs bytes.Buffer
+	if code := statusCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 0 || !strings.Contains(out.String(), "core     -") ||
+		!strings.Contains(out.String(), "AuditPruning=False/Held") {
+		t.Errorf("exit %d:\n%s", code, out.String())
+	}
+	out.Reset()
+	if code := statusCmd(context.Background(), []string{"--server", srv.URL, "core"}, &out, &errs); code != 0 ||
+		!strings.Contains(out.String(), "Held     Info      A legal hold") {
+		t.Errorf("core: exit %d:\n%s", code, out.String())
+	}
+	body = strings.Replace(body, `"severity":"Info"`, `"severity":"Warning"`, 1)
+	if code := statusCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 1 {
+		t.Errorf("exit %d with a core warning", code)
+	}
+}

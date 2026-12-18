@@ -577,9 +577,9 @@ func TestMetrics(t *testing.T) {
 		`kigumi_plugin_status{plugin="catalog",status="ready"} 1`,
 		`kigumi_plugin_status{plugin="catalog",status="degraded"} 0`,
 		`kigumi_plugin_status{plugin="plain",status="ready"} 0`,
-		`kigumi_plugin_condition{plugin="catalog",status="False",type="Synced"} 1`,
-		`kigumi_plugin_condition{plugin="catalog",status="True",type="Synced"} 0`,
-		`kigumi_plugin_condition{plugin="catalog",status="Unknown",type="Synced"} 0`,
+		`kigumi_plugin_condition{plugin="catalog",severity="Error",status="False",type="Synced"} 1`,
+		`kigumi_plugin_condition{plugin="catalog",severity="Error",status="True",type="Synced"} 0`,
+		`kigumi_plugin_condition{plugin="catalog",severity="Error",status="Unknown",type="Synced"} 0`,
 		`kigumi_plugin_breaker_state{plugin="catalog",state="closed"} 1`,
 		`kigumi_plugin_breaker_state{plugin="catalog",state="open"} 0`,
 		// From 0 before anything happens, so increase() sees the first one.

@@ -16,16 +16,24 @@ const statusUsage = `usage: kigumi plugins status [--server URL] [--json] [PLUGI
 
 Prints every plugin's status in a running kigumi, as core's health monitor
 sees it: since when, the conditions it reports, its restarts and its
-circuit breaker; with PLUGIN, a plugin's name as kigumi.yml names it, that
-plugin's in full, each condition with its message and its last restart
-with why. Needs core.status.read. It exits 1 when a plugin is not ready.
+circuit breaker, after core's own conditions (its audit log's); with
+PLUGIN, a plugin's name as kigumi.yml names it (or core), that plugin's in
+full, each condition with its message and severity and its last restart
+with why. Needs core.status.read. It exits 1 when a plugin is not ready or
+core reports a problem: a condition False, of severity Error or Warning.
 
 ` + connectNote
+
+// statusCondition is a condition as core's status answers it.
+type statusCondition struct{ Type, Status, Reason, Message, Severity string }
+
+// problem says whether c is one to tell people of: False, not Info.
+func (c statusCondition) problem() bool { return c.Status == "False" && c.Severity != "Info" }
 
 type statusItem struct {
 	Name, Status, Message string
 	Since                 time.Time
-	Conditions            []struct{ Type, Status, Reason, Message string }
+	Conditions            []statusCondition
 	Restarts              int
 	LivenessRestarts      int
 	LastRestart           time.Time
@@ -61,7 +69,10 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
-	var out struct{ Items []statusItem }
+	var out struct {
+		Items []statusItem
+		Core  struct{ Conditions []statusCondition }
+	}
 	var raw json.RawMessage
 	if err := doJSON(r, &raw); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -71,10 +82,18 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
+	if name == "core" {
+		return statusCore(out.Core.Conditions, raw, *asJSON, stdout)
+	}
 	if name != "" {
 		return statusOne(out.Items, raw, name, *asJSON, stdout, stderr)
 	}
 	code := 0
+	for _, c := range out.Core.Conditions {
+		if c.problem() {
+			code = 1
+		}
+	}
 	for _, it := range out.Items {
 		if it.Status != "ready" {
 			code = 1
@@ -86,6 +105,9 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "PLUGIN\tSTATUS\tSINCE\tRESTARTS\tBREAKER\tCONDITIONS")
+	if len(out.Core.Conditions) > 0 {
+		fmt.Fprintf(tw, "core\t-\t-\t-\t-\t%s\n", conditionsCell(out.Core.Conditions))
+	}
 	for _, it := range out.Items {
 		since := "-"
 		if !it.Since.IsZero() {
@@ -99,21 +121,65 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if it.Breaker.Failures > 0 {
 			br += fmt.Sprintf(" (%d failing)", it.Breaker.Failures)
 		}
-		var conds []string
-		for _, c := range it.Conditions {
-			s := c.Type + "=" + c.Status
-			if c.Reason != "" {
-				s += "/" + c.Reason
-			}
-			conds = append(conds, s)
-		}
+		conds := conditionsCell(it.Conditions)
 		if it.Message != "" && it.Status != "ready" {
-			conds = append(conds, fmt.Sprintf("%q", it.Message))
+			conds = strings.TrimPrefix(conds+" "+fmt.Sprintf("%q", it.Message), "- ")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, since, restarts, br, or(strings.Join(conds, " "), "-"))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, since, restarts, br, conds)
 	}
 	tw.Flush()
 	return code
+}
+
+// conditionsCell is conditions in one cell: Type=Status/Reason each.
+func conditionsCell(cs []statusCondition) string {
+	var out []string
+	for _, c := range cs {
+		s := c.Type + "=" + c.Status
+		if c.Reason != "" {
+			s += "/" + c.Reason
+		}
+		out = append(out, s)
+	}
+	return or(strings.Join(out, " "), "-")
+}
+
+// statusCore prints core's own conditions in full; 1 when one is a
+// problem.
+func statusCore(cs []statusCondition, raw json.RawMessage, asJSON bool, stdout io.Writer) int {
+	code := 0
+	for _, c := range cs {
+		if c.problem() {
+			code = 1
+		}
+	}
+	if asJSON {
+		var all struct{ Core json.RawMessage }
+		json.Unmarshal(raw, &all)
+		stdout.Write(append(all.Core, '\n'))
+		return code
+	}
+	if len(cs) == 0 {
+		fmt.Fprintln(stdout, "Core reports no conditions: it keeps no audit log.")
+		return code
+	}
+	printConditions(stdout, cs)
+	return code
+}
+
+// printConditions prints conditions as a table, under Conditions:.
+func printConditions(stdout io.Writer, cs []statusCondition) {
+	fmt.Fprintln(stdout, "Conditions:")
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "  TYPE\tSTATUS\tREASON\tSEVERITY\tMESSAGE")
+	for _, c := range cs {
+		sev := "-"
+		if c.Status == "False" {
+			sev = or(c.Severity, "Error")
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", c.Type, c.Status, or(c.Reason, "-"), sev, or(c.Message, "-"))
+	}
+	tw.Flush()
 }
 
 // statusOne prints one plugin's status in full, as kubectl describe does;
@@ -158,13 +224,7 @@ func statusOne(items []statusItem, raw json.RawMessage, name string, asJSON bool
 	fmt.Fprintf(tw, "Breaker:\t%s, %d failing, %d in flight, %d streams, %d trips\n", it.Breaker.State, it.Breaker.Failures, it.Breaker.InFlight, it.Breaker.Streams, it.Breaker.Trips)
 	tw.Flush()
 	if len(it.Conditions) > 0 {
-		fmt.Fprintln(stdout, "Conditions:")
-		tw = tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  TYPE\tSTATUS\tREASON\tMESSAGE")
-		for _, c := range it.Conditions {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", c.Type, c.Status, or(c.Reason, "-"), or(c.Message, "-"))
-		}
-		tw.Flush()
+		printConditions(stdout, it.Conditions)
 	}
 	return code
 }

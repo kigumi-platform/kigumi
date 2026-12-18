@@ -2,7 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
+
+	"kigumi.sadman.xyz/kigumi/internal/audit"
 )
 
 // The status is every plugin's detail with its breaker, for plugins and
@@ -33,5 +37,33 @@ func TestStatus(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Error("cacheable")
+	}
+	// Without an audit log, core has no conditions to report.
+	if !strings.Contains(rec.Body.String(), `"core":{"conditions":[]}`) {
+		t.Errorf("core without audit: %s", rec.Body)
+	}
+}
+
+// With an audit log, core reports its conditions as a plugin does.
+func TestStatusCoreConditions(t *testing.T) {
+	e, _ := auditSetup(t, audit.Options{Retention: 24 * time.Hour})
+	rec := do(e.h, "GET", statusPath, as("admin"))
+	var out struct {
+		Core struct {
+			Conditions []struct{ Type, Status, LastTransitionTime string }
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, c := range out.Core.Conditions {
+		types = append(types, c.Type)
+		if c.Status != "True" || c.LastTransitionTime == "" {
+			t.Errorf("%+v", c)
+		}
+	}
+	if strings.Join(types, " ") != "AuditRecording AuditSinksCurrent AuditSigned AuditPruning" {
+		t.Errorf("%v", types)
 	}
 }
