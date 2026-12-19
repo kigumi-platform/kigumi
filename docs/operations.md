@@ -241,6 +241,43 @@ audit:
 - **Falling behind:** `kigumi_audit_sink_lag_events` and `kigumi_audit_sink_delay_seconds` say how far. With `maxDelay` set, once the oldest event a sink has not taken is older, actions that must be recorded answer `503 audit_unavailable` until it catches up.
 - **Starting a sink later** sends it the whole log from its first file. To start from now instead, write `{"seq": N}` to its cursor file before naming it, N being the last event's `emitter.seq`.
 - **Moving old files away** (see Full) while a sink is behind them leaves it stuck, logging that the event is not in the log: wait until `kigumi_audit_sink_lag_events` is low.
+- **Schema:** each sink of kigumi's sends events as core wrote them (`schema: kigumi`, the default) or as [OCSF](audit-events.md#ocsf-output) events (`schema: ocsf`). Keep the archive as core wrote it; send OCSF to tools that search.
+
+### Sending to a SIEM
+
+Most SIEMs and security data lakes take the Open Cybersecurity Schema Framework (OCSF). With `schema: ocsf` a sink sends each event as an OCSF 1.1.0 event:
+
+```json
+{"class_uid":3002,"class_name":"Authentication","activity_id":1,"type_uid":300201,"severity_id":2,"status_id":1,
+ "time":1797674400000,"user":{"uid":"user:default/alice","name":"alice"},"metadata":{"version":"1.1.0","event_code":"core.session.signin",...},
+ "unmapped":{"kigumi":{"schemaVersion":1,"id":"01J...","type":"core.session.signin",...,"hash":"sha256:..."}}}
+```
+
+- **Searching:** rules match on `class_uid`, `type_uid` and `status_id` as for any OCSF source; `metadata.event_code` is kigumi's type. [audit-events.md](audit-events.md#ocsf-output) has each class's mapping.
+- **Nothing lost:** `unmapped.kigumi` is the event whole, as core wrote it. `kigumi audit verify` checks a file of OCSF events from it, so a SIEM's copy can be checked against the log.
+- **Two copies, two schemas:** run a sink twice under two names, one for each, such as an S3 archive as core wrote it and an OCSF stream:
+
+  ```yaml
+  plugins:
+    - name: audit-sink-s3
+      config: { bucket: kigumi-audit, objectLock: { mode: compliance, retainDays: 2555 } }
+    - name: audit-sink-s3-ocsf
+      run: ./kigumi-plugins/audit-sink-s3/bin/audit-sink-s3
+      config: { bucket: kigumi-audit-ocsf, schema: ocsf }
+  audit:
+    sinks:
+      - plugin: audit-sink-s3
+      - plugin: audit-sink-s3-ocsf
+  ```
+
+Where each SIEM takes them:
+
+- **Splunk:** [audit-sink-http](https://kigumi.sadman.xyz/kigumi-plugins/audit-sink-http) with `format: splunk-hec` and `schema: ocsf`. Events arrive with sourcetype `kigumi:audit:ocsf`.
+- **Amazon Security Lake:** it takes custom sources as Parquet files, one OCSF class per source. kigumi writes JSON lines, not Parquet. Send them with audit-sink-s3 and `schema: ocsf` to a staging bucket. Convert them with an AWS Glue job or a Lambda into the custom sources' locations. Register one custom source per class kigumi writes: Authentication (3002), Account Change (3001) and API Activity (6003).
+- **Microsoft Sentinel:** it reads OCSF as JSON, with no OCSF parser of its own. Two ways in:
+  - audit-sink-syslog to a Linux forwarder running the Azure Monitor Agent, into the `Syslog` table; parse the message with `parse_json`.
+  - audit-sink-http with `format: jsonl` to a collector that has the Logs Ingestion API's credentials, such as Fluent Bit or Logstash, into a custom table. The sink sends a bearer token from a file; it does not get Microsoft Entra tokens itself.
+- **Elastic, OpenSearch, Datadog:** audit-sink-http with their format and `schema: ocsf`.
 
 ### Searching it
 

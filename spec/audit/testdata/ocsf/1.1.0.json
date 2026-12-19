@@ -1,0 +1,3591 @@
+{
+ "classes": {
+  "account_change": {
+   "attributes": {
+    "activity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "activity_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "actor": {
+     "object_type": "actor",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "category_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_uid": {
+     "enum": [
+      3
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "class_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "class_uid": {
+     "enum": [
+      3001
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "duration": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "end_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "enrichments": {
+     "is_array": true,
+     "object_type": "enrichment",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "http_request": {
+     "object_type": "http_request",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "metadata": {
+     "object_type": "metadata",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "observables": {
+     "is_array": true,
+     "object_type": "observable",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "policy": {
+     "object_type": "policy",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "raw_data": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "src_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "start_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_detail": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "time": {
+     "requirement": "required",
+     "type": "timestamp_t"
+    },
+    "timezone_offset": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "type_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_uid": {
+     "enum": [
+      300100,
+      300101,
+      300102,
+      300103,
+      300104,
+      300105,
+      300106,
+      300107,
+      300108,
+      300109,
+      300110,
+      300111,
+      300199
+     ],
+     "requirement": "required",
+     "type": "long_t"
+    },
+    "unmapped": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "user": {
+     "object_type": "user",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "user_result": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "category_uid": 3,
+   "constraints": {},
+   "uid": 3001
+  },
+  "api_activity": {
+   "attributes": {
+    "activity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "activity_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "actor": {
+     "object_type": "actor",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "api": {
+     "object_type": "api",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "category_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_uid": {
+     "enum": [
+      6
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "class_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "class_uid": {
+     "enum": [
+      6003
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "dst_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "duration": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "end_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "enrichments": {
+     "is_array": true,
+     "object_type": "enrichment",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "http_request": {
+     "object_type": "http_request",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "metadata": {
+     "object_type": "metadata",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "observables": {
+     "is_array": true,
+     "object_type": "observable",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "raw_data": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "resources": {
+     "is_array": true,
+     "object_type": "resource_details",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "severity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "src_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "start_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_detail": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "time": {
+     "requirement": "required",
+     "type": "timestamp_t"
+    },
+    "timezone_offset": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "type_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_uid": {
+     "enum": [
+      600300,
+      600301,
+      600302,
+      600303,
+      600304,
+      600399
+     ],
+     "requirement": "required",
+     "type": "long_t"
+    },
+    "unmapped": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "category_uid": 6,
+   "constraints": {},
+   "uid": 6003
+  },
+  "authentication": {
+   "attributes": {
+    "activity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "activity_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "actor": {
+     "object_type": "actor",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "auth_protocol": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "auth_protocol_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "category_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_uid": {
+     "enum": [
+      3
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "certificate": {
+     "object_type": "certificate",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "class_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "class_uid": {
+     "enum": [
+      3002
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "dst_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "duration": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "end_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "enrichments": {
+     "is_array": true,
+     "object_type": "enrichment",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "http_request": {
+     "object_type": "http_request",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "is_cleartext": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_mfa": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_new_logon": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_remote": {
+     "requirement": "recommended",
+     "type": "boolean_t"
+    },
+    "logon_process": {
+     "object_type": "process",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "logon_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "logon_type_id": {
+     "enum": [
+      0,
+      2,
+      3,
+      4,
+      5,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "metadata": {
+     "object_type": "metadata",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "observables": {
+     "is_array": true,
+     "object_type": "observable",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "raw_data": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "service": {
+     "object_type": "service",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "session": {
+     "object_type": "session",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "severity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "src_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "start_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_detail": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "time": {
+     "requirement": "required",
+     "type": "timestamp_t"
+    },
+    "timezone_offset": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "type_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_uid": {
+     "enum": [
+      300200,
+      300201,
+      300202,
+      300203,
+      300204,
+      300205,
+      300299
+     ],
+     "requirement": "required",
+     "type": "long_t"
+    },
+    "unmapped": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "user": {
+     "object_type": "user",
+     "requirement": "required",
+     "type": "object_t"
+    }
+   },
+   "category_uid": 3,
+   "constraints": {
+    "at_least_one": [
+     "service",
+     "dst_endpoint"
+    ]
+   },
+   "uid": 3002
+  },
+  "entity_management": {
+   "attributes": {
+    "activity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "activity_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_uid": {
+     "enum": [
+      3
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "class_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "class_uid": {
+     "enum": [
+      3004
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "comment": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "duration": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "end_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "enrichments": {
+     "is_array": true,
+     "object_type": "enrichment",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "entity": {
+     "object_type": "managed_entity",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "entity_result": {
+     "object_type": "managed_entity",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "metadata": {
+     "object_type": "metadata",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "observables": {
+     "is_array": true,
+     "object_type": "observable",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "raw_data": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "start_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_detail": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "time": {
+     "requirement": "required",
+     "type": "timestamp_t"
+    },
+    "timezone_offset": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "type_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_uid": {
+     "enum": [
+      300400,
+      300401,
+      300402,
+      300403,
+      300404,
+      300499
+     ],
+     "requirement": "required",
+     "type": "long_t"
+    },
+    "unmapped": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "category_uid": 3,
+   "constraints": {},
+   "uid": 3004
+  },
+  "web_resource_access_activity": {
+   "attributes": {
+    "activity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "activity_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_uid": {
+     "enum": [
+      6
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "class_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "class_uid": {
+     "enum": [
+      6004
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "duration": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "end_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "enrichments": {
+     "is_array": true,
+     "object_type": "enrichment",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "http_request": {
+     "object_type": "http_request",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "http_response": {
+     "object_type": "http_response",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "metadata": {
+     "object_type": "metadata",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "observables": {
+     "is_array": true,
+     "object_type": "observable",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "proxy": {
+     "object_type": "network_proxy",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "raw_data": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "severity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "src_endpoint": {
+     "object_type": "network_endpoint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "start_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_detail": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "time": {
+     "requirement": "required",
+     "type": "timestamp_t"
+    },
+    "timezone_offset": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "tls": {
+     "object_type": "tls",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "type_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_uid": {
+     "enum": [
+      600400,
+      600401,
+      600402,
+      600403,
+      600404,
+      600499
+     ],
+     "requirement": "required",
+     "type": "long_t"
+    },
+    "unmapped": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "web_resources": {
+     "is_array": true,
+     "object_type": "web_resource",
+     "requirement": "required",
+     "type": "object_t"
+    }
+   },
+   "category_uid": 6,
+   "constraints": {},
+   "uid": 6004
+  }
+ },
+ "objects": {
+  "account": {
+   "attributes": {
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "actor": {
+   "attributes": {
+    "authorizations": {
+     "is_array": true,
+     "object_type": "authorization",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "idp": {
+     "object_type": "idp",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "invoked_by": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "process": {
+     "object_type": "process",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "session": {
+     "object_type": "session",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "user": {
+     "object_type": "user",
+     "requirement": "recommended",
+     "type": "object_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "process",
+     "user",
+     "invoked_by",
+     "session"
+    ]
+   }
+  },
+  "api": {
+   "attributes": {
+    "group": {
+     "object_type": "group",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "operation": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "request": {
+     "object_type": "request",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "response": {
+     "object_type": "response",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "service": {
+     "object_type": "service",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "version": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "authorization": {
+   "attributes": {
+    "decision": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "policy": {
+     "object_type": "policy",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "constraints": {}
+  },
+  "certificate": {
+   "attributes": {
+    "created_time": {
+     "requirement": "recommended",
+     "type": "timestamp_t"
+    },
+    "expiration_time": {
+     "requirement": "recommended",
+     "type": "timestamp_t"
+    },
+    "fingerprints": {
+     "is_array": true,
+     "object_type": "fingerprint",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "issuer": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "serial_number": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "subject": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "container": {
+   "attributes": {
+    "hash": {
+     "object_type": "fingerprint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "image": {
+     "object_type": "image",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "network_driver": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "orchestrator": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "pod_uuid": {
+     "requirement": "optional",
+     "type": "uuid_t"
+    },
+    "runtime": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "size": {
+     "requirement": "recommended",
+     "type": "long_t"
+    },
+    "tag": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "uid",
+     "name"
+    ]
+   }
+  },
+  "device": {
+   "attributes": {
+    "autoscale_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "created_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "domain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "first_seen_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "groups": {
+     "is_array": true,
+     "object_type": "group",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "hostname": {
+     "requirement": "recommended",
+     "type": "hostname_t"
+    },
+    "hw_info": {
+     "object_type": "device_hw_info",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "hypervisor": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "image": {
+     "object_type": "image",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "imei": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "instance_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "ip": {
+     "requirement": "recommended",
+     "type": "ip_t"
+    },
+    "is_compliant": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_managed": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_personal": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_trusted": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "last_seen_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "location": {
+     "object_type": "location",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "mac": {
+     "requirement": "optional",
+     "type": "mac_t"
+    },
+    "modified_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "network_interfaces": {
+     "is_array": true,
+     "object_type": "network_interface",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "org": {
+     "object_type": "organization",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "os": {
+     "object_type": "os",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "region": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "risk_level": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "risk_level_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "risk_score": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "subnet": {
+     "requirement": "optional",
+     "type": "subnet_t"
+    },
+    "subnet_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid_alt": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "vlan_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "vpc_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "zone": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "ip",
+     "uid",
+     "name",
+     "hostname",
+     "instance_uid",
+     "interface_uid",
+     "interface_name"
+    ]
+   }
+  },
+  "device_hw_info": {
+   "attributes": {
+    "bios_date": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "bios_manufacturer": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "bios_ver": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "chassis": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "cpu_bits": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "cpu_cores": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "cpu_count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "cpu_speed": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "cpu_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "desktop_display": {
+     "object_type": "display",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "keyboard_info": {
+     "object_type": "keyboard_info",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "ram_size": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "serial_number": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "digital_signature": {
+   "attributes": {
+    "algorithm": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "algorithm_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "certificate": {
+     "object_type": "certificate",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "created_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "developer_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "digest": {
+     "object_type": "fingerprint",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "constraints": {}
+  },
+  "display": {
+   "attributes": {
+    "color_depth": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "physical_height": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "physical_orientation": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "physical_width": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "scale_factor": {
+     "requirement": "optional",
+     "type": "integer_t"
+    }
+   },
+   "constraints": {}
+  },
+  "enrichment": {
+   "attributes": {
+    "data": {
+     "requirement": "required",
+     "type": "json_t"
+    },
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "provider": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "value": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "extension": {
+   "attributes": {
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "feature": {
+   "attributes": {
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "file": {
+   "attributes": {
+    "accessed_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "accessor": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "attributes": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "company_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "confidentiality": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "confidentiality_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "created_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "creator": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "hashes": {
+     "is_array": true,
+     "object_type": "fingerprint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "is_system": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "mime_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "modified_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "modifier": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "name": {
+     "requirement": "required",
+     "type": "file_name_t"
+    },
+    "owner": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "parent_folder": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "path": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "product": {
+     "object_type": "product",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "security_descriptor": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "signature": {
+     "object_type": "digital_signature",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "size": {
+     "requirement": "optional",
+     "type": "long_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "xattributes": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "constraints": {}
+  },
+  "fingerprint": {
+   "attributes": {
+    "algorithm": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "algorithm_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "value": {
+     "requirement": "required",
+     "type": "file_hash_t"
+    }
+   },
+   "constraints": {}
+  },
+  "group": {
+   "attributes": {
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "domain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "privileges": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "http_header": {
+   "attributes": {
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "value": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "http_request": {
+   "attributes": {
+    "args": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "http_headers": {
+     "is_array": true,
+     "object_type": "http_header",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "http_method": {
+     "enum": [
+      "CONNECT",
+      "DELETE",
+      "GET",
+      "HEAD",
+      "OPTIONS",
+      "POST",
+      "PUT",
+      "TRACE"
+     ],
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "length": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "referrer": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "url": {
+     "object_type": "url",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "user_agent": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "x_forwarded_for": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "ip_t"
+    }
+   },
+   "constraints": {}
+  },
+  "http_response": {
+   "attributes": {
+    "code": {
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "content_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "http_headers": {
+     "is_array": true,
+     "object_type": "http_header",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "latency": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "length": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "message": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "status": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "idp": {
+   "attributes": {
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "image": {
+   "attributes": {
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "path": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "tag": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "keyboard_info": {
+   "attributes": {
+    "function_keys": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "ime": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "keyboard_layout": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "keyboard_subtype": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "keyboard_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "ldap_person": {
+   "attributes": {
+    "cost_center": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "created_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "deleted_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "email_addrs": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "email_t"
+    },
+    "employee_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "given_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "hire_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "job_title": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "last_login_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "ldap_cn": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "ldap_dn": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "leave_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "location": {
+     "object_type": "location",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "manager": {
+     "object_type": "user",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "modified_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "office_location": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "surname": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "location": {
+   "attributes": {
+    "city": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "continent": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "coordinates": {
+     "is_array": true,
+     "requirement": "recommended",
+     "type": "float_t"
+    },
+    "country": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "is_on_premises": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "isp": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "postal_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "provider": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "region": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "coordinates",
+     "city",
+     "country",
+     "postal_code",
+     "region"
+    ]
+   }
+  },
+  "logger": {
+   "attributes": {
+    "device": {
+     "object_type": "device",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "log_level": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "log_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "log_provider": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "log_version": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "logged_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "product": {
+     "object_type": "product",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "transmit_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "managed_entity": {
+   "attributes": {
+    "data": {
+     "requirement": "optional",
+     "type": "json_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "metadata": {
+   "attributes": {
+    "correlation_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "event_code": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "extension": {
+     "object_type": "extension",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "extensions": {
+     "is_array": true,
+     "object_type": "extension",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "log_level": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "log_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "log_provider": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "log_version": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "logged_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "loggers": {
+     "is_array": true,
+     "object_type": "logger",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "modified_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "original_time": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "processed_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "product": {
+     "object_type": "product",
+     "requirement": "required",
+     "type": "object_t"
+    },
+    "profiles": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "sequence": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "tenant_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "network_endpoint": {
+   "attributes": {
+    "domain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "hostname": {
+     "requirement": "recommended",
+     "type": "hostname_t"
+    },
+    "hw_info": {
+     "object_type": "device_hw_info",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "instance_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "intermediate_ips": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "ip_t"
+    },
+    "ip": {
+     "requirement": "recommended",
+     "type": "ip_t"
+    },
+    "location": {
+     "object_type": "location",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "mac": {
+     "requirement": "optional",
+     "type": "mac_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "os": {
+     "object_type": "os",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "port": {
+     "requirement": "recommended",
+     "type": "port_t"
+    },
+    "proxy_endpoint": {
+     "object_type": "network_proxy",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "subnet_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "svc_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "vlan_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "vpc_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "zone": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "ip",
+     "uid",
+     "name",
+     "hostname",
+     "svc_name",
+     "instance_uid",
+     "interface_uid",
+     "interface_name"
+    ]
+   }
+  },
+  "network_interface": {
+   "attributes": {
+    "hostname": {
+     "requirement": "recommended",
+     "type": "hostname_t"
+    },
+    "ip": {
+     "requirement": "recommended",
+     "type": "ip_t"
+    },
+    "mac": {
+     "requirement": "recommended",
+     "type": "mac_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "namespace": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "subnet_prefix": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "ip",
+     "mac",
+     "name",
+     "hostname"
+    ]
+   }
+  },
+  "network_proxy": {
+   "attributes": {
+    "domain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "hostname": {
+     "requirement": "recommended",
+     "type": "hostname_t"
+    },
+    "hw_info": {
+     "object_type": "device_hw_info",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "instance_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "interface_uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "intermediate_ips": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "ip_t"
+    },
+    "ip": {
+     "requirement": "recommended",
+     "type": "ip_t"
+    },
+    "location": {
+     "object_type": "location",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "mac": {
+     "requirement": "optional",
+     "type": "mac_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "os": {
+     "object_type": "os",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "port": {
+     "requirement": "recommended",
+     "type": "port_t"
+    },
+    "proxy_endpoint": {
+     "object_type": "network_proxy",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "subnet_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "svc_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "vlan_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "vpc_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "zone": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "ip",
+     "uid",
+     "name",
+     "hostname",
+     "svc_name",
+     "instance_uid",
+     "interface_uid",
+     "interface_name"
+    ]
+   }
+  },
+  "object": {
+   "attributes": {},
+   "constraints": {}
+  },
+  "observable": {
+   "attributes": {
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "reputation": {
+     "object_type": "reputation",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "value": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "organization": {
+   "attributes": {
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "ou_name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "ou_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "os": {
+   "attributes": {
+    "build": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "country": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "cpe_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "cpu_bits": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "edition": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "lang": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "sp_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "sp_ver": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      99,
+      100,
+      101,
+      200,
+      201,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    },
+    "version": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "policy": {
+   "attributes": {
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "group": {
+     "object_type": "group",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "process": {
+   "attributes": {
+    "cmd_line": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "created_time": {
+     "requirement": "recommended",
+     "type": "timestamp_t"
+    },
+    "file": {
+     "object_type": "file",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "integrity": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "integrity_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ],
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "lineage": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "loaded_modules": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "process_name_t"
+    },
+    "parent_process": {
+     "object_type": "process",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "pid": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "sandbox": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "session": {
+     "object_type": "session",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "terminated_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "tid": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "user": {
+     "object_type": "user",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "xattributes": {
+     "object_type": "object",
+     "requirement": "optional",
+     "type": "object_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "pid",
+     "uid"
+    ]
+   }
+  },
+  "product": {
+   "attributes": {
+    "cpe_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "feature": {
+     "object_type": "feature",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "lang": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "path": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "url_string": {
+     "requirement": "optional",
+     "type": "url_t"
+    },
+    "vendor_name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "reputation": {
+   "attributes": {
+    "base_score": {
+     "requirement": "required",
+     "type": "float_t"
+    },
+    "provider": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "score": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "score_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    }
+   },
+   "constraints": {}
+  },
+  "request": {
+   "attributes": {
+    "containers": {
+     "is_array": true,
+     "object_type": "container",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "data": {
+     "requirement": "optional",
+     "type": "json_t"
+    },
+    "flags": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "resource_details": {
+   "attributes": {
+    "criticality": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "data": {
+     "requirement": "optional",
+     "type": "json_t"
+    },
+    "group": {
+     "object_type": "group",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "namespace": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "owner": {
+     "object_type": "user",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "response": {
+   "attributes": {
+    "code": {
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "containers": {
+     "is_array": true,
+     "object_type": "container",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "data": {
+     "requirement": "optional",
+     "type": "json_t"
+    },
+    "error": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "error_message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "flags": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "message": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "san": {
+   "attributes": {
+    "name": {
+     "requirement": "required",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "service": {
+   "attributes": {
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "version": {
+     "requirement": "recommended",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "session": {
+   "attributes": {
+    "count": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "created_time": {
+     "requirement": "recommended",
+     "type": "timestamp_t"
+    },
+    "credential_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "expiration_reason": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "expiration_time": {
+     "requirement": "optional",
+     "type": "timestamp_t"
+    },
+    "is_mfa": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "is_remote": {
+     "requirement": "recommended",
+     "type": "boolean_t"
+    },
+    "is_vpn": {
+     "requirement": "optional",
+     "type": "boolean_t"
+    },
+    "issuer": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "terminal": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid_alt": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uuid": {
+     "requirement": "optional",
+     "type": "uuid_t"
+    }
+   },
+   "constraints": {}
+  },
+  "tls": {
+   "attributes": {
+    "alert": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "certificate": {
+     "object_type": "certificate",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "certificate_chain": {
+     "is_array": true,
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "cipher": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "client_ciphers": {
+     "is_array": true,
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "extension_list": {
+     "is_array": true,
+     "object_type": "tls_extension",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "handshake_dur": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "ja3_hash": {
+     "object_type": "fingerprint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "ja3s_hash": {
+     "object_type": "fingerprint",
+     "requirement": "recommended",
+     "type": "object_t"
+    },
+    "key_length": {
+     "requirement": "optional",
+     "type": "integer_t"
+    },
+    "sans": {
+     "is_array": true,
+     "object_type": "san",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "server_ciphers": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "sni": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "tls_extension_list": {
+     "is_array": true,
+     "object_type": "tls_extension",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "version": {
+     "requirement": "required",
+     "type": "string_t"
+    }
+   },
+   "constraints": {}
+  },
+  "tls_extension": {
+   "attributes": {
+    "data": {
+     "requirement": "recommended",
+     "type": "json_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      5,
+      10,
+      13,
+      14,
+      15,
+      16,
+      18,
+      19,
+      20,
+      21,
+      41,
+      42,
+      43,
+      44,
+      45,
+      47,
+      48,
+      49,
+      50,
+      51,
+      99
+     ],
+     "requirement": "required",
+     "type": "integer_t"
+    }
+   },
+   "constraints": {}
+  },
+  "url": {
+   "attributes": {
+    "categories": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "category_ids": {
+     "enum": [
+      0,
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      9,
+      11,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      40,
+      43,
+      44,
+      45,
+      46,
+      47,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      71,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      92,
+      93,
+      95,
+      96,
+      97,
+      98,
+      99,
+      101,
+      102,
+      103,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      112,
+      113,
+      114,
+      118,
+      121
+     ],
+     "is_array": true,
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "hostname": {
+     "requirement": "recommended",
+     "type": "hostname_t"
+    },
+    "path": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "port": {
+     "requirement": "recommended",
+     "type": "port_t"
+    },
+    "query_string": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "resource_type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "scheme": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "subdomain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "url_string": {
+     "requirement": "recommended",
+     "type": "url_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "url_string",
+     "path"
+    ]
+   }
+  },
+  "user": {
+   "attributes": {
+    "account": {
+     "object_type": "account",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "credential_uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "domain": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "email_addr": {
+     "requirement": "optional",
+     "type": "email_t"
+    },
+    "full_name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "groups": {
+     "is_array": true,
+     "object_type": "group",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "ldap_person": {
+     "object_type": "ldap_person",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "name": {
+     "requirement": "recommended",
+     "type": "username_t"
+    },
+    "org": {
+     "object_type": "organization",
+     "requirement": "optional",
+     "type": "object_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type_id": {
+     "enum": [
+      0,
+      1,
+      2,
+      3,
+      99
+     ],
+     "requirement": "recommended",
+     "type": "integer_t"
+    },
+    "uid": {
+     "requirement": "recommended",
+     "type": "string_t"
+    },
+    "uid_alt": {
+     "requirement": "optional",
+     "type": "string_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "account",
+     "name",
+     "uid"
+    ]
+   }
+  },
+  "web_resource": {
+   "attributes": {
+    "data": {
+     "requirement": "optional",
+     "type": "json_t"
+    },
+    "desc": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "labels": {
+     "is_array": true,
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "name": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "type": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "uid": {
+     "requirement": "optional",
+     "type": "string_t"
+    },
+    "url_string": {
+     "requirement": "recommended",
+     "type": "url_t"
+    }
+   },
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   }
+  }
+ },
+ "source": "https://schema.ocsf.io/api/1.1.0",
+ "types": {
+  "boolean_t": "boolean_t",
+  "bytestring_t": "string_t",
+  "datetime_t": "string_t",
+  "email_t": "string_t",
+  "file_hash_t": "string_t",
+  "file_name_t": "string_t",
+  "float_t": "float_t",
+  "hostname_t": "string_t",
+  "integer_t": "integer_t",
+  "ip_t": "string_t",
+  "json_t": "json_t",
+  "long_t": "long_t",
+  "mac_t": "string_t",
+  "port_t": "integer_t",
+  "process_name_t": "string_t",
+  "resource_uid_t": "string_t",
+  "string_t": "string_t",
+  "subnet_t": "string_t",
+  "timestamp_t": "long_t",
+  "url_t": "string_t",
+  "username_t": "string_t",
+  "uuid_t": "string_t"
+ },
+ "version": "1.1.0"
+}

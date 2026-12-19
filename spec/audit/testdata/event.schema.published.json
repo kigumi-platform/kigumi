@@ -46,7 +46,7 @@
         "api_activity",
         "config_change"
       ],
-      "description": "The OCSF class of the type."
+      "description": "What the type is about. Written as an OCSF class in OCSF output."
     },
     "outcome": {
       "enum": [

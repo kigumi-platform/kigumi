@@ -120,6 +120,10 @@ func Verify(files []string, keys map[string]ed25519.PublicKey) (*Report, error) 
 		problem := func(format string, args ...any) {
 			r.Problems = append(r.Problems, at+": "+fmt.Sprintf(format, args...))
 		}
+		// A copy kept as OCSF holds each event whole.
+		if kept, ok := audit.FromOCSF(raw); ok {
+			raw = kept
+		}
 		if err := audit.Validate(raw); err != nil {
 			problem("not an audit event: %v", err)
 		}

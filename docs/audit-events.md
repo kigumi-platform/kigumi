@@ -93,35 +93,35 @@ The JSON Schema of an event is `event.schema.json` in [`spec/audit`](../spec/aud
 | `actor.sub` | string |  | Such as user:default/alice. At most 512 characters. | `actor.user.uid` |
 | `actor.type` | enum | yes | The kind of actor. | `actor.user.type` |
 | `actor.via` | array of object |  | The plugins the action came through, the first the actor called first. At most 16. | `actor.invoked_by` |
-| `actor.via.plugin` | string | yes | The plugin's name. At most 128 characters. | `actor.app_name` |
-| `actor.via.subject` | string |  | The identity the plugin acted as. At most 512 characters. | `actor.app_uid` |
-| `actor.withheld` | array of string |  | Permissions held back from the acting plugin. At most 256. | `unmapped.withheld` |
-| `changes` | array of object |  | The fields the action changed, as the type declares them. At most 50. | `unmapped.changes` |
-| `changes.field` | string | yes | The field that changed, dotted for a nested one. At most 128 characters. | `unmapped.changes.field` |
-| `changes.from` | string, integer, boolean or null, or an array of them |  | Its value before; absent when the field was added. | `unmapped.changes.from` |
-| `changes.redacted` | `true` |  | The field is sensitive: its values are left out. | `unmapped.changes.redacted` |
-| `changes.to` | string, integer, boolean or null, or an array of them |  | Its value after; absent when the field was removed. | `unmapped.changes.to` |
-| `changes.truncated` | `true` |  | The values were too long to keep. | `unmapped.changes.truncated` |
-| `class` | enum | yes | The OCSF class of the type. | `class_name` |
+| `actor.via.plugin` | string | yes | The plugin's name. At most 128 characters. | `actor.invoked_by` |
+| `actor.via.subject` | string |  | The identity the plugin acted as. At most 512 characters. | `unmapped.kigumi.actor.via` |
+| `actor.withheld` | array of string |  | Permissions held back from the acting plugin. At most 256. | `unmapped.kigumi.actor.withheld` |
+| `changes` | array of object |  | The fields the action changed, as the type declares them. At most 50. | `unmapped.kigumi.changes` |
+| `changes.field` | string | yes | The field that changed, dotted for a nested one. At most 128 characters. | `unmapped.kigumi.changes.field` |
+| `changes.from` | string, integer, boolean or null, or an array of them |  | Its value before; absent when the field was added. | `unmapped.kigumi.changes.from` |
+| `changes.redacted` | `true` |  | The field is sensitive: its values are left out. | `unmapped.kigumi.changes.redacted` |
+| `changes.to` | string, integer, boolean or null, or an array of them |  | Its value after; absent when the field was removed. | `unmapped.kigumi.changes.to` |
+| `changes.truncated` | `true` |  | The values were too long to keep. | `unmapped.kigumi.changes.truncated` |
+| `class` | enum | yes | What the type is about. Written as an OCSF class in OCSF output. | `class_uid` |
 | `correlationId` | string |  | Ties the events of one action that spans requests. Matches `^[A-Za-z0-9._:~/-]{1,256}$`. | `metadata.correlation_uid` |
-| `data` | object |  | What the type's schema allows. | `unmapped` |
+| `data` | object |  | What the type's schema allows. | `unmapped.kigumi.data` |
 | `emitter` | object | yes | Who wrote the event. | `metadata.product` |
 | `emitter.instance` | string | yes | The replica. At most 128 characters. | `metadata.product.uid` |
-| `emitter.name` | string | yes | core, or a plugin's name. At most 64 characters. | `metadata.product.name` |
-| `emitter.reporter` | string |  | The plugin that reported the event for the emitter to write; absent for the emitter's own. At most 64 characters. | `metadata.reporter.name` |
+| `emitter.name` | string | yes | core, or a plugin's name. At most 64 characters. | `metadata.product.feature.name` |
+| `emitter.reporter` | string |  | The plugin that reported the event for the emitter to write; absent for the emitter's own. At most 64 characters. | `api.service.name` |
 | `emitter.seq` | integer | yes | The emitter's count of events, without gaps. | `metadata.sequence` |
-| `hash` | string | yes | sha256: and the hex SHA-256 of the event's canonical JSON (RFC 8785) without this field. Matches `^sha256:[0-9a-f]{64}$`. | `unmapped.hash` |
+| `hash` | string | yes | sha256: and the hex SHA-256 of the event's canonical JSON (RFC 8785) without this field. Matches `^sha256:[0-9a-f]{64}$`. | `unmapped.kigumi.hash` |
 | `id` | string | yes | A ULID: unique, sorting by time. Matches `^[0-9A-HJKMNP-TV-Z]{26}$`. | `metadata.uid` |
-| `outcome` | enum | yes | How the action ended. Denied means refused before it was tried, such as for want of a permission. | `status` |
-| `prevHash` | empty or string | yes | The hash of the emitter's event before this one, empty for its first. | `unmapped.prev_hash` |
+| `outcome` | enum | yes | How the action ended. Denied means refused before it was tried, such as for want of a permission. | `status_id` |
+| `prevHash` | empty or string | yes | The hash of the emitter's event before this one, empty for its first. | `unmapped.kigumi.prevHash` |
 | `reason` | string |  | Why it was denied or failed, such as permission_denied. At most 64 characters. | `status_code` |
 | `request` | object |  | The request the action was made in. | `http_request` |
 | `request.durationMs` | integer |  | How long answering took, in milliseconds. | `duration` |
 | `request.id` | string |  | The request's X-Request-Id. At most 128 characters. | `http_request.uid` |
 | `request.method` | string |  | The HTTP method. At most 16 characters. | `http_request.http_method` |
 | `request.route` | string |  | The route pattern, never a path with ids or a query. At most 256 characters. | `http_request.url.path` |
-| `request.status` | integer |  | The HTTP status of the answer. | `http_response.code` |
-| `request.traceId` | string |  | The W3C trace id, to find the request's spans. Matches `^[0-9a-f]{32}$`. | `trace.uid` |
+| `request.status` | integer |  | The HTTP status of the answer. | `unmapped.kigumi.request.status` |
+| `request.traceId` | string |  | The W3C trace id, to find the request's spans. Matches `^[0-9a-f]{32}$`. | `unmapped.kigumi.request.traceId` |
 | `resource` | object |  | What was acted on. | `resources` |
 | `resource.id` | string |  | The id of a resource that is not an entity, such as a run's or a token's. At most 256 characters. | `resources.uid` |
 | `resource.kind` | string |  | A catalog entity's kind. At most 128 characters. | `resources.labels` |
@@ -129,13 +129,13 @@ The JSON Schema of an event is `event.schema.json` in [`spec/audit`](../spec/aud
 | `resource.namespace` | string |  | A catalog entity's namespace. At most 128 characters. | `resources.namespace` |
 | `resource.owner` | string |  | The resource's owner when the action was taken, an entity ref. At most 512 characters. | `resources.owner.uid` |
 | `resource.type` | string | yes | Such as entity, plugin, session or run. At most 64 characters. | `resources.type` |
-| `schemaVersion` | `1` | yes | The version of this shape. Fields are only added, so a reader of version 1 reads any later event. | `metadata.version` |
-| `severity` | enum | yes | How much the event matters, the type's or raised for this event, such as for a denial. | `severity` |
+| `schemaVersion` | `1` | yes | The version of this shape. Fields are only added, so a reader of version 1 reads any later event. | `unmapped.kigumi.schemaVersion` |
+| `severity` | enum | yes | How much the event matters, the type's or raised for this event, such as for a denial. | `severity_id` |
 | `source` | object |  | Where the request came from, as far as core can tell. | `src_endpoint` |
 | `source.ip` | string |  | The client's address, shortened or left out as kigumi.yml says. At most 64 characters. | `src_endpoint.ip` |
 | `source.userAgent` | string |  | The client's User-Agent. At most 512 characters. | `http_request.user_agent` |
 | `time` | RFC 3339 time | yes | When the action ended, UTC. | `time` |
-| `type` | string | yes | The kind of event, as a contract or plugin declares it, such as workflow.run.start. At most 128 characters. | `activity_name` |
+| `type` | string | yes | The kind of event, as a contract or plugin declares it, such as workflow.run.start. At most 128 characters. | `metadata.event_code` |
 
 Values:
 
@@ -145,6 +145,27 @@ Values:
 - **severity**: `info`, `low`, `medium`, `high`, `critical`. A writer may raise a type's severity for one event, such as for a denial.
 - **actor.type**: `user`, `serviceaccount`, `plugin`, `anonymous`, `system`.
 - **actor.credential.type**: `session`, `token`, `cli`, `federation`, `plugin`.
+
+## OCSF output
+
+Exports and sinks can write events as [OCSF](https://schema.ocsf.io) 1.1.0 events instead (format `ocsf`). They are valid in later 1.x versions too. Each event's class is written as:
+
+| class | OCSF class | Activities |
+|---|---|---|
+| `authentication` | Authentication (3002) | logon: 1 Logon, logoff: 2 Logoff, others: 99 Other |
+| `authorization` | API Activity (6003) | create: 1 Create, read: 2 Read, update: 3 Update, delete: 4 Delete, others: 99 Other |
+| `account_change` | Account Change (3001) | create: 1 Create, delete: 6 Delete, others: 99 Other |
+| `entity_management` | API Activity (6003) | create: 1 Create, read: 2 Read, update: 3 Update, delete: 4 Delete, others: 99 Other |
+| `api_activity` | API Activity (6003) | create: 1 Create, read: 2 Read, update: 3 Update, delete: 4 Delete, others: 99 Other |
+| `config_change` | API Activity (6003) | create: 1 Create, read: 2 Read, update: 3 Update, delete: 4 Delete, others: 99 Other |
+
+Permission decisions, entity changes and changes to kigumi's configuration are API Activity. It holds who acted, the operation, what it was done to and how it ended in every OCSF version; the closer OCSF classes have no actor in 1.1. A class kigumi adds later is written as API Activity by sinks and exports that do not know it yet.
+
+- **type_uid** is the OCSF class times 100 plus the activity.
+- **severity_id**: info 1, low 2, medium 3, high 4, critical 5.
+- **status_id**: success 1, else 2 (Failure); a denial also has `status_detail` denied, and `reason` is `status_code`.
+- **api.operation** and **metadata.event_code** are the event's `type`, so searches by type work as they do here.
+- **unmapped.kigumi** is the event whole, as it was signed. Its `hash` still holds, so a copy in a SIEM can be checked against the log.
 
 ## The hash chain
 

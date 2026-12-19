@@ -40,10 +40,12 @@ const SchemaVersion = 1
 //go:embed event.schema.json
 var Schema []byte
 
-// Classes are what an event is about, each an OCSF class: authentication
-// (3002), authorization (3003, Authorize Session), account_change (3001),
-// entity_management (3004), api_activity (6003) and config_change (5019,
-// Device Config State Change, for kigumi's own configuration).
+// Classes are what an event is about: authentication, authorization (a
+// permission decision), account_change, entity_management, api_activity
+// and config_change (kigumi's own configuration). ToOCSF writes each as an
+// OCSF class: Authentication (3002), Web Resource Access Activity (6004),
+// Account Change (3001), Entity Management (3004), API Activity (6003) and
+// Entity Management again.
 var Classes = []string{"authentication", "authorization", "account_change", "entity_management", "api_activity", "config_change"}
 
 // Outcomes are how an action ended: success; failure, when it was tried and
@@ -222,15 +224,16 @@ type Emitter struct {
 }
 
 // OCSF maps each field of an event, by its JSON path, to the OCSF
-// attribute it holds.
+// attribute ToOCSF writes it as, in the classes that have that attribute.
+// Every field is also kept as it is under unmapped.kigumi, the event whole.
 var OCSF = map[string]string{
-	"schemaVersion":            "metadata.version",
+	"schemaVersion":            "unmapped.kigumi.schemaVersion",
 	"id":                       "metadata.uid",
 	"time":                     "time",
-	"type":                     "activity_name",
-	"class":                    "class_name",
-	"outcome":                  "status",
-	"severity":                 "severity",
+	"type":                     "metadata.event_code",
+	"class":                    "class_uid",
+	"outcome":                  "status_id",
+	"severity":                 "severity_id",
 	"reason":                   "status_code",
 	"activity":                 "activity_id",
 	"correlationId":            "metadata.correlation_uid",
@@ -244,9 +247,9 @@ var OCSF = map[string]string{
 	"actor.credential.type":    "auth_protocol",
 	"actor.credential.id":      "actor.session.credential_uid",
 	"actor.via":                "actor.invoked_by",
-	"actor.via.plugin":         "actor.app_name",
-	"actor.via.subject":        "actor.app_uid",
-	"actor.withheld":           "unmapped.withheld",
+	"actor.via.plugin":         "actor.invoked_by",
+	"actor.via.subject":        "unmapped.kigumi.actor.via",
+	"actor.withheld":           "unmapped.kigumi.actor.withheld",
 	"actor.federation":         "actor.idp",
 	"actor.federation.issuer":  "actor.idp.uid",
 	"actor.federation.subject": "actor.user.credential_uid",
@@ -263,25 +266,25 @@ var OCSF = map[string]string{
 	"source.userAgent":         "http_request.user_agent",
 	"request":                  "http_request",
 	"request.id":               "http_request.uid",
-	"request.traceId":          "trace.uid",
+	"request.traceId":          "unmapped.kigumi.request.traceId",
 	"request.method":           "http_request.http_method",
 	"request.route":            "http_request.url.path",
-	"request.status":           "http_response.code",
+	"request.status":           "unmapped.kigumi.request.status",
 	"request.durationMs":       "duration",
 	"emitter":                  "metadata.product",
-	"emitter.name":             "metadata.product.name",
+	"emitter.name":             "metadata.product.feature.name",
 	"emitter.instance":         "metadata.product.uid",
 	"emitter.seq":              "metadata.sequence",
-	"emitter.reporter":         "metadata.reporter.name",
-	"data":                     "unmapped",
-	"changes":                  "unmapped.changes",
-	"changes.field":            "unmapped.changes.field",
-	"changes.from":             "unmapped.changes.from",
-	"changes.to":               "unmapped.changes.to",
-	"changes.redacted":         "unmapped.changes.redacted",
-	"changes.truncated":        "unmapped.changes.truncated",
-	"prevHash":                 "unmapped.prev_hash",
-	"hash":                     "unmapped.hash",
+	"emitter.reporter":         "api.service.name",
+	"data":                     "unmapped.kigumi.data",
+	"changes":                  "unmapped.kigumi.changes",
+	"changes.field":            "unmapped.kigumi.changes.field",
+	"changes.from":             "unmapped.kigumi.changes.from",
+	"changes.to":               "unmapped.kigumi.changes.to",
+	"changes.redacted":         "unmapped.kigumi.changes.redacted",
+	"changes.truncated":        "unmapped.kigumi.changes.truncated",
+	"prevHash":                 "unmapped.kigumi.prevHash",
+	"hash":                     "unmapped.kigumi.hash",
 }
 
 var compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {

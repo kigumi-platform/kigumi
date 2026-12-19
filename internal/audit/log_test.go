@@ -157,6 +157,48 @@ func TestVerifyFindsTampering(t *testing.T) {
 	}
 }
 
+// A copy kept as OCSF, such as by a sink with schema ocsf, verifies as the
+// log does, from the events it holds whole; an event changed in it is
+// found.
+func TestVerifyOCSFCopy(t *testing.T) {
+	dir := t.TempDir()
+	l := open(t, dir, func(o *Options) { o.CheckpointEvery = 4 })
+	for range 10 {
+		if err := l.Write(context.Background(), restart("catalog")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Close()
+	files, _ := Files(dir)
+	keys, _ := PublicKeys(dir)
+	var out []byte
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+			o, err := audit.ToOCSF(line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(append(out, o...), '\n')
+		}
+	}
+	copyFile := filepath.Join(t.TempDir(), "00000000000000000001-00000000000000000010.ocsf.jsonl")
+	os.WriteFile(copyFile, out, 0o600)
+	if r, err := Verify([]string{copyFile}, keys); err != nil || !r.OK() || r.Chains["core/kigumi-0"].Checkpoints == 0 {
+		t.Fatalf("OCSF copy: %v %+v", err, r)
+	}
+	// The kept event writes its resource type first; the OCSF attributes
+	// sort theirs.
+	changed := bytes.Replace(out, []byte(`"type":"plugin","name":"catalog"`), []byte(`"type":"plugin","name":"auth-basic"`), 1)
+	if bytes.Equal(changed, out) {
+		t.Fatal("nothing to change")
+	}
+	os.WriteFile(copyFile, changed, 0o600)
+	if r, _ := Verify([]string{copyFile}, keys); r.OK() {
+		t.Error("an event changed in the OCSF copy was not found")
+	}
+}
+
 func rehash(t *testing.T, raw []byte, prev string) []byte {
 	t.Helper()
 	raw = replaceField(raw, "prevHash", prev)

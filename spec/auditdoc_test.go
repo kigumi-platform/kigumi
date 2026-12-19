@@ -86,6 +86,35 @@ Values:
 
 `, codes(audit.Classes), codes(audit.Activities), codes(audit.Outcomes), codes(audit.Severities), codes(audit.ActorTypes), codes(audit.CredentialTypes))
 
+	fmt.Fprintf(&b, `## OCSF output
+
+Exports and sinks can write events as [OCSF](https://schema.ocsf.io) %s events instead (format `+"`ocsf`"+`). They are valid in later 1.x versions too. Each event's class is written as:
+
+| class | OCSF class | Activities |
+|---|---|---|
+`, audit.OCSFVersion)
+	for _, class := range audit.Classes {
+		uid, name := audit.OCSFClass(class)
+		var acts []string
+		for _, a := range audit.Activities {
+			if id, caption := audit.OCSFActivity(class, a); id != 99 {
+				acts = append(acts, fmt.Sprintf("%s: %d %s", a, id, caption))
+			}
+		}
+		acts = append(acts, "others: 99 Other")
+		fmt.Fprintf(&b, "| `%s` | %s (%d) | %s |\n", class, name, uid, strings.Join(acts, ", "))
+	}
+	b.WriteString(`
+Permission decisions, entity changes and changes to kigumi's configuration are API Activity. It holds who acted, the operation, what it was done to and how it ended in every OCSF version; the closer OCSF classes have no actor in 1.1. A class kigumi adds later is written as API Activity by sinks and exports that do not know it yet.
+
+- **type_uid** is the OCSF class times 100 plus the activity.
+- **severity_id**: info 1, low 2, medium 3, high 4, critical 5.
+- **status_id**: success 1, else 2 (Failure); a denial also has ` + "`status_detail`" + ` denied, and ` + "`reason`" + ` is ` + "`status_code`" + `.
+- **api.operation** and **metadata.event_code** are the event's ` + "`type`" + `, so searches by type work as they do here.
+- **unmapped.kigumi** is the event whole, as it was signed. Its ` + "`hash`" + ` still holds, so a copy in a SIEM can be checked against the log.
+
+`)
+
 	b.WriteString(`## The hash chain
 
 Each writer (` + "`emitter.name`" + ` on one replica, ` + "`emitter.instance`" + `) numbers its events from 1 (` + "`emitter.seq`" + `) and chains them:

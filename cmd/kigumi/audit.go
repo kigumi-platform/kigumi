@@ -20,7 +20,9 @@ const auditVerifyUsage = `usage: kigumi audit verify [-c kigumi.yml] [--key FILE
 Checks an audit log: that every event is one, that none was changed,
 removed or put out of order, and that its checkpoints are signed by a key
 you trust. PATH is a log file, an instance's directory or an audit
-directory of them; without one, the audit.dir of the config file.
+directory of them; without one, the audit.dir of the config file. A file
+of OCSF events, from an export or a sink with schema ocsf, is checked from
+the event each holds whole (unmapped.kigumi).
 
 The public keys are those the audit directory keeps under keys/, and each
 --key given. Keep your own copy of the public key, away from the log, and
