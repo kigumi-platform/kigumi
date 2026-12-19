@@ -192,6 +192,10 @@ func ocsfSamples(t *testing.T) map[string][]byte {
 				seal(class+"/"+outcome+"/"+activity+"/full", full)
 			}
 		}
+		// Done by a member of groups to what is not a user.
+		seal(class+"/groups", &Event{ID: "01JGROUPS" + class, Type: "x.y.z", Class: class, Outcome: "success", Severity: "low",
+			Actor:    Actor{Type: "serviceaccount", Sub: "serviceaccount:default/ci", Groups: []string{"group:default/ci"}, Federation: &Federation{Issuer: "https://ci", Subject: "repo:a/b"}},
+			Resource: &Resource{Type: "plugin", Name: "catalog"}})
 		seal(class+"/bare", &Event{ID: "01JBARE" + class, Type: "core.x", Class: class, Outcome: "success", Severity: "info",
 			Actor: Actor{Type: "system", Sub: "core"}})
 		seal(class+"/resource-id", &Event{ID: "01JRID" + class, Type: "core.y", Class: class, Outcome: "failure", Severity: "critical",
@@ -314,5 +318,132 @@ func TestOCSFClasses(t *testing.T) {
 	}
 	if _, err := ToOCSF([]byte("not json")); err == nil {
 		t.Error("not an event was written")
+	}
+}
+
+// Every attribute ToOCSF writes is a column of its class, of its kind, and
+// required columns are always there: a columnar copy holds all of it.
+// Every column is written by some event, so none is dead.
+func TestOCSFColumnsHoldWhatIsWritten(t *testing.T) {
+	seen := map[string]bool{}
+	var walk func(at string, v any, cols []OCSFColumn)
+	walk = func(at string, v any, cols []OCSFColumn) {
+		m := v.(map[string]any)
+		byName := map[string]OCSFColumn{}
+		for _, c := range cols {
+			byName[c.Name] = c
+			if _, ok := m[c.Name]; !ok && c.Required {
+				t.Errorf("%s%s: required column not written", at, c.Name)
+			}
+		}
+		for k, x := range m {
+			c, ok := byName[k]
+			if !ok {
+				t.Errorf("%s%s: written, but not a column", at, k)
+				continue
+			}
+			seen[at+k] = true
+			vals := []any{x}
+			if c.List {
+				arr, ok := x.([]any)
+				if !ok {
+					t.Errorf("%s%s: not a list", at, k)
+					continue
+				}
+				vals = arr
+			}
+			for _, y := range vals {
+				switch c.Type {
+				case "string":
+					if _, ok := y.(string); !ok {
+						t.Errorf("%s%s: %v is not a string", at, k, y)
+					}
+				case "integer", "long":
+					f, ok := y.(float64)
+					if !ok || f != float64(int64(f)) || c.Type == "integer" && (f > 1<<31-1 || f < -(1<<31)) {
+						t.Errorf("%s%s: %v is not an %s", at, k, y, c.Type)
+					}
+				case "object":
+					walk(at+k+".", y, c.Columns)
+				case "map":
+					if _, ok := y.(map[string]any); !ok {
+						t.Errorf("%s%s: not a map", at, k)
+					}
+				}
+			}
+		}
+	}
+	for name, raw := range ocsfSamples(t) {
+		out, _ := ToOCSF(raw)
+		var m map[string]any
+		json.Unmarshal(out, &m)
+		uid := int(m["class_uid"].(float64))
+		cols := OCSFColumns(uid)
+		if cols == nil {
+			t.Fatalf("%s: no columns for class %d", name, uid)
+		}
+		walk(fmt.Sprintf("%d:", uid), m, cols)
+	}
+	for _, c := range OCSFClasses() {
+		var all func(at string, cols []OCSFColumn)
+		all = func(at string, cols []OCSFColumn) {
+			for _, col := range cols {
+				if !seen[at+col.Name] {
+					t.Errorf("%s%s: a column no event writes", at, col.Name)
+				}
+				all(at+col.Name+".", col.Columns)
+			}
+		}
+		all(fmt.Sprintf("%d:", c.UID), OCSFColumns(c.UID))
+	}
+}
+
+// Every column is an attribute of its class in the OCSF versions vendored,
+// of the same type: a long may hold what an older version had as an
+// integer, never the reverse. The classes are the vendored ones, by name.
+func TestOCSFColumnsAreOCSF(t *testing.T) {
+	for _, version := range []string{OCSFVersion, "1.10.0"} {
+		s := loadOCSF(t, version)
+		base := func(typ string) string {
+			for s.Types[typ] != "" && s.Types[typ] != typ {
+				typ = s.Types[typ]
+			}
+			return typ
+		}
+		var check func(at string, cols []OCSFColumn, attrs map[string]ocsfAttr)
+		check = func(at string, cols []OCSFColumn, attrs map[string]ocsfAttr) {
+			for _, c := range cols {
+				a, ok := attrs[c.Name]
+				if !ok {
+					t.Errorf("OCSF %s, %s%s: not an attribute", version, at, c.Name)
+					continue
+				}
+				b := base(a.Type)
+				fits := map[string]bool{
+					"string":  b == "string_t",
+					"integer": b == "integer_t",
+					"long":    b == "long_t" || b == "integer_t",
+					"object":  b == "object_t" && a.ObjectType != "object",
+					"map":     b == "object_t" && a.ObjectType == "object",
+				}[c.Type]
+				if !fits || c.List != a.IsArray {
+					t.Errorf("OCSF %s, %s%s: %s (list %v) where OCSF has %s (list %v)", version, at, c.Name, c.Type, c.List, a.Type, a.IsArray)
+				}
+				if c.Type == "object" {
+					check(at+c.Name+".", c.Columns, s.Objects[a.ObjectType].Attributes)
+				}
+			}
+		}
+		for _, c := range OCSFClasses() {
+			vc, ok := s.Classes[c.Name]
+			if !ok || vc.UID != c.UID {
+				t.Errorf("OCSF %s: no class %s (%d)", version, c.Name, c.UID)
+				continue
+			}
+			if uid, caption := OCSFClass(map[int]string{3001: "account_change", 3002: "authentication", 6003: "api_activity"}[c.UID]); uid != c.UID || caption != c.Caption {
+				t.Errorf("%s: %d %q", c.Name, uid, caption)
+			}
+			check(fmt.Sprintf("%s.", c.Name), OCSFColumns(c.UID), vc.Attributes)
+		}
 	}
 }

@@ -273,7 +273,8 @@ Most SIEMs and security data lakes take the Open Cybersecurity Schema Framework 
 Where each SIEM takes them:
 
 - **Splunk:** [audit-sink-http](https://kigumi.sadman.xyz/kigumi-plugins/audit-sink-http) with `format: splunk-hec` and `schema: ocsf`. Events arrive with sourcetype `kigumi:audit:ocsf`.
-- **Amazon Security Lake:** it takes custom sources as Parquet files, one OCSF class per source. kigumi writes JSON lines, not Parquet. Send them with audit-sink-s3 and `schema: ocsf` to a staging bucket. Convert them with an AWS Glue job or a Lambda into the custom sources' locations. Register one custom source per class kigumi writes: Authentication (3002), Account Change (3001) and API Activity (6003).
+- **Amazon Security Lake:** audit-sink-s3 with `securityLake` writes Parquet OCSF events to three custom sources, one per class kigumi writes: Authentication (3002), Account Change (3001) and API Activity (6003). It writes as each source's provider role. Its README has the steps.
+- **Athena and other data lakes:** audit-sink-s3 with `format: parquet`, one table per class, partitioned by `eventDay`.
 - **Microsoft Sentinel:** it reads OCSF as JSON, with no OCSF parser of its own. Two ways in:
   - audit-sink-syslog to a Linux forwarder running the Azure Monitor Agent, into the `Syslog` table; parse the message with `parse_json`.
   - audit-sink-http with `format: jsonl` to a collector that has the Logs Ingestion API's credentials, such as Fluent Bit or Logstash, into a custom table. The sink sends a bearer token from a file; it does not get Microsoft Entra tokens itself.

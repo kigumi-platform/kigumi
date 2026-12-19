@@ -16,7 +16,9 @@ const OCSFVersion = "1.1.0"
 // ocsfClass is the OCSF class a kigumi class is written as.
 type ocsfClass struct {
 	uid, category int
-	name          string
+	// key is OCSF's name of the class, such as api_activity; name its
+	// caption.
+	key, name string
 	// activities are the class's activity ids for kigumi's activities;
 	// any other is 99, Other.
 	activities map[string]int
@@ -41,13 +43,13 @@ const (
 var categoryNames = map[int]string{categoryIAM: "Identity & Access Management", categoryApp: "Application Activity"}
 
 var (
-	authenticationClass = ocsfClass{uid: 3002, category: categoryIAM, name: "Authentication",
+	authenticationClass = ocsfClass{uid: 3002, category: categoryIAM, key: "authentication", name: "Authentication",
 		activities: map[string]int{"logon": 1, "logoff": 2},
 		attrs:      attrSet("user", "service", "src_endpoint", "http_request", "session", "auth_protocol")}
-	accountChangeClass = ocsfClass{uid: 3001, category: categoryIAM, name: "Account Change",
+	accountChangeClass = ocsfClass{uid: 3001, category: categoryIAM, key: "account_change", name: "Account Change",
 		activities: map[string]int{"create": 1, "delete": 6},
 		attrs:      attrSet("user", "src_endpoint", "http_request")}
-	apiActivityClass = ocsfClass{uid: 6003, category: categoryApp, name: "API Activity",
+	apiActivityClass = ocsfClass{uid: 6003, category: categoryApp, key: "api_activity", name: "API Activity",
 		activities: map[string]int{"create": 1, "read": 2, "update": 3, "delete": 4},
 		attrs:      attrSet("api", "resources", "src_endpoint", "http_request")}
 )
@@ -82,6 +84,23 @@ func ocsfClassOf(class string) ocsfClass {
 func OCSFClass(class string) (int, string) {
 	c := ocsfClassOf(class)
 	return c.uid, c.name
+}
+
+// OCSFClassInfo is an OCSF class ToOCSF writes.
+type OCSFClassInfo struct {
+	UID int
+	// Name is OCSF's name of the class, such as api_activity; Caption its
+	// caption, such as API Activity.
+	Name, Caption string
+}
+
+// OCSFClasses are the OCSF classes ToOCSF writes events as, by uid.
+func OCSFClasses() []OCSFClassInfo {
+	return []OCSFClassInfo{
+		{accountChangeClass.uid, accountChangeClass.key, accountChangeClass.name},
+		{authenticationClass.uid, authenticationClass.key, authenticationClass.name},
+		{apiActivityClass.uid, apiActivityClass.key, apiActivityClass.name},
+	}
 }
 
 // OCSFActivity is the OCSF activity id and caption an event of class and
