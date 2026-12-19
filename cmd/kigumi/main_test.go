@@ -498,3 +498,21 @@ func TestHelp(t *testing.T) {
 		t.Errorf("help bogus: exit %d, stdout %q", code, stdout.String())
 	}
 }
+
+// Help asked for anywhere shows help and runs nothing, after a command's
+// arguments too, as the docs' commands are checked by asking for it.
+func TestHelpAnywhere(t *testing.T) {
+	for _, args := range [][]string{
+		{"plugins", "status", "core", "--help"},
+		{"audit", "hold", "release", "--help"},
+		{"audit", "hold", "release", "hold-1", "--reason", "x", "--help"},
+		{"audit", "restriction", "create", "-h"},
+		{"audit", "restriction", "lift", "restriction-1", "--help"},
+		{"audit", "verify", "/nonexistent", "--help"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := run(args, &out, &errOut); code != 0 || !strings.Contains(out.String(), "usage") || errOut.Len() != 0 {
+			t.Errorf("%v: %d %q %q", args, code, out.String(), errOut.String())
+		}
+	}
+}

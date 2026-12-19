@@ -67,13 +67,15 @@ func auditRestriction(ctx context.Context, args []string, stdout, stderr io.Writ
 	// create takes the person, lift the restriction's id, before flags.
 	var arg string
 	if sub != "list" {
-		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		if !asksHelp(args) && (len(args) == 0 || strings.HasPrefix(args[0], "-")) {
 			what := map[string]string{"create": "the person: kigumi audit restriction create user:default/bob --reason TEXT",
 				"lift": "the restriction's id: kigumi audit restriction lift ID --reason TEXT"}[sub]
 			fmt.Fprintf(stderr, "error: %s needs %s\n", sub, what)
 			return 2
 		}
-		arg, args = args[0], args[1:]
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			arg, args = args[0], args[1:]
+		}
 	}
 	fs := flag.NewFlagSet("audit restriction "+sub, flag.ContinueOnError)
 	server := serverFlag(fs)

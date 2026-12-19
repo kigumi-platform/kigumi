@@ -91,11 +91,13 @@ func auditHold(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// release takes the hold's id before its flags.
 	var id string
 	if sub == "release" {
-		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		if !asksHelp(args) && (len(args) == 0 || strings.HasPrefix(args[0], "-")) {
 			fmt.Fprintln(stderr, "error: release needs the hold's id: kigumi audit hold release ID --reason TEXT")
 			return 2
 		}
-		id, args = args[0], args[1:]
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			id, args = args[0], args[1:]
+		}
 	}
 	fs := flag.NewFlagSet("audit hold "+sub, flag.ContinueOnError)
 	server := serverFlag(fs)

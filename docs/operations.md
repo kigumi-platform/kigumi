@@ -643,6 +643,36 @@ The plugin images do this out of the box ([Running in containers](containers.md)
 
 **The trust root** (`trustRoot: true`: the auth, permission and catalog providers) is beyond policy by its nature and holds the keys to every identity and decision: run it as part of core, managed or in core's own pod, and change it only through reviewed configuration. Its calls are not scoped even where they need not be, such as an auth plugin sending a notification: a trust-root plugin can already decide who anyone is, what they may do, or what the catalog says, so scoping its other calls would take nothing from one that is compromised. Keep the trust root small instead: a feature that does not need to be in it belongs in a plugin of its own.
 
+## Backup and restore
+
+Core keeps its state in memory, except its audit trail, which it keeps in `audit.dir` (`<dataDir>/audit` by default). Each plugin's own files are in its data directory; what each keeps, and whether to back it up, is in the plugins' [backup guide](https://kigumi.sadman.xyz/kigumi-plugins).
+
+| File in `audit.dir` | Holds | Back up | If lost |
+|---|---|---|---|
+| `<instance>/*.jsonl` | The audit log | Yes, or rely on your [sinks](#audit-sinks) as the copy away from the host | Its events are only in the sinks and backups; see Restoring below |
+| `<instance>/sinks/<plugin>.json` | How far each sink has taken the log | With the log | Each sink gets the whole log again, which a sink takes as duplicates |
+| `checkpoint.key` | The key core signs the chain with, when `audit.signingKeyFile` is not set | Apart, as a secret; better, mount it from your secret store with `audit.signingKeyFile` | Core makes a new one; old checkpoints still verify with the public keys |
+| `keys/*.pem` | Every public key the chain was signed with | Yes, and give a copy to whoever checks the log | Old checkpoints cannot be checked without your own copy |
+| `holds.json` | Legal holds, placed and released | Yes | Retention may delete what holds kept; place them again at once |
+| `config-state.json` | The settings last loaded, for the changes the next `core.config.load` records | With the log | The next load records every setting, as at a first start |
+
+Sessions, rate limits and events live in memory: a restore signs everyone out, as any restart of core does.
+
+- **Taking a backup:** copy the whole directory while core runs. Core only appends to the log and writes every other file to a temporary one first, so a copy holds no half-written file, at most a last event cut short, which the next start drops. Take it with the plugins' data directories, at the same time.
+- **Checking a backup:** `kigumi audit verify --key audit-key.pub <backup>/audit/<instance>` must pass, as for the live log.
+
+### Restoring
+
+A chain only grows. Restoring an older log under the same name would make core write new events with numbers it already gave others, which the sinks have.
+
+1. Stop core.
+2. Put the directory back with its modes: directories `0700`, files `0600`.
+3. If the log lost events the sinks have, which is likely after any loss, start core under a new `audit.instance`, such as `kigumi-1-r1`, so it starts a new chain. The old one stays whole in the sinks and the backup, and `kigumi audit verify` checks each apart.
+4. Start core and check `kigumi status`: core's conditions say whether the log records, the sinks take it and checkpoints sign it.
+5. Record why in your incident ticket: the new chain's first event is the start, and the old instance's last event in the sinks is where it ended.
+
+Restored under the same name by mistake, the audit plugin says so: its `ChainIntact` goes `False` with "a different event with this seq was received before", and `KigumiAuditChainBroken` fires. Stop core, give it a new `audit.instance` and start it again. The events written in between are in core's log under the old name; keep that directory as evidence.
+
 ## Single host and HA
 
 Today every piece of shared state lives in core's memory or on its disk: sessions, rate limits, the event window, entity status in the catalog. That is right for one host, and core restarting is covered above: plugins come back, watchers relist, status is reported again.

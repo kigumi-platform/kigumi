@@ -146,23 +146,37 @@ func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code
 	return code, ok
 }
 
-// parse parses args into fs. Help asked for (-h or --help) is usage, then
-// fs's flags, on stdout and ends the command with 0; a bad flag ends it
-// with 2, the same on stderr.
-func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, ok bool) {
-	out := stderr
+// asksHelp says whether args ask for help (-h or --help) anywhere before
+// "--", after a command's arguments too.
+func asksHelp(args []string) bool {
 	for _, a := range args {
 		if a == "--" {
 			break
 		}
 		if a == "-h" || a == "-help" || a == "--help" {
-			out = stdout
+			return true
 		}
+	}
+	return false
+}
+
+// parse parses args into fs. Help asked for (-h or --help), anywhere, is
+// usage, then fs's flags, on stdout and ends the command with 0, so help
+// asked after an argument never runs the command; a bad flag ends it with
+// 2, the same on stderr.
+func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, ok bool) {
+	out := stderr
+	if asksHelp(args) {
+		out = stdout
 	}
 	fs.SetOutput(out)
 	fs.Usage = func() {
 		fmt.Fprint(out, usage)
 		printFlags(fs, out)
+	}
+	if out == stdout {
+		fs.Usage()
+		return 0, false
 	}
 	switch err := fs.Parse(args); {
 	case errors.Is(err, flag.ErrHelp):

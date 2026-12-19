@@ -44,6 +44,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - **Secure by default.** Default deny, fail closed, no secrets in logs, events or status.
 - **Format:** `gofmt` is enforced by `make test`.
 - **Docs are for humans:** short sentences, lists for three or more items, examples before rules.
+- **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md` and `docs/operations.md` give exist with their flags.
 
 ## Git
 
