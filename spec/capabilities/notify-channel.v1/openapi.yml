@@ -181,6 +181,7 @@ components:
             name: { type: string, description: Their name, for a greeting. }
             email: { type: string, description: For email channels. }
             destination: { type: string, description: For destination channels, the destination's name, as the channel lists it. }
+            timezone: { type: string, examples: [Europe/Berlin], description: "The IANA zone the title and body are written in: the person's own, the group's for a group as a whole, else kigumi.yml's timezone." }
         notification:
           type: object
           required: [id, plugin, topic, title, severity, at, reason]
@@ -189,8 +190,12 @@ components:
             plugin: { type: string, description: The plugin that sent it. }
             topic: { type: string }
             topicTitle: { type: string }
-            title: { type: string }
-            body: { type: string }
+            title: { type: string, description: "With the sender's timestamps written in to.timezone." }
+            body: { type: string, description: "With the sender's timestamps written in to.timezone." }
+            timestamps:
+              type: object
+              additionalProperties: { type: string, format: date-time }
+              description: The sender's timestamps (notify.v1 timestamps), in UTC, for channels that send machines more than text.
             url: { type: string, description: Its link as a full URL on kigumi, when it has one. }
             severity: { type: string, enum: [info, warning, danger] }
             at: { type: string, format: date-time }

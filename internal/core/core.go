@@ -519,7 +519,7 @@ func (c *Core) boot(ctx context.Context) error {
 	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
-		Version: c.version, HideVersion: c.cfg.Server.HideVersion, Delegation: c.cfg.Delegation(), DelegationDeclared: c.cfg.Permissions.Delegation == config.DelegationDeclared}
+		Version: c.version, HideVersion: c.cfg.Server.HideVersion, Timezone: c.cfg.Timezone, Delegation: c.cfg.Delegation(), DelegationDeclared: c.cfg.Permissions.Delegation == config.DelegationDeclared}
 	opts.Browser = c.browserTelemetry()
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
@@ -637,7 +637,7 @@ func (c *Core) managedEnv(ref config.PluginRef, dataDir, level string, getenv fu
 		maps.Copy(env, tracing.PluginEnv(tr, getenv, ref.Name))
 	}
 	maps.Copy(env, ref.Env)
-	maps.Copy(env, map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_LOG_LEVEL": level})
+	maps.Copy(env, map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_TIMEZONE": c.cfg.Timezone, "KIGUMI_LOG_LEVEL": level})
 	maps.Copy(env, c.extraEnv[ref.Name])
 	return env
 }

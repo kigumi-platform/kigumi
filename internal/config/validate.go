@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"kigumi.sadman.xyz/kigumi/internal/naming"
+	"kigumi.sadman.xyz/kigumi/spec"
 )
 
 const (
@@ -70,6 +71,9 @@ func (c *Config) validate() Errors {
 
 	if c.APIVersion != "kigumi/v1" {
 		add("apiVersion", 1, "must be %q, got %q", "kigumi/v1", c.APIVersion)
+	}
+	if err := spec.CheckTimezone(c.Timezone); err != nil {
+		add("timezone", 1, "%v", err)
 	}
 	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
 		add("server.listen", c.line("server", 1), "invalid listen address: %v", err)

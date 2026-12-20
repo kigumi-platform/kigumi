@@ -60,6 +60,9 @@ type Identity struct {
 	// IdPSubject is the provider's own id of the account, for observers of
 	// sign-ins; it never names the user.
 	IdPSubject string `json:"idpSubject,omitempty"`
+	// Timezone is the IANA zone the provider gave for the user, such as an
+	// OIDC zoneinfo claim; "" when it gave none, or none that is one.
+	Timezone string `json:"timezone,omitempty"`
 }
 
 // Session is one sign-in.

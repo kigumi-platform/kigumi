@@ -9,6 +9,7 @@ core.config.load config_change update
 core.permission.check authorization other
 core.plugin.access authorization other
 core.plugin.restart api_activity execute
+core.preference.update account_change update
 core.serviceaccount.assume authorization logon
 core.session.end authentication logoff
 core.session.expire authentication logoff

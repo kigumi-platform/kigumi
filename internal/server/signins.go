@@ -45,6 +45,7 @@ type Signin struct {
 	Groups     []string  `json:"groups"`
 	Name       string    `json:"name,omitempty"`
 	Email      string    `json:"email,omitempty"`
+	Timezone   string    `json:"timezone,omitempty"`
 	At         time.Time `json:"at"`
 }
 
@@ -73,7 +74,7 @@ func (o *SigninObservers) tell(event, provider string, id session.Identity) {
 		return
 	}
 	ev := Signin{Event: event, Provider: provider, User: id.Subject, IdPSubject: id.IdPSubject,
-		Groups: id.Groups, Name: id.Name, Email: id.Email, At: o.now().UTC()}
+		Groups: id.Groups, Name: id.Name, Email: id.Email, Timezone: id.Timezone, At: o.now().UTC()}
 	if ev.Groups == nil {
 		ev.Groups = []string{}
 	}

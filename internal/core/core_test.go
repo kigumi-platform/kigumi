@@ -464,7 +464,7 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 		}
 		// Plugins reach core on loopback, never through the public URL.
 		level := map[string]string{"echo-a": "warn", "echo-b": "debug"}[n] // telemetry.log.level, or the plugin's own
-		for _, want := range []string{"KIGUMI_CORE=http://127.0.0.1:18080", "KIGUMI_BASE_URL=https://idp.example.com", "KIGUMI_LOG_LEVEL=" + level} {
+		for _, want := range []string{"KIGUMI_CORE=http://127.0.0.1:18080", "KIGUMI_BASE_URL=https://idp.example.com", "KIGUMI_LOG_LEVEL=" + level, "KIGUMI_TIMEZONE=UTC"} {
 			if !slices.Contains(got.Env, want) {
 				t.Errorf("%s env missing %s", n, want)
 			}

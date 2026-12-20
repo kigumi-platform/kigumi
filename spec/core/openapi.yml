@@ -67,6 +67,17 @@ x-kigumi-audit-types:
       additionalProperties: false
       properties:
         ended: { type: integer, description: "How many sessions ended." }
+  - type: core.preference.update
+    description: Someone changed their own preferences, such as their time zone.
+    class: account_change
+    severity: info
+    activity: update
+    resource: user
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        timezone: { type: string, description: "Their time zone now, an IANA name; empty when they cleared it." }
   - type: core.permission.check
     description: "A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer."
     class: authorization
@@ -1039,6 +1050,78 @@ paths:
                         until: { type: string, format: date-time, description: Absent when ownerMaxIdle is 0. }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /_kigumi/me/preferences:
+    put:
+      operationId: putMyPreferences
+      x-kigumi-audit:
+        type: core.preference.update
+        emitter: core
+        resource: { type: user, id: $response.user }
+        data: { timezone: $body.timezone }
+      summary: Set your preferences
+      description: >
+        Sets the caller's own preferences, from this site's pages only. A
+        field left out or empty clears it. Needs core to keep sessions;
+        guests have none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Preferences" }
+      responses:
+        "200":
+          description: The preferences now.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, preferences]
+                properties:
+                  user: { type: string, examples: ["user:default/alice"] }
+                  preferences: { $ref: "#/components/schemas/Preferences" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/users/preferences:
+    get:
+      operationId: getUserPreferences
+      summary: Users' preferences
+      description: >
+        For plugins (plugin token): the preferences people set for
+        themselves, such as the time zone to write their notifications in.
+        Users with none, or that core does not know, are left out.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: user
+          in: query
+          required: true
+          description: 1 to 200 user refs; repeat the parameter.
+          schema: { type: array, items: { type: string }, minItems: 1, maxItems: 200 }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: The users with preferences.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [user, preferences]
+                      properties:
+                        user: { type: string, examples: ["user:default/alice"] }
+                        preferences: { $ref: "#/components/schemas/Preferences" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /_kigumi/pickers:
     get:
       operationId: listNamedPickers
@@ -1809,6 +1892,18 @@ components:
         provides: { type: [array, "null"], items: { type: string } }
         requires: { type: [array, "null"], items: { type: string } }
         optional: { type: [array, "null"], items: { type: string } }
+    Preferences:
+      type: object
+      additionalProperties: false
+      properties:
+        timezone:
+          type: string
+          examples: [Asia/Tokyo]
+          description: >
+            The person's IANA time zone, for pages and for what is sent to
+            them; absent to use the browser's zone on pages, and their User
+            entity's spec.profile.timezone, else kigumi.yml's timezone, for
+            what is sent.
     Me:
       type: object
       required: [user, logins, login, logout, profile, menu, header]
@@ -1862,6 +1957,18 @@ components:
             The ui.v1 shell's page of the user's sessions
             (`<shell mount>/sessions`), when core keeps sessions and there is a shell;
             left out for guests and otherwise.
+        timezone:
+          type: string
+          examples: [UTC, Europe/Berlin]
+          description: >
+            kigumi.yml's timezone (default UTC): the zone for times written for
+            people when no person's or group's zone applies.
+        preferences:
+          $ref: "#/components/schemas/Preferences"
+          description: >
+            The user's own preferences, when core keeps users (it keeps
+            sessions); left out for guests and otherwise. Pages show times in
+            preferences.timezone when set, else in the browser's zone.
         menu:
           type: array
           description: >

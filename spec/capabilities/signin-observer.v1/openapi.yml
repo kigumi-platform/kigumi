@@ -92,6 +92,7 @@ components:
           examples: [["group:default/dev"]]
         name: { type: string, description: Display name, when the plugin gave one. }
         email: { type: string, description: Email address, when the plugin gave one. }
+        timezone: { type: string, examples: [Europe/Berlin], description: "IANA time zone, when the plugin gave one (auth.v1 timezone)." }
         at:
           type: string
           format: date-time

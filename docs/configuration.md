@@ -10,6 +10,7 @@ Core reads `kigumi.yml` from the current directory, or the file given with `-c`.
 
 ```yaml
 apiVersion: kigumi/v1            # required, must be kigumi/v1
+timezone: UTC                    # IANA zone for times written for people, such as Europe/Berlin
 
 server:
   listen: :8080                  # host:port to serve on. Default ":8080"
@@ -157,6 +158,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | Key | Default | Notes |
 |---|---|---|
 | `apiVersion` | none (required) | Must be `kigumi/v1`. |
+| `timezone` | `UTC` | The [IANA time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), such as `Europe/Berlin`, for times written as text for people when no person's or group's zone applies: status messages, catalog history, notifications to someone with no zone of their own. Give a zone name, not an offset such as `+01:00`, so daylight saving time follows the zone's rules. It never changes data: API answers, audit events, events and logs stay UTC, and schedules keep their own zone. See [Time zones](time-zones.md). |
 | `server.listen` | `:8080` | Must be `host:port`. |
 | `server.baseUrl` | `http://localhost:<port of listen>` | The public URL of core, for links and redirects. Given to managed plugins as `KIGUMI_BASE_URL`. Managed plugins reach core through `KIGUMI_CORE`, core's local address (the address its listener bound, a wildcard host mapped to loopback), never through this URL. |
 | `server.dataDir` | `data` | Core creates `<dataDir>/<plugin name>/` (mode `0700`) for each managed plugin. |

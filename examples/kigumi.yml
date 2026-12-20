@@ -8,6 +8,7 @@
 # and adjust the `run` paths. Check this file with:
 #   SCAFFOLDER_TOKEN=x kigumi validate -c examples/kigumi.yml
 apiVersion: kigumi/v1                   # required, must be kigumi/v1
+timezone: Europe/Berlin                 # IANA zone for times written for people; default UTC
 
 server:
   listen: :8080                         # host:port to serve on. Default ":8080"

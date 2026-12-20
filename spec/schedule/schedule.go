@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // the same zones on every host
+
+	kspec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 // spec is a Schedule entity's spec as catalog.v1 answers it. owner is the
@@ -210,12 +212,10 @@ func compile(spec spec) (*Schedule, error) {
 		bad("timezone", "is missing: name an IANA time zone, such as Asia/Tokyo or UTC")
 	case tz == "Local":
 		bad("timezone", "Local depends on the host; name an IANA time zone, such as Asia/Tokyo or UTC")
+	case kspec.CheckTimezone(tz) != nil:
+		bad("timezone", "%q is not an IANA time zone, such as Asia/Tokyo or UTC", tz)
 	default:
-		loc, err := time.LoadLocation(tz)
-		if err != nil {
-			bad("timezone", "%q is not an IANA time zone, such as Asia/Tokyo or UTC", tz)
-		}
-		s.loc = loc
+		s.loc, _ = time.LoadLocation(tz)
 	}
 	for i, in := range spec.Intervals {
 		at := fmt.Sprintf("intervals[%d]", i)

@@ -112,6 +112,8 @@ type Options struct {
 	// in /_kigumi/status. "" tells it nobody.
 	Version     string
 	HideVersion bool
+	// Timezone is kigumi.yml's timezone, for /_kigumi/me.
+	Timezone string
 	// Browser takes the UI's pages' telemetry (telemetry.browser); nil
 	// answers 404 at /_kigumi/telemetry/browser and tells pages nothing.
 	Browser *BrowserTelemetry
@@ -166,6 +168,7 @@ type server struct {
 	managed          func(name string) bool
 	version          string // core's, see Options.Version
 	hideVersion      bool
+	timezone         string // kigumi.yml's, see Options.Timezone
 	pickers          map[string]config.Picker
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
@@ -194,6 +197,7 @@ func New(opts Options) http.Handler {
 		version: opts.Version,
 		// hideVersion keeps it from users, not from admins.
 		hideVersion: opts.HideVersion,
+		timezone:    opts.Timezone,
 		reg:         opts.Registry,
 		signer:      opts.Signer,
 		chains:      newCallChains(),
@@ -349,6 +353,8 @@ func (s *server) routes() []route {
 		{pattern: "POST " + holdsPath, handler: s.handlePlaceHold},
 		{pattern: "POST " + holdsPath + "/{id}/release", handler: s.handleReleaseHold},
 		{pattern: "GET " + userActivityPath, handler: s.handleUserActivity},
+		{pattern: "GET " + userPreferencesPath, handler: s.handleUserPreferences},
+		{pattern: "PUT " + myPreferencesPath, handler: s.handlePutMyPreferences},
 		{pattern: "GET /_kigumi/providers/{capability}", handler: s.handleProviders},
 		{pattern: "GET " + pickersPath, handler: s.handlePickers},
 		{pattern: "GET /_kigumi/ui/{file}", handler: s.uiAsset},

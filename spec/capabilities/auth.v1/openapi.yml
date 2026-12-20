@@ -322,6 +322,14 @@ components:
             in an id.
         name: { type: string }
         email: { type: string }
+        timezone:
+          type: string
+          maxLength: 64
+          examples: [Europe/Berlin]
+          description: >
+            The user's IANA time zone, when the identity provider gives one,
+            such as an OIDC zoneinfo claim. Core passes it to the providers
+            of signin-observer.v1; one that is not an IANA zone is dropped.
         idpSubject:
           type: string
           maxLength: 256

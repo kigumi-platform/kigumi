@@ -38,7 +38,11 @@ type Config struct {
 	// Pickers are the named pickers pages ask for by role, such as user,
 	// instead of naming the plugin that answers.
 	Pickers map[string]Picker `yaml:"pickers"`
-	Dir     string            `yaml:"-"` // directory of the config file
+	// Timezone is the IANA zone (default UTC) of times core and plugins
+	// write as text for people when no person's or group's zone applies,
+	// such as in status messages. Machine fields stay UTC whatever it is.
+	Timezone string `yaml:"timezone"`
+	Dir      string `yaml:"-"` // directory of the config file
 	// Hash is the SHA-256 of the file as read, before ${NAME} references
 	// are filled in; Sections, of each top-level setting and each plugin
 	// (plugins.<name>), for the audit trail to say what changed.
@@ -1162,6 +1166,9 @@ func decodeErrors(err error) Errors {
 }
 
 func (c *Config) applyDefaults() {
+	if c.Timezone == "" {
+		c.Timezone = "UTC"
+	}
 	if c.Server.ContractCheck == "" {
 		c.Server.ContractCheck = ContractOff
 	}

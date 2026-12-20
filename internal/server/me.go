@@ -55,6 +55,10 @@ type meResponse struct {
 	// Sessions is the ui.v1 shell's page of the user's sessions, when core
 	// keeps sessions; left out otherwise.
 	Sessions *string `json:"sessions,omitempty"`
+	// Timezone is kigumi.yml's timezone; Preferences the user's own, nil
+	// for guests and when core keeps no users.
+	Timezone    string       `json:"timezone"`
+	Preferences *preferences `json:"preferences,omitempty"`
 	// Menu are the links plugins add to the user menu that the user may
 	// see.
 	Menu []meMenuItem `json:"menu"` // never null
@@ -100,13 +104,14 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(w, err)
 		return
 	}
-	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}, Header: []meHeaderItem{}}
+	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}, Header: []meHeaderItem{}, Timezone: s.timezone}
 	resp.Login = s.loginTarget(resp.Logins)
 	if id != nil {
 		resp.User = newMeUser(*id)
 		resp.Logout = s.logoutPath(id.IdP)
 		resp.Profile = s.profilePath(*id)
 		resp.Sessions = s.sessionsPage(*id)
+		resp.Preferences = s.myPreferences(id.Subject, id.Guest)
 		resp.Menu = s.menuItems(r.Context(), *id)
 		resp.Header = s.headerItems(r.Context(), *id)
 		resp.Telemetry = s.meTelemetryFor(id)

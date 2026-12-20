@@ -16,6 +16,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
+	kspec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 // Core's own cookies. The session cookie takes the __Host- prefix over
@@ -227,7 +228,11 @@ func sessionIdentity(ctx context.Context, pid providerIdentity, l identityLane, 
 	if groups, err = withIdPGroups(ctx, m, plugin, groups, pid.IdPGroups); err != nil {
 		return session.Identity{}, err
 	}
-	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email, IdPSubject: pid.IdPSubject}, nil
+	zone := pid.Timezone
+	if zone != "" && kspec.CheckTimezone(zone) != nil {
+		zone = "" // a zone that is not one is dropped, never a reason to refuse the sign-in
+	}
+	return session.Identity{Subject: sub.String(), Groups: groups, Name: pid.Name, Email: pid.Email, IdPSubject: pid.IdPSubject, Timezone: zone}, nil
 }
 
 // handleLoginComplete serves the URL a provider sends the browser to: it

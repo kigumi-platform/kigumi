@@ -234,6 +234,7 @@ type providerIdentity struct {
 	Name        string   `json:"name"`
 	Email       string   `json:"email"`
 	IdPSubject  string   `json:"idpSubject"`
+	Timezone    string   `json:"timezone"`
 	Credential  string   `json:"credential"`
 	Delegated   bool     `json:"delegated"`
 	Scopes      []string `json:"scopes"`
@@ -345,7 +346,7 @@ func checkIdentity(pid providerIdentity, l identityLane) (sub entityref.Ref, gro
 		switch {
 		case pid.Delegated:
 			return sub, nil, errors.New("a service account is not delegated: it acts as itself")
-		case len(pid.Groups) > 0 || len(pid.IdPGroups) > 0 || pid.IdPSubject != "" || pid.Name != "" || pid.Email != "":
+		case len(pid.Groups) > 0 || len(pid.IdPGroups) > 0 || pid.IdPSubject != "" || pid.Name != "" || pid.Email != "" || pid.Timezone != "":
 			return sub, nil, errors.New("a service account comes alone: its ServiceAccount entity says its groups and name")
 		case sub.Namespace != "default":
 			return sub, nil, fmt.Errorf("service account %q is not in the default namespace", sub.String())

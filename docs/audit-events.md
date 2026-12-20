@@ -361,6 +361,17 @@ Someone restarted a plugin.
 - Class `api_activity`, activity `execute`, severity `medium`, resource `plugin`.
 - Written by core for `POST /_kigumi/plugins/{name}/restart`.
 
+#### `core.preference.update`
+
+Someone changed their own preferences, such as their time zone.
+
+- Class `account_change`, activity `update`, severity `info`, resource `user`.
+- Written by core for `PUT /_kigumi/me/preferences`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `timezone` | string | Their time zone now, an IANA name; empty when they cleared it. |
+
 #### `core.serviceaccount.assume`
 
 A plugin took a service account's identity, to call capabilities as it or to check what it may do.

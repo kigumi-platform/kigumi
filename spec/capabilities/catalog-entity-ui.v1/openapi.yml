@@ -47,6 +47,12 @@ info:
       dispatched on the element when it changes. `<html data-theme>` is set
       too, so kit.css custom properties follow it.
 
+    - `timeZone`: the IANA zone the page shows times in, such as
+      `Asia/Tokyo`: the one the person chose, else the browser's. Format
+      times in it (`Intl.DateTimeFormat`'s `timeZone`), so a frame, which
+      keeps no choice of its own, shows the same times as the page. Older
+      catalogs leave it out: fall back to the browser's zone.
+
     - `viewport`: `{top, height}`, the part of the element in view, in
       pixels from the element's top (below the page's sticky top bar). A
       `kigumi:viewport` event (`detail.viewport`) is dispatched when it

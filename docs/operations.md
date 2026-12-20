@@ -683,7 +683,7 @@ The plugin images do this out of the box ([Running in containers](containers.md)
 
 ## Backup and restore
 
-Core keeps its state in memory, except its audit trail, which it keeps in `audit.dir` (`<dataDir>/audit` by default). Each plugin's own files are in its data directory; what each keeps, and whether to back it up, is in the plugins' [backup guide](https://kigumi.sadman.xyz/kigumi-plugins).
+Core keeps its audit trail in `audit.dir` (`<dataDir>/audit` by default), and its sessions in one file, below the table. Each plugin's own files are in its data directory; what each keeps, and whether to back it up, is in the plugins' [backup guide](https://kigumi.sadman.xyz/kigumi-plugins).
 
 | File in `audit.dir` | Holds | Back up | If lost |
 |---|---|---|---|
@@ -694,7 +694,7 @@ Core keeps its state in memory, except its audit trail, which it keeps in `audit
 | `holds.json` | Legal holds, placed and released | Yes | Retention may delete what holds kept; place them again at once |
 | `config-state.json` | The settings last loaded, for the changes the next `core.config.load` records | With the log | The next load records every setting, as at a first start |
 
-Sessions, rate limits and events live in memory: a restore signs everyone out, as any restart of core does.
+Core also keeps `<dataDir>/kigumi/sessions.json`, when it keeps sessions: the sessions, and what it knows of each user, such as when they were last active and the time zone they chose. Back it up with the rest of the data directory; when it is lost, everyone signs in again, API tokens wait for their owners to sign in, and people choose their time zone again. Rate limits and events live in memory.
 
 - **Taking a backup:** copy the whole directory while core runs. Core only appends to the log and writes every other file to a temporary one first, so a copy holds no half-written file, at most a last event cut short, which the next start drops. Take it with the plugins' data directories, at the same time.
 - **Checking a backup:** `kigumi audit verify --key audit-key.pub <backup>/audit/<instance>` must pass, as for the live log.

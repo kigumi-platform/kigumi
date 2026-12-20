@@ -7,4 +7,5 @@ spec:
     displayName: Alice Andersson
     email: alice@acme.com
     picture: https://acme.com/people/alice.png
+    timezone: Europe/Berlin
   memberOf: [payments]               # groups

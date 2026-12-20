@@ -122,6 +122,8 @@ func Schema() map[string]any {
 		"required":             []string{"apiVersion", "plugins"},
 		"properties": map[string]any{
 			"apiVersion": map[string]any{"const": "kigumi/v1", "description": "Must be kigumi/v1"},
+			"timezone": map[string]any{"type": "string", "default": "UTC", "examples": []string{"Europe/Berlin", "Asia/Tokyo"},
+				"description": "IANA time zone for times written as text for people when no person's or group's zone applies, such as in status messages and notifications. A zone name, not an offset, so daylight saving time follows its rules. API, audit and event times stay UTC, and schedules keep their own zone"},
 			"server": object("Core server settings", map[string]any{
 				"listen":        str("host:port to serve on; default :8080"),
 				"baseUrl":       str("Core's public URL, for links and redirects, passed to managed plugins as KIGUMI_BASE_URL; default http://localhost:<listen port>"),

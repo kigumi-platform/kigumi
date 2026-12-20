@@ -37,6 +37,14 @@ paths:
         - pluginToken: []
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 20, default: 10 } }
+        - name: timezone
+          in: query
+          required: false
+          schema: { type: string, examples: [Asia/Tokyo] }
+          description: >
+            The IANA zone the page shows times in, so the titles and bodies
+            write the senders' timestamps (notify.v1 timestamps) in it too; without it
+            or with one that is not a zone, the person's own zone.
       responses:
         "200":
           description: The inbox.

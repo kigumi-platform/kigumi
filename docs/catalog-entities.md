@@ -342,6 +342,7 @@ spec:
     displayName: Payments
     email: payments@acme.com
     picture: https://acme.com/teams/payments.png
+    timezone: Asia/Tokyo
   parent: engineering                # its parent group
   members: [alice, bob]              # users
 ```
@@ -351,7 +352,7 @@ In `spec`:
 | Field | Type | Description |
 |---|---|---|
 | `type` | text | What it is, by convention, not from a fixed set. Such as `team`, `department`, `organization`. |
-| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email`, `picture`, an image URL, and `timezone`. |
 | `parent` | ref (`group`) | The group it is part of. |
 | `members` | list of refs (`user`) | Its members. |
 
@@ -369,6 +370,7 @@ spec:
     displayName: Alice Andersson
     email: alice@acme.com
     picture: https://acme.com/people/alice.png
+    timezone: Europe/Berlin
   memberOf: [payments]               # groups
 ```
 
@@ -376,7 +378,7 @@ In `spec`:
 
 | Field | Type | Description |
 |---|---|---|
-| `profile` | profile | How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL. |
+| `profile` | profile | How the User or Group is shown, with `displayName`, `email`, `picture`, an image URL, and `timezone`. |
 | `memberOf` | list of refs (`group`) | The groups the user is in. |
 
 ### ServiceAccount
@@ -744,6 +746,7 @@ The `profile` of a User or Group:
 | `displayName` | text | The name to show. |
 | `email` | text | The email address. |
 | `picture` | text | An image URL. |
+| `timezone` | text | The IANA time zone what is sent to them is written in: for a User, unless they chose one themselves; for a Group, what goes to the group as a whole, such as its email address, never its members' own. A zone name, not an offset. Such as `Europe/Berlin`. |
 
 ## Entity selectors
 

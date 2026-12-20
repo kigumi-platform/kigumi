@@ -724,3 +724,20 @@ func TestDecodeEnvironment(t *testing.T) {
 		t.Errorf("%v %v", e, probs)
 	}
 }
+
+// A User's or Group's profile timezone is an IANA zone; another value
+// loads the entity with a problem, and kigumi.yml's zone stands in.
+func TestDecodeProfileTimezone(t *testing.T) {
+	for _, kind := range []string{"User", "Group"} {
+		e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: `+kind+`, metadata: {name: x}, spec: {profile: {timezone: Europe/Berlin}}}`))
+		if e == nil || len(probs) > 0 {
+			t.Errorf("%s good: %v %v", kind, e, probs)
+		}
+		for _, bad := range []string{"+01:00", "Local", "Mars/Olympus", "7"} {
+			e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: `+kind+`, metadata: {name: x}, spec: {profile: {timezone: "`+bad+`"}}}`))
+			if e == nil || len(probs) != 1 || !strings.Contains(probs[0], "spec.profile.timezone: ") || !strings.Contains(probs[0], "is not an IANA time zone") {
+				t.Errorf("%s %q: %v %q", kind, bad, e, probs)
+			}
+		}
+	}
+}

@@ -502,6 +502,8 @@ var specChecks = map[string]func(map[string]any) []string{
 		}
 		return []string{fmt.Sprintf("spec.tier: %s, one of %s; the environment has no tier until it is fixed", what, strings.Join(Tiers, ", "))}
 	},
+	"User":  profileTimezone,
+	"Group": profileTimezone,
 	"Schedule": func(spec map[string]any) []string {
 		var ps schedule.Problems
 		if _, err := schedule.Parse(spec); !errors.As(err, &ps) {
@@ -513,6 +515,20 @@ var specChecks = map[string]func(map[string]any) []string{
 		}
 		return out
 	},
+}
+
+// profileTimezone checks a User's or Group's spec.profile.timezone, the
+// zone what is sent to them is written in: an IANA zone, never an offset.
+func profileTimezone(m map[string]any) []string {
+	profile, _ := m["profile"].(map[string]any)
+	tz, ok := profile["timezone"]
+	if !ok {
+		return nil
+	}
+	if s, _ := tz.(string); spec.CheckTimezone(s) == nil {
+		return nil
+	}
+	return []string{fmt.Sprintf("spec.profile.timezone: %v is not an IANA time zone, such as Europe/Berlin or UTC; kigumi.yml's timezone is used until it is fixed", tz)}
 }
 
 // KeepTimestamps makes what YAML would read as a timestamp, such as an

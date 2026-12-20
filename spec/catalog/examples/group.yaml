@@ -8,5 +8,6 @@ spec:
     displayName: Payments
     email: payments@acme.com
     picture: https://acme.com/teams/payments.png
+    timezone: Asia/Tokyo
   parent: engineering                # its parent group
   members: [alice, bob]              # users

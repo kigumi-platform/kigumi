@@ -210,6 +210,7 @@ Plugins receive only an allowlisted part of core's environment (`PATH`, `HOME`, 
 | `KIGUMI_LISTEN` | `unix:<absolute socket path>`: a socket of the plugin's own, in a folder core makes for its plugins alone (mode `0700`), removed when core stops. Listen there, readable by the plugin only (`0600`). |
 | `KIGUMI_CORE` | Core's local address, for capability calls: the address core's listener bound, with a wildcard host (`0.0.0.0`, `::`) replaced by `127.0.0.1` (`::1`); a specific listen IP is used as it is. |
 | `KIGUMI_BASE_URL` | Core's public URL (`server.baseUrl`), for links and redirects. |
+| `KIGUMI_TIMEZONE` | The IANA zone (`timezone`, default `UTC`) for times the plugin writes as text for people when no person's or group's zone applies. The Go SDK's `timezone` package reads it; see [Time zones](time-zones.md). |
 | `KIGUMI_TOKEN` | The plugin's bearer token. |
 | `KIGUMI_CONFIG` | The plugin's config as JSON, defaults applied (`{}` before the manifest is known). |
 | `KIGUMI_DATA_DIR` | Absolute path of the plugin's private data directory. Keep durable state here. |

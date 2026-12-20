@@ -79,12 +79,13 @@ $defs:
     type: array
     items: { $ref: "#/$defs/ref" }
   profile:
-    description: How the User or Group is shown, with `displayName`, `email` and `picture`, an image URL.
+    description: How the User or Group is shown, with `displayName`, `email`, `picture`, an image URL, and `timezone`.
     type: object
     properties:
       displayName: { type: string, description: The name to show. }
       email: { type: string, description: The email address. }
       picture: { type: string, description: An image URL. }
+      timezone: { type: string, examples: [Europe/Berlin], description: "The IANA time zone what is sent to them is written in: for a User, unless they chose one themselves; for a Group, what goes to the group as a whole, such as its email address, never its members' own. A zone name, not an offset." }
   metadata:
     type: object
     required: [name]
