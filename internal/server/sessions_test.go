@@ -275,9 +275,12 @@ func TestSessionsMeAndPermissions(t *testing.T) {
 	if me.Sessions == nil || *me.Sessions != "/ui/sessions" {
 		t.Errorf("me.sessions %v", me.Sessions)
 	}
+	if me.Settings == nil || *me.Settings != "/ui/settings" {
+		t.Errorf("me.settings %v", me.Settings)
+	}
 	me = meResponse{}
 	json.Unmarshal(do(e.h, "GET", "/_kigumi/me", nil).Body.Bytes(), &me)
-	if me.User != nil || me.Sessions != nil {
+	if me.User != nil || me.Sessions != nil || me.Settings != nil {
 		t.Errorf("anonymous me %+v", me)
 	}
 	rec := do(e.h, "GET", "/_kigumi/permissions", map[string]string{"Authorization": "Bearer tok-perm"})

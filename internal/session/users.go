@@ -19,6 +19,9 @@ type User struct {
 	Checked time.Time `json:"checked,omitzero"`
 	// Timezone is the IANA zone the user chose for themselves, "" for none.
 	Timezone string `json:"timezone,omitempty"`
+	// Theme is the theme the user chose for pages, "light" or "dark"; ""
+	// follows their device.
+	Theme string `json:"theme,omitempty"`
 }
 
 // SeenUser notes that a user made a signed-in request through provider as
@@ -38,7 +41,8 @@ func (s *Store) SeenUser(provider string, id Identity, now time.Time) error {
 	}
 	nu := &User{Provider: provider, Identity: id, Seen: now}
 	if ok {
-		nu.Timezone = u.Timezone // what they chose stays, whoever signs them in
+		// What they chose stays, whoever signs them in.
+		nu.Timezone, nu.Theme = u.Timezone, u.Theme
 	}
 	s.users[id.Subject] = nu
 	s.dirty = true // a failed write is retried at the next flush
@@ -67,19 +71,20 @@ func (s *Store) User(sub string) (User, bool) {
 	return *u, true
 }
 
-// SetTimezone records the zone sub chose, "" to clear it, written at once.
+// SetPreferences records the zone and theme sub chose, "" to clear one,
+// written at once.
 // It is false when core does not know sub.
-func (s *Store) SetTimezone(sub, zone string) (bool, error) {
+func (s *Store) SetPreferences(sub, zone, theme string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.users[sub]
 	if !ok {
 		return false, nil
 	}
-	if u.Timezone == zone {
+	if u.Timezone == zone && u.Theme == theme {
 		return true, nil
 	}
-	u.Timezone = zone
+	u.Timezone, u.Theme = zone, theme
 	s.dirty = true
 	return true, s.writeLocked()
 }

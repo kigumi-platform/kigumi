@@ -338,11 +338,12 @@ func TestMeServiceAccount(t *testing.T) {
 		} `json:"user"`
 		Profile  *string `json:"profile"`
 		Sessions *string `json:"sessions"`
+		Settings *string `json:"settings"`
 	}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &me) != nil {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	if !me.User.ServiceAccount || me.Profile == nil || *me.Profile != "/catalog/serviceaccount/default/deploy-bot" || me.Sessions != nil {
+	if !me.User.ServiceAccount || me.Profile == nil || *me.Profile != "/catalog/serviceaccount/default/deploy-bot" || me.Sessions != nil || me.Settings != nil {
 		t.Errorf("me %s", rec.Body)
 	}
 }

@@ -23,8 +23,9 @@ func putPreferences(e *sessionsEnv, body string, hdr map[string]string) *httptes
 	return rec
 }
 
-// A person sets and clears their own time zone; /_kigumi/me shows it with
-// kigumi.yml's zone, and plugins read it. Only zone names are taken.
+// A person sets and clears their own time zone and theme; /_kigumi/me shows
+// them with kigumi.yml's zone, and plugins read the zone only. Only zone
+// names and known themes are taken.
 func TestMyPreferences(t *testing.T) {
 	e := sessionsSetup(t)
 	alice, _ := e.signIn(t, "alice", "a1")
@@ -47,21 +48,21 @@ func TestMyPreferences(t *testing.T) {
 	if rec := putPreferences(e, `{"timezone":"Asia/Tokyo"}`, nil); rec.Code != 401 {
 		t.Errorf("signed out: %d", rec.Code)
 	}
-	for _, bad := range []string{`{"timezone":"+09:00"}`, `{"timezone":"Mars/Olympus"}`, `{"zone":"UTC"}`, `nope`} {
+	for _, bad := range []string{`{"timezone":"+09:00"}`, `{"timezone":"Mars/Olympus"}`, `{"zone":"UTC"}`, `nope`, `{"theme":"system"}`, `{"theme":"blue"}`} {
 		if rec := putPreferences(e, bad, same); rec.Code != 400 {
 			t.Errorf("%s: %d %s", bad, rec.Code, rec.Body)
 		}
 	}
-	rec := putPreferences(e, `{"timezone":"Asia/Tokyo"}`, same)
+	rec := putPreferences(e, `{"timezone":"Asia/Tokyo","theme":"dark"}`, same)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"user":"user:default/alice"`) {
 		t.Fatalf("set: %d %s", rec.Code, rec.Body)
 	}
-	if m := me(); m.Preferences.Timezone != "Asia/Tokyo" || m.Timezone != "" && m.Timezone != "UTC" {
+	if m := me(); m.Preferences.Timezone != "Asia/Tokyo" || m.Preferences.Theme != "dark" || m.Timezone != "" && m.Timezone != "UTC" {
 		t.Errorf("me after set: %+v %q", m.Preferences, m.Timezone)
 	}
 	// A new sign-in, even by another provider, keeps what they chose.
 	e.store.SeenUser("other", session.Identity{Subject: "user:default/alice", Name: "Alice"}, time.Now())
-	if u, _ := e.store.User("user:default/alice"); u.Timezone != "Asia/Tokyo" {
+	if u, _ := e.store.User("user:default/alice"); u.Timezone != "Asia/Tokyo" || u.Theme != "dark" {
 		t.Errorf("lost on sign-in: %+v", u)
 	}
 	// Plugins read it with their token; people cannot.
@@ -69,13 +70,13 @@ func TestMyPreferences(t *testing.T) {
 		t.Errorf("as a person: %d", rec.Code)
 	}
 	rec = e.call(t, "GET", userPreferencesPath+"?user=alice&user=user:default/bob", bearer("shell"))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"timezone":"Asia/Tokyo"`) || strings.Contains(rec.Body.String(), "bob") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"timezone":"Asia/Tokyo"`) || strings.Contains(rec.Body.String(), "bob") || strings.Contains(rec.Body.String(), "theme") {
 		t.Errorf("plugin read: %d %s", rec.Code, rec.Body)
 	}
 	if rec := e.call(t, "GET", userPreferencesPath+"?user=group:default/dev", bearer("shell")); rec.Code != 400 {
 		t.Errorf("group: %d", rec.Code)
 	}
-	if rec := putPreferences(e, `{}`, same); rec.Code != 200 || me().Preferences.Timezone != "" {
+	if rec := putPreferences(e, `{}`, same); rec.Code != 200 || *me().Preferences != (preferences{}) {
 		t.Errorf("clear: %d %s", rec.Code, rec.Body)
 	}
 }

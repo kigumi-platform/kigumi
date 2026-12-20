@@ -78,6 +78,7 @@ x-kigumi-audit-types:
       additionalProperties: false
       properties:
         timezone: { type: string, description: "Their time zone now, an IANA name; empty when they cleared it." }
+        theme: { type: string, description: "Their theme now, light or dark; empty when it follows their device." }
   - type: core.permission.check
     description: "A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer."
     class: authorization
@@ -1057,7 +1058,7 @@ paths:
         type: core.preference.update
         emitter: core
         resource: { type: user, id: $response.user }
-        data: { timezone: $body.timezone }
+        data: { timezone: $body.timezone, theme: $body.theme }
       summary: Set your preferences
       description: >
         Sets the caller's own preferences, from this site's pages only. A
@@ -1904,6 +1905,13 @@ components:
             them; absent to use the browser's zone on pages, and their User
             entity's spec.profile.timezone, else kigumi.yml's timezone, for
             what is sent.
+        theme:
+          type: string
+          enum: [light, dark]
+          description: >
+            The theme the person's pages show in; absent to follow their
+            device. Only pages use it: /_kigumi/users/preferences leaves it
+            out.
     Me:
       type: object
       required: [user, logins, login, logout, profile, menu, header]
@@ -1957,6 +1965,13 @@ components:
             The ui.v1 shell's page of the user's sessions
             (`<shell mount>/sessions`), when core keeps sessions and there is a shell;
             left out for guests and otherwise.
+        settings:
+          type: string
+          examples: [/home/settings]
+          description: >
+            The ui.v1 shell's page of the user's own settings
+            (`<shell mount>/settings`), when there is a shell; left out for
+            guests and service accounts.
         timezone:
           type: string
           examples: [UTC, Europe/Berlin]

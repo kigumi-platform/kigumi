@@ -370,6 +370,7 @@ Someone changed their own preferences, such as their time zone.
 
 | Data | Type | What it is |
 |---|---|---|
+| `theme` | string | Their theme now, light or dark; empty when it follows their device. |
 | `timezone` | string | Their time zone now, an IANA name; empty when they cleared it. |
 
 #### `core.serviceaccount.assume`

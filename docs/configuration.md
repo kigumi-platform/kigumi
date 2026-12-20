@@ -272,7 +272,7 @@ pickers:                         # optional: named pickers pages ask for by role
 | `pickers.<name>.params` | none | The parameters the picker is called with, as its listing declares them. Each is a string, or a list of strings any of which may match; core sends a list comma-separated (`kind=User,Group`), so a list item cannot contain a comma, and a string with commas is several values. `q` and `limit` are the page's. The page adds no parameters of its own to a named picker: the operator may point it at another plugin, whose parameters differ. |
 | `plugins[].config` | `{}` | Checked against the manifest's JSON Schema, with the schema's defaults applied, before it is pushed. A plugin only ever receives its own section. |
 
-Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_kigumi/sessions/<id>` (the `ui.v1` shell links them from the user menu, at `<shell mount>/sessions`); `DELETE /_kigumi/sessions?user=<ref>` ends all of a user's sessions. Seeing and ending other users' sessions needs the `core.sessions.manage` permission from the `permission.v1` provider; without one, nobody has it. Each session's auth plugin hears of an ended session as of a sign-out.
+Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_kigumi/sessions/<id>` (the `ui.v1` shell's **Settings** links them, at `<shell mount>/sessions`); `DELETE /_kigumi/sessions?user=<ref>` ends all of a user's sessions. Seeing and ending other users' sessions needs the `core.sessions.manage` permission from the `permission.v1` provider; without one, nobody has it. Each session's auth plugin hears of an ended session as of a sign-out.
 
 ## Checking a config
 

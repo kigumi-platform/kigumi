@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 	kspec "kigumi.sadman.xyz/kigumi/spec"
@@ -22,7 +23,13 @@ type preferences struct {
 	// Timezone is an IANA zone: pages show times in it, and plugins write
 	// what they send the person in it.
 	Timezone string `json:"timezone,omitempty"`
+	// Theme is the theme pages show in, "light" or "dark"; absent follows
+	// the person's device. Only pages use it: plugins are not told it.
+	Theme string `json:"theme,omitempty"`
 }
+
+// themes are the themes a person can choose; none follows their device.
+var themes = []string{"light", "dark"}
 
 // myPreferences answers the caller's preferences for /_kigumi/me: nil for
 // guests and when core keeps no users.
@@ -31,7 +38,7 @@ func (s *server) myPreferences(sub string, guest bool) *preferences {
 		return nil
 	}
 	u, _ := s.sessions.User(sub)
-	return &preferences{Timezone: u.Timezone}
+	return &preferences{Timezone: u.Timezone, Theme: u.Theme}
 }
 
 // handlePutMyPreferences serves PUT /_kigumi/me/preferences: the caller
@@ -70,7 +77,11 @@ func (s *server) handlePutMyPreferences(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	known, err := s.sessions.SetTimezone(id.Subject, req.Timezone)
+	if req.Theme != "" && !slices.Contains(themes, req.Theme) {
+		writeError(w, http.StatusBadRequest, "bad_request", "theme: must be light or dark, or left out to follow the device")
+		return
+	}
+	known, err := s.sessions.SetPreferences(id.Subject, req.Timezone, req.Theme)
 	if err != nil {
 		s.log.Error("save preferences", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
@@ -87,8 +98,9 @@ func (s *server) handlePutMyPreferences(w http.ResponseWriter, r *http.Request) 
 }
 
 // handleUserPreferences serves GET /_kigumi/users/preferences?user=<ref>...
-// to plugins: the preferences each user set, such as the zone to write
-// their notifications in. Users with none, or unknown, are left out.
+// to plugins: the preferences each user set that plugins need, the zone to
+// write their notifications in. Users with none, or unknown, are left out.
+// The theme is for pages only and is not told.
 func (s *server) handleUserPreferences(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.callerFromToken(r); !ok {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")

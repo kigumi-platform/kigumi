@@ -55,6 +55,9 @@ type meResponse struct {
 	// Sessions is the ui.v1 shell's page of the user's sessions, when core
 	// keeps sessions; left out otherwise.
 	Sessions *string `json:"sessions,omitempty"`
+	// Settings is the ui.v1 shell's page of the user's own settings, for a
+	// signed-in person; left out for guests and service accounts.
+	Settings *string `json:"settings,omitempty"`
 	// Timezone is kigumi.yml's timezone; Preferences the user's own, nil
 	// for guests and when core keeps no users.
 	Timezone    string       `json:"timezone"`
@@ -111,6 +114,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		resp.Logout = s.logoutPath(id.IdP)
 		resp.Profile = s.profilePath(*id)
 		resp.Sessions = s.sessionsPage(*id)
+		resp.Settings = s.settingsPage(*id)
 		resp.Preferences = s.myPreferences(id.Subject, id.Guest)
 		resp.Menu = s.menuItems(r.Context(), *id)
 		resp.Header = s.headerItems(r.Context(), *id)
@@ -381,6 +385,18 @@ func (s *server) sessionsPage(id identity.Identity) *string {
 		return nil
 	}
 	l := strings.TrimRight(p.Mount, "/") + "/sessions"
+	return &l
+}
+
+// settingsPage is the ui.v1 shell's page of id's own settings
+// (<shell mount>/settings), or nil when there is no shell or id is a guest
+// or a service account.
+func (s *server) settingsPage(id identity.Identity) *string {
+	p, ok := s.reg.Provider(uiCapability)
+	if !ok || id.Guest || id.ServiceAccount() {
+		return nil
+	}
+	l := strings.TrimRight(p.Mount, "/") + "/settings"
 	return &l
 }
 

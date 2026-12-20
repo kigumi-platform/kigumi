@@ -125,7 +125,7 @@ ui:
   menu:                     # optional, at most 8: links in the user menu
     - label: Hello settings # 1 to 40 characters
       path: /settings       # under the mount
-      section: account      # account (default, the user's own settings), admin or help; guests see help only
+      section: account      # account (default): a section of the person's Settings; admin or help: in the user menu; guests see help only
       icon: settings        # optional, one of the shell's icons
       order: 10             # optional, within the section; ties by label
       permission: hello.greetings.manage # optional: a global permission listed in permissions, or core's core.sessions.manage, core.events.watch, core.status.read or core.plugins.restart; shown only to holders (nobody without permission.v1)

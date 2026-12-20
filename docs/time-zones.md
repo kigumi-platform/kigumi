@@ -6,7 +6,7 @@ kigumi shows people times in their own zone, and keeps every stored and machine-
 
 | What | Zone |
 |---|---|
-| Times on pages | The person's chosen zone (user menu, **Time zone**), else the browser's |
+| Times on pages | The person's chosen zone (**Settings**, General), else the browser's |
 | What is sent to a person: inbox, email | Their chosen zone, else their User's `spec.profile.timezone`, else `timezone` in kigumi.yml |
 | What is sent to a group as a whole: its email address, a webhook | The Group's `spec.profile.timezone`, else `timezone` in kigumi.yml |
 | Text written once for everyone: status messages, catalog history | `timezone` in kigumi.yml |
@@ -33,7 +33,7 @@ spec:
     timezone: Asia/Tokyo
 ```
 
-People choose theirs in the user menu (**Time zone**). When they haven't, their User's `spec.profile.timezone` applies to what is sent to them. It comes from:
+People choose theirs in **Settings** (user menu), under General. When they haven't, their User's `spec.profile.timezone` applies to what is sent to them. It comes from:
 
 - a User written in git, which wins;
 - the sign-in provider's OIDC `zoneinfo` claim, when it sends one and `catalog-source-signins` is installed. Many providers leave it out unless you map it.
@@ -41,7 +41,7 @@ People choose theirs in the user menu (**Time zone**). When they haven't, their 
 ## Rules
 
 - **Zone names, not offsets.** Write `Europe/Berlin`, not `+01:00`. A zone name follows daylight saving time, so the same setting reads `CET` in winter and `CEST` in summer. kigumi refuses offsets and `Local` everywhere: in kigumi.yml, in profiles and in preferences.
-- **The zone is shown** wherever a time could be read in the wrong zone: in text sent to people and status messages ("Jan 19, 2027, 09:00 CET"), next to a time you type, such as when a paused schedule resumes, and on a calendar ("Times in Asia/Tokyo"). That includes the hour daylight saving time repeats. Elsewhere on pages, times are in your zone, which the user menu shows.
+- **The zone is shown** wherever a time could be read in the wrong zone: in text sent to people and status messages ("Jan 19, 2027, 09:00 CET"), next to a time you type, such as when a paused schedule resumes, and on a calendar ("Times in Asia/Tokyo"). That includes the hour daylight saving time repeats. Elsewhere on pages, times are in your zone, which Settings shows.
 - **Display never changes data.** Changing `timezone` changes what people read, never what is stored, signed or sent to machines. The audit chain verifies the same before and after.
 - **Schedules keep their own zone.** A Schedule entity's `timezone`, and the zone of a workflow engine's cron, decide when things run. kigumi.yml's `timezone` never moves a run. A workflow's page shows the cron's zone next to it, and its next runs in yours.
 - **A pause ends at the moment you chose.** "Until a time I choose" takes the time in your zone and keeps it as UTC, so the schedule resumes then, whatever zone its cron is in.
