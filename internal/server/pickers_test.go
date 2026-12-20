@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
@@ -96,6 +97,39 @@ func TestNamedPickers(t *testing.T) {
 	get()
 	if listed.Load() != n {
 		t.Errorf("listings fetched again within %v", pickerListTTL)
+	}
+
+	// A plugin that declares picker.v1, such as an engine checking a
+	// Workflow's picker fields, asks for the user it forwards.
+	reg.Add(&registry.Entry{Name: "eng", Token: "tok-eng", Optional: []string{"picker.v1"}})
+	reg.Add(&registry.Entry{Name: "other", Token: "tok-other"})
+	alice, err := signer.Sign(identity.Identity{Subject: "user:default/alice"}, "eng", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	forOther, _ := signer.Sign(identity.Identity{Subject: "user:default/alice"}, "other", time.Now())
+	rec := do(h, "GET", pickersPath, map[string]string{"Authorization": "Bearer tok-eng", "X-Kigumi-Identity": alice})
+	var out struct{ Items []namedPicker }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Items) != 3 {
+		t.Errorf("plugin for alice: %d %s", rec.Code, rec.Body)
+	}
+	for _, c := range []struct {
+		hdr  map[string]string
+		code int
+	}{
+		{map[string]string{"Authorization": "Bearer tok-other", "X-Kigumi-Identity": forOther}, 403},
+		{map[string]string{"Authorization": "Bearer tok-eng", "X-Kigumi-Identity": forOther}, 401},
+		{map[string]string{"Authorization": "Bearer tok-eng", "X-Kigumi-Identity": "nonsense"}, 401},
+	} {
+		if rec := do(h, "GET", pickersPath, c.hdr); rec.Code != c.code {
+			t.Errorf("%v: %d %s, want %d", c.hdr, rec.Code, rec.Body, c.code)
+		}
+	}
+	// For itself, the plugin is a caller like any: gh is denied to it too.
+	fake.deny["plugin:gh"] = true
+	rec = do(h, "GET", pickersPath, map[string]string{"Authorization": "Bearer tok-eng"})
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Items) != 3 {
+		t.Errorf("plugin for itself: %d %s", rec.Code, rec.Body)
 	}
 }
 

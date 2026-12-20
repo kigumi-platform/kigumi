@@ -1134,7 +1134,10 @@ paths:
         to call it with; a list is sent comma-separated. Left out: those whose
         plugin the caller may not access (with permissions.pluginAccess the
         caller must be logged in), and those that do not match their
-        provider's listing.
+        provider's listing. A plugin that declares picker.v1 may ask with its
+        token, for the user whose X-Kigumi-Identity it forwards, as an engine
+        checking a Workflow's picker fields does, or for itself without one;
+        any other plugin is `403 capability_not_required`.
       responses:
         "200":
           description: The named pickers, by name.
@@ -1148,6 +1151,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/NamedPicker" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/providers/{capability}:
     get:

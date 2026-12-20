@@ -69,7 +69,12 @@ properties:
       is for in full, left out when there is none. The form shows an entity
       they do not hold it on as one they cannot pick, and the engine refuses
       it when the run starts and when it is retried or run again; an engine
-      that cannot ask permission.v1 refuses the run.
+      that cannot ask permission.v1 refuses the run. A `picker` field takes
+      the values of any picker.v1 picker, such as a region or a branch: the
+      form draws that picker, and the engine asks its provider, as the user
+      starting the run, to name each value (picker.v1 lookup), refusing one
+      it answers as missing or not offered, and the run when the provider
+      cannot answer.
     type: object
     maxProperties: 20
     propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
@@ -153,15 +158,74 @@ $defs:
   field:
     type: object
     additionalProperties: false
-    required: [entity]
+    oneOf:
+      - required: [entity]
+        not: { required: [picker] }
+      - required: [picker]
+        not:
+          anyOf:
+            - required: [entity]
+            - required: [requires]
+            - required: [discover]
+            - required: [where]
     properties:
+      picker:
+        description: >
+          The values of a picker.v1 picker, instead of entities: the form
+          draws it, and the engine checks each value with its provider as the
+          user starting the run, when it starts and when it is retried or run
+          again. The provider must answer lookup. Not with `entity`,
+          `requires`, `discover` or `where`.
+        type: object
+        additionalProperties: false
+        oneOf:
+          - required: [name]
+            not: { required: [params] }
+          - required: [source]
+        properties:
+          name:
+            description: >
+              A named picker of kigumi.yml (pickers), such as `user` or
+              `region`, so the operator decides what answers. It takes no
+              `params`: the name may point at another plugin.
+            type: string
+            pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          source:
+            description: The picker as `<plugin>/<id>`, such as `picker-static/regions`.
+            type: string
+            pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9][a-z0-9-]{0,62}$"
+          params:
+            description: >
+              The picker's parameters, as its listing declares them: each a
+              string or a list of strings, which may be templates of the
+              entity the run is for, with the fields of `prefill` (`{spec.cloud}`).
+              While one cannot be filled in, because the run has no entity or
+              the entity lacks the field, the field takes nothing. `q`,
+              `limit`, `cursor`, `value` and `values` are the caller's.
+            type: object
+            maxProperties: 20
+            propertyNames: { pattern: "^[a-z][a-z0-9-]{0,31}$" }
+            additionalProperties:
+              oneOf:
+                - { type: string, minLength: 1, maxLength: 1000 }
+                - { type: array, minItems: 1, maxItems: 50, items: { type: string, minLength: 1, maxLength: 1000 } }
+          depends:
+            description: >
+              Other fields of the form whose values the picker narrows by,
+              sent to it as `values=<field>=<value>`, as a page's picker
+              sends the fields it depends on; the engine sends the run's.
+              The form asks for them first.
+            type: array
+            maxItems: 20
+            uniqueItems: true
+            items: { type: string, pattern: "^[A-Za-z0-9_.-]{1,128}$" }
       entity:
         description: The entities the field takes, an entity selector with `kinds`; a ref without a kind takes the first.
         allOf:
           - $ref: ../selector.yml
           - { required: [kinds], properties: { kinds: { minItems: 1, maxItems: 20 } } }
       multiple:
-        description: The field takes several entities, not one.
+        description: The field takes several entities or values, not one, comma-separated.
         type: boolean
       requires:
         description: >
@@ -249,7 +313,7 @@ $defs:
                 targets: { $ref: "#/$defs/templates", minItems: 1 }
           fields: { $ref: "#/$defs/templateMap" }
       maxItems:
-        description: The most entities a `multiple` field takes; 10 when left out.
+        description: The most entities or values a `multiple` field takes; 10 when left out.
         type: integer
         minimum: 1
         maximum: 50

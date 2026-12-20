@@ -152,14 +152,38 @@ func (s *server) usablePickers(ctx context.Context) []namedPicker {
 }
 
 // handlePickers serves GET /_kigumi/pickers: the named pickers whose plugin
-// the caller may access.
+// the caller may access. A plugin that declares picker.v1 asks with its
+// token, for the user whose X-Kigumi-Identity it forwards, as an engine
+// checking a Workflow's picker fields does; without one, for itself, as
+// the plugin may access its providers.
 func (s *server) handlePickers(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.navIdentity(w, r)
-	if !ok {
-		return
+	var id *identity.Identity
+	system := false // a trust-root plugin asking for itself: every picker
+	if caller, ok := s.callerFromToken(r); ok {
+		if !declares(caller, pickerCapability) {
+			s.recordRefusal(r, caller.Name, pickerCapability, "", "capability_not_required")
+			writeCapabilityNotRequired(w, caller, pickerCapability)
+			return
+		}
+		if tok := r.Header.Get("X-Kigumi-Identity"); tok != "" {
+			fwd, err := s.signer.VerifyFor(tok, caller.Name, time.Now())
+			if err != nil {
+				writeError(w, http.StatusUnauthorized, "invalid_identity", "invalid identity")
+				return
+			}
+			id = &fwd
+		} else if id, ok = s.unaskedIdentity(w, r, caller, pickerCapability, pickersPath); !ok {
+			return
+		}
+		system = id == nil
+	} else {
+		var ok bool
+		if id, ok = s.navIdentity(w, r); !ok {
+			return
+		}
 	}
 	items := s.usablePickers(r.Context())
-	if s.perms != nil && len(items) > 0 {
+	if s.perms != nil && len(items) > 0 && !system {
 		allowed, err := s.pickerPlugins(r.Context(), id, items)
 		if err != nil {
 			s.permissionFailed(w, err)

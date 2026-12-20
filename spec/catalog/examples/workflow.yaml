@@ -33,6 +33,12 @@ spec:
       where:                        # for each run: those of the picked TEAM,
         owners: ["{values.TEAM}"]    # in the system the run is for
         systems: ["{spec.system}"]
+    REGION:
+      picker:                        # any picker.v1 picker, checked as the user
+        source: picker-static/regions
+        params: {cloud: "{spec.cloud}"}   # of the entity the run is for
+    WINDOW:
+      picker: {name: maintenance-window}  # a named picker of kigumi.yml
   labels:                            # labels of its runs, if the engine takes them
     service: "{name}"
     reason: "{values.REASON}"
@@ -44,7 +50,7 @@ spec:
     - title: What
       fields: [SERVICE, ENVIRONMENT]
     - title: Why
-      fields: [REASON, NOTIFY, TEAM]
+      fields: [REASON, NOTIFY, TEAM, REGION, WINDOW]
 ---
 # A deploy: one Workflow for every environment, started on the component.
 # Its runs are deployments of the component's instance in the Environment
