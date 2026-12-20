@@ -268,11 +268,11 @@ func resolveOnServer(base, ref string) (string, error) {
 	}
 	r, err := url.Parse(ref)
 	if err != nil {
-		return "", fmt.Errorf("the server answered a bad URL %q", ref)
+		return "", fmt.Errorf("the server returned a bad URL %q", ref)
 	}
 	out := b.ResolveReference(r)
 	if out.Scheme != "http" && out.Scheme != "https" {
-		return "", fmt.Errorf("the server answered a bad URL %q", ref)
+		return "", fmt.Errorf("the server returned a bad URL %q", ref)
 	}
 	return out.String(), nil
 }

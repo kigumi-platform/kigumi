@@ -374,7 +374,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 				s.log.Warn("plugin unreachable", "plugin", e.Name, "request_id", f.rid, "error", err)
 			}
 			if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
-				s.gatewayError(w, req, e.Name, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" did not answer in time")
+				s.gatewayError(w, req, e.Name, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" timed out")
 				return
 			}
 			s.gatewayError(w, req, e.Name, http.StatusBadGateway, f.unreachableCode, "plugin "+e.Name+" is unreachable")

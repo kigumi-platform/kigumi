@@ -42,6 +42,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - **No drift.** When code and docs (or two lists) must agree, there is a test that fails when they don't. Add one when you add such a pair.
 - **Keywords are prefixed.** kigumi's own schema and OpenAPI extensions are `x-kigumi-*`; annotations are `kigumi/...`.
 - **Secure by default.** Default deny, fail closed, no secrets in logs, events or status.
+- **Errors read like a product.** Core's error messages reach people on plugin pages: "plugin catalog timed out", not "did not answer in time". Exact for developers (`limit is 1 to 200`), but no tools that "say" or "know" things, no hedging. `TestUIText` in `cmd/kigumi` fails on the phrases this rules out.
 - **Format:** `gofmt` is enforced by `make test`.
 - **Docs are for humans:** short sentences, lists for three or more items, examples before rules.
 - **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md` and `docs/operations.md` give exist with their flags.
