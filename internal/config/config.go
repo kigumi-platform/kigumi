@@ -44,10 +44,18 @@ type Config struct {
 	Timezone string `yaml:"timezone"`
 	Dir      string `yaml:"-"` // directory of the config file
 	// Hash is the SHA-256 of the file as read, before ${NAME} references
-	// are filled in; Sections, of each top-level setting and each plugin
-	// (plugins.<name>), for the audit trail to say what changed.
+	// are filled in, and of the paths KIGUMI__ variables set, by the
+	// variables' names, never their values; Sections, of each top-level
+	// setting and each plugin (plugins.<name>), for the audit trail to say
+	// what changed.
 	Hash     string            `yaml:"-"`
 	Sections map[string]string `yaml:"-"`
+
+	tree *yaml.Node            // the file with the environment over it, before defaults
+	env  map[string]envSetting // the paths KIGUMI__ variables set
+	refs map[string][]string   // the ${NAME}s each value used, by path
+	// noFile is a config of the environment alone.
+	noFile bool
 
 	lines map[string]int // YAML path -> line of its key
 }
@@ -1030,8 +1038,38 @@ const removedGuestMsg = "auth.guest was removed: guest access is now an auth plu
 // provides auth.v1.
 const NoAuthProvider = "no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest"
 
-// Load reads and parses the config file at path.
+// Version is the apiVersion of the config this kigumi reads.
+const Version = "kigumi/v1"
+
+// Load reads and parses the config file at path, with the KIGUMI__
+// variables of the environment over it.
 func Load(path string) (*Config, error) {
+	return LoadEnv(path, os.Environ())
+}
+
+// LoadEnv is Load with environ, in os.Environ's form, for the environment.
+// With path "" there is no file: the config is environ's KIGUMI__
+// variables alone, and relative paths resolve against the working
+// directory.
+func LoadEnv(path string, environ []string) (*Config, error) {
+	lookup := func(name string) (string, bool) {
+		for _, kv := range slices.Backward(environ) {
+			if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+				return v, true
+			}
+		}
+		return "", false
+	}
+	if path == "" {
+		if !HasEnv(environ) {
+			return nil, errors.New("no config: give a config file, or set " + EnvPrefix + " variables")
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("resolve working directory: %w", err)
+		}
+		return parse(nil, dir, lookup, environ)
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve config path: %w", err)
@@ -1040,18 +1078,33 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
-	return Parse(data, filepath.Dir(abs), os.LookupEnv)
+	return parse(data, filepath.Dir(abs), lookup, environ)
 }
 
 // Parse decodes and validates config data. dir is the directory relative
 // paths resolve against; lookupEnv resolves ${NAME} references.
 func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Config, error) {
+	return parse(data, dir, lookupEnv, nil)
+}
+
+// parse is Parse with environ's KIGUMI__ variables set over data.
+func parse(data []byte, dir string, lookupEnv func(string) (string, bool), environ []string) (*Config, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	cfg := &Config{Dir: dir, lines: map[string]int{}, Hash: sha256Hex(data), Sections: map[string]string{}}
+	cfg := &Config{Dir: dir, lines: map[string]int{}, Hash: sha256Hex(data), Sections: map[string]string{}, env: map[string]envSetting{}, refs: map[string][]string{}, noFile: data == nil}
 	var errs Errors
+	env := &envBinder{readFile: osReadFile, paths: cfg.env, mine: map[*yaml.Node]bool{}, sections: map[string][]string{}}
+	noFile := cfg.noFile
+	if len(doc.Content) == 0 && HasEnv(environ) {
+		doc.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
+		if noFile {
+			// There is no file to say its format: the environment's is
+			// this version's.
+			doc.Content[0].Content = []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str", Value: "apiVersion"}, {Kind: yaml.ScalarNode, Tag: "!!str", Value: Version}}
+		}
+	}
 	if len(doc.Content) > 0 {
 		root := doc.Content[0]
 		if root.Kind == yaml.MappingNode {
@@ -1114,11 +1167,15 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 				}
 			}
 		}
-		errs = append(errs, expand(root, "", lookupEnv, cfg.lines)...)
+		// The environment's KIGUMI__ variables go over the file, after its
+		// keys are checked: they can only name known keys.
+		errs = append(errs, env.apply(root, environ)...)
+		errs = append(errs, expand(root, "", lookupEnv, cfg.lines, env.mine, cfg.refs)...)
+		cfg.tree = root
 		if err := root.Decode(cfg); err != nil {
 			// Keep the key and ${VAR} errors found so far; the partly decoded
 			// config is not validated.
-			return nil, append(errs, decodeErrors(err)...)
+			return nil, cfg.fromEnv(append(errs, decodeErrors(err)...))
 		}
 		if pl := mapValue(root, "plugins"); pl != nil && pl.Kind == yaml.SequenceNode {
 			for i, item := range pl.Content {
@@ -1136,12 +1193,52 @@ func Parse(data []byte, dir string, lookupEnv func(string) (string, bool)) (*Con
 			}
 		}
 	}
+	if len(cfg.env) > 0 {
+		envHash(cfg.Sections, env.sections, func(path string) string {
+			var i int
+			fmt.Sscanf(path, "plugins[%d]", &i)
+			if i < len(cfg.Plugins) {
+				return cfg.Plugins[i].Name
+			}
+			return ""
+		})
+		names := make([]string, 0, len(cfg.env))
+		for path, s := range cfg.env {
+			names = append(names, path+"\x00"+s.name)
+		}
+		slices.Sort(names)
+		cfg.Hash = sha256Hex([]byte(cfg.Hash + "\n" + strings.Join(names, "\n")))
+	}
 	cfg.applyDefaults()
 	errs = append(errs, cfg.validate()...)
 	if len(errs) > 0 {
-		return nil, errs
+		return nil, cfg.fromEnv(errs)
 	}
 	return cfg, nil
+}
+
+// fromEnv names, in each of errs, the KIGUMI__ variable that set its
+// field, or the object it is in, so the error points at the variable, not
+// a line of the file the value is not in.
+func (c *Config) fromEnv(errs Errors) Errors {
+	for i, fe := range errs {
+		if c.noFile {
+			errs[i].Line = 0
+		}
+		if fe.Env != "" || fe.Path == "" {
+			continue
+		}
+		best := ""
+		for path := range c.env {
+			if len(path) > len(best) && (fe.Path == path || strings.HasPrefix(fe.Path, path+".") || strings.HasPrefix(fe.Path, path+"[")) {
+				best = path
+			}
+		}
+		if best != "" {
+			errs[i].Env, errs[i].Line = c.env[best].name, 0
+		}
+	}
+	return errs
 }
 
 var typeErrLine = regexp.MustCompile(`^line (\d+): (.*)$`)
@@ -1324,25 +1421,28 @@ func checkKeys(m *yaml.Node, path string, known []string) Errors {
 
 // expand substitutes ${NAME} in every string scalar under n and records the
 // line of every mapping key in lines, keyed by YAML path.
-func expand(n *yaml.Node, path string, lookupEnv func(string) (string, bool), lines map[string]int) Errors {
+// Nodes in mine, set by KIGUMI__ variables, are taken as they are; refs
+// records the variables each value used, by path.
+func expand(n *yaml.Node, path string, lookupEnv func(string) (string, bool), lines map[string]int, mine map[*yaml.Node]bool, refs map[string][]string) Errors {
 	var errs Errors
 	switch n.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			p := join(path, n.Content[i].Value)
 			lines[p] = n.Content[i].Line
-			errs = append(errs, expand(n.Content[i+1], p, lookupEnv, lines)...)
+			errs = append(errs, expand(n.Content[i+1], p, lookupEnv, lines, mine, refs)...)
 		}
 	case yaml.SequenceNode:
 		for i, c := range n.Content {
-			errs = append(errs, expand(c, path+"["+strconv.Itoa(i)+"]", lookupEnv, lines)...)
+			errs = append(errs, expand(c, path+"["+strconv.Itoa(i)+"]", lookupEnv, lines, mine, refs)...)
 		}
 	case yaml.ScalarNode:
-		if n.Tag != "!!str" {
+		if n.Tag != "!!str" || mine[n] {
 			return nil
 		}
 		n.Value = envRef.ReplaceAllStringFunc(n.Value, func(ref string) string {
 			name := envRef.FindStringSubmatch(ref)[1]
+			refs[path] = append(refs[path], name)
 			v, ok := lookupEnv(name)
 			if !ok {
 				errs = append(errs, FieldError{Path: path, Line: n.Line, Msg: fmt.Sprintf("environment variable %s is not set", name)})

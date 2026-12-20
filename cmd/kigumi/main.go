@@ -37,6 +37,7 @@ commands:
   run               start the core (-c kigumi.yml, --log-level debug)
   validate          validate configuration (--strict: every plugin checked)
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
+  config show       print the config kigumi runs with: file, KIGUMI__ variables, defaults
   catalog validate  check catalog entity files (kigumi catalog --help)
   catalog schema    print the JSON Schema of catalog entity files (--kind: one kind's)
   auth login        sign in to a kigumi for the commands that call it (kigumi auth --help)
@@ -98,6 +99,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return validate(args[1:], stdout, stderr)
 	case "schema":
 		return schema(args[1:], stdout, stderr)
+	case "config":
+		return configCmd(args[1:], stdout, stderr)
 	case "catalog":
 		return catalogCmd(args[1:], stdout, stderr)
 	case "events":
@@ -219,7 +222,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", *logLevel)
 		return 2
 	}
-	cfg, err := config.Load(*path)
+	cfg, err := loadConfig(*path)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -265,6 +268,11 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	defer logs.Close()
 	logger := logs.Logger
 	logExport.SetLogger(logger)
+	if vars := cfg.EnvVariables(); cfg.FileLess() {
+		logger.Info("no config file: the environment's variables are the config", "path", *path, "variables", vars)
+	} else if len(vars) > 0 {
+		logger.Info("config: environment variables set keys over the file", "variables", vars)
+	}
 	// Last, so the lines of the shutdown are sent too.
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), logExportGrace)
@@ -371,7 +379,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
 		return code
 	}
-	cfg, err := config.Load(*path)
+	cfg, err := loadConfig(*path)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/audit"
-	"kigumi.sadman.xyz/kigumi/internal/config"
 )
 
 const auditVerifyUsage = `usage: kigumi audit verify [-c kigumi.yml] [--key FILE]... [--whole] [--json] [PATH...]
@@ -81,7 +80,7 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	paths := fs.Args()
 	if len(paths) == 0 {
-		cfg, err := config.Load(*path)
+		cfg, err := loadConfig(*path)
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1

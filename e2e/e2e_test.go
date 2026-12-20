@@ -756,3 +756,77 @@ func TestManyProviders(t *testing.T) {
 		}
 	}
 }
+
+// TestEnvOnlyConfig runs core with no config file: KIGUMI__ variables
+// alone set every key, a plugin's mount and secret file too.
+func TestEnvOnlyConfig(t *testing.T) {
+	if testing.Short() {
+		t.Skip("end-to-end test skipped in short mode")
+	}
+	work, err := os.MkdirTemp("", "kgenv") // short path: unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(work) })
+	kigumi := filepath.Join(work, "kigumi")
+	echo := filepath.Join(work, "echo")
+	goBuild(t, kigumi, "./cmd/kigumi")
+	goBuild(t, echo, "./internal/testplugin/echo")
+	alpha := writePlugin(t, work, echo, "alpha", map[string]string{"ECHO_MANIFEST": manifest("alpha", nil, nil, "")})
+	gate := writePlugin(t, work, echo, "gate", map[string]string{"ECHO_MANIFEST": manifest("gate", []string{"auth.v1"}, nil, gateAuth), "ECHO_AUTH_SUB": "alice"})
+	mount := filepath.Join(work, "mount")
+	if err := os.WriteFile(mount, []byte("/from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	addr := freeAddr(t)
+	vars := []string{
+		"TMPDIR=" + work,
+		"KIGUMI__SERVER__LISTEN=" + addr,
+		"KIGUMI__SERVER__DATA_DIR=" + filepath.Join(work, "data"),
+		"KIGUMI__PLUGINS__GATE__RUN=" + gate,
+		"KIGUMI__PLUGINS__GATE__TRUST_ROOT=true",
+		"KIGUMI__PLUGINS__ALPHA__RUN=" + alpha,
+		"KIGUMI__PLUGINS__ALPHA__MOUNT_FILE=" + mount,
+	}
+	// Run where there is no kigumi.yml: the default path is missing.
+	var logs bytes.Buffer
+	cmd := exec.Command(kigumi, "run")
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), vars...)
+	cmd.Stdout, cmd.Stderr = &logs, &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		<-exited
+		if t.Failed() {
+			t.Logf("kigumi output:\n%s", logs.String())
+		}
+	})
+
+	base := "http://" + addr
+	eventually(t, 10*time.Second, "/from-file/x reaches alpha", func() bool {
+		resp, err := http.Get(base + "/from-file/x")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		var e struct{ Plugin string }
+		return resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&e) == nil && e.Plugin == "alpha"
+	})
+	if !strings.Contains(logs.String(), "KIGUMI__PLUGINS__ALPHA__MOUNT_FILE") || strings.Contains(logs.String(), "/from-file\\n") {
+		t.Error("the variables' names are not logged at start")
+	}
+
+	show := exec.Command(kigumi, "config", "show", "--origin")
+	show.Dir = work
+	show.Env = cmd.Env
+	out, err := show.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "mount: <redacted> # KIGUMI__PLUGINS__ALPHA__MOUNT_FILE ("+mount+")") {
+		t.Errorf("config show (%v):\n%s", err, out)
+	}
+}

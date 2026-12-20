@@ -6,7 +6,7 @@ Everything `kigumi.yml` accepts, and how core behaves with it.
 
 ## Reference
 
-Core reads `kigumi.yml` from the current directory, or the file given with `-c`. Unknown keys are errors. Relative paths (`run`, `server.dataDir`) resolve against the config file's directory.
+Core reads `kigumi.yml` from the current directory, or the file given with `-c`. Any key can also be set from the environment, over the file or with no file at all: see [Setting keys from the environment](#setting-keys-from-the-environment). Unknown keys are errors. Relative paths (`run`, `server.dataDir`) resolve against the config file's directory.
 
 ```yaml
 apiVersion: kigumi/v1            # required, must be kigumi/v1
@@ -274,6 +274,70 @@ pickers:                         # optional: named pickers pages ask for by role
 
 Users see and end their own sessions at `GET /_kigumi/sessions` and `DELETE /_kigumi/sessions/<id>` (the `ui.v1` shell's **Settings** links them, at `<shell mount>/sessions`); `DELETE /_kigumi/sessions?user=<ref>` ends all of a user's sessions. Seeing and ending other users' sessions needs the `core.sessions.manage` permission from the `permission.v1` provider; without one, nobody has it. Each session's auth plugin hears of an ended session as of a sign-out.
 
+## Setting keys from the environment
+
+Every key of `kigumi.yml` can be set by an environment variable, as in a container or a Helm chart:
+
+```sh
+KIGUMI__SERVER__BASE_URL=https://idp.example.com
+KIGUMI__TIMEZONE=Asia/Tokyo
+KIGUMI__TELEMETRY__TRACING__ENABLED=true
+KIGUMI__PLUGINS__CATALOG__CONFIG__PAGE_SIZE=50
+KIGUMI__PLUGINS__AUTH_OIDC__CONFIG__CLIENT_SECRET_FILE=/run/secrets/oidc-client-secret
+```
+
+How a name is made:
+
+- It starts with `KIGUMI__`, and each level is separated by two underscores. Core's single-underscore variables, such as `KIGUMI_SERVER` or the `KIGUMI_*` ones it gives plugins, are never config.
+- A key is matched without case or underscores: `BASE_URL` and `BASEURL` both set `baseUrl`.
+- A plugin is named, not numbered: `KIGUMI__PLUGINS__CATALOG_SOURCE_GIT__...` sets the plugin `catalog-source-git`, wherever it is in the list. A name no plugin has adds one, so a plugin can be configured with variables alone (it still needs `run` or `url`).
+- A new key in a map is written camelCase (`PAGE_SIZE` becomes `pageSize`), except keys of `plugins[].env`, which are taken as they are, `pickers` and plugin names (`MY_PICKER` becomes `my-picker`), and capabilities in `plugins[].delegation` (`CATALOG_SOURCE_V1` becomes `catalog-source.v1`). A key the file already has is matched as above, whatever its spelling.
+
+What a value is:
+
+- Text is taken as it is. `${NAME}` in a variable's value is not filled in.
+- `true` or `false` for a boolean, a number for a number.
+- A list or an object is written as JSON: `KIGUMI__SERVER__TRUSTED_PROXIES='["10.0.0.0/8"]'`. Lists are set whole; a variable cannot set one item.
+- In a plugin's `config`, a value is read as it would be in the file: `50` is a number, `true` a boolean, `{...}` and `[...]` JSON, anything else text.
+- A name ending in `_FILE` reads the value from the file it names, as with Docker and Kubernetes secrets: `KIGUMI__SERVER__BASE_URL_FILE=/run/secrets/base-url`. One line ending is dropped, and the file may be at most 1 MiB. A relative path resolves against the working directory. A key whose own name ends in `File`, such as `plugins[].tokenFile`, is that key: `KIGUMI__PLUGINS__SCAFFOLDER__TOKEN_FILE` sets `tokenFile`.
+
+Which wins:
+
+- A variable wins over the file, and the defaults fill what neither sets.
+- An object set as JSON is refined by deeper variables, whatever order the environment lists them in: `KIGUMI__SERVER='{"listen": ":9000"}'` with `KIGUMI__SERVER__BASE_URL=...` sets both.
+- Two variables for the same key, such as `KIGUMI__SERVER__BASEURL` and `KIGUMI__SERVER__BASE_URL`, are an error.
+
+Mistakes fail the start, as they do in the file. An error names the variable:
+
+```
+KIGUMI__SERVER__RATE_LIMIT__USER__PER_MINUTE: server.rateLimit.user.perMinute: must be a whole number, got "many"
+KIGUMI__SERVER__NOPE: server has no setting NOPE
+```
+
+With no config file and `KIGUMI__` variables set, the variables alone are the config, and `apiVersion` is `kigumi/v1`. This applies to the file `-c` names too, so a container needs no file. If that config has errors, the error also says the file was missing, so a file mounted in the wrong place is noticed. Core logs the names of the variables that set keys when it starts, never their values.
+
+The audit trail's `core.config.load` event counts a key a variable set as part of its section. A change of which variables are set shows there, but a change of a value alone does not. Keys whose values the event records, such as `auth.sessions.maxAge`, show their changes in the event's `changes` either way.
+
+`kigumi config show` prints the config core runs with: the file, the variables over it and the defaults. `--origin` comments each value with where it came from:
+
+```console
+$ kigumi config show --origin
+server:
+    listen: :8080 # default
+    baseUrl: https://idp.example.com # KIGUMI__SERVER__BASE_URL
+plugins:
+    - name: catalog # line 12
+      config:
+        pageSize: 50 # KIGUMI__PLUGINS__CATALOG__CONFIG__PAGE_SIZE
+        clientSecret: <redacted> # line 15 ${CLIENT_SECRET}
+```
+
+It redacts these values:
+
+- keys named like secrets, such as `token`, `clientSecret`, `password`, `apiKey` or `headers`, anywhere, plugins' `config` too;
+- every value of `plugins[].env`;
+- values read from a `_FILE` variable's file.
+
 ## Checking a config
 
 - `kigumi validate -c kigumi.yml` checks everything core checks at boot without starting anything: the keys below, each plugin's `config` against its `configSchema`, mounts, named pickers and dependencies. It reads each plugin's manifest: `plugins[].manifest`, else the `plugin.yml` next to a managed plugin's binary (the plugins' `make build` writes it). A plugin without either is noted and its part left unchecked; with `--strict` it is an error, so in CI run `kigumi validate --strict` before every deploy and give every external plugin a `manifest`.
@@ -300,7 +364,7 @@ The commands that call a running kigumi call the one `--server` names, else `KIG
 
 - Named pickers: unless `pickers` sets them, `user`, `group` and `serviceaccount` are `<p>/entity` with `kind: User`, `kind: Group` and `kind: ServiceAccount`, where `<p>` is the `catalog.v1` provider, when it also provides `picker.v1`. `GET /_kigumi/pickers` lists them for pages, leaving out those whose plugin the caller may not access (with the plugin access check on). Once a source's plugin answers, core checks each named picker against the plugin's listing (`GET /_kigumi/cap/picker.v1/pickers`): an unknown picker id, a parameter the picker does not declare, or several values for one it does not declare `multiple` is logged as a warning and the name is left out, never the other names. Listings are cached for a minute.
 
-- Every `${NAME}` in a string value is replaced from core's environment. An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
+- Every `${NAME}` in a string value of the file is replaced from core's environment. ([`KIGUMI__` variables](#setting-keys-from-the-environment) set keys of any type.) An unset variable is a config error. The result is always a string, so `${VAR}` works in string fields only: in a boolean or number field (`permissions.pluginAccess`, a numeric `config` value) it is a type error.
 - Core does not hot-reload the file. Restart to apply changes.
 - Groups from the identity provider: an auth plugin may hand over the provider's own group ids (auth.v1 `idpGroups`), such as Entra object ids or Okta group names. Each becomes a kigumi group only through a catalog `Group` entity that lists it in the annotation `kigumi/idp-group.<plugin>`, where `<plugin>` is the auth plugin's name in `kigumi.yml`: a comma-separated list of ids. The ids no Group lists are dropped, so the catalog decides which of the provider's groups mean anything here, and one auth plugin's ids never map to groups meant for another's. A Group may map several ids, and an id may map to several Groups. Core reads the map from the catalog once a minute per auth plugin. Until the catalog has read every source (such as while a git source still clones after a restart), an id it does not map may yet be mapped by a source it has not read, and the groups a sign-in gets stay with its session: so when the catalog cannot be asked or answers incompletely, core keeps the last complete map, and before it has one it refuses a sign-in with ids as unavailable (`503`), asking again every few seconds, rather than letting the user in without their groups. Without a catalog plugin the ids map to nothing. The mapped groups count with `auth.users: auth` and for users let in by `auth.unknownUsers: claims`; a user with a `User` entity gets the entity's groups. Who may edit Group entities may grant these groups: keep the catalog source as protected as your permission policies. Renaming an auth plugin breaks its mappings.
 

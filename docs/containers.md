@@ -52,6 +52,22 @@ docker run -d --name kigumi --read-only --tmpfs /tmp \
 
 - The image runs `kigumi run -c /etc/kigumi/kigumi.yml`. Mount your config
   there, or pass your own command.
+- Or set keys with `KIGUMI__` variables, over the file or with no file at
+  all ([configuration](configuration.md#setting-keys-from-the-environment)):
+
+  ```sh
+  docker run -d --name kigumi --read-only --tmpfs /tmp \
+    -p 127.0.0.1:8080:8080 \
+    -e KIGUMI__SERVER__DATA_DIR=/data \
+    -e KIGUMI__SERVER__BASE_URL=https://idp.example.com \
+    -e KIGUMI__PLUGINS__AUTH_BASIC__URL=http://auth-basic:8080 \
+    -e KIGUMI__PLUGINS__AUTH_BASIC__TOKEN_FILE=/run/secrets/auth-basic-token \
+    -v kigumi-data:/data \
+    kigumi:<version>
+  ```
+
+  `kigumi config show --origin` in the container prints what core runs
+  with, secrets redacted.
 - Set `server.dataDir: /data` in the config. Core keeps each managed plugin's
   data in `/data/<name>`.
 - Core listens on `:8080` by default. If you change `server.listen`, change

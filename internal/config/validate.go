@@ -40,6 +40,7 @@ type FieldError struct {
 	Path string // e.g. "plugins[1].mount"; empty for a decode error
 	Line int
 	Msg  string
+	Env  string // the KIGUMI__ variable that set the field, when one did
 }
 
 // Errors is a list of FieldErrors and implements error.
@@ -48,6 +49,21 @@ type Errors []FieldError
 func (e Errors) Error() string {
 	lines := make([]string, len(e))
 	for i, fe := range e {
+		switch {
+		case fe.Env != "" && fe.Path == "":
+			lines[i] = fmt.Sprintf("%s: %s", fe.Env, fe.Msg)
+			continue
+		case fe.Env != "":
+			lines[i] = fmt.Sprintf("%s: %s: %s", fe.Env, fe.Path, fe.Msg)
+			continue
+		case fe.Line == 0 && fe.Path == "":
+			lines[i] = "environment: " + fe.Msg
+			continue
+		case fe.Line == 0:
+			// No line: the config is the environment alone.
+			lines[i] = fmt.Sprintf("%s: %s", fe.Path, fe.Msg)
+			continue
+		}
 		if fe.Path == "" {
 			lines[i] = fmt.Sprintf("line %d: %s", fe.Line, fe.Msg)
 			continue
@@ -69,8 +85,8 @@ func (c *Config) validate() Errors {
 		errs = append(errs, FieldError{Path: path, Line: c.line(path, fallback), Msg: fmt.Sprintf(format, args...)})
 	}
 
-	if c.APIVersion != "kigumi/v1" {
-		add("apiVersion", 1, "must be %q, got %q", "kigumi/v1", c.APIVersion)
+	if c.APIVersion != Version {
+		add("apiVersion", 1, "must be %q, got %q", Version, c.APIVersion)
 	}
 	if err := spec.CheckTimezone(c.Timezone); err != nil {
 		add("timezone", 1, "%v", err)

@@ -18,7 +18,7 @@ import (
 // "local" ones need none. A command the usage lists but this table does
 // not, or the other way round, fails TestCommandsFindServer.
 var cliCommands = map[string]string{
-	"run": "local", "validate": "local", "schema": "local", "version": "local", "audit verify": "local",
+	"run": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "audit verify": "local",
 	"audit query": "server", "audit tail": "server", "audit export": "server",
 	"catalog validate": "live", "catalog schema": "live",
 	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",

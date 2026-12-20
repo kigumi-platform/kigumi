@@ -7,6 +7,9 @@
 # The plugins come from https://kigumi.sadman.xyz/kigumi-plugins; build them
 # and adjust the `run` paths. Check this file with:
 #   SCAFFOLDER_TOKEN=x kigumi validate -c examples/kigumi.yml
+# Any key can also be set by a KIGUMI__ environment variable, such as
+# KIGUMI__SERVER__BASE_URL; `kigumi config show --origin` prints the result
+# (docs/configuration.md, Setting keys from the environment).
 apiVersion: kigumi/v1                   # required, must be kigumi/v1
 timezone: Europe/Berlin                 # IANA zone for times written for people; default UTC
 
