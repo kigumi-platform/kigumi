@@ -25,6 +25,9 @@ server:
     anonymous:                   # callers nobody signed in, by address
       perMinute: 300
       burst: 75
+    webhook:                     # webhooks sent straight to kigumi, by address
+      perMinute: 3000
+      burst: 750
   trustedProxies: []             # proxies whose X-Forwarded-For core believes, such as [10.0.0.0/8]
   hideVersion: false             # keep core's version from users; admins still see it
   events:                        # core's event hub
@@ -170,6 +173,9 @@ pickers:                         # optional: named pickers pages ask for by role
 | `server.rateLimit.anonymous` | | Callers nobody signed in, guests included, by their address (see `server.trustedProxies`): sign-in pages, public API calls such as revoking a leaked API token, and guests. A request that names a proxy (`X-Forwarded-For`) while `trustedProxies` is empty is not limited, since core cannot tell the callers behind the proxy apart and would limit them all as one; core logs a warning once. Guests behind one NAT share a limit: raise it for many guests from one address. |
 | `server.rateLimit.anonymous.perMinute` | `300` | As for `user`. |
 | `server.rateLimit.anonymous.burst` | a quarter of `perMinute` | As for `user`. |
+| `server.rateLimit.webhook` | | Webhooks sent straight to kigumi, such as a git host's to the scm plugin (`scm.v1`), by address, in place of `anonymous`. A host sends many from few addresses, each signed, so they get a limit of their own. A host may not send a webhook again after `429`: raise it rather than lose changes. |
+| `server.rateLimit.webhook.perMinute` | `3000` | As for `user`. |
+| `server.rateLimit.webhook.burst` | a quarter of `perMinute` | As for `user`. |
 | `server.events` | | Core's event hub (`/_kigumi/events`): plugins publish events of the types their manifest declares and plugins and browsers watch them, as Kubernetes' watches go. Core keeps the latest events in a window in its memory, so a watcher that reconnects resumes from the last version it had; one further behind, or after core restarts, relists from the owner. See [Events](plugin-development.md#events). |
 | `server.events.retention` | `15m` | How long an event stays in the window, 1m to 24h: how long a watcher may be away and still resume rather than relist. |
 | `server.events.maxEvents` | `50000` | The most events the window holds, 1000 to 10000000; with the 16 KiB data cap, mind core's memory. |

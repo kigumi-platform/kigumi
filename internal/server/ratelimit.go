@@ -27,6 +27,11 @@ type RateLimits struct {
 	// Anonymous limits callers nobody signed in, guests included, by
 	// address.
 	Anonymous Rate
+	// Webhook limits, by address, the anonymous operations a contract
+	// marks x-kigumi-webhook, such as a git host's webhooks: a host sends
+	// many from few addresses, each signed, so they are limited apart from
+	// other anonymous callers.
+	Webhook Rate
 }
 
 // maxBuckets bounds the callers a limiter remembers; beyond it, it forgets
@@ -137,14 +142,14 @@ func (l *limiter) sweep(now time.Time) {
 
 // rateLimiter applies RateLimits to authenticated callers.
 type rateLimiter struct {
-	user, anonymous *limiter
+	user, anonymous, webhook *limiter
 }
 
 func newRateLimiter(r RateLimits, now func() time.Time) *rateLimiter {
 	if now == nil {
 		now = time.Now
 	}
-	return &rateLimiter{user: newLimiter(r.User, now), anonymous: newLimiter(r.Anonymous, now)}
+	return &rateLimiter{user: newLimiter(r.User, now), anonymous: newLimiter(r.Anonymous, now), webhook: newLimiter(r.Webhook, now)}
 }
 
 // authenticate is Authenticate, then the caller's rate limit: over it, the
@@ -169,11 +174,24 @@ func (s *server) authenticate(r *http.Request) (*identity.Identity, error) {
 // address's when id is nil or the guest. Over it, the error is an
 // *errRateLimited.
 func (s *server) limit(r *http.Request, id *identity.Identity) error {
+	return s.limitAs(r, id, false)
+}
+
+// limitWebhook spends one request of the address's webhook rate limit, for
+// an x-kigumi-webhook operation.
+func (s *server) limitWebhook(r *http.Request) error {
+	return s.limitAs(r, nil, true)
+}
+
+func (s *server) limitAs(r *http.Request, id *identity.Identity, webhook bool) error {
 	if s.limits == nil {
 		return nil
 	}
 	c := clientFrom(r)
 	l, kind, key := s.limits.anonymous, limitAnonymous, "ip:"+c.ip
+	if webhook {
+		l, kind = s.limits.webhook, limitWebhook
+	}
 	if c.unknownProxy {
 		// Every caller behind the proxy has its address: limiting it would
 		// limit them all as one.

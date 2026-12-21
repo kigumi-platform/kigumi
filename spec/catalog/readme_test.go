@@ -65,6 +65,10 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 			fmt.Fprintf(&b, "\n#### %s: %s\n\nEach item of `spec.%s`:\n\n", k, path, path)
 			b.WriteString(table(t, k+"."+path))
 		}
+		for _, path := range objectFields[k] {
+			fmt.Fprintf(&b, "\n#### %s: %s\n\n`spec.%s`:\n\n", k, path, strings.Replace(path, "triggers.", "triggers[].", 1))
+			b.WriteString(table(t, k+"."+path))
+		}
 	}
 	b.WriteString(otherKinds)
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
@@ -77,6 +81,12 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	fmt.Fprintf(&b, "%s A field that names a secret, such as a Repository's `spec.credentials.read`, holds one; another kind's schema names it by its URL, `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef`, and the catalog finds it as it finds a built-in kind's.\n\n", oneLine(entity.Defs["secretRef"].Description))
 	b.WriteString(table(t, "secretRef"))
 	b.WriteString("\nA secret itself is never written in the catalog. An entity with what looks like one anywhere in it, such as a private key, a GitHub, GitLab or Slack token, an AWS access key or a password in a URL, is not loaded, so it is not shown, kept in history or sent on; the problem names the field, never the value. Remove it from the file, rotate it, and name where it is kept instead.\n\n")
+	b.WriteString("### globs\n\n")
+	fmt.Fprintf(&b, "%s A Workflow trigger's branches, tags and paths are globs:\n\n", oneLine(load(t, "kinds/workflow.yml").Defs["globs"].Description))
+	b.WriteString(table(t, "Workflow.globs"))
+	b.WriteString("\nEach of these is checked against the matcher every plugin uses:\n\n")
+	b.WriteString(globTable())
+	b.WriteString("\n")
 	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
 	b.WriteString(table(t, "profile"))
 	b.WriteString(selectorSection(t))
@@ -197,6 +207,12 @@ A ref names such a kind with its group: ` + "`ticket.tickets.acme.com:default/t-
 ` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind ticket`" + ` for one). The catalog plugin loads them with ` + "`extraKindSchemas`" + `: their ref fields make relations and its check operation checks their entities against them; ` + "`kigumi catalog schema --server <url>`" + ` prints the schema a running kigumi applies.
 `
 
+// objectFields are the mappings within a kind's list items that get a
+// table of their own, beside each list's.
+var objectFields = map[string][]string{
+	"Workflow": {"triggers.repository", "triggers.repository.push", "triggers.repository.pullRequest", "triggers.repository.tag"},
+}
+
 type schema struct {
 	Description string `yaml:"description"`
 	Defs        map[string]struct {
@@ -248,6 +264,9 @@ func listFields(t *testing.T, kind string) []string {
 		}
 		for i := 0; i+1 < len(props.Content); i += 2 {
 			items := value(props.Content[i+1], "items")
+			if ref := value(items, "$ref"); ref != nil && strings.HasPrefix(ref.Value, "#/$defs/") {
+				items = value(value(doc.Content[0], "$defs"), strings.TrimPrefix(ref.Value, "#/$defs/"))
+			}
 			if value(items, "properties") == nil {
 				continue
 			}

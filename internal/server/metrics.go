@@ -143,11 +143,12 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 const (
 	limitUser         = "user"
 	limitAnonymous    = "anonymous"
+	limitWebhook      = "webhook"
 	limitMetrics      = "metrics"       // scrapes beyond those at once
 	limitMetricsToken = "metrics_token" // an address over its wrong scrape tokens
 )
 
-var limitKinds = []string{limitUser, limitAnonymous, limitMetrics, limitMetricsToken}
+var limitKinds = []string{limitUser, limitAnonymous, limitWebhook, limitMetrics, limitMetricsToken}
 
 // Sign-in results, for kigumi_auth_signins_total.
 const (

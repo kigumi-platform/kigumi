@@ -77,3 +77,48 @@ spec:
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
+---
+# A build: one run for each service a push to main changes, in the
+# monorepo they share; and a check of each pull request, reported back.
+apiVersion: kigumi/v1
+kind: Workflow
+metadata:
+  name: build-service
+spec:
+  type: cicd
+  owner: platform
+  engine: workflow-dagu
+  workflow: build-service
+  targets:
+    - {kinds: [component], types: [service]}
+  triggers:                          # runs kigumi starts when a repository changes
+    - name: build-on-main
+      serviceAccount: ci-builder     # who the runs start as, owned by the same team
+      repository:
+        fromTargets: true            # the targets' repositories, at their folders
+        push:
+          branches: {include: [main, release/*], exclude: [release/old-*]}
+          paths: {include: ["services/**"], exclude: ["**/*.md"]}
+        onUnknownPaths: run          # a push too big to list its files still runs
+        skipMarkers: default         # [skip ci], [ci skip], ***NO_CI***
+      target: matchedEntities        # one run per service whose folder changed
+      fanOut: {max: 20}
+      concurrency: {policy: queue, key: ref+entity}
+      with:                          # form fields from the change
+        BRANCH: "{trigger.ref}"
+        SERVICE: "{name}"
+    - name: check-pull-requests
+      serviceAccount: ci-builder
+      repository:
+        ref: acme-platform
+        pullRequest:
+          branches: {include: [main], exclude: [legacy]}
+          paths: {include: ["services/**"], exclude: ["docs/**"]}
+          actions: [opened, synchronize, reopened]
+          drafts: skip
+          forks: approve             # a fork's code waits for someone to approve it
+        tag:
+          tags: {include: ["v*"], exclude: ["v0.*"]}
+        skipMarkers: {markers: ["[no build]"]}
+      concurrency: {policy: cancelPrevious}
+      reportStatus: {enabled: true, context: kigumi/check}   # a check on the commit

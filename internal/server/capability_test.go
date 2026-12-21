@@ -594,6 +594,21 @@ func TestBrowserCapabilityAnonymous(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests || errCode(t, rec) != "rate_limited" {
 		t.Errorf("second call: %d %s", rec.Code, rec.Body)
 	}
+	// A webhook (x-kigumi-webhook) has a limit of its own: a git host's
+	// webhooks neither spend nor wait on the anonymous one.
+	if !browserWebhook("scm.v1", "POST", "/hosts/github/hooks") || browserWebhook("scm.v1", "POST", "/hosts/github/events") {
+		t.Error("scm.v1's hooks are the webhook operation, events not")
+	}
+	h = build(t, AnonymousAuth{}, RateLimits{Anonymous: Rate{PerMinute: 60, Burst: 1}, Webhook: Rate{PerMinute: 60, Burst: 2}})
+	for i := range 3 {
+		rec := do(h, "POST", "/api/_cap/scm.v1/hosts/github/hooks", nil)
+		if limited := rec.Code == http.StatusTooManyRequests; limited != (i == 2) {
+			t.Errorf("webhook %d: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(h, "POST", "/api/_cap/cli-login.v1/start", nil); rec.Code == http.StatusTooManyRequests {
+		t.Errorf("webhooks spent the anonymous limit: %d", rec.Code)
+	}
 }
 
 // A provider's Set-Cookie on an anonymous operation's answer is dropped, as

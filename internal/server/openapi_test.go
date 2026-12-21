@@ -105,12 +105,12 @@ func TestOpenAPIFiles(t *testing.T) {
 // operations under /api/_cap/catalog.v1 with no plugin token. picker.v1 is
 // marked too, for its providers called by name, as is badge.v1, inbox.v1,
 // for the shell's notification bell, cli-login.v1, for command-line
-// tools signing in, and token-exchange.v1, for machines exchanging their
-// platform's token.
+// tools signing in, token-exchange.v1, for machines exchanging their
+// platform's token, and scm.v1, for git hosts' webhooks and forwarders.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 6 || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1 and token-exchange.v1", len(caps))
+	if len(caps) != 7 || caps["scm.v1"] == nil || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1, token-exchange.v1 and scm.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {
@@ -223,6 +223,7 @@ func TestAnonymousOperations(t *testing.T) {
 		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/logout",
 		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/start",
 		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/token",
+		"scm.v1 POST /_kigumi/cap/scm.v1/hosts/{host}/hooks",
 		"token-exchange.v1 POST /_kigumi/cap/token-exchange.v1/exchange",
 	}
 	if !slices.Equal(got, want) {

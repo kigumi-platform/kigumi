@@ -1,0 +1,498 @@
+openapi: 3.1.0
+info:
+  title: kigumi scm.v1
+  version: 1.0.0
+  description: >
+    Capability provided by the plugin that connects kigumi to git hosts,
+    such as GitHub, GitLab, Bitbucket, Gitea and Azure DevOps: it hears
+    of changes to repositories, from the host's webhooks, and reads what
+    the host keeps of them, such as pull requests and branches. One
+    plugin provides it, usually scm.
+
+
+    Changes come in two ways, to one handler. A host sends its webhook
+    straight to kigumi, at /api/_cap/scm.v1/hosts/{host}/hooks, signed
+    with a secret the operator shares with it: no kigumi credential, so
+    the operation is marked x-kigumi-anonymous, and x-kigumi-webhook, so
+    core limits it by address with the webhook rate limit, not the
+    anonymous one. Or a tool that already takes the host's webhooks, such
+    as Argo Events or Tekton Triggers, passes them on, at
+    /api/_cap/scm.v1/hosts/{host}/events, with a credential of its own
+    that holds scm.event.create. kigumi never creates webhooks on a host;
+    whoever administers it, or the tool, does. The same change heard both
+    ways is one change.
+
+
+    The provider matches the change to the catalog's Repositories by URL
+    (catalog.v1 lookupRepository), works out the files it changed where
+    the webhook does not list them all, by asking the host, and publishes
+    one of the contract's events: scm.push.v1, scm.pullrequest.v1 or
+    scm.tag.v1 (x-kigumi-events; manifest events.provides). A change to a
+    repository no Repository names, or only archived ones, is dropped.
+    Events carry paths and names only: no file contents, diffs or commit
+    messages; a commit message is read once, for skip markers such as
+    [skip ci], and never kept. The plugin that starts Workflows' runs
+    from their spec.triggers subscribes to them, and resumes from
+    listEvents after missing some.
+
+
+    Calls other than the webhook are made for a user or a plugin
+    (X-Kigumi-Identity). Reading a repository's pull requests and branches
+    takes reading its Repository and scm.pullrequest.read on it; the
+    provider reads the host with its own read-only credential, so it
+    answers only what a pull request or branch is, never contents.
+    Reporting a commit status takes scm.status.create on the Repository.
+x-kigumi-browser: true
+x-kigumi-permissions:
+  - name: scm.event.create
+    description: Pass the scm plugin a git host's webhook, as a forwarder such as Argo Events does
+  - name: scm.event.read
+    description: "Read the repository changes the scm plugin heard of in the last day: branches, files changed and the git host's login of who made them"
+  - name: scm.pullrequest.read
+    resource: catalog-entity
+    description: See a Repository's pull requests and branches, as the git host has them
+  - name: scm.status.create
+    resource: catalog-entity
+    description: Report a commit status (a check) to the git host on a Repository's commit
+x-kigumi-events:
+  - type: scm.push.v1
+    description: Commits were pushed to a branch of a repository, or a branch was made or deleted; subject is each Repository with its URL
+    visibility: plugins
+    schema: &change
+      type: object
+      additionalProperties: false
+      required: [host, url, repositories, ref, after, deliveryId, filesComplete]
+      description: What changed in a repository, without contents, diffs or commit messages.
+      properties:
+        host: { type: string, maxLength: 63, description: "The git host, by its id in the scm plugin's configuration." }
+        url: { type: string, maxLength: 2048, description: "The repository's URL, as the host gave it." }
+        repositories:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: The Repositories with that URL, full refs; archived ones left out.
+          items: { type: string, maxLength: 300 }
+        ref: { type: string, maxLength: 512, description: "The branch or tag's full name, such as refs/heads/main; for a pull request, the branch it merges into." }
+        before: { type: string, maxLength: 64, description: "The commit before a push; for a pull request, the merge base." }
+        after: { type: string, maxLength: 64, description: "The commit after: a push's newest, a pull request's head, a tag's." }
+        created: { type: boolean, description: "The branch or tag was made by this push." }
+        deleted: { type: boolean, description: "The branch or tag was deleted." }
+        forced: { type: boolean, description: "The push rewrote the branch's history." }
+        actor:
+          type: object
+          additionalProperties: false
+          description: Who made the change, as the git host knows them; not a kigumi identity.
+          properties:
+            login: { type: string, maxLength: 256 }
+        deliveryId: { type: string, maxLength: 256, description: "The host's id of the delivery, else one made from the change." }
+        files:
+          type: array
+          maxItems: 3000
+          description: The files changed, paths relative to the repository's root.
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, change]
+            properties:
+              path: { type: string, maxLength: 4096 }
+              oldPath: { type: string, maxLength: 4096, description: "Where a renamed file was." }
+              change: { type: string, enum: [added, modified, removed, renamed] }
+        filesComplete: { type: boolean, description: "files holds every file changed; false when the host could not list them all, such as a push of more than 3000." }
+        filesTotal: { type: integer, minimum: 0, description: "How many files changed, when the host said." }
+        skip:
+          type: object
+          additionalProperties: false
+          description: The newest commit's message holds a skip marker; which, never the message.
+          properties:
+            marker: { type: string, maxLength: 64 }
+        pullRequest:
+          type: object
+          additionalProperties: false
+          required: [number, action]
+          properties:
+            number: { type: integer, minimum: 1 }
+            action: { type: string, enum: [opened, synchronize, reopened, closed, merged] }
+            source: { type: string, maxLength: 512, description: "The branch it merges from, short name." }
+            fork: { type: boolean, description: "It comes from a fork: code from outside the repository." }
+            draft: { type: boolean }
+            title: { type: string, maxLength: 256 }
+            href: { type: string, maxLength: 2048 }
+  - type: scm.pullrequest.v1
+    description: A pull request was opened, updated with commits, reopened, closed or merged; subject is each Repository with its URL
+    visibility: plugins
+    schema: *change
+  - type: scm.tag.v1
+    description: A tag was pushed or deleted; subject is each Repository with its URL
+    visibility: plugins
+    schema: *change
+x-kigumi-audit-types:
+  - type: scm.event.create
+    description: A forwarder passed the scm plugin a git host's webhook, which it took or refused.
+    class: api_activity
+    severity: low
+    activity: create
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        host: { type: string, description: "The git host, by its id in the scm plugin's configuration." }
+        event: { type: string, description: "The event's id, when it was taken." }
+        repositories: { type: array, items: { type: string }, description: "The Repositories the change was matched to, full refs." }
+        duplicate: { type: boolean, description: "The same change was heard before, so nothing new happened." }
+        reason: { type: string, description: "Why it was refused, such as a body that is not the host's webhook." }
+  - type: scm.webhook.refuse
+    description: Webhooks sent straight to kigumi were refused, such as for a wrong signature, counted per host and address each minute.
+    class: authentication
+    severity: medium
+    activity: other
+    when: Each minute in which the scm plugin refused webhooks sent straight to it, one event for each host and address, so a flood of them is one event a minute.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        host: { type: string, description: "The git host, by its id in the scm plugin's configuration." }
+        address: { type: string, description: "Where the webhooks came from." }
+        count: { type: integer, description: "How many were refused in the minute." }
+        reason: { type: string, description: "Why, such as a wrong signature or an address the host's allowedAddresses leave out." }
+  - type: scm.status.create
+    description: A commit status (a check) was reported to the git host on a Repository's commit.
+    class: api_activity
+    severity: low
+    activity: create
+    resource: entity
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        sha: { type: string, description: "The commit." }
+        state: { type: string, description: "pending, success, failure or error." }
+        context: { type: string, description: "What the status is called on the host." }
+paths:
+  /_kigumi/cap/scm.v1/hosts/{host}/hooks:
+    parameters:
+      - { name: host, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The git host, by its id in the scm plugin's configuration." }
+    post:
+      operationId: receiveWebhook
+      x-kigumi-anonymous: true
+      x-kigumi-webhook: true
+      x-kigumi-requires: {anyOf: []}
+      x-kigumi-audit-exempt: >
+        The git host's own delivery: a run it starts is audited as
+        workflow.run.start, and refused deliveries are counted as
+        scm.webhook.refuse.
+      summary: Take a git host's webhook
+      description: >
+        The webhook as the host sends it, body and headers untouched,
+        checked against the host's secret the way the host signs:
+        X-Hub-Signature-256 (GitHub, Gitea, Bitbucket Data Center,
+        Bitbucket Cloud), X-Gitlab-Token (GitLab), or, for Azure DevOps,
+        which cannot sign, the secret in the header X-Scm-Token, set in
+        its service hook's HTTP headers, from an address the host's allowedAddresses
+        hold; such a delivery made more than 10 minutes ago is refused, so
+        one caught on the way cannot be sent again later. Core passes no
+        Authorization header on, so basic authentication cannot be used. The provider takes the delivery
+        before it does anything with it, and answers at once, so the host
+        never times out waiting: a delivery it cannot keep is 503 with
+        Retry-After. A delivery it heard before answers as the first time,
+        with duplicate. One without a valid signature is 401, with nothing
+        of it read beyond its headers.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The host's webhook payload." }
+          application/x-www-form-urlencoded:
+            schema: { type: object, description: "A payload a host sends as a form field, as GitHub may." }
+      responses:
+        "202":
+          description: Taken; what it starts happens after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scm.v1/hosts/{host}/events:
+    parameters:
+      - { name: host, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The git host, by its id in the scm plugin's configuration." }
+    post:
+      operationId: forwardEvent
+      x-kigumi-requires: {anyOf: [scm.event.create]}
+      x-kigumi-audit:
+        type: scm.event.create
+        emitter: provider
+      summary: Pass on a git host's webhook
+      description: >
+        For a tool that takes the host's webhooks itself, such as Argo
+        Events, and has checked their signatures: the webhook's body as the
+        host sent it, with the host's own event header (X-GitHub-Event,
+        X-Gitlab-Event, X-Event-Key or X-Gitea-Event; Azure DevOps names
+        it in the body) and its delivery id header where it has one, so the
+        same change heard straight from the host too is one change. The
+        provider still asks the host for the files changed when the body
+        does not list them all. Where it holds a read credential for the
+        host, it also checks the change with the host, unless the host's
+        configuration turns that off: the commit after must be there and,
+        for a push, be on the branch; a change the host does not
+        confirm is 422 not_confirmed and audited as refused. Holding
+        scm.event.create starts every repository trigger's runs, so grant
+        it only to the forwarder's service account. Answers as
+        receiveWebhook does.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The host's webhook payload." }
+      responses:
+        "202":
+          description: Taken; what it starts happens after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scm.v1/events:
+    get:
+      operationId: listEvents
+      x-kigumi-requires: {anyOf: [scm.event.read]}
+      summary: List the changes heard of in the last day
+      description: >
+        The events the provider published in the last 24 hours, oldest
+        first, as the events themselves, for a subscriber that missed some,
+        such as after core's event stream answered 410: it reads from the
+        cursor it kept, or from the start, and takes each event once by its
+        id. A cursor older than the window is 410 gone: changes before it
+        cannot be read again.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: "The nextCursor of the page before; left out, from the oldest kept." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  nextCursor: { type: string, description: "Where the next page starts; there is always one, for events still to come." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/pullrequests:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listPullRequests
+      x-kigumi-requires: {anyOf: [scm.pullrequest.read]}
+      summary: List a Repository's pull requests
+      description: >
+        The Repository's pull requests, as its host has them, newest
+        updated first. With path, only those that change a file in that
+        folder; the provider looks through the 100 most recently updated,
+        and says so with scanned. What it read lately it answers from
+        what it keeps, with updatedAt, as a page shows it; a webhook of a
+        change makes it read the host again. A Repository on no host the
+        provider is configured for is 404 no_host, which a page takes as
+        nothing to show.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, closed, all], default: open } }
+        - { name: path, in: query, schema: { type: string, maxLength: 1024 }, description: "A folder relative to the repository's root, such as services/payments." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
+      responses:
+        "200":
+          description: The pull requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PullRequests" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/branches:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listBranches
+      x-kigumi-requires: {anyOf: [scm.pullrequest.read]}
+      summary: List a Repository's branches
+      description: The Repository's branches, as its host has them, the default branch first, then the most recently changed.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
+      responses:
+        "200":
+          description: The branches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Branches" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/statuses:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: createStatus
+      x-kigumi-requires: {anyOf: [scm.status.create]}
+      x-kigumi-audit:
+        type: scm.status.create
+        emitter: core
+        resource: { type: entity, kind: Repository, namespace: $path.namespace, name: $path.name }
+        data: { sha: $body.sha, state: $body.state, context: $body.context }
+      summary: Report a commit status
+      description: >
+        Reports a commit status (GitHub's commit status, GitLab's pipeline
+        status, Bitbucket's build status, Azure DevOps' status) on a commit
+        of the Repository, with the provider's status credential for the
+        host. Reporting the same context again on the commit replaces it,
+        as hosts do. A host the provider has no status credential for is
+        409 no_status_credential.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sha, state, context]
+              properties:
+                sha: { type: string, pattern: "^[0-9a-f]{7,64}$" }
+                state: { type: string, enum: [pending, success, failure, error] }
+                context: { type: string, minLength: 1, maxLength: 100, description: "What the status is called, such as kigumi/build." }
+                description: { type: string, maxLength: 140 }
+                url: { type: string, maxLength: 2048, pattern: "^https?://", description: "Where to see more, such as the run in kigumi." }
+      responses:
+        "201": { description: Reported. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body or parameter it cannot take,
+        bad_cursor; 401 unauthenticated without X-Kigumi-Identity, or
+        bad_signature for a webhook whose signature or token is wrong or
+        missing; 403 forbidden without the permission, or bad_address for a
+        webhook from an address the host's allowedAddresses leave out; 404
+        no_host for a host or Repository host the provider is not
+        configured for, not_found for a Repository that is not there or the
+        caller may not read; 409 no_status_credential; 410 gone for a
+        cursor past the kept window; 413 too_large; 422 not_confirmed for a
+        forwarded change the host does not confirm; 429 rate_limited; 502
+        host_unavailable when the git host cannot be reached; 503 while the
+        provider cannot take or answer it, with Retry-After.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_signature, bad_address, no_host, not_found, gone, host_unavailable] }
+            message: { type: string }
+    Accepted:
+      type: object
+      required: [received]
+      properties:
+        received: { type: string, description: "The delivery's id: the host's own where it has one." }
+        duplicate: { type: boolean, description: "The same change was heard before; nothing new happens." }
+        ignored: { type: string, description: "Why nothing happens for it, such as an event kind no trigger uses (ping, issues)." }
+    Event:
+      type: object
+      required: [id, type, time, data]
+      description: An event as published, a CloudEvent.
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [scm.push.v1, scm.pullrequest.v1, scm.tag.v1] }
+        time: { type: string, format: date-time }
+        subject: { type: string }
+        data: { $ref: "#/components/schemas/ChangeEvent" }
+    ChangeEvent: *change
+    PullRequests:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PullRequest" }
+        nextCursor: { type: string }
+        scanned: { type: integer, description: "With path: how many of the newest pull requests were looked through for it." }
+        updatedAt: { type: string, format: date-time, description: "When the provider last read them from the host." }
+    PullRequest:
+      type: object
+      required: [number, title, state, href]
+      properties:
+        number: { type: integer }
+        title: { type: string, maxLength: 256 }
+        state: { type: string, enum: [open, closed, merged] }
+        draft: { type: boolean }
+        author: { type: string, maxLength: 256, description: "The author's login on the host." }
+        source: { type: string, maxLength: 512 }
+        target: { type: string, maxLength: 512 }
+        checks: { type: string, enum: [pending, success, failure, none], description: "Its head commit's checks, all together." }
+        review: { type: string, enum: [approved, changes_requested, pending, none] }
+        updatedAt: { type: string, format: date-time }
+        href: { type: string, maxLength: 2048 }
+    Branches:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, maxLength: 512 }
+              default: { type: boolean }
+              protected: { type: boolean }
+              changedAt: { type: string, format: date-time, description: "When its newest commit was made." }
+              href: { type: string, maxLength: 2048 }
+        nextCursor: { type: string }
+        updatedAt: { type: string, format: date-time }

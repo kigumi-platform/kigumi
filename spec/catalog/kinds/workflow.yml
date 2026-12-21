@@ -157,7 +157,215 @@ properties:
   repositories:
     description: The repositories its definition is kept in, each with the folder that holds it in a repository that holds more.
     $ref: ../entity.yml#/$defs/repositories
+  triggers:
+    description: >
+      What starts its runs when a repository changes: a push, a pull
+      request or a tag, filtered by branch and by the files changed. kigumi
+      starts these runs itself, through the engine, when the scm plugin
+      hears of the change from the git host, directly or through a
+      forwarder such as Argo Events. Each run starts as the trigger's
+      `serviceAccount` and goes through the run gate as any run does, so
+      `suspend` and policies on workflow.run.start hold for it. A schedule
+      is not one of these: it stays the engine's.
+    type: array
+    maxItems: 20
+    items: { $ref: "#/$defs/trigger" }
 $defs:
+  trigger:
+    type: object
+    additionalProperties: false
+    required: [name, serviceAccount, repository]
+    properties:
+      name:
+        description: Its id, unique in the Workflow, for pausing it and in its runs' trigger.
+        type: string
+        pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      serviceAccount:
+        description: >
+          Who its runs start as, a ServiceAccount the Workflow's owner also
+          owns. It needs workflow.run.start on the Workflow, and to read the
+          Repository and every entity a run is for; a trigger whose account
+          lacks them starts nothing, and the Workflow's status says why.
+        x-kigumi-default-kind: serviceaccount
+        x-kigumi-allowed-kinds: [serviceaccount]
+        x-kigumi-relation: runsAs
+        x-kigumi-inverse-relation: runsFor
+        $ref: ../entity.yml#/$defs/ref
+      repository:
+        description: >
+          Which repository and which changes to it. At least one of `push`,
+          `pullRequest` and `tag`; a kind of change it leaves out starts
+          nothing.
+        x-kigumi-doc-type: mapping
+        type: object
+        additionalProperties: false
+        oneOf:
+          - required: [ref]
+            not: { required: [fromTargets] }
+          - required: [fromTargets]
+            not: { required: [ref] }
+        anyOf:
+          - required: [push]
+          - required: [pullRequest]
+          - required: [tag]
+        properties:
+          ref:
+            description: The Repository.
+            x-kigumi-default-kind: repository
+            x-kigumi-allowed-kinds: [repository]
+            x-kigumi-relation: triggeredBy
+            x-kigumi-inverse-relation: triggers
+            $ref: ../entity.yml#/$defs/ref
+          fromTargets:
+            description: >
+              The repositories of the entities its `targets` select, each
+              at the folders they name: a change starts a run only when it
+              touches one of their folders, for the monorepo shared by many
+              services. Needs `targets` and `target: matchedEntities`.
+            type: boolean
+            const: true
+          push:
+            description: Pushes to branches.
+            type: object
+            additionalProperties: false
+            properties:
+              branches: { $ref: "#/$defs/globs", description: "The branches, by short name such as `main` or `release/*`." }
+              paths: { $ref: "#/$defs/globs", description: "The files changed, relative to the repository's root; a push that changes none of them starts nothing." }
+          pullRequest:
+            description: Pull requests (merge requests), opened or updated.
+            type: object
+            additionalProperties: false
+            properties:
+              branches: { $ref: "#/$defs/globs", description: "The branches they would merge into, by short name." }
+              paths: { $ref: "#/$defs/globs", description: "The files the pull request changes, relative to the repository's root." }
+              actions:
+                description: What happened to it; opened, synchronize (new commits) and reopened when left out.
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: { type: string, enum: [opened, synchronize, reopened, closed, merged] }
+              drafts:
+                description: Whether draft pull requests start runs; skip when left out.
+                type: string
+                enum: [skip, run]
+                default: skip
+              forks:
+                description: >
+                  Pull requests from forks run code nobody in the team
+                  reviewed: ignore starts nothing for them (the default);
+                  approve waits until someone who may approve runs of the
+                  Workflow, not the pull request's author, approves each.
+                type: string
+                enum: [ignore, approve]
+                default: ignore
+          tag:
+            description: Tags pushed.
+            type: object
+            additionalProperties: false
+            properties:
+              tags: { $ref: "#/$defs/globs", description: "The tags, by short name such as `v*`." }
+          onUnknownPaths:
+            description: >
+              What to do when the files changed are not known in full, such
+              as a push too big for the git host to list: run (the default),
+              as if the paths matched, or skip.
+            type: string
+            enum: [run, skip]
+            default: run
+          skipMarkers:
+            description: >
+              Commit messages that skip the run: default, the usual
+              `[skip ci]`, `[ci skip]` and `***NO_CI***`; none; or your own
+              list. The newest commit's message is read when the change is
+              heard of and never kept.
+            x-kigumi-doc-type: "`default`, `none` or a mapping with `markers`"
+            oneOf:
+              - { type: string, enum: [default, none] }
+              - type: object
+                additionalProperties: false
+                required: [markers]
+                properties:
+                  markers:
+                    type: array
+                    minItems: 1
+                    maxItems: 10
+                    items: { type: string, minLength: 1, maxLength: 64 }
+      target:
+        description: >
+          workflow (the default): one run for the change. matchedEntities:
+          one run for each entity its `targets` select whose repository
+          folder holds a changed file, the deepest folder taking a file, as
+          `kigumi catalog affected` answers; the run is for that entity.
+        type: string
+        enum: [workflow, matchedEntities]
+        default: workflow
+      fanOut:
+        description: For matchedEntities, the most runs one change starts; over it, none start and the Workflow's status says why.
+        type: object
+        additionalProperties: false
+        properties:
+          max: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      concurrency:
+        description: >
+          What happens when a change comes while a run it started for the
+          same key is still going. queue (the default): the newer waits,
+          and of several waiting only the newest runs. cancelPrevious: the
+          older is stopped, where the engine can stop runs, else queued.
+          allow: both run. The key is ref, the branch or tag; entity, the
+          entity the run is for; or ref+entity.
+        type: object
+        additionalProperties: false
+        properties:
+          policy: { type: string, enum: [queue, cancelPrevious, allow], default: queue }
+          key: { type: string, enum: [ref, entity, ref+entity], default: ref }
+      with:
+        description: >
+          Values for the form's fields, field name to template. A template
+          has the fields of `prefill`, of the entity the run is for, and
+          `{trigger.<field>}`: ref, the branch or tag's short name; sha,
+          the commit; before, the commit before a push; repository, the
+          Repository's ref; event, push, pullRequest or tag; number, a pull
+          request's; actor, the git host's login of who pushed. The run also
+          gets all of them as KIGUMI_TRIGGER, one JSON object, where the
+          workflow asks for it.
+        type: object
+        maxProperties: 20
+        propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
+        additionalProperties: { type: string, maxLength: 1000 }
+      reportStatus:
+        description: >
+          Report each run to the git host as a commit status (a check),
+          pending when it starts, then success or failure. The scm plugin
+          needs a credential that may write statuses on that host.
+        type: object
+        additionalProperties: false
+        required: [enabled]
+        properties:
+          enabled: { type: boolean }
+          context:
+            description: What the status is called on the host; kigumi/<trigger name> when left out.
+            type: string
+            minLength: 1
+            maxLength: 100
+  globs:
+    description: >
+      Names matched by globs: `*` matches within one part between `/`,
+      `**` any number of parts, `?` one character and `[abc]` one of
+      those. A name matches when it matches an `include` (any, when there
+      is none) and no `exclude`.
+    type: object
+    additionalProperties: false
+    properties:
+      include:
+        description: The globs a name must match one of; any name, when left out.
+        type: array
+        maxItems: 50
+        items: { type: string, minLength: 1, maxLength: 256 }
+      exclude:
+        description: The globs no name may match, even one an include matches.
+        type: array
+        maxItems: 50
+        items: { type: string, minLength: 1, maxLength: 256 }
   field:
     type: object
     additionalProperties: false

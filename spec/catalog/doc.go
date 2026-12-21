@@ -50,11 +50,23 @@ func FieldTable(name string) (string, error) {
 		}
 		obj := file
 		if path != "" {
+			// Each part is a field, the items of a list field, or the kind's
+			// own def of that name, such as Workflow.globs.
 			for _, f := range strings.Split(path, ".") {
-				obj = get(get(get(obj, "properties"), f), "items")
-				if obj == nil {
-					return "", fmt.Errorf("%s: no list field %s", name, f)
+				next := get(get(obj, "properties"), f)
+				if next == nil && obj == file {
+					next = get(get(file, "$defs"), f)
 				}
+				if items := get(next, "items"); items != nil {
+					next = items
+				}
+				if ref := str(get(next, "$ref")); strings.HasPrefix(ref, "#/$defs/") {
+					next = get(get(file, "$defs"), strings.TrimPrefix(ref, "#/$defs/"))
+				}
+				if get(next, "properties") == nil {
+					return "", fmt.Errorf("%s: no field %s with fields", name, f)
+				}
+				obj = next
 			}
 		}
 		props = get(obj, "properties")
@@ -247,6 +259,8 @@ func plural(s string) string {
 	switch {
 	case s == "text", strings.HasPrefix(s, "mapping of"):
 		return s
+	case strings.HasPrefix(s, "one of "):
+		return "any of " + strings.TrimPrefix(s, "one of ")
 	case strings.HasSuffix(s, "ch"):
 		return s + "es"
 	}

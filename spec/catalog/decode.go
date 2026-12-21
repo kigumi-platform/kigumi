@@ -537,6 +537,7 @@ var specChecks = map[string]func(map[string]any) []string{
 		return []string{fmt.Sprintf("spec.tier: %s, one of %s; the environment has no tier until it is fixed", what, strings.Join(Tiers, ", "))}
 	},
 	"Repository": checkRepository,
+	"Workflow":   checkWorkflow,
 	"User":       profileTimezone,
 	"Group":      profileTimezone,
 	"Schedule": func(spec map[string]any) []string {

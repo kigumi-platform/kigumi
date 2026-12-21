@@ -96,6 +96,8 @@ x-kigumi-audit-types:
       additionalProperties: false
       properties:
         runId: { type: string, description: "The run's id." }
+        trigger: { type: string, description: "The Workflow's trigger that started it, by name, for a run a repository change started." }
+        cause: { type: string, description: "The id of the event that started it, such as the scm.v1 event of a push." }
   - type: workflow.run.act
     description: Someone stopped, cancelled, retried, ran again or deleted a run.
     class: api_activity
@@ -152,7 +154,7 @@ paths:
         type: workflow.run.start
         emitter: core
         resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
-        data: { runId: $body.id }
+        data: { runId: $body.id, trigger: $body.trigger, cause: $body.cause }
         correlation: $response.runId
       x-kigumi-requires: {anyOf: [workflow.run.start]}
       summary: Start a run
@@ -224,7 +226,17 @@ paths:
         parameters, which are never fields of the form: KIGUMI_STARTED_BY,
         the user's ref; KIGUMI_WORKFLOW, the Workflow's ref; KIGUMI_ENTITY,
         the ref of the entity it is started for, else ""; KIGUMI_VALUES, every field's value as one JSON object, with
-        the defaults of fields left out. Engines do not render templates: a
+        the defaults of fields left out; KIGUMI_TRIGGER, triggerData as
+        one JSON object, {} for a run no trigger started.
+
+        A run a repository change starts (the Workflow's spec.triggers) is
+        started by the workflows plugin as the trigger's serviceAccount,
+        naming the trigger, the event that caused it and what the run is
+        told of it (triggerData). The engine takes trigger only from that
+        account: a caller that is not the serviceAccount of the Workflow's
+        trigger of that name is 422 bad_trigger, so nobody passes a run
+        off as a trigger's. Such a run's checks have trigger repository in
+        their context, and its trigger is repository. Engines do not render templates: a
         workflow's own steps run whatever tool renders them, from these.
       security:
         - pluginToken: []
@@ -244,6 +256,18 @@ paths:
                 entity:
                   type: string
                   description: The ref of the entity it is started for, if any. The answer may link to the run there.
+                trigger:
+                  type: string
+                  pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                  description: The Workflow's trigger (spec.triggers) that starts it, by name.
+                cause:
+                  type: string
+                  maxLength: 256
+                  description: With trigger, the id of the event that caused it, such as an scm.v1 event's.
+                triggerData:
+                  type: object
+                  maxProperties: 50
+                  description: With trigger, what the run is told of the change, handed to it as KIGUMI_TRIGGER.
                 values:
                   type: object
                   description: Field name to value. A field left out takes its default.
@@ -261,7 +285,8 @@ paths:
           description: >
             Values that do not fit the fields or the entity's prefill
             (invalid_values, with what is wrong with each field), an entity
-            the user may not read (bad_entity), or values the engine cannot
+            the user may not read (bad_entity), a trigger the caller is not
+            the serviceAccount of (bad_trigger), or values the engine cannot
             take for another reason, such as a label it refuses.
           content:
             application/json:
@@ -651,7 +676,10 @@ components:
             as the engine has them; left out by an engine that has none. The
             engine maps its own model: a Dagu DAG's schedule is one trigger,
             each Argo CronWorkflow on the template one. The engine owns them
-            and they are shown only: kigumi starts no runs itself.
+            and they are shown only. A Workflow's repository triggers
+            (its spec.triggers) are kigumi's, not the engine's: the
+            workflows plugin starts their runs and lists them itself, with
+            type repository.
           items: { $ref: "#/components/schemas/Trigger" }
     Trigger:
       type: object
@@ -664,9 +692,10 @@ components:
         type:
           type: string
           description: >
-            What kind of trigger it is: cron, runs at times. A caller shows a
-            type it does not know by its title and description.
-          examples: [cron]
+            What kind of trigger it is: cron, runs at times; repository,
+            runs when a repository changes. A caller shows a type it does not
+            know by its title and description.
+          examples: [cron, repository]
         title: { type: string, maxLength: 200 }
         description:
           type: string
@@ -840,7 +869,7 @@ components:
           description: The ref of the person who started it, when the engine knows.
         trigger:
           type: string
-          enum: [manual, schedule, retry, rerun, api, other]
+          enum: [manual, schedule, retry, rerun, api, repository, other]
           description: What started it.
         labels:
           type: object

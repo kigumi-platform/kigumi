@@ -438,6 +438,50 @@ Someone signed out of this browser.
 - Class `authentication`, activity `logoff`, severity `info`.
 - Written by core for `POST /_kigumi/logout`.
 
+### `scm.v1`
+
+#### `scm.event.create`
+
+A forwarder passed the scm plugin a git host's webhook, which it took or refused.
+
+- Class `api_activity`, activity `create`, severity `low`.
+- Written by the capability's provider for `POST /_kigumi/cap/scm.v1/hosts/{host}/events`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `duplicate` | boolean | The same change was heard before, so nothing new happened. |
+| `event` | string | The event's id, when it was taken. |
+| `host` | string | The git host, by its id in the scm plugin's configuration. |
+| `reason` | string | Why it was refused, such as a body that is not the host's webhook. |
+| `repositories` | array of string | The Repositories the change was matched to, full refs. |
+
+#### `scm.status.create`
+
+A commit status (a check) was reported to the git host on a Repository's commit.
+
+- Class `api_activity`, activity `create`, severity `low`, resource `entity`.
+- Written by core for `POST /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/statuses`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `context` | string | What the status is called on the host. |
+| `sha` | string | The commit. |
+| `state` | string | pending, success, failure or error. |
+
+#### `scm.webhook.refuse`
+
+Webhooks sent straight to kigumi were refused, such as for a wrong signature, counted per host and address each minute.
+
+- Class `authentication`, activity `other`, severity `medium`.
+- Written: Each minute in which the scm plugin refused webhooks sent straight to it, one event for each host and address, so a flood of them is one event a minute.
+
+| Data | Type | What it is |
+|---|---|---|
+| `address` | string | Where the webhooks came from. |
+| `count` | integer | How many were refused in the minute. |
+| `host` | string | The git host, by its id in the scm plugin's configuration. |
+| `reason` | string | Why, such as a wrong signature or an address the host's allowedAddresses leave out. |
+
 ### `token-exchange.v1`
 
 #### `token-exchange.token.exchange`
@@ -476,7 +520,9 @@ Someone, or a trigger, started a run of a Workflow.
 
 | Data | Type | What it is |
 |---|---|---|
+| `cause` | string | The id of the event that started it, such as the scm.v1 event of a push. |
 | `runId` | string | The run's id. |
+| `trigger` | string | The Workflow's trigger that started it, by name, for a run a repository change started. |
 
 #### `workflow.trigger.suspend`
 
@@ -521,4 +567,6 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/notify.v1/notifications` | Plugins send notifications of what happened, which is audited where it happened. |
 | `POST /_kigumi/cap/permission.v1/authorize` | Decides permission checks; core records them as core.permission.check. |
 | `PUT /_kigumi/config` | Core pushes each plugin its settings from kigumi.yml; core.config.load records the configuration they come from. |
+| `POST /_kigumi/cap/scm.v1/hosts/{host}/hooks` | The git host's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as scm.webhook.refuse.
+ |
 | `POST /_kigumi/cap/signin-observer.v1/signins` | Core tells observers of a sign-in that core.session.signin already records. |

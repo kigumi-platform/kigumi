@@ -17,6 +17,9 @@ core.session.revoke authentication logoff
 core.session.revoke_all account_change logoff
 core.session.signin authentication logon
 core.session.signout authentication logoff
+scm.event.create api_activity create
+scm.status.create api_activity create
+scm.webhook.refuse authentication other
 token-exchange.token.exchange authentication logon
 workflow.run.act api_activity update
 workflow.run.start api_activity execute

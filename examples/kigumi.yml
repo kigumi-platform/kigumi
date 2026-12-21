@@ -25,6 +25,9 @@ server:
     anonymous:                          # callers nobody signed in, guests included, by address
       perMinute: 300                    # default 300; 0 is no limit
       burst: 75                         # requests at once. Default a quarter of perMinute
+    webhook:                            # webhooks sent straight to kigumi, such as a git host's, by address
+      perMinute: 3000                   # default 3000; hosts send many from few addresses
+      burst: 750
   trustedProxies: [10.0.0.0/8]          # proxies in front of core whose X-Forwarded-For it believes. Default none
   hideVersion: false                    # keep core's version from users (/_kigumi/me, the UI); admins still see it. Default false
   events:                               # core's event hub (GET/POST /_kigumi/events)

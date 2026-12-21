@@ -194,8 +194,13 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		// An operation for callers that hold no credential yet, such as a
 		// command-line tool signing in, goes through as nobody's, whoever
 		// calls: no identity, cookie or scope crosses, and the caller is
-		// limited as an anonymous one, by address.
-		if err := s.limit(r, nil); err != nil {
+		// limited as an anonymous one, by address; a webhook by the
+		// webhook limit, as hosts send many from few addresses.
+		limit := func() error { return s.limit(r, nil) }
+		if browserWebhook(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability)) {
+			limit = func() error { return s.limitWebhook(r) }
+		}
+		if err := limit(); err != nil {
 			s.authFailed(sw, err)
 			return
 		}

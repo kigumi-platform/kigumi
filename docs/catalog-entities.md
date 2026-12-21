@@ -532,6 +532,51 @@ spec:
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
+---
+# A build: one run for each service a push to main changes, in the
+# monorepo they share; and a check of each pull request, reported back.
+apiVersion: kigumi/v1
+kind: Workflow
+metadata:
+  name: build-service
+spec:
+  type: cicd
+  owner: platform
+  engine: workflow-dagu
+  workflow: build-service
+  targets:
+    - {kinds: [component], types: [service]}
+  triggers:                          # runs kigumi starts when a repository changes
+    - name: build-on-main
+      serviceAccount: ci-builder     # who the runs start as, owned by the same team
+      repository:
+        fromTargets: true            # the targets' repositories, at their folders
+        push:
+          branches: {include: [main, release/*], exclude: [release/old-*]}
+          paths: {include: ["services/**"], exclude: ["**/*.md"]}
+        onUnknownPaths: run          # a push too big to list its files still runs
+        skipMarkers: default         # [skip ci], [ci skip], ***NO_CI***
+      target: matchedEntities        # one run per service whose folder changed
+      fanOut: {max: 20}
+      concurrency: {policy: queue, key: ref+entity}
+      with:                          # form fields from the change
+        BRANCH: "{trigger.ref}"
+        SERVICE: "{name}"
+    - name: check-pull-requests
+      serviceAccount: ci-builder
+      repository:
+        ref: acme-platform
+        pullRequest:
+          branches: {include: [main], exclude: [legacy]}
+          paths: {include: ["services/**"], exclude: ["docs/**"]}
+          actions: [opened, synchronize, reopened]
+          drafts: skip
+          forks: approve             # a fork's code waits for someone to approve it
+        tag:
+          tags: {include: ["v*"], exclude: ["v0.*"]}
+        skipMarkers: {markers: ["[no build]"]}
+      concurrency: {policy: cancelPrevious}
+      reportStatus: {enabled: true, context: kigumi/check}   # a check on the commit
 ```
 
 In `spec`:
@@ -550,6 +595,7 @@ In `spec`:
 | `deployment` | mapping | Its runs are deployments: what the entity a run is for has live, and its history, on the entity's Deployments tab and for whatever else reads deployment-source.v1, through deployment-source-workflows. A run that succeeded deployed its version, live until a later one succeeds. Each is a parameter of the run, by its field name; an engine reports the ones asked for (workflow.v1 listRuns params). Only runs this Workflow's targets could be started for count, so a run labelled for another team's entity is not taken for its deployment. |
 | `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
 | `repositories` | list of mappings | The repositories its definition is kept in, each with the folder that holds it in a repository that holds more. |
+| `triggers` | list of triggers | What starts its runs when a repository changes: a push, a pull request or a tag, filtered by branch and by the files changed. kigumi starts these runs itself, through the engine, when the scm plugin hears of the change from the git host, directly or through a forwarder such as Argo Events. Each run starts as the trigger's `serviceAccount` and goes through the run gate as any run does, so `suspend` and policies on workflow.run.start hold for it. A schedule is not one of these: it stays the engine's. |
 
 #### Workflow: steps
 
@@ -559,6 +605,64 @@ Each item of `spec.steps`:
 |---|---|---|
 | `title` | text | The page's title. |
 | `fields` | list of text | The form's fields on the page, by their names in the engine. Required. |
+
+#### Workflow: triggers
+
+Each item of `spec.triggers`:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | text | Its id, unique in the Workflow, for pausing it and in its runs' trigger. Required. |
+| `serviceAccount` | ref (`serviceaccount`) | Who its runs start as, a ServiceAccount the Workflow's owner also owns. It needs workflow.run.start on the Workflow, and to read the Repository and every entity a run is for; a trigger whose account lacks them starts nothing, and the Workflow's status says why. Required. |
+| `repository` | mapping | Which repository and which changes to it. At least one of `push`, `pullRequest` and `tag`; a kind of change it leaves out starts nothing. Required. |
+| `target` | one of `workflow`, `matchedEntities` | workflow (the default): one run for the change. matchedEntities: one run for each entity its `targets` select whose repository folder holds a changed file, the deepest folder taking a file, as `kigumi catalog affected` answers; the run is for that entity. |
+| `fanOut` | mapping | For matchedEntities, the most runs one change starts; over it, none start and the Workflow's status says why. |
+| `concurrency` | mapping | What happens when a change comes while a run it started for the same key is still going. queue (the default): the newer waits, and of several waiting only the newest runs. cancelPrevious: the older is stopped, where the engine can stop runs, else queued. allow: both run. The key is ref, the branch or tag; entity, the entity the run is for; or ref+entity. |
+| `with` | mapping of text | Values for the form's fields, field name to template. A template has the fields of `prefill`, of the entity the run is for, and `{trigger.<field>}`: ref, the branch or tag's short name; sha, the commit; before, the commit before a push; repository, the Repository's ref; event, push, pullRequest or tag; number, a pull request's; actor, the git host's login of who pushed. The run also gets all of them as KIGUMI_TRIGGER, one JSON object, where the workflow asks for it. |
+| `reportStatus` | mapping | Report each run to the git host as a commit status (a check), pending when it starts, then success or failure. The scm plugin needs a credential that may write statuses on that host. |
+
+#### Workflow: triggers.repository
+
+`spec.triggers[].repository`:
+
+| Field | Type | Description |
+|---|---|---|
+| `ref` | ref (`repository`) | The Repository. |
+| `fromTargets` | boolean | The repositories of the entities its `targets` select, each at the folders they name: a change starts a run only when it touches one of their folders, for the monorepo shared by many services. Needs `targets` and `target: matchedEntities`. |
+| `push` | mapping | Pushes to branches. |
+| `pullRequest` | mapping | Pull requests (merge requests), opened or updated. |
+| `tag` | mapping | Tags pushed. |
+| `onUnknownPaths` | one of `run`, `skip` | What to do when the files changed are not known in full, such as a push too big for the git host to list: run (the default), as if the paths matched, or skip. |
+| `skipMarkers` | `default`, `none` or a mapping with `markers` | Commit messages that skip the run: default, the usual `[skip ci]`, `[ci skip]` and `***NO_CI***`; none; or your own list. The newest commit's message is read when the change is heard of and never kept. |
+
+#### Workflow: triggers.repository.push
+
+`spec.triggers[].repository.push`:
+
+| Field | Type | Description |
+|---|---|---|
+| `branches` | globs | The branches, by short name such as `main` or `release/*`. |
+| `paths` | globs | The files changed, relative to the repository's root; a push that changes none of them starts nothing. |
+
+#### Workflow: triggers.repository.pullRequest
+
+`spec.triggers[].repository.pullRequest`:
+
+| Field | Type | Description |
+|---|---|---|
+| `branches` | globs | The branches they would merge into, by short name. |
+| `paths` | globs | The files the pull request changes, relative to the repository's root. |
+| `actions` | list of any of `opened`, `synchronize`, `reopened`, `closed`, `merged` | What happened to it; opened, synchronize (new commits) and reopened when left out. |
+| `drafts` | one of `skip`, `run` | Whether draft pull requests start runs; skip when left out. |
+| `forks` | one of `ignore`, `approve` | Pull requests from forks run code nobody in the team reviewed: ignore starts nothing for them (the default); approve waits until someone who may approve runs of the Workflow, not the pull request's author, approves each. |
+
+#### Workflow: triggers.repository.tag
+
+`spec.triggers[].repository.tag`:
+
+| Field | Type | Description |
+|---|---|---|
+| `tags` | globs | The tags, by short name such as `v*`. |
 
 ### Documentation
 
@@ -855,6 +959,34 @@ Where a secret is kept, never the secret: the store a secret-store provider name
 | `property` | text | The value in the key, for a key that holds several, such as `token`. |
 
 A secret itself is never written in the catalog. An entity with what looks like one anywhere in it, such as a private key, a GitHub, GitLab or Slack token, an AWS access key or a password in a URL, is not loaded, so it is not shown, kept in history or sent on; the problem names the field, never the value. Remove it from the file, rotate it, and name where it is kept instead.
+
+### globs
+
+Names matched by globs: `*` matches within one part between `/`, `**` any number of parts, `?` one character and `[abc]` one of those. A name matches when it matches an `include` (any, when there is none) and no `exclude`. A Workflow trigger's branches, tags and paths are globs:
+
+| Field | Type | Description |
+|---|---|---|
+| `include` | list of text | The globs a name must match one of; any name, when left out. |
+| `exclude` | list of text | The globs no name may match, even one an include matches. |
+
+Each of these is checked against the matcher every plugin uses:
+
+| Glob | Name | Matches | |
+|---|---|---|---|
+| `main` | `main` | yes | a name matches itself |
+| `main` | `Main` | no | case counts |
+| `release/*` | `release/1.2` | yes | `*` is any text within one part |
+| `release/*` | `release/1.2/hotfix` | no | but not past a `/` |
+| `services/**` | `services/payments/main.go` | yes | `**` is any number of parts |
+| `services/**` | `services` | yes | none included |
+| `**/*.md` | `README.md` | yes | so `**/` matches at the root too |
+| `**/*.md` | `docs/guides/setup.md` | yes |  |
+| `services/*/Dockerfile` | `services/payments/Dockerfile` | yes |  |
+| `services/*/Dockerfile` | `services/payments/api/Dockerfile` | no | `*` is one part |
+| `v?.*` | `v1.4` | yes | `?` is one character |
+| `v[0-9]*` | `v12` | yes | `[0-9]` is one of a range |
+| `v[!0]*` | `v0.9` | no | `[!0]` is any but those |
+| `*.go` | `cmd/main.go` | no | a glob matches the whole path, from the root |
 
 ### profile
 

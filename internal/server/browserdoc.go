@@ -149,6 +149,9 @@ type browserOp struct {
 	// anonymous is x-kigumi-anonymous: core forwards it without
 	// authenticating the caller, as nobody's.
 	anonymous bool
+	// webhook is x-kigumi-webhook: an anonymous operation limited by the
+	// webhook rate limit, not the anonymous one.
+	webhook bool
 }
 
 var browserMethods = []string{"get", "put", "post", "delete", "patch"}
@@ -174,7 +177,11 @@ var browserOps = sync.OnceValue(func() map[string][]browserOp {
 				if op, ok := item[m].(map[string]any); ok {
 					read, _ := op["x-kigumi-read"].(bool)
 					anonymous, _ := op["x-kigumi-anonymous"].(bool)
-					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/"), read: read, anonymous: anonymous})
+					webhook, _ := op["x-kigumi-webhook"].(bool)
+					if webhook && !anonymous {
+						panic(fmt.Sprintf("spec %s: %s %s is x-kigumi-webhook but not x-kigumi-anonymous", c, m, p))
+					}
+					out[c] = append(out[c], browserOp{method: strings.ToUpper(m), segs: strings.Split(rest, "/"), read: read, anonymous: anonymous, webhook: webhook})
 				}
 			}
 		}
@@ -200,6 +207,18 @@ func browserAllows(capability, method, path string) (ok, read, anonymous bool, m
 	}
 	slices.Sort(methods)
 	return false, false, false, methods
+}
+
+// browserWebhook reports whether method on path of capability is an
+// x-kigumi-webhook operation.
+func browserWebhook(capability, method, path string) bool {
+	segs := strings.Split(path, "/")
+	for _, op := range browserOps()[capability] {
+		if op.method == method && matchSegs(op.segs, segs) {
+			return op.webhook
+		}
+	}
+	return false
 }
 
 func matchSegs(tmpl, segs []string) bool {

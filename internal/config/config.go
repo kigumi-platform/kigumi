@@ -389,6 +389,9 @@ type RateLimit struct {
 	// Anonymous limits callers nobody signed in, guests included, by
 	// address (see Server.TrustedProxies); default 300 a minute.
 	Anonymous Limit `yaml:"anonymous"`
+	// Webhook limits webhooks sent straight to kigumi, such as a git
+	// host's, by address; default 3000 a minute.
+	Webhook Limit `yaml:"webhook"`
 }
 
 // Limit is a token bucket: PerMinute requests a minute on average, up to
@@ -997,7 +1000,7 @@ var (
 		keys []string
 	}{
 		{"", rootKeys}, {"server", serverKeys}, {"server.rateLimit", rateKeys}, {"server.rateLimit.user", limitKeys},
-		{"server.rateLimit.anonymous", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys},
+		{"server.rateLimit.anonymous", limitKeys}, {"server.rateLimit.webhook", limitKeys}, {"server.events", eventKeys}, {"server.events.publishRate", limitKeys},
 		{"telemetry", telemKeys}, {"telemetry.log", logKeys}, {"telemetry.log.file", logFile}, {"telemetry.log.access", accessKeys},
 		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
 		{"telemetry.browser", browserKeys}, {"telemetry.browser.rate", limitKeys},
@@ -1275,7 +1278,7 @@ func (c *Config) applyDefaults() {
 	if c.Auth.Users == "" {
 		c.Auth.Users = "auth"
 	}
-	for l, def := range map[*Limit]int{&c.Server.RateLimit.User: 1200, &c.Server.RateLimit.Anonymous: 300} {
+	for l, def := range map[*Limit]int{&c.Server.RateLimit.User: 1200, &c.Server.RateLimit.Anonymous: 300, &c.Server.RateLimit.Webhook: 3000} {
 		if l.PerMinute == nil {
 			l.PerMinute = &def
 		}

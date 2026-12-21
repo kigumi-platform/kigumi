@@ -1029,5 +1029,5 @@ func rateLimits(rl config.RateLimit) server.RateLimits {
 		n, burst := l.Rate()
 		return server.Rate{PerMinute: n, Burst: burst}
 	}
-	return server.RateLimits{User: rate(rl.User), Anonymous: rate(rl.Anonymous)}
+	return server.RateLimits{User: rate(rl.User), Anonymous: rate(rl.Anonymous), Webhook: rate(rl.Webhook)}
 }
