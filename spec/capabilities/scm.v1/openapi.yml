@@ -30,8 +30,8 @@ info:
     scm.tag.v1 (x-kigumi-events; manifest events.provides). A change to a
     repository no Repository names, or only archived ones, is dropped.
     Events carry paths and names only: no file contents, diffs or commit
-    messages; a commit message is read once, for skip markers such as
-    [skip ci], and never kept. The plugin that starts Workflows' runs
+    messages; a commit message is read once, for the skip markers such as
+    [skip ci] that Workflows' triggers name, and never kept. The plugin that starts Workflows' runs
     from their spec.triggers subscribes to them, and resumes from
     listEvents after missing some.
 
@@ -56,7 +56,7 @@ x-kigumi-permissions:
     description: Report a commit status (a check) to the git host on a Repository's commit
 x-kigumi-events:
   - type: scm.push.v1
-    description: Commits were pushed to a branch of a repository, or a branch was made or deleted; subject is each Repository with its URL
+    description: Commits were pushed to a branch of a repository, or a branch was made or deleted; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
     schema: &change
       type: object
@@ -102,9 +102,12 @@ x-kigumi-events:
         skip:
           type: object
           additionalProperties: false
-          description: The newest commit's message holds a skip marker; which, never the message.
+          description: >
+            The skip markers the newest commit's message holds, among the
+            default ones and those Workflows' triggers name, never the
+            message itself.
           properties:
-            marker: { type: string, maxLength: 64 }
+            markers: { type: array, maxItems: 20, items: { type: string, maxLength: 64 } }
         pullRequest:
           type: object
           additionalProperties: false
@@ -118,11 +121,11 @@ x-kigumi-events:
             title: { type: string, maxLength: 256 }
             href: { type: string, maxLength: 2048 }
   - type: scm.pullrequest.v1
-    description: A pull request was opened, updated with commits, reopened, closed or merged; subject is each Repository with its URL
+    description: A pull request was opened, updated with commits, reopened, closed or merged; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
     schema: *change
   - type: scm.tag.v1
-    description: A tag was pushed or deleted; subject is each Repository with its URL
+    description: A tag was pushed or deleted; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
     schema: *change
 x-kigumi-audit-types:
@@ -237,8 +240,12 @@ paths:
         does not list them all. Where it holds a read credential for the
         host, it also checks the change with the host, unless the host's
         configuration turns that off: the commit after must be there and,
-        for a push, be on the branch; a change the host does not
-        confirm is 422 not_confirmed and audited as refused. Holding
+        for a push, be the branch's newest, so an old commit cannot be
+        passed off as pushed again; a change the host does not confirm,
+        such as a push the branch has since moved on from, whose newer
+        push follows, is 422 not_confirmed and audited as refused. The
+        check is made before the answer, so a host that cannot be reached
+        is 503, for the forwarder to try again. Holding
         scm.event.create starts every repository trigger's runs, so grant
         it only to the forwarder's service account. Answers as
         receiveWebhook does.
