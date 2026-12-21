@@ -372,6 +372,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/repositories/lookup:
+    post:
+      operationId: lookupRepository
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A lookup sent as a POST for the size of its paths; it reads entities and changes nothing.
+      x-kigumi-requires: {anyOf: [catalog.entity.read, catalog.entity.discover], each: item}
+      summary: Find the Repositories of a URL, and what is kept where paths are
+      description: >
+        The Repositories a URL names, however it is written (a page, an
+        https or SSH clone URL: one identity, as spec/catalog's
+        RepositoryIdentity makes it), and the entities kept in them by
+        their spec.repositories. Several Repositories may have one URL,
+        such as one per team: all answer. For a tool that starts from a
+        repository and a change, such as CI asking what a change touches
+        and who owns it (kigumi catalog affected), or a webhook's push.
+
+
+        Without `paths`, every entity kept in them, one item for each
+        folder it names. With `paths`, files or folders from the
+        repository's root, such as a change's: each path goes to the
+        deepest folder that holds it among each entity's folders in that
+        Repository, so an item is a folder of an entity that holds at least
+        one path, with those paths, the deepest folder first, as in a
+        CODEOWNERS file, an entity kept in the whole repository last. The
+        paths no item holds are `unowned`.
+
+
+        It is answered for the user whose identity is forwarded: the
+        Repositories and entities they may read, and those they may only
+        find (catalog.entity.discover) with only what finding shows,
+        marked `limited`. A path held only by entities they may neither
+        read nor find is unowned to them.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              additionalProperties: false
+              properties:
+                url: { type: string, minLength: 1, maxLength: 2048, description: "The repository's URL, in any form its host writes it, or its identity.", examples: ["git@github.com:acme/payments.git"] }
+                paths:
+                  type: array
+                  maxItems: 1000
+                  description: Files or folders from the repository's root, such as those a change touches.
+                  items: { type: string, minLength: 1, maxLength: 4096, examples: [services/payments/main.go] }
+      responses:
+        "200":
+          description: The Repositories and what is kept in them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryLookup"
+        "400":
+          description: Not a lookup request, more than 1000 paths, or not a repository URL (bad_request, bad_url).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No Repository of that identity the user may read or find (repository_not_found).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: >
+            Not ready yet (not_configured), permissions cannot be checked
+            (permission_unavailable), or no such Repository yet while the
+            catalog has not read every source (not_complete, with
+            Retry-After).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog.v1/check:
     post:
       operationId: checkFiles
@@ -693,6 +771,46 @@ components:
             Whether the catalog has read every source (see listEntities): an
             entity of a source not read yet is missing, so one may be inside
             more than this says.
+    RepositoryLookup:
+      type: object
+      required: [identity, repositories, entities, complete]
+      properties:
+        identity: { type: string, description: "The repositories' identity, host/path in lower case.", examples: [github.com/acme/payments] }
+        repositories:
+          type: array
+          description: The Repositories of that identity, in the catalog's order; one the user may only find is `limited`.
+          items: { $ref: "#/components/schemas/LookupEntity" }
+        entities:
+          type: array
+          description: The folders of entities kept in them, in the order the description gives.
+          items:
+            type: object
+            required: [entity, repository]
+            properties:
+              entity: { $ref: "#/components/schemas/LookupEntity" }
+              repository: { type: string, description: "The Repository, as a full ref.", examples: [repository:default/payments] }
+              path: { type: string, description: "The folder, as the entity's spec.repositories names it; left out for the whole repository.", examples: [services/payments] }
+              paths:
+                type: array
+                description: With `paths` asked, those this folder holds, in the order asked.
+                items: { type: string }
+        unowned:
+          type: array
+          description: With `paths` asked, those no folder holds, in the order asked.
+          items: { type: string }
+        complete:
+          type: boolean
+          description: >
+            Whether the catalog has read every source (see listEntities): an
+            entity of a source not read yet is missing, so a path may be
+            unowned that is not.
+    LookupEntity:
+      description: An entity as the user may see it; one they may only find has only what finding shows and `limited`.
+      allOf:
+        - $ref: "#/components/schemas/Entity"
+        - type: object
+          properties:
+            limited: { type: boolean, description: The user may only find it, not read it. }
     ProblemList:
       type: object
       required: [items]

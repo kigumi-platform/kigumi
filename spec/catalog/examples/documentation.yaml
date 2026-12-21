@@ -11,3 +11,5 @@ spec:
   siblings:                                            # where relative links out of the source go
     - path: ../payments-api                            # from the source's folder
       doc: payments-api-guide                          # documentation unless a kind is given
+  repositories:
+    - {repository: payments, path: docs}

@@ -97,6 +97,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
+	entityDoc = entity
 	if alts := get(get(get(entity, "properties"), "kind"), "anyOf"); alts != nil {
 		for _, alt := range alts.Content {
 			if e := get(alt, "enum"); e != nil {
@@ -117,6 +118,7 @@ func init() {
 			panic(fmt.Sprintf("kinds/%s.yml: %v", strings.ToLower(k), err))
 		}
 		RefFields = append(RefFields, fields...)
+		SecretRefFields = append(SecretRefFields, secretRefsIn(strings.ToLower(k), file, file, "", nil)...)
 		builtinSelectors[strings.ToLower(k)] = selectorPathsOf(file, func(ref string) bool { return ref == "../selector.yml" })
 	}
 	for _, f := range RefFields {
@@ -157,6 +159,7 @@ func refFieldsOf(kref string, schema *yaml.Node) ([]RefField, error) {
 // prefix in the spec; seen are the $defs being read, so a schema that
 // refers to itself, as a match with not does, ends.
 func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string) ([]RefField, error) {
+	root, obj = sharedDef(root, obj)
 	obj, seen, ok := localDef(root, obj, seen)
 	if !ok {
 		return nil, nil
@@ -172,11 +175,11 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 		def := str(get(p, "x-kigumi-default-kind"))
 		if def == "" {
 			// A mapping, or a list of mappings, may hold ref fields.
-			inner, deeper := p, name+"."
-			if items := get(p, "items"); items != nil {
-				inner, deeper = items, name+"[]."
+			inner, deeper, in := p, name+".", root
+			if r, def := sharedDef(root, p); get(def, "items") != nil {
+				inner, deeper, in = get(def, "items"), name+"[].", r
 			}
-			fields, err := refFieldsIn(kref, root, inner, deeper, seen)
+			fields, err := refFieldsIn(kref, in, inner, deeper, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -215,6 +218,29 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 )
+
+// entityDoc is entity.yml, whose $defs the kinds' schemas share.
+var entityDoc *yaml.Node
+
+// sharedDef follows obj's $ref when it is to one of entity.yml's $defs
+// that is not a ref, such as repositories, by its path from a built-in
+// kind (../entity.yml#/$defs/<name>) or its URL from an extra kind: it
+// answers entity.yml and the def, for what the def holds to be read as
+// the kind's own. Anything else is answered as given.
+func sharedDef(root, obj *yaml.Node) (*yaml.Node, *yaml.Node) {
+	ref := str(get(obj, "$ref"))
+	name, ok := strings.CutPrefix(ref, "../entity.yml#/$defs/")
+	if !ok {
+		name, ok = strings.CutPrefix(ref, EntityURL+"#/$defs/")
+	}
+	if !ok || entityDoc == nil {
+		return root, obj
+	}
+	if def := get(get(entityDoc, "$defs"), name); def != nil {
+		return entityDoc, def
+	}
+	return root, obj
+}
 
 // localDef follows obj's $ref when it is to the schema's own $defs
 // (#/$defs/<name>), once on any path: ok is false for one being read
@@ -446,6 +472,10 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 			probs = append(probs, fmt.Sprintf("invalid metadata.namespace %q", ns))
 		}
 	}
+	// A secret written in the file is never loaded, so the catalog does
+	// not show it, keep it in history or send it on.
+	secrets := secretsIn(doc)
+	probs = append(probs, secrets...)
 	spec := map[string]any{}
 	switch s := sanitize(raw.Spec).(type) {
 	case nil:
@@ -455,7 +485,7 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 		probs = append(probs, "spec must be a mapping")
 	}
 	// Anything that stops the entity from being identified or stored drops it.
-	if !knownKind || !nameRE.MatchString(name) || !nameRE.MatchString(ns) || len(probs) > 0 && !recoverable(probs) {
+	if !knownKind || !nameRE.MatchString(name) || !nameRE.MatchString(ns) || len(secrets) > 0 || len(probs) > 0 && !recoverable(probs) {
 		return nil, probs
 	}
 	e := &Entity{
@@ -485,6 +515,10 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 	if check := specChecks[e.Kind]; check != nil && e.Group == CoreGroup {
 		probs = append(probs, check(e.Spec)...)
 	}
+	probs = append(probs, s.checkSecretRefs(e)...)
+	if e.Group == CoreGroup && slices.ContainsFunc(s.Fields(raw.APIVersion, raw.Kind), func(f RefField) bool { return f.Name == repositoriesField }) {
+		probs = append(probs, checkRepositoryPaths(e.Spec)...)
+	}
 	return e, probs
 }
 
@@ -502,8 +536,9 @@ var specChecks = map[string]func(map[string]any) []string{
 		}
 		return []string{fmt.Sprintf("spec.tier: %s, one of %s; the environment has no tier until it is fixed", what, strings.Join(Tiers, ", "))}
 	},
-	"User":  profileTimezone,
-	"Group": profileTimezone,
+	"Repository": checkRepository,
+	"User":       profileTimezone,
+	"Group":      profileTimezone,
 	"Schedule": func(spec map[string]any) []string {
 		var ps schedule.Problems
 		if _, err := schedule.Parse(spec); !errors.As(err, &ps) {

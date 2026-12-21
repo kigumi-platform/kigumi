@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -333,5 +335,189 @@ func TestCatalogSchemaServer(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"catalog", "schema", "--server", srv.URL, "--extra-kind-schemas", "x"}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "leave out --extra-kind-schemas") {
 		t.Errorf("with schemas: exit %d: %s", code, stderr.String())
+	}
+}
+
+// affectedServer is a catalog that answers lookupRepository for one
+// repository: payments-api in services/api, the payments system in the
+// whole repository, and every request it was sent.
+func affectedServer(t *testing.T, asked *[]map[string]any) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/api/_cap/catalog.v1/repositories/lookup" {
+			http.NotFound(w, r)
+			return
+		}
+		var req struct {
+			URL   string   `json:"url"`
+			Paths []string `json:"paths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		*asked = append(*asked, map[string]any{"url": req.URL, "paths": req.Paths})
+		if req.URL != "git@github.com:acme/payments.git" && req.URL != "https://github.com/acme/payments" {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"error": {"code": "repository_not_found", "message": "no Repository in the catalog for github.com/acme/other; declare one"}}`)
+			return
+		}
+		api := map[string]any{"entity": map[string]any{"kind": "Component", "metadata": map[string]any{"name": "payments-api", "namespace": "default"}, "spec": map[string]any{"owner": "group:default/payments"}},
+			"repository": "repository:default/payments", "path": "services/api"}
+		sys := map[string]any{"entity": map[string]any{"kind": "System", "metadata": map[string]any{"name": "payments", "namespace": "default"}, "spec": map[string]any{}},
+			"repository": "repository:default/payments"}
+		out := map[string]any{"identity": "github.com/acme/payments", "repositories": []any{map[string]any{"kind": "Repository"}}, "complete": true}
+		if req.Paths == nil {
+			out["entities"] = []any{api, sys}
+		} else {
+			var apiPaths, sysPaths []string
+			unowned := []string{}
+			for _, p := range req.Paths {
+				switch {
+				case strings.HasPrefix(p, "services/api/"):
+					apiPaths = append(apiPaths, p)
+				case strings.HasPrefix(p, "tools/"):
+					unowned = append(unowned, p)
+				default:
+					sysPaths = append(sysPaths, p)
+				}
+			}
+			items := []any{}
+			if apiPaths != nil {
+				api["paths"] = apiPaths
+				items = append(items, api)
+			}
+			if sysPaths != nil {
+				sys["paths"] = sysPaths
+				items = append(items, sys)
+			}
+			out["entities"], out["unowned"] = items, unowned
+		}
+		json.NewEncoder(w).Encode(out)
+	}))
+}
+
+// gitRepo makes a repository with a commit on main and a branch that
+// changes, renames and deletes files, and runs the test in it.
+func gitRepo(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@x")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("remote", "add", "origin", "git@github.com:acme/payments.git")
+	write("services/api/main.go", "package main\n// a long enough file to be found renamed\n// line\n// line\n")
+	write("services/api/old.go", "package main\n")
+	write("README.md", "payments\n")
+	write("tools/lint.sh", "lint\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "one")
+	run("checkout", "-q", "-b", "change")
+	write("services/api/main.go", "package main\n// a long enough file to be found renamed\n// line\n// line\n// changed\n")
+	run("mv", "services/api/old.go", "services/api/kept.go")
+	run("rm", "-q", "README.md")
+	write("tools/lint.sh", "lint more\n")
+	write("services/api/with space.go", "package main\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "two")
+}
+
+func TestCatalogAffected(t *testing.T) {
+	gitRepo(t)
+	var asked []map[string]any
+	srv := affectedServer(t, &asked)
+	defer srv.Close()
+	t.Setenv("KIGUMI_API_TOKEN", "kgm_test")
+	t.Setenv("KIGUMI_SERVER", srv.URL)
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"catalog", "affected", "--base", "main"}, &stdout, &stderr)
+	want := "REPOSITORY                   ENTITY                          FOLDER              OWNER                   FILES\n" +
+		"repository:default/payments  component:default/payments-api  services/api        group:default/payments  4\n" +
+		"repository:default/payments  system:default/payments         (whole repository)  none                    1\n" +
+		"\nNot in any entity's folder (1):\n  tools/lint.sh\n"
+	if code != 0 || stdout.String() != want {
+		t.Errorf("exit %d: %q %s", code, stdout.String(), stderr.String())
+	}
+	// The remote's URL; a rename at both paths, the deleted file, a name
+	// with a space.
+	got, _ := asked[0]["paths"].([]string)
+	slices.Sort(got)
+	if wantPaths := []string{"README.md", "services/api/kept.go", "services/api/main.go", "services/api/old.go", "services/api/with space.go", "tools/lint.sh"}; asked[0]["url"] != "git@github.com:acme/payments.git" || !slices.Equal(got, wantPaths) {
+		t.Errorf("asked %v", asked[0])
+	}
+
+	// For scripts; the gate.
+	for _, c := range []struct {
+		args []string
+		code int
+		out  string
+	}{
+		{[]string{"--base", "main", "--folders"}, 0, "services/api\n.\n"},
+		{[]string{"--base", "main", "--names", "--kind", "component"}, 0, "payments-api\n"},
+		{[]string{"--base", "main", "--fail-on-unowned", "--names"}, 3, "payments-api\npayments\n"},
+		{[]string{"--path", "services/api/x.go", "--path", "./services/api/x.go", "--fail-on-unowned"}, 0, ""},
+		{[]string{"--all", "--folders"}, 0, "services/api\n.\n"},
+		{[]string{"--path", "x", "--repository", "https://github.com/acme/other"}, 1, ""},
+		{[]string{"--base", "nope"}, 1, ""},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		code := run(append([]string{"catalog", "affected"}, c.args...), &stdout, &stderr)
+		if code != c.code || c.out != "" && stdout.String() != c.out {
+			t.Errorf("%v: exit %d: %q %s", c.args, code, stdout.String(), stderr.String())
+		}
+	}
+	if !strings.Contains(stderr.String(), "fetch the base first") {
+		t.Errorf("a missing base: %s", stderr.String())
+	}
+
+	// Stdin, in batches made one answer.
+	defer func(n int) { affectedBatch = n }(affectedBatch)
+	affectedBatch = 2
+	stdin = strings.NewReader("services/api/a.go\r\n\nservices/api/b.go\nREADME.md\ntools/x\nservices/api/c.go\n")
+	defer func() { stdin = os.Stdin }()
+	asked, stdout = nil, bytes.Buffer{}
+	if code := run([]string{"catalog", "affected", "--paths-from", "-", "--json"}, &stdout, &stderr); code != 0 || len(asked) != 3 {
+		t.Fatalf("exit %d, %d requests: %s", code, len(asked), stderr.String())
+	}
+	var ans struct {
+		Entities []struct {
+			Path  string
+			Paths []string
+		}
+		Unowned []string
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &ans); err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Entities) != 2 || ans.Entities[0].Path != "services/api" || len(ans.Entities[0].Paths) != 3 || !slices.Equal(ans.Unowned, []string{"tools/x"}) {
+		t.Errorf("%+v", ans)
+	}
+
+	// Usage.
+	for _, args := range [][]string{{}, {"--base", "main", "--all"}, {"--all", "--fail-on-unowned"}, {"--all", "--json", "--names"}, {"--path", "x", "--head", "y"}, {"--all", "extra"}} {
+		if code := run(append([]string{"catalog", "affected"}, args...), &stdout, &stderr); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
 	}
 }

@@ -83,7 +83,8 @@ func RefOf(group, kind, namespace, name string) string {
 // x-kigumi-inverse-relation. With x-kigumi-ref-targets it names the ref fields of other
 // kinds that may name it too, beyond their x-kigumi-allowed-kinds: a Database may
 // be what a component dependsOn. With x-kigumi-icon it names the icon that
-// shows its entities, one of kigumi's (spec.Icons), such as shield.
+// shows its entities, one of kigumi's (spec.Icons), such as shield. A
+// field that names a secret refers to entity.yml's secretRef.
 type Kind struct {
 	Name    string     // such as Policy
 	Group   string     // such as rbac.kigumi
@@ -96,7 +97,10 @@ type Kind struct {
 	// Icon names the shell's icon for its entities, such as shield; none
 	// for the catalog's default.
 	Icon string
-	src  []byte
+	// Secrets are where its spec names secrets by where they are kept,
+	// entity.yml's secretRef, such as credentials.read.
+	Secrets []string
+	src     []byte
 	// selectors are where its spec holds entity selectors (selectorPathsOf).
 	selectors []string
 }
@@ -199,6 +203,9 @@ func ParseKind(b []byte) (Kind, error) {
 		return Kind{}, fmt.Errorf("%s: %w", k, err)
 	}
 	k.selectors = selectorPathsOf(node.Content[0], func(ref string) bool { return ref == SelectorURL })
+	for _, f := range secretRefsIn(k.Ref(), node.Content[0], node.Content[0], "", nil) {
+		k.Secrets = append(k.Secrets, f.Name)
+	}
 	if t := get(node.Content[0], "x-kigumi-icon"); t != nil {
 		if t.Kind != yaml.ScalarNode || !slices.Contains(spec.Icons, t.Value) {
 			return Kind{}, fmt.Errorf("%s: x-kigumi-icon: want one of kigumi's icons (%s)", k, strings.Join(spec.Icons, ", "))

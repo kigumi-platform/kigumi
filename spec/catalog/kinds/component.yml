@@ -66,3 +66,6 @@ properties:
     x-kigumi-relation: consumesApi
     x-kigumi-inverse-relation: apiConsumedBy
     $ref: ../entity.yml#/$defs/refs
+  repositories:
+    description: The repositories it is kept in, each with the folder that holds it in a repository that holds more, such as a monorepo.
+    $ref: ../entity.yml#/$defs/repositories

@@ -8,3 +8,6 @@ spec:
   environment: prod-eu               # required; environment:<name>
   owner: payments-oncall             # left out, the owner of payments-api
   dependsOn: [payments-db-prod-eu]   # instance:<name>; component: or resource: for one without instances
+  repositories:                      # its configuration for prod-eu
+    - repository: payments-gitops
+      path: apps/payments-api/prod-eu

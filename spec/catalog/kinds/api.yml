@@ -29,3 +29,6 @@ properties:
   definition:
     description: The API's definition, such as an OpenAPI document, inline as text or as a mapping.
     type: [string, object]
+  repositories:
+    description: The repositories its definition is kept in, each with the folder that holds it in a repository that holds more.
+    $ref: ../entity.yml#/$defs/repositories

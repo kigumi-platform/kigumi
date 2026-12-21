@@ -31,3 +31,6 @@ properties:
     x-kigumi-relation: partOf
     x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
+  repositories:
+    description: The repositories the whole system is kept in, each with the folder that holds it in a repository that holds more.
+    $ref: ../entity.yml#/$defs/repositories

@@ -5,6 +5,8 @@ metadata:
 spec:
   owner: payments
   domain: commerce                   # domain:<name>
+  repositories:
+    - repository: payments           # a monorepo with the whole system
 ---
 apiVersion: kigumi/v1
 kind: System
@@ -14,3 +16,5 @@ spec:
   owner: card-team
   domain: commerce
   subsystemOf: payments              # system:<name>, the one it is part of
+  repositories:
+    - {repository: payments, path: services/card-processing}

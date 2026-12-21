@@ -22,6 +22,7 @@ const catalogUsage = `usage: kigumi catalog validate [--extra-kind-schemas dir].
        kigumi catalog validate --server URL [--new] [--strict] <file or dir>...
        kigumi catalog schema [--extra-kind-schemas dir]... [--kind Component]
        kigumi catalog schema --server URL [--kind Component]
+       kigumi catalog affected (--base REF | --path FILE... | --paths-from FILE | --all) [flags]
 
 validate checks catalog entity files, such as catalog-info.yaml, as the
 catalog reads them (errors) and against the entity contract (warnings),
@@ -57,6 +58,10 @@ permission-rbac's Policy: files, or directories of *.yaml, *.yml and *.json
 files, each a JSON Schema of a kind's spec naming the kind with x-kigumi-kind and
 its group and version with x-kigumi-api-version, such as rbac.kigumi/v1. Those
 kinds load as well and their entities are checked against them.
+
+affected tells which entities a change to a repository touches, and who
+owns them, from the entities' spec.repositories folders: see kigumi
+catalog affected --help.
 `
 
 // catalogCmd runs kigumi catalog <subcommand>.
@@ -66,6 +71,8 @@ func catalogCmd(args []string, stdout, stderr io.Writer) int {
 		return catalogValidate(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "schema":
 		return catalogSchema(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "affected":
+		return catalogAffected(args[1:], stdout, stderr)
 	}
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(stdout, catalogUsage)

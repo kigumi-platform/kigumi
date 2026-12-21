@@ -8,3 +8,5 @@ spec:
   system: payments
   environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:shared-cluster]
+  repositories:                      # its infrastructure code
+    - {repository: infrastructure, path: databases/payments}

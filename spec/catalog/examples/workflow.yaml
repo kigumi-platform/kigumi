@@ -7,6 +7,8 @@ spec:
   owner: platform
   engine: workflow-dagu              # the engine plugin, by its name in kigumi.yml
   workflow: restart-service          # its name in the engine, such as a Dagu DAG
+  repositories:                      # where its definition is kept
+    - {repository: platform-workflows, path: dags/restart-service.yaml}
   targets:                           # the entities it can be started from
     - kinds: [component]
       types: [service]

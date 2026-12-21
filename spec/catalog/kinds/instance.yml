@@ -51,3 +51,6 @@ properties:
     x-kigumi-relation: dependsOn
     x-kigumi-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs
+  repositories:
+    description: The repositories its configuration for its environment is kept in, such as a folder of a GitOps repository.
+    $ref: ../entity.yml#/$defs/repositories

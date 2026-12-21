@@ -39,3 +39,6 @@ properties:
     x-kigumi-relation: dependsOn
     x-kigumi-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs
+  repositories:
+    description: The repositories its definition is kept in, such as its infrastructure code, each with the folder that holds it in a repository that holds more.
+    $ref: ../entity.yml#/$defs/repositories

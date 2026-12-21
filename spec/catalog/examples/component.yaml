@@ -11,6 +11,9 @@ spec:
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]
+  repositories:                      # where it is kept
+    - repository: payments           # repository:<name>
+      path: services/payments-api    # the folder it is in; left out, the whole repository
 ---
 apiVersion: kigumi/v1
 kind: Component

@@ -116,6 +116,7 @@ Each built-in kind, with the fields its entities have under `spec`.
 | [Workflow](#workflow) | Something people can start: a form, then a run in a workflow engine. |
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 | [Schedule](#schedule) | When something applies, such as business hours, an on-call rotation's quiet hours, a maintenance window or a team's holidays: recurring `intervals`, in Alertmanager's time interval grammar, one-off `periods` and `recurrences` that count from a start, such as every two weeks, in `timezone`. |
+| [Repository](#repository) | Where code, configuration, images or charts are kept: a git repository, an OCI repository of a registry, or a Helm chart repository. |
 
 ### Component
 
@@ -135,6 +136,9 @@ spec:
   dependsOn: [resource:payments-db, component:fraud-check]
   providesApis: [payments-v1]        # api:<name>
   consumesApis: [ledger-v2]
+  repositories:                      # where it is kept
+    - repository: payments           # repository:<name>
+      path: services/payments-api    # the folder it is in; left out, the whole repository
 ---
 apiVersion: kigumi/v1
 kind: Component
@@ -160,6 +164,7 @@ In `spec`:
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs; write `resource:<name>` for a resource. |
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
+| `repositories` | list of mappings | The repositories it is kept in, each with the folder that holds it in a repository that holds more, such as a monorepo. |
 
 ### Instance
 
@@ -176,6 +181,9 @@ spec:
   environment: prod-eu               # required; environment:<name>
   owner: payments-oncall             # left out, the owner of payments-api
   dependsOn: [payments-db-prod-eu]   # instance:<name>; component: or resource: for one without instances
+  repositories:                      # its configuration for prod-eu
+    - repository: payments-gitops
+      path: apps/payments-api/prod-eu
 ```
 
 In `spec`:
@@ -187,6 +195,7 @@ In `spec`:
 | `environment` | ref (`environment`) | The environment it runs in. One instance of a component in each. Required. |
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`), when not the owner of what it is an instance of, which it is otherwise. |
 | `dependsOn` | list of refs (`instance`, `component` or `resource`) | What it needs in its environment: other instances, or components and resources that have none; write `resource:<name>` for a resource. |
+| `repositories` | list of mappings | The repositories its configuration for its environment is kept in, such as a folder of a GitOps repository. |
 
 ### API
 
@@ -202,6 +211,8 @@ spec:
   lifecycle: production
   owner: payments
   system: payments
+  repositories:
+    - {repository: payments, path: services/payments-api/openapi}
   definition: |                      # inline text, or a mapping
     openapi: 3.1.0
     info: {title: Payments, version: 1.0.0}
@@ -217,6 +228,7 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `system` | ref (`system`) | The system it belongs to. |
 | `definition` | text or mapping | The API's definition, such as an OpenAPI document, inline as text or as a mapping. |
+| `repositories` | list of mappings | The repositories its definition is kept in, each with the folder that holds it in a repository that holds more. |
 
 ### Resource
 
@@ -233,6 +245,8 @@ spec:
   system: payments
   environment: prod-eu               # environment:<name>; left out when it runs everywhere
   dependsOn: [resource:shared-cluster]
+  repositories:                      # its infrastructure code
+    - {repository: infrastructure, path: databases/payments}
 ```
 
 In `spec`:
@@ -244,6 +258,7 @@ In `spec`:
 | `environment` | ref (`environment`) | The environment it runs in, when it runs in one only. One that runs in several has an Instance in each, which names its environment, and leaves this out. |
 | `system` | ref (`system`) | The system it belongs to. |
 | `dependsOn` | list of refs (`component` or `resource`) | Components or resources it needs, such as the cluster a database runs on. |
+| `repositories` | list of mappings | The repositories its definition is kept in, such as its infrastructure code, each with the folder that holds it in a repository that holds more. |
 
 ### Environment
 
@@ -280,6 +295,8 @@ metadata:
 spec:
   owner: payments
   domain: commerce                   # domain:<name>
+  repositories:
+    - repository: payments           # a monorepo with the whole system
 ---
 apiVersion: kigumi/v1
 kind: System
@@ -289,6 +306,8 @@ spec:
   owner: card-team
   domain: commerce
   subsystemOf: payments              # system:<name>, the one it is part of
+  repositories:
+    - {repository: payments, path: services/card-processing}
 ```
 
 In `spec`:
@@ -298,6 +317,7 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). |
 | `domain` | ref (`domain`) | The domain it belongs to. |
 | `subsystemOf` | ref (`system`) | The system it is part of, such as a payments engine of a core banking system. It names its own owner and domain: neither is taken from the parent. |
+| `repositories` | list of mappings | The repositories the whole system is kept in, each with the folder that holds it in a repository that holds more. |
 
 ### Domain
 
@@ -442,6 +462,8 @@ spec:
   owner: platform
   engine: workflow-dagu              # the engine plugin, by its name in kigumi.yml
   workflow: restart-service          # its name in the engine, such as a Dagu DAG
+  repositories:                      # where its definition is kept
+    - {repository: platform-workflows, path: dags/restart-service.yaml}
   targets:                           # the entities it can be started from
     - kinds: [component]
       types: [service]
@@ -527,6 +549,7 @@ In `spec`:
 | `suspend` | mapping | Stops its scheduled runs, as a Kubernetes CronJob's suspend does: runs a schedule starts are skipped, while people may still start it. It is configuration, reviewed as the rest of the Workflow is; to stop a schedule now, as in an incident, pause it on the Workflow's page instead. kigumi does not change the engine for it: the run's gate step (kigumi workflow gate, see the workflows plugin) skips the run, so a Workflow whose engine runs no gate step is not suspended. After `until` its runs are no longer skipped, and the Workflow's status says to remove it. |
 | `deployment` | mapping | Its runs are deployments: what the entity a run is for has live, and its history, on the entity's Deployments tab and for whatever else reads deployment-source.v1, through deployment-source-workflows. A run that succeeded deployed its version, live until a later one succeeds. Each is a parameter of the run, by its field name; an engine reports the ones asked for (workflow.v1 listRuns params). Only runs this Workflow's targets could be started for count, so a run labelled for another team's entity is not taken for its deployment. |
 | `steps` | list of mappings | The pages of the form, each with a `title` and its `fields`. Without it, one page; fields in no step go on a last page. |
+| `repositories` | list of mappings | The repositories its definition is kept in, each with the folder that holds it in a repository that holds more. |
 
 #### Workflow: steps
 
@@ -555,6 +578,8 @@ spec:
   siblings:                                            # where relative links out of the source go
     - path: ../payments-api                            # from the source's folder
       doc: payments-api-guide                          # documentation unless a kind is given
+  repositories:
+    - {repository: payments, path: docs}
 ```
 
 In `spec`:
@@ -567,6 +592,7 @@ In `spec`:
 | `source` | text | Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`. Required. |
 | `documents` | list of refs (`component` or any kind) | What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular. |
 | `siblings` | list of mappings | Other documentation next to this one, such as a repository checked out beside it, that relative links leave the source for: a link whose path, from the source's folder, is `path` or under it goes to the page of that Documentation at the rest of the path, as a `doc:` link does, and shows as text to a reader who may not read it. The longest `path` that matches wins. Other links that leave the source lead nowhere. |
+| `repositories` | list of mappings | The repositories its pages are kept in, each with the folder that holds them in a repository that holds more. |
 
 #### Documentation: siblings
 
@@ -687,6 +713,64 @@ Each item of `spec.recurrences`:
 | `except` | list of text | Days it is not on, though it would be, such as a holiday week, by the date an occurrence starts. |
 | `title` | text | What it is, such as `Release freeze`. |
 
+### Repository
+
+Where code, configuration, images or charts are kept: a git repository, an OCI repository of a registry, or a Helm chart repository. Components, APIs, resources and others name the repositories they are kept in, with the folder for a repository that holds several. kigumi only declares it: tools act on it with their own access, and its credentials are named here by where they are kept, never written.
+
+```yaml
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: payments
+spec:
+  type: git                          # required; git, oci or helm
+  url: https://github.com/acme/payments          # required; what it is known by
+  sshUrl: git@github.com:acme/payments.git       # git only; the same repository
+  owner: payments                    # required; a group, or user:<name>
+  purpose: source                    # source, gitops, images, charts, config, docs, ...
+  lifecycle: production              # archived: changes start nothing; deprecated: users are warned
+  defaultBranch: main                # git only
+  credentials:                       # where they are kept, never the credentials
+    read: {store: vault, key: repos/payments, property: token}
+    write: {store: vault, key: repos/payments-deploy, property: token}
+    webhook: {store: vault, key: repos/payments, property: webhookSecret}   # git only
+---
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: payments-images
+spec:
+  type: oci
+  url: oci://ghcr.io/acme/payments   # oci://, the registry and the repository
+  owner: payments
+  purpose: images
+  credentials:
+    read: {store: vault, key: registries/ghcr, property: pull-token}
+---
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: acme-charts
+spec:
+  type: helm
+  url: https://charts.acme.com       # https, or oci:// for charts in a registry
+  owner: platform
+  purpose: charts
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | one of `git`, `oci`, `helm` | What kind of repository it is: `git`, `oci` (an OCI registry's repository, such as container images) or `helm` (a Helm chart repository served over HTTPS). Required. |
+| `url` | text | Where it is, and what it is known by: no two repositories have the same. For git, its https URL, the page or the clone URL, such as `https://github.com/acme/payments`; for helm, its https or `oci://` URL; for oci, `oci://` and the registry's host and repository, such as `oci://ghcr.io/acme/payments`. Never with a user name or password. Such as `https://github.com/acme/payments`, `oci://ghcr.io/acme/payments`. Required. |
+| `sshUrl` | text | For git, its SSH clone URL, for tools that clone with an SSH key, such as `git@github.com:acme/payments.git`: of the same repository as `url`. Such as `git@github.com:acme/payments.git`. |
+| `owner` | ref (`group` or `user`) | Who is responsible for it, a group or a user (`user:<name>`). Required. |
+| `purpose` | text | What it holds, by convention, not from a fixed set. Such as `source`, `gitops`, `images`, `charts`, `config`, `docs`. |
+| `lifecycle` | text | Where it is in its life, by convention, as a component's. `archived` is one that changes no more: what starts from its changes leaves it out. Who uses a `deprecated` one is warned. Such as `production`, `deprecated`, `archived`. |
+| `defaultBranch` | text | For git, the branch changes are made to, such as `main`. Such as `main`. |
+| `credentials` | mapping | Where the credentials tools use with it are kept, by store and key, never the credentials: `read` to read it, `write` to change it and, for git, `webhook`, the secret its host signs the events it sends with. |
+
 ### Other kinds
 
 A kind that is not built in is a group's, as in Kubernetes: the plugin or organization that owns it names it with a group, a DNS name it owns (`acme.com`; `*.kigumi` for kigumi's own plugins), such as permission-rbac's `Policy` in `rbac.kigumi`. Two groups may each have a `Policy`; a catalog loads both. Its documents say the group and version in `apiVersion`:
@@ -742,6 +826,35 @@ What several kinds' fields hold.
 ### Refs
 
 An entity ref, `kind:namespace/name`, or a short form the field completes: `name`, `namespace/name` or `kind:name`. A kind that is not built in is named with its group, `policy.rbac.kigumi:name`, or without while no other loaded group has a kind of its name. Letter case does not matter. A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.
+
+### repositories
+
+The repositories it is kept in, each a Repository and, in a repository that holds more than it, the folder it is in. Each item of a kind's `spec.repositories`, such as a Component's:
+
+| Field | Type | Description |
+|---|---|---|
+| `repository` | ref (`repository`) | The Repository. Required. |
+| `path` | text | The folder it is in, relative to the repository's root, such as `services/payments`: no leading `/`, no `.` or `..` and no empty part. Left out, the whole repository. Such as `services/payments`. |
+
+```yaml
+spec:
+  repositories:
+    - repository: payments          # repository:<name>
+      path: services/payments-api   # the folder it is in; left out, the whole repository
+    - repository: payments-gitops
+```
+
+### secretRef
+
+Where a secret is kept, never the secret: the store a secret-store provider names, the key in it and, for a key that holds several values, the one meant. A field that names a secret, such as a Repository's `spec.credentials.read`, holds one; another kind's schema names it by its URL, `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef`, and the catalog finds it as it finds a built-in kind's.
+
+| Field | Type | Description |
+|---|---|---|
+| `store` | text | The secret store, such as `vault`. Required. |
+| `key` | text | The secret's key in the store, such as `repos/payments`. Required. |
+| `property` | text | The value in the key, for a key that holds several, such as `token`. |
+
+A secret itself is never written in the catalog. An entity with what looks like one anywhere in it, such as a private key, a GitHub, GitLab or Slack token, an AWS access key or a password in a URL, is not loaded, so it is not shown, kept in history or sent on; the problem names the field, never the value. Remove it from the file, rotate it, and name where it is kept instead.
 
 ### profile
 

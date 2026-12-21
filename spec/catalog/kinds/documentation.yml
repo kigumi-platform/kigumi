@@ -60,3 +60,6 @@ properties:
           x-kigumi-relation: linksTo
           x-kigumi-inverse-relation: linkedFrom
           $ref: ../entity.yml#/$defs/ref
+  repositories:
+    description: The repositories its pages are kept in, each with the folder that holds them in a repository that holds more.
+    $ref: ../entity.yml#/$defs/repositories

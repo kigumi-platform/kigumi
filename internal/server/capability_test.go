@@ -272,6 +272,7 @@ func TestCapabilityPluginToPlugin(t *testing.T) {
 			status         int
 		}{
 			{[]string{"catalog:read"}, "POST", "/api/_cap/catalog.v1/check", 200},
+			{[]string{"catalog:read"}, "POST", "/api/_cap/catalog.v1/repositories/lookup", 200},
 			{[]string{"catalog:read"}, "GET", "/api/_cap/catalog.v1/problems", 200},
 			{[]string{"other:read"}, "POST", "/api/_cap/catalog.v1/check", 403},
 			{[]string{"catalog:write"}, "POST", "/api/_cap/catalog.v1/check", 200},

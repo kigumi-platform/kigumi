@@ -1,0 +1,38 @@
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: payments
+spec:
+  type: git                          # required; git, oci or helm
+  url: https://github.com/acme/payments          # required; what it is known by
+  sshUrl: git@github.com:acme/payments.git       # git only; the same repository
+  owner: payments                    # required; a group, or user:<name>
+  purpose: source                    # source, gitops, images, charts, config, docs, ...
+  lifecycle: production              # archived: changes start nothing; deprecated: users are warned
+  defaultBranch: main                # git only
+  credentials:                       # where they are kept, never the credentials
+    read: {store: vault, key: repos/payments, property: token}
+    write: {store: vault, key: repos/payments-deploy, property: token}
+    webhook: {store: vault, key: repos/payments, property: webhookSecret}   # git only
+---
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: payments-images
+spec:
+  type: oci
+  url: oci://ghcr.io/acme/payments   # oci://, the registry and the repository
+  owner: payments
+  purpose: images
+  credentials:
+    read: {store: vault, key: registries/ghcr, property: pull-token}
+---
+apiVersion: kigumi/v1
+kind: Repository
+metadata:
+  name: acme-charts
+spec:
+  type: helm
+  url: https://charts.acme.com       # https, or oci:// for charts in a registry
+  owner: platform
+  purpose: charts

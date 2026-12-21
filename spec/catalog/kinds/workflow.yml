@@ -154,6 +154,9 @@ properties:
           description: The form's fields on the page, by their names in the engine.
           type: array
           items: { type: string }
+  repositories:
+    description: The repositories its definition is kept in, each with the folder that holds it in a repository that holds more.
+    $ref: ../entity.yml#/$defs/repositories
 $defs:
   field:
     type: object

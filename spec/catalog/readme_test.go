@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write docs/catalog-entities.md from the
 // reference is the entity reference, with kigumi's other docs.
 const reference = "../../docs/catalog-entities.md"
 
-var kinds = []string{"Component", "Instance", "API", "Resource", "Environment", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule"}
+var kinds = []string{"Component", "Instance", "API", "Resource", "Environment", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule", "Repository"}
 
 // The entity reference is made from the schemas and the examples: a change
 // to either without it fails here. go test ./catalog -update writes it.
@@ -69,6 +69,14 @@ In an editor with the YAML language server, such as VS Code's or JetBrains' YAML
 	b.WriteString(otherKinds)
 	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
 	fmt.Fprintf(&b, "%s A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.\n\n", oneLine(entity.Defs["ref"].Description))
+	b.WriteString("### repositories\n\n")
+	fmt.Fprintf(&b, "%s Each item of a kind's `spec.repositories`, such as a Component's:\n\n", oneLine(entity.Defs["repositories"].Description))
+	b.WriteString(table(t, "repositories"))
+	b.WriteString("\n```yaml\nspec:\n  repositories:\n    - repository: payments          # repository:<name>\n      path: services/payments-api   # the folder it is in; left out, the whole repository\n    - repository: payments-gitops\n```\n\n")
+	b.WriteString("### secretRef\n\n")
+	fmt.Fprintf(&b, "%s A field that names a secret, such as a Repository's `spec.credentials.read`, holds one; another kind's schema names it by its URL, `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef`, and the catalog finds it as it finds a built-in kind's.\n\n", oneLine(entity.Defs["secretRef"].Description))
+	b.WriteString(table(t, "secretRef"))
+	b.WriteString("\nA secret itself is never written in the catalog. An entity with what looks like one anywhere in it, such as a private key, a GitHub, GitLab or Slack token, an AWS access key or a password in a URL, is not loaded, so it is not shown, kept in history or sent on; the problem names the field, never the value. Remove it from the file, rotate it, and name where it is kept instead.\n\n")
 	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
 	b.WriteString(table(t, "profile"))
 	b.WriteString(selectorSection(t))

@@ -24,7 +24,7 @@ properties:
       A built-in kind, such as `Component` (see the kinds), or a kind of the
       group apiVersion names, such as `Policy`.
     anyOf:
-      - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule]
+      - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule, Repository]
       - type: string
         pattern: "^[A-Z][A-Za-z0-9]*$"
   metadata:
@@ -60,6 +60,8 @@ allOf:
     then: { properties: { spec: { $ref: kinds/schedule.yml } } }
   - if: { properties: { kind: { const: Environment } }, required: [kind] }
     then: { properties: { spec: { $ref: kinds/environment.yml } } }
+  - if: { properties: { kind: { const: Repository } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/repository.yml } } }
 $defs:
   name:
     description: Lowercase letters, digits, '.', '_' and '-', 1-64 characters, starting and ending with a letter or digit.
@@ -78,6 +80,45 @@ $defs:
   refs:
     type: array
     items: { $ref: "#/$defs/ref" }
+  repositories:
+    description: >
+      The repositories it is kept in, each a Repository and, in a
+      repository that holds more than it, the folder it is in.
+    type: array
+    maxItems: 20
+    items:
+      type: object
+      required: [repository]
+      additionalProperties: false
+      properties:
+        repository:
+          description: The Repository.
+          x-kigumi-default-kind: repository
+          x-kigumi-allowed-kinds: [repository]
+          x-kigumi-relation: usesRepository
+          x-kigumi-inverse-relation: repositoryOf
+          $ref: "#/$defs/ref"
+        path:
+          description: >
+            The folder it is in, relative to the repository's root, such as
+            `services/payments`: no leading `/`, no `.` or `..` and no empty
+            part. Left out, the whole repository.
+          type: string
+          maxLength: 1024
+          examples: [services/payments]
+  secretRef:
+    description: >
+      Where a secret is kept, never the secret: the store a secret-store
+      provider names, the key in it and, for a key that holds several
+      values, the one meant.
+    x-kigumi-secret-ref: true
+    type: object
+    required: [store, key]
+    additionalProperties: false
+    properties:
+      store: { type: string, minLength: 1, maxLength: 128, description: "The secret store, such as `vault`." }
+      key: { type: string, minLength: 1, maxLength: 512, description: "The secret's key in the store, such as `repos/payments`." }
+      property: { type: string, minLength: 1, maxLength: 256, description: "The value in the key, for a key that holds several, such as `token`." }
   profile:
     description: How the User or Group is shown, with `displayName`, `email`, `picture`, an image URL, and `timezone`.
     type: object

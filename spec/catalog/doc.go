@@ -31,6 +31,9 @@ func FieldTable(name string) (string, error) {
 		props = get(entity, "properties")
 		_ = get(entity, "required").Decode(&required)
 	} else if def := get(get(entity, "$defs"), name); def != nil {
+		if items := get(def, "items"); items != nil {
+			def = items // a list of mappings: what each item holds
+		}
 		props, patterns = get(def, "properties"), get(def, "patternProperties")
 		if r := get(def, "required"); r != nil {
 			_ = r.Decode(&required)
