@@ -323,6 +323,61 @@ func TestServiceIdentityBound(t *testing.T) {
 	}
 }
 
+// A plugin kigumi.yml lets assume accounts gets one whose entity names it
+// in spec.assumableBy, saying what for: both keys, the operator's and the
+// owner's.
+func TestServiceIdentityAssume(t *testing.T) {
+	env := accountSetup(t, accountsOn)
+	env.entities["serviceaccount/default/ci-builder"] = `{"kind":"ServiceAccount","metadata":{"name":"ci-builder"},"spec":{"assumableBy":["app","other"]},
+  "relations":[{"type":"ownedBy","targetRef":"group:default/dev"}]}`
+	env.entities["serviceaccount/default/private-bot"] = deployBot // names no plugin
+	auth := env.auth()
+	auth.AssumeAccounts = map[string]bool{"app": true}
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
+	ask := func(token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", serviceIdentitiesPath, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		checkSpec("POST", serviceIdentitiesPath, rec)
+		return rec
+	}
+	rec := ask("tok-app", `{"sub":"serviceaccount:default/ci-builder","for":"workflow:default/build"}`)
+	var out struct {
+		Identity string `json:"identity"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if id, err := env.signer.VerifyFor(out.Identity, "app", time.Now()); err != nil || id.Subject != "serviceaccount:default/ci-builder" {
+		t.Errorf("identity %+v %v", id, err)
+	}
+	for _, c := range []struct {
+		token, body string
+		code        int
+	}{
+		{"tok-app", `{"sub":"serviceaccount:default/ci-builder"}`, 400},                                 // what for?
+		{"tok-app", `{"sub":"serviceaccount:default/ci-builder","for":"not a ref"}`, 400},               // for is a ref
+		{"tok-app", `{"sub":"serviceaccount:default/private-bot","for":"workflow:default/build"}`, 403}, // its owner did not say yes
+		{"tok-app", `{"sub":"serviceaccount:default/nobody","for":"workflow:default/build"}`, 404},
+		{"tok-app", `{}`, 400}, // no account of its own to fall back to
+		{"tok-basic", `{"sub":"serviceaccount:default/ci-builder","for":"workflow:default/build"}`, 403}, // kigumi.yml did not say yes
+	} {
+		if rec := ask(c.token, c.body); rec.Code != c.code {
+			t.Errorf("%s %s: %d %s", c.token, c.body, rec.Code, rec.Body)
+		}
+	}
+	// Taken out of assumableBy, it is refused once core reads the entity again.
+	env.set(func(e *accountEnv) {
+		e.entities["serviceaccount/default/ci-builder"] = strings.Replace(e.entities["serviceaccount/default/ci-builder"], `"app",`, "", 1)
+	})
+	auth.Accounts = NewCatalogResolver(env.reg)
+	h = New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
+	if rec := ask("tok-app", `{"sub":"serviceaccount:default/ci-builder","for":"workflow:default/build"}`); rec.Code != 403 {
+		t.Errorf("after taken out: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // /_kigumi/me says a service account is one, links its entity and offers
 // no sessions page.
 func TestMeServiceAccount(t *testing.T) {

@@ -3,6 +3,10 @@ package naming
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	speccatalog "kigumi.sadman.xyz/kigumi/spec/catalog"
 )
 
 func TestPluginName(t *testing.T) {
@@ -71,5 +75,29 @@ func TestCheckMount(t *testing.T) {
 		if got := CheckMount(tt.in); got != tt.wantMsg {
 			t.Errorf("CheckMount(%q) = %q, want %q", tt.in, got, tt.wantMsg)
 		}
+	}
+}
+
+// A ServiceAccount's spec.assumableBy names plugins: its pattern is
+// PluginName, so the catalog takes exactly the names kigumi.yml does.
+func TestAssumableByIsPluginName(t *testing.T) {
+	raw, err := speccatalog.FS.ReadFile("kinds/serviceaccount.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kind struct {
+		Properties struct {
+			AssumableBy struct {
+				Items struct {
+					Pattern string `yaml:"pattern"`
+				} `yaml:"items"`
+			} `yaml:"assumableBy"`
+		} `yaml:"properties"`
+	}
+	if err := yaml.Unmarshal(raw, &kind); err != nil {
+		t.Fatal(err)
+	}
+	if got := kind.Properties.AssumableBy.Items.Pattern; got != PluginName.String() {
+		t.Errorf("serviceaccount.yml assumableBy pattern %q, PluginName %q", got, PluginName)
 	}
 }

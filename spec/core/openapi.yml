@@ -116,6 +116,11 @@ x-kigumi-audit-types:
     severity: low
     activity: logon
     resource: serviceaccount
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        for: { type: string, description: "The entity the identity is for, as the plugin said, such as the Workflow whose trigger starts a run." }
   - type: core.audit.checkpoint
     description: Core signed its audit log as it stands, so a change to the events before it is found.
     class: api_activity
@@ -1419,19 +1424,27 @@ paths:
         type: core.serviceaccount.assume
         emitter: core
         resource: { type: serviceaccount, id: $body.sub }
+        data: { for: $body.for }
       summary: A service account's identity
       description: >
         The service account sub names, as its ServiceAccount entity declares
         it, and its identity signed for the calling plugin (plugin token),
-        valid as long as a forwarded X-Kigumi-Identity. Two plugins may ask:
-        the auth plugin whose manifest says auth.serviceAccounts, for any
-        account, to ask permission.v1, or any plugin, about one as about
-        any caller, such as to offer only the permissions the account holds
-        when making it a token; and a plugin kigumi.yml binds an account to
-        (plugins[].serviceAccount), for that account only, to call
-        capabilities as it when no user is asking. Any other plugin, or
-        another account, is 403. Core reads the entity at most every 30
-        seconds.
+        valid as long as a forwarded X-Kigumi-Identity. Three plugins may
+        ask: the auth plugin whose manifest says auth.serviceAccounts, for
+        any account, to ask permission.v1, or any plugin, about one as
+        about any caller, such as to offer only the permissions the account
+        holds when making it a token; a plugin kigumi.yml binds an account
+        to (plugins[].serviceAccount), for that account, to call
+        capabilities as it when no user is asking; and a plugin kigumi.yml
+        lets assume accounts (plugins[].assumeServiceAccounts), for an
+        account whose ServiceAccount entity names the plugin in
+        spec.assumableBy, as the workflows plugin starts a Workflow
+        trigger's runs as the account the trigger names. That takes both
+        keys, the operator's and the account owner's, and for, the entity
+        the identity is for, which the audit event keeps. Any other plugin,
+        or another account, is 403. Core reads the entity at most every 30
+        seconds, so taking a plugin out of spec.assumableBy holds within
+        30 seconds; identities already given last their 5 minutes.
       security:
         - pluginToken: []
       requestBody:
@@ -1446,6 +1459,11 @@ paths:
                   type: string
                   examples: ["serviceaccount:default/deploy-bot"]
                   description: The account. A bound plugin may leave it out for its own, so it need not be told its name.
+                for:
+                  type: string
+                  maxLength: 300
+                  examples: ["workflow:default/build-service"]
+                  description: The ref of the entity the identity is for, kept in the audit event. Required to assume an account (plugins[].assumeServiceAccounts).
       responses:
         "200":
           description: The account and its identity.
@@ -1466,13 +1484,13 @@ paths:
                       owner: { type: string, description: The team that owns it, whose members manage it., examples: ["group:default/dev"] }
                       groups: { type: array, items: { type: string }, description: The groups it is in (memberOf). }
         "400":
-          description: A malformed body, or sub is no service account in the default namespace (bad_request).
+          description: A malformed body, sub is no service account in the default namespace, or for is missing to assume an account or is no entity ref (bad_request).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403":
-          description: The caller is neither the auth plugin that hands over service accounts nor a plugin bound to this account (forbidden).
+          description: The caller is neither the auth plugin that hands over service accounts, a plugin bound to this account, nor one kigumi.yml lets assume accounts that the account's spec.assumableBy names (forbidden).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

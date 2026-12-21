@@ -83,6 +83,10 @@ type PluginAuth struct {
 	// BoundAccounts maps a plugin to the service account it may act as
 	// (plugins[].serviceAccount), a full ref; see handleServiceIdentity.
 	BoundAccounts map[string]string
+	// AssumeAccounts is the set of plugins that may also assume each
+	// service account whose entity names them in spec.assumableBy
+	// (plugins[].assumeServiceAccounts).
+	AssumeAccounts map[string]bool
 	// GroupMap, when set, maps the group ids providers hand over
 	// (idpGroups) to groups; nil drops them.
 	GroupMap *GroupMap

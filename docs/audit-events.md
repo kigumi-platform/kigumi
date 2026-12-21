@@ -380,6 +380,10 @@ A plugin took a service account's identity, to call capabilities as it or to che
 - Class `authorization`, activity `logon`, severity `low`, resource `serviceaccount`.
 - Written by core for `POST /_kigumi/service-identities`.
 
+| Data | Type | What it is |
+|---|---|---|
+| `for` | string | The entity the identity is for, as the plugin said, such as the Workflow whose trigger starts a run. |
+
 #### `core.session.end`
 
 An auth plugin ended sessions because their sign-in ended at the identity provider.

@@ -183,9 +183,11 @@ $defs:
       serviceAccount:
         description: >
           Who its runs start as, a ServiceAccount the Workflow's owner also
-          owns. It needs workflow.run.start on the Workflow, and to read the
-          Repository and every entity a run is for; a trigger whose account
-          lacks them starts nothing, and the Workflow's status says why.
+          owns, whose `assumableBy` names the workflows plugin, which
+          kigumi.yml lets assume accounts. It needs workflow.run.start on
+          the Workflow, and to read the Repository and every entity a run is
+          for; a trigger whose account lacks any of these starts nothing,
+          and the Workflow's status says why.
         x-kigumi-default-kind: serviceaccount
         x-kigumi-allowed-kinds: [serviceaccount]
         x-kigumi-relation: runsAs

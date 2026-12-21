@@ -28,6 +28,9 @@ type account struct {
 	Name   string   `json:"name,omitempty"`
 	Owner  string   `json:"owner"`
 	Groups []string `json:"groups"` // never null
+	// AssumableBy are the plugins its entity lets assume it
+	// (spec.assumableBy), with plugins[].assumeServiceAccounts.
+	AssumableBy []string `json:"-"`
 }
 
 // accountEntry is a cached account lookup; a is nil when there is no such
@@ -69,6 +72,9 @@ func (c *CatalogResolver) fetchAccount(ctx context.Context, ref entityref.Ref) (
 		Metadata struct {
 			Title string `json:"title"`
 		} `json:"metadata"`
+		Spec struct {
+			AssumableBy []string `json:"assumableBy"`
+		} `json:"spec"`
 		Relations []struct {
 			Type      string `json:"type"`
 			TargetRef string `json:"targetRef"`
@@ -77,7 +83,7 @@ func (c *CatalogResolver) fetchAccount(ctx context.Context, ref entityref.Ref) (
 	if found, err := getEntity(ctx, p, ref, &entity); !found || err != nil {
 		return nil, err
 	}
-	a := &account{Sub: ref.String(), Name: entity.Metadata.Title, Groups: []string{}}
+	a := &account{Sub: ref.String(), Name: entity.Metadata.Title, Groups: []string{}, AssumableBy: entity.Spec.AssumableBy}
 	for _, rel := range entity.Relations {
 		if rel.Type != "memberOf" && rel.Type != "ownedBy" {
 			continue
@@ -123,6 +129,7 @@ func cloneAccount(a *account) *account {
 	}
 	c := *a
 	c.Groups = slices.Clone(a.Groups)
+	c.AssumableBy = slices.Clone(a.AssumableBy)
 	return &c
 }
 
@@ -174,17 +181,23 @@ func (a PluginAuth) serviceAccount(ctx context.Context, e *registry.Entry, sub e
 const (
 	serviceIdentitiesPath  = "/_kigumi/service-identities"
 	maxServiceIdentityBody = 4 << 10
+	// maxForLength bounds a request's for, an entity ref.
+	maxForLength = 300
 )
 
 // handleServiceIdentity serves POST /_kigumi/service-identities: it
 // answers the account the body names, as its ServiceAccount entity
-// declares it, and its identity signed for the calling plugin. Two
+// declares it, and its identity signed for the calling plugin. Three
 // plugins may ask: the auth plugin that hands over service accounts, for
 // any account, so it can ask permission.v1 and other plugins about one as
 // about any caller, such as to offer only the permissions the account
-// holds when making it a token; and a plugin kigumi.yml binds an account
-// to (plugins[].serviceAccount), for that account only, to call
-// capabilities as it when no user is asking.
+// holds when making it a token; a plugin kigumi.yml binds an account to
+// (plugins[].serviceAccount), for that account, to call capabilities as
+// it when no user is asking; and a plugin kigumi.yml lets assume accounts
+// (plugins[].assumeServiceAccounts), for an account whose entity names it
+// in spec.assumableBy, saying what for, such as the workflows plugin
+// starting a Workflow trigger's run as the account the trigger names. The
+// last takes both keys: the operator's and the account owner's.
 func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
@@ -198,12 +211,14 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 	sourceErr := a.accountSource(caller)
 	bound := a.BoundAccounts[caller.Name]
-	if sourceErr != nil && bound == "" {
-		writeError(w, http.StatusForbidden, "forbidden", "only the auth plugin that hands over service accounts, or a plugin kigumi.yml binds an account to (plugins[].serviceAccount), may ask")
+	assume := a.AssumeAccounts[caller.Name]
+	if sourceErr != nil && bound == "" && !assume {
+		writeError(w, http.StatusForbidden, "forbidden", "only the auth plugin that hands over service accounts, a plugin kigumi.yml binds an account to (plugins[].serviceAccount), or one it lets assume accounts (plugins[].assumeServiceAccounts) may ask")
 		return
 	}
 	var in struct {
 		Sub string `json:"sub"`
+		For string `json:"for"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxServiceIdentityBody))
 	dec.DisallowUnknownFields()
@@ -211,7 +226,7 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
 		return
 	}
-	if in.Sub == "" && sourceErr != nil {
+	if in.Sub == "" && sourceErr != nil && bound != "" {
 		in.Sub = bound // a bound plugin need not know its account's name
 	}
 	ref, err := entityref.Parse(in.Sub, identity.ServiceAccountKind)
@@ -219,8 +234,20 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "sub must be a service account in the default namespace, such as serviceaccount:default/deploy-bot")
 		return
 	}
-	if sourceErr != nil && ref.String() != bound {
+	if in.For != "" {
+		if f, err := entityref.Parse(in.For, ""); err != nil || f.Kind == "" || len(in.For) > maxForLength {
+			writeError(w, http.StatusBadRequest, "bad_request", "for must be the ref of the entity the identity is for, such as workflow:default/build")
+			return
+		}
+	}
+	// Assumed: neither the auth plugin's nor the plugin's own account.
+	assumed := sourceErr != nil && ref.String() != bound
+	switch {
+	case assumed && !assume:
 		writeError(w, http.StatusForbidden, "forbidden", "this plugin may act only as the service account kigumi.yml binds to it, "+bound)
+		return
+	case assumed && in.For == "":
+		writeError(w, http.StatusBadRequest, "bad_request", "for is required to assume an account: the ref of the entity the identity is for, such as workflow:default/build")
 		return
 	}
 	if a.Accounts == nil {
@@ -237,6 +264,9 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	case acct == nil:
 		writeError(w, http.StatusNotFound, "not_found", "no such service account: the catalog has no ServiceAccount entity for it, or its owner is gone")
+		return
+	case assumed && !slices.Contains(acct.AssumableBy, caller.Name):
+		writeError(w, http.StatusForbidden, "forbidden", "the account's ServiceAccount entity does not let "+caller.Name+" assume it (spec.assumableBy)")
 		return
 	}
 	now := time.Now()

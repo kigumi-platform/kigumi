@@ -796,6 +796,13 @@ type PluginRef struct {
 	// asking, as a Kubernetes pod runs as its serviceAccountName. ""
 	// for none.
 	ServiceAccount string `yaml:"serviceAccount"`
+	// AssumeServiceAccounts lets the plugin also get the identity of each
+	// service account whose ServiceAccount entity names it in
+	// spec.assumableBy, for work a team runs as an account of its own, such
+	// as the workflows plugin starting a Workflow trigger's runs. It
+	// takes both keys: this one, the operator's, and the entity's, its
+	// owner team's.
+	AssumeServiceAccounts bool `yaml:"assumeServiceAccounts"`
 	// TrustRoot confirms that the plugin is part of the trust root: it
 	// provides auth.v1, permission.v1 or catalog.v1, which policies rest
 	// on, so its calls are plain system calls no policy scopes. Core
@@ -851,6 +858,18 @@ func (c *Config) ServiceAccounts() map[string]string {
 	for _, p := range c.Plugins {
 		if ref, err := ServiceAccountRef(p.ServiceAccount); p.ServiceAccount != "" && err == nil {
 			out[p.Name] = ref
+		}
+	}
+	return out
+}
+
+// AssumeServiceAccounts is the set of plugins kigumi.yml lets assume the
+// service accounts that name them (plugins[].assumeServiceAccounts).
+func (c *Config) AssumeServiceAccounts() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range c.Plugins {
+		if p.AssumeServiceAccounts {
+			out[p.Name] = true
 		}
 	}
 	return out

@@ -231,7 +231,8 @@ paths:
 
         A run a repository change starts (the Workflow's spec.triggers) is
         started by the workflows plugin as the trigger's serviceAccount,
-        naming the trigger, the event that caused it and what the run is
+        which it assumes (core's plugins[].assumeServiceAccounts with the
+        account's spec.assumableBy), naming the trigger, the event that caused it and what the run is
         told of it (triggerData). The engine takes trigger only from that
         account: a caller that is not the serviceAccount of the Workflow's
         trigger of that name is 422 bad_trigger, so nobody passes a run

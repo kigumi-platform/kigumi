@@ -492,7 +492,7 @@ func (c *Core) boot(ctx context.Context) error {
 		return err
 	}
 	maxIdle, refresh := c.cfg.Auth.Credentials.Durations()
-	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, BoundAccounts: c.cfg.ServiceAccounts(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), Log: c.logger}
+	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, BoundAccounts: c.cfg.ServiceAccounts(), AssumeAccounts: c.cfg.AssumeServiceAccounts(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), Log: c.logger}
 	resolver := server.NewCatalogResolver(reg)
 	if c.cfg.Auth.Users == "catalog" {
 		auth.Catalog = resolver

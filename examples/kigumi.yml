@@ -153,6 +153,11 @@ plugins:                                # at least one auth plugin (auth.v1)
       catalog.v1: [catalog.entity.read] # the rest of catalog.v1's permissions are withheld on its calls for people
     config: {}
 
+  - name: workflows
+    run: ./kigumi-plugins/workflows/bin/workflows
+    assumeServiceAccounts: true         # starts Workflow triggers' runs as each trigger's account, if its entity's assumableBy names workflows
+    config: {}
+
   - name: permission-rbac
     run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
     requires: [catalog.v1]              # added to the manifest's requires: start after the catalog it reads policies from
