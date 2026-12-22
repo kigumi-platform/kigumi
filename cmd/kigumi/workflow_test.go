@@ -182,7 +182,7 @@ func TestWorkflowTriggers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals":
-			fmt.Fprint(w, `{"items": [{"id": "0123456789abcdef", "trigger": "pr", "pullRequest": 9, "sha": "def4560aaaaaaaaa", "actor": "mallory", "expires": "2026-12-29T00:00:00Z"}], "canApprove": true}`)
+			fmt.Fprint(w, `{"items": [{"id": "0123456789abcdef", "kind": "fork", "type": "pullRequest", "canApprove": true, "trigger": "pr", "pullRequest": 9, "sha": "def4560aaaaaaaaa", "actor": "mallory", "expires": "2026-12-29T00:00:00Z"}, {"id": "fedcba9876543210", "kind": "required", "type": "workflowRun", "canApprove": true, "trigger": "deploy", "run": {"workflow": "workflow:default/build", "id": "r1", "status": "succeeded"}, "expires": "2026-12-29T00:00:00Z"}], "canApprove": true}`)
 		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/activity":
 			fmt.Fprint(w, `{"items": [{"time": "2026-12-22T00:00:00Z", "trigger": "pr", "type": "pullRequest", "pullRequest": 9, "ref": "main", "sha": "def4560", "result": "waiting", "reason": "ForkNeedsApproval", "message": "Waits"}]}`)
 		case r.Method == "POST" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals/0123456789abcdef":
@@ -200,7 +200,7 @@ func TestWorkflowTriggers(t *testing.T) {
 		return code, out.String(), errs.String()
 	}
 	code, out, errs := run("triggers", "default/build", "--server", srv.URL)
-	if code != 0 || !strings.Contains(out, "WAITING  0123456789abcdef  pull request #9") || !strings.Contains(out, "kigumi workflow approve default/build <id>") ||
+	if code != 0 || !strings.Contains(out, "WAITING  0123456789abcdef  pull request #9") || !strings.Contains(out, "kigumi workflow approve default/build <id>") || !strings.Contains(out, "WAITING  fedcba9876543210  run r1 of workflow:default/build, which succeeded (trigger deploy)") ||
 		!strings.Contains(out, "WAITING  pr: pull request #9 into main def4560 — Waits") {
 		t.Errorf("triggers: %d %q %s", code, out, errs)
 	}

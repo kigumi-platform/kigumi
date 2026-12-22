@@ -18,14 +18,16 @@ const triggersUsage = `usage: kigumi workflow triggers <namespace>/<name> [--lim
        kigumi workflow refuse <namespace>/<name> <id> [--reason TEXT]
 
 triggers shows what the Workflow's repository triggers (spec.triggers)
-decided about the changes the scm plugin heard of, newest first: a run
-started, or why not. Pull requests from forks waiting for approval come
-first, each with its id.
+decided about the changes the scm plugin heard of and the runs they
+follow, newest first: a run started, or why not. Changes waiting for
+approval come first, each with its id: pull requests from forks, and
+changes of triggers with approval: required.
 
-approve and refuse decide on such a pull request, once you have read its
-change on the git host: approved, its runs start as the trigger's service
-account. They need workflows.fork-pull-request.start on the Workflow, and are
-recorded in the audit trail.
+approve and refuse decide on such a change: approved, its runs start as
+the trigger's service account. A pull request from a fork needs
+workflows.fork-pull-request.start on the Workflow, read its change on the
+git host first; approval: required needs workflows.approval.use. Each
+decision is recorded in the audit trail.
 
 ` + connectNote
 
@@ -64,15 +66,18 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	api := workflowAPI(base, *mount, ref)
 	var approvals struct {
 		Items []struct {
-			ID, Trigger, Title, Href, Actor, SHA, Expires string
-			PullRequest                                   int
+			ID, Kind, Type, Trigger, Title, Href, Actor, Ref, SHA, Expires string
+			PullRequest                                                    int
+			Entities                                                       []string
+			CanApprove                                                     bool
+			Run                                                            *struct{ Workflow, ID, Status string }
 		} `json:"items"`
 		CanApprove bool `json:"canApprove"`
 	}
 	var activity struct {
 		Items []struct {
-			Time, Trigger, Type, Ref, SHA, Actor, Entity, Result, Reason, Message, Run string
-			PullRequest                                                                int
+			Time, Trigger, Type, Event, Ref, SHA, Actor, Entity, Result, Reason, Message, Run string
+			PullRequest                                                                       int
 		} `json:"items"`
 	}
 	get := func(u string, out any) error {
@@ -98,15 +103,32 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 		enc.Encode(map[string]any{"approvals": approvals.Items, "activity": activity.Items})
 		return 0
 	}
+	may := false
 	for _, a := range approvals.Items {
-		fmt.Fprintf(stdout, "WAITING  %s  pull request #%d from a fork, commit %s, pushed by %s (trigger %s), expires %s\n",
-			a.ID, a.PullRequest, short(a.SHA, 12), orDash(a.Actor), a.Trigger, a.Expires)
+		var what string
+		switch {
+		case a.Kind == "fork":
+			what = fmt.Sprintf("pull request #%d from a fork, commit %s, pushed by %s", a.PullRequest, short(a.SHA, 12), orDash(a.Actor))
+		case a.Type == "pullRequest":
+			what = fmt.Sprintf("pull request #%d into %s, commit %s", a.PullRequest, a.Ref, short(a.SHA, 12))
+		case a.Type == "workflowRun" && a.Run != nil:
+			what = fmt.Sprintf("run %s of %s, which %s", a.Run.ID, a.Run.Workflow, a.Run.Status)
+		case a.Type == "tag":
+			what = fmt.Sprintf("tag %s, commit %s", a.Ref, short(a.SHA, 12))
+		default:
+			what = fmt.Sprintf("push to %s, commit %s, by %s", a.Ref, short(a.SHA, 12), orDash(a.Actor))
+		}
+		if len(a.Entities) > 0 {
+			what += " for " + strings.Join(a.Entities, ", ")
+		}
+		fmt.Fprintf(stdout, "WAITING  %s  %s (trigger %s), expires %s\n", a.ID, what, a.Trigger, a.Expires)
+		may = may || a.CanApprove
 	}
 	if len(approvals.Items) > 0 {
-		if approvals.CanApprove {
-			fmt.Fprintf(stdout, "Read the change on the git host, then: kigumi workflow approve %s <id>\n\n", ref)
+		if may {
+			fmt.Fprintf(stdout, "To approve one: kigumi workflow approve %s <id>; read a pull request from a fork on the git host first.\n\n", ref)
 		} else {
-			fmt.Fprintf(stdout, "You don't have permission to approve these: it needs workflows.fork-pull-request.start.\n\n")
+			fmt.Fprintf(stdout, "You don't have permission to approve these: it needs workflows.approval.use, or workflows.fork-pull-request.start for forks.\n\n")
 		}
 	}
 	if len(activity.Items) == 0 {
@@ -120,6 +142,8 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 			what = fmt.Sprintf("pull request #%d into %s", d.PullRequest, d.Ref)
 		case "tag":
 			what = "tag " + d.Ref
+		case "workflowRun":
+			what = "run " + d.Event + " ended"
 		}
 		line := fmt.Sprintf("%s  %-8s %s: %s %s", d.Time, strings.ToUpper(d.Result), d.Trigger, what, short(d.SHA, 7))
 		if d.Entity != "" {

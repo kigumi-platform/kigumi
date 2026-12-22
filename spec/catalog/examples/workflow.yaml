@@ -114,11 +114,21 @@ spec:
         pullRequest:
           branches: {include: [main], exclude: [legacy]}
           paths: {include: ["services/**"], exclude: ["docs/**"]}
-          actions: [opened, synchronize, reopened]
+          actions: [opened, synchronize, reopened, ready_for_review, labeled]
+          labels: {include: ["ci:*"], exclude: [do-not-build]}
           drafts: skip
           forks: approve             # a fork's code waits for someone to approve it
         tag:
           tags: {include: ["v*"], exclude: ["v0.*"]}
         skipMarkers: {markers: ["[no build]"]}
+      when: '!trigger.actor.endsWith("[bot]")'   # CEL, on top of the rest
+      debounce: 30s                  # a burst of pushes starts one run
+      rateLimit: {perMinute: 30}
       concurrency: {policy: cancelPrevious}
       reportStatus: {enabled: true, context: kigumi/check}   # a check on the commit
+    - name: release-after-build
+      serviceAccount: ci-builder
+      workflowRun:                   # chain: when a run of build-service ends
+        workflow: build-service
+        statuses: [succeeded]
+      approval: {required: true}     # someone approves each before it starts

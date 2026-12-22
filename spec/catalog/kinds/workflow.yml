@@ -174,7 +174,12 @@ $defs:
   trigger:
     type: object
     additionalProperties: false
-    required: [name, serviceAccount, repository]
+    required: [name, serviceAccount]
+    oneOf:
+      - required: [repository]
+        not: { required: [workflowRun] }
+      - required: [workflowRun]
+        not: { required: [repository] }
     properties:
       name:
         description: Its id, unique in the Workflow, for pausing it and in its runs' trigger.
@@ -193,11 +198,33 @@ $defs:
         x-kigumi-relation: runsAs
         x-kigumi-inverse-relation: runsFor
         $ref: ../entity.yml#/$defs/ref
+      workflowRun:
+        description: >
+          Start a run when a run of another Workflow ends, to chain them:
+          build, then deploy. The service account needs workflow.run.read
+          on that Workflow. Not with `repository`.
+        type: object
+        additionalProperties: false
+        required: [workflow]
+        properties:
+          workflow:
+            description: The Workflow whose runs it follows.
+            x-kigumi-default-kind: workflow
+            x-kigumi-allowed-kinds: [workflow]
+            x-kigumi-relation: triggeredBy
+            x-kigumi-inverse-relation: triggers
+            $ref: ../entity.yml#/$defs/ref
+          statuses:
+            description: How the run ended; succeeded when left out.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: { type: string, enum: [succeeded, failed, cancelled] }
       repository:
         description: >
           Which repository and which changes to it. At least one of `push`,
           `pullRequest` and `tag`; a kind of change it leaves out starts
-          nothing.
+          nothing. Not with `workflowRun`.
         x-kigumi-doc-type: mapping
         type: object
         additionalProperties: false
@@ -241,11 +268,20 @@ $defs:
               branches: { $ref: "#/$defs/globs", description: "The branches they would merge into, by short name." }
               paths: { $ref: "#/$defs/globs", description: "The files the pull request changes, relative to the repository's root." }
               actions:
-                description: What happened to it; opened, synchronize (new commits) and reopened when left out.
+                description: >
+                  What happened to it; opened, synchronize (new commits) and
+                  reopened when left out. ready_for_review is a draft marked
+                  ready; labeled and unlabeled, a label added or removed.
                 type: array
                 minItems: 1
                 uniqueItems: true
-                items: { type: string, enum: [opened, synchronize, reopened, closed, merged] }
+                items: { type: string, enum: [opened, synchronize, reopened, closed, merged, ready_for_review, labeled, unlabeled] }
+              labels:
+                $ref: "#/$defs/globs"
+                description: >
+                  Its labels: with `include`, one of its labels must match;
+                  with `exclude`, none may. Such as include `ci:full`, or
+                  exclude `do-not-build`.
               drafts:
                 description: Whether draft pull requests start runs; skip when left out.
                 type: string
@@ -292,6 +328,46 @@ $defs:
                     minItems: 1
                     maxItems: 10
                     items: { type: string, minLength: 1, maxLength: 64 }
+      when:
+        description: >
+          A CEL expression that must be true for a run to start, on top of
+          the rest, such as `!trigger.actor.endsWith("[bot]")` or
+          `trigger.files.exists(f, f.endsWith(".sql"))`. It has `trigger`,
+          the change (event, ref, sha, actor, files, and for pull requests
+          number, title, labels, source, draft; for workflowRun, run,
+          workflow and status), and `entity`, the entity the run is for,
+          with matchedEntities. An expression that fails to run starts
+          nothing, and the decision says why.
+        type: string
+        minLength: 1
+        maxLength: 2000
+      approval:
+        description: >
+          Hold each run until someone who holds workflows.approval.use on
+          the Workflow approves it, as for a release: the change waits on
+          the Workflow's page, and expires after a week.
+        type: object
+        additionalProperties: false
+        required: [required]
+        properties:
+          required: { type: boolean }
+      debounce:
+        description: >
+          Wait this long after a change before starting, such as 2m: a
+          newer change in the meantime, with the same concurrency key,
+          replaces it, so a burst of pushes starts one run. 5s to 1h.
+        type: string
+        pattern: "^[1-9][0-9]{0,3}[sm]$"
+      rateLimit:
+        description: >
+          The most runs it starts in a minute; past it, changes start
+          nothing and the Workflow's status says so. A guard against a
+          loop or a flood, 30 when left out.
+        type: object
+        additionalProperties: false
+        required: [perMinute]
+        properties:
+          perMinute: { type: integer, minimum: 1, maximum: 600 }
       target:
         description: >
           workflow (the default): one run for the change. matchedEntities:

@@ -571,14 +571,24 @@ spec:
         pullRequest:
           branches: {include: [main], exclude: [legacy]}
           paths: {include: ["services/**"], exclude: ["docs/**"]}
-          actions: [opened, synchronize, reopened]
+          actions: [opened, synchronize, reopened, ready_for_review, labeled]
+          labels: {include: ["ci:*"], exclude: [do-not-build]}
           drafts: skip
           forks: approve             # a fork's code waits for someone to approve it
         tag:
           tags: {include: ["v*"], exclude: ["v0.*"]}
         skipMarkers: {markers: ["[no build]"]}
+      when: '!trigger.actor.endsWith("[bot]")'   # CEL, on top of the rest
+      debounce: 30s                  # a burst of pushes starts one run
+      rateLimit: {perMinute: 30}
       concurrency: {policy: cancelPrevious}
       reportStatus: {enabled: true, context: kigumi/check}   # a check on the commit
+    - name: release-after-build
+      serviceAccount: ci-builder
+      workflowRun:                   # chain: when a run of build-service ends
+        workflow: build-service
+        statuses: [succeeded]
+      approval: {required: true}     # someone approves each before it starts
 ```
 
 In `spec`:
@@ -616,7 +626,12 @@ Each item of `spec.triggers`:
 |---|---|---|
 | `name` | text | Its id, unique in the Workflow, for pausing it and in its runs' trigger. Required. |
 | `serviceAccount` | ref (`serviceaccount`) | Who its runs start as, a ServiceAccount the Workflow's owner also owns, whose `assumableBy` names the workflows plugin, which kigumi.yml lets assume accounts. It needs workflow.run.start on the Workflow, and to read the Repository and every entity a run is for; a trigger whose account lacks any of these starts nothing, and the Workflow's status says why. Required. |
-| `repository` | mapping | Which repository and which changes to it. At least one of `push`, `pullRequest` and `tag`; a kind of change it leaves out starts nothing. Required. |
+| `workflowRun` | mapping | Start a run when a run of another Workflow ends, to chain them: build, then deploy. The service account needs workflow.run.read on that Workflow. Not with `repository`. |
+| `repository` | mapping | Which repository and which changes to it. At least one of `push`, `pullRequest` and `tag`; a kind of change it leaves out starts nothing. Not with `workflowRun`. |
+| `when` | text | A CEL expression that must be true for a run to start, on top of the rest, such as `!trigger.actor.endsWith("[bot]")` or `trigger.files.exists(f, f.endsWith(".sql"))`. It has `trigger`, the change (event, ref, sha, actor, files, and for pull requests number, title, labels, source, draft; for workflowRun, run, workflow and status), and `entity`, the entity the run is for, with matchedEntities. An expression that fails to run starts nothing, and the decision says why. |
+| `approval` | mapping | Hold each run until someone who holds workflows.approval.use on the Workflow approves it, as for a release: the change waits on the Workflow's page, and expires after a week. |
+| `debounce` | text | Wait this long after a change before starting, such as 2m: a newer change in the meantime, with the same concurrency key, replaces it, so a burst of pushes starts one run. 5s to 1h. |
+| `rateLimit` | mapping | The most runs it starts in a minute; past it, changes start nothing and the Workflow's status says so. A guard against a loop or a flood, 30 when left out. |
 | `target` | one of `workflow`, `matchedEntities` | workflow (the default): one run for the change. matchedEntities: one run for each entity its `targets` select whose repository folder holds a changed file, the deepest folder taking a file, as `kigumi catalog affected` answers; the run is for that entity. |
 | `fanOut` | mapping | For matchedEntities, the most runs one change starts; over it, none start and the Workflow's status says why. |
 | `concurrency` | mapping | What happens when a change comes while a run it started for the same key is still going. queue (the default): the newer waits, and of several waiting only the newest runs. cancelPrevious: the older is stopped, where the engine can stop runs, else queued. allow: both run. The key is ref, the branch or tag; entity, the entity the run is for; or ref+entity. |
@@ -654,7 +669,8 @@ Each item of `spec.triggers`:
 |---|---|---|
 | `branches` | globs | The branches they would merge into, by short name. |
 | `paths` | globs | The files the pull request changes, relative to the repository's root. |
-| `actions` | list of any of `opened`, `synchronize`, `reopened`, `closed`, `merged` | What happened to it; opened, synchronize (new commits) and reopened when left out. |
+| `actions` | list of text | What happened to it; opened, synchronize (new commits) and reopened when left out. ready_for_review is a draft marked ready; labeled and unlabeled, a label added or removed. |
+| `labels` | globs | Its labels: with `include`, one of its labels must match; with `exclude`, none may. Such as include `ci:full`, or exclude `do-not-build`. |
 | `drafts` | one of `skip`, `run` | Whether draft pull requests start runs; skip when left out. |
 | `forks` | one of `ignore`, `approve` | Pull requests from forks run code nobody in the team reviewed: ignore starts nothing for them (the default); approve waits until someone who may approve runs of the Workflow, not the pull request's author, approves each. |
 

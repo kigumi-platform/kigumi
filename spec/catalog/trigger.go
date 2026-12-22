@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
+	"time"
 )
 
 // Trigger is one of a Workflow's spec.triggers (kinds/workflow.yml): what
@@ -12,9 +14,21 @@ import (
 type Trigger struct {
 	Name           string            `json:"name"`
 	ServiceAccount string            `json:"serviceAccount"`
-	Repository     TriggerRepository `json:"repository"`
-	Target         string            `json:"target,omitempty"`
-	FanOut         struct {
+	Repository     TriggerRepository `json:"repository,omitzero"`
+	WorkflowRun    *struct {
+		Workflow string   `json:"workflow"`
+		Statuses []string `json:"statuses,omitempty"`
+	} `json:"workflowRun,omitempty"`
+	When     string `json:"when,omitempty"`
+	Approval struct {
+		Required bool `json:"required"`
+	} `json:"approval,omitzero"`
+	Debounce  string `json:"debounce,omitempty"`
+	RateLimit struct {
+		PerMinute int `json:"perMinute,omitempty"`
+	} `json:"rateLimit,omitzero"`
+	Target string `json:"target,omitempty"`
+	FanOut struct {
 		Max int `json:"max,omitempty"`
 	} `json:"fanOut,omitzero"`
 	Concurrency struct {
@@ -40,6 +54,7 @@ type TriggerRepository struct {
 	PullRequest *struct {
 		Branches Globs    `json:"branches,omitzero"`
 		Paths    Globs    `json:"paths,omitzero"`
+		Labels   Globs    `json:"labels,omitzero"`
 		Actions  []string `json:"actions,omitempty"`
 		Drafts   string   `json:"drafts,omitempty"`
 		Forks    string   `json:"forks,omitempty"`
@@ -51,6 +66,45 @@ type TriggerRepository struct {
 	// SkipMarkers is default, none or {markers: [...]}; Markers answers
 	// what it means.
 	SkipMarkers any `json:"skipMarkers,omitempty"`
+}
+
+// DefaultRateLimit is the most runs a trigger starts in a minute unless
+// it says otherwise.
+const DefaultRateLimit = 30
+
+// PerMinute is the most runs the trigger starts in a minute.
+func (t Trigger) PerMinute() int {
+	if t.RateLimit.PerMinute > 0 {
+		return t.RateLimit.PerMinute
+	}
+	return DefaultRateLimit
+}
+
+// DebounceWindow is how long the trigger waits after a change, 0 for not
+// at all.
+func (t Trigger) DebounceWindow() time.Duration {
+	if t.Debounce == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(t.Debounce[:len(t.Debounce)-1])
+	if err != nil {
+		return 0
+	}
+	if t.Debounce[len(t.Debounce)-1] == 'm' {
+		return time.Duration(n) * time.Minute
+	}
+	return time.Duration(n) * time.Second
+}
+
+// RunStatuses are how a followed run must end to start the trigger's.
+func (t Trigger) RunStatuses() []string {
+	if t.WorkflowRun == nil {
+		return nil
+	}
+	if len(t.WorkflowRun.Statuses) > 0 {
+		return t.WorkflowRun.Statuses
+	}
+	return []string{"succeeded"}
 }
 
 // DefaultSkipMarkers are the commit message markers that skip a trigger's
@@ -123,6 +177,12 @@ func ParseTriggers(spec map[string]any) ([]Trigger, []string) {
 		}
 		names[t.Name] = true
 		rp := t.Repository
+		if d := t.DebounceWindow(); t.Debounce != "" && (d < 5*time.Second || d > time.Hour) {
+			bad = append(bad, at+".debounce: "+t.Debounce+" is not 5s to 1h")
+		}
+		if t.WorkflowRun != nil && t.Target == "matchedEntities" {
+			bad = append(bad, at+".target: matchedEntities needs a repository change; a workflowRun trigger starts one run")
+		}
 		if rp.FromTargets {
 			if !hasTargets {
 				bad = append(bad, at+".repository.fromTargets: the Workflow has no targets to take repositories from")
@@ -139,7 +199,7 @@ func ParseTriggers(spec map[string]any) ([]Trigger, []string) {
 			globs["push.branches"], globs["push.paths"] = p.Branches, p.Paths
 		}
 		if p := rp.PullRequest; p != nil {
-			globs["pullRequest.branches"], globs["pullRequest.paths"] = p.Branches, p.Paths
+			globs["pullRequest.branches"], globs["pullRequest.paths"], globs["pullRequest.labels"] = p.Branches, p.Paths, p.Labels
 		}
 		if p := rp.Tag; p != nil {
 			globs["tag.tags"] = p.Tags

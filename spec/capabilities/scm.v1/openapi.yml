@@ -114,14 +114,27 @@ x-kigumi-events:
           required: [number, action]
           properties:
             number: { type: integer, minimum: 1 }
-            action: { type: string, enum: [opened, synchronize, reopened, closed, merged] }
+            action:
+              type: string
+              enum: [opened, synchronize, reopened, closed, merged, ready_for_review, labeled, unlabeled]
+              description: >
+                What happened: opened; synchronize, new commits; reopened;
+                closed without merging; merged; ready_for_review, a draft
+                marked ready; labeled and unlabeled, a label added or
+                removed, where the host tells of it. Readers ignore an
+                action they don't know.
+            labels:
+              type: array
+              maxItems: 100
+              description: Its labels after the change, by name, where the host sends them.
+              items: { type: string, maxLength: 256 }
             source: { type: string, maxLength: 512, description: "The branch it merges from, short name." }
             fork: { type: boolean, description: "It comes from a fork: code from outside the repository." }
             draft: { type: boolean }
             title: { type: string, maxLength: 256 }
             href: { type: string, maxLength: 2048 }
   - type: scm.pullrequest.v1
-    description: A pull request was opened, updated with commits, reopened, closed or merged; subject is the repository's identity, such as github.com/acme/payments
+    description: A pull request was opened, updated with commits, reopened, closed, merged, marked ready for review or labeled; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
     schema: *change
   - type: scm.tag.v1
