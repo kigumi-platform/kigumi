@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,5 +170,47 @@ func TestEnvTokenFile(t *testing.T) {
 	t.Setenv("KIGUMI_API_TOKEN_FILE", "")
 	if tok, err := envToken(); tok != "" || err != nil || envTokenSet() {
 		t.Errorf("neither: %q %v", tok, err)
+	}
+}
+
+// kigumi workflow triggers shows waiting approvals, then the decisions;
+// approve and refuse send the decision.
+func TestWorkflowTriggers(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	var posted atomic.Value
+	posted.Store("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals":
+			fmt.Fprint(w, `{"items": [{"id": "0123456789abcdef", "trigger": "pr", "pullRequest": 9, "sha": "def4560aaaaaaaaa", "actor": "mallory", "expires": "2026-12-29T00:00:00Z"}], "canApprove": true}`)
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/activity":
+			fmt.Fprint(w, `{"items": [{"time": "2026-12-22T00:00:00Z", "trigger": "pr", "type": "pullRequest", "pullRequest": 9, "ref": "main", "sha": "def4560", "result": "waiting", "reason": "ForkNeedsApproval", "message": "Waits"}]}`)
+		case r.Method == "POST" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals/0123456789abcdef":
+			b, _ := io.ReadAll(r.Body)
+			posted.Store(string(b))
+			fmt.Fprint(w, `{"id": "0123456789abcdef", "decision": "refused"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	run := func(args ...string) (int, string, string) {
+		var out, errs bytes.Buffer
+		code := workflowCmd(context.Background(), args, &out, &errs)
+		return code, out.String(), errs.String()
+	}
+	code, out, errs := run("triggers", "default/build", "--server", srv.URL)
+	if code != 0 || !strings.Contains(out, "WAITING  0123456789abcdef  pull request #9") || !strings.Contains(out, "kigumi workflow approve default/build <id>") ||
+		!strings.Contains(out, "WAITING  pr: pull request #9 into main def4560 — Waits") {
+		t.Errorf("triggers: %d %q %s", code, out, errs)
+	}
+	code, out, errs = run("refuse", "default/build", "0123456789abcdef", "--reason", "unknown", "--server", srv.URL)
+	if code != 0 || !strings.HasPrefix(out, "Refused") || posted.Load() != `{"approve":false,"reason":"unknown"}` {
+		t.Errorf("refuse: %d %q %s %v", code, out, errs, posted.Load())
+	}
+	for _, args := range [][]string{{"approve", "default/build", "nope"}, {"approve", "build", "0123456789abcdef"}, {"triggers", "default/build", "--limit", "0"}} {
+		if code, _, _ := run(append(args, "--server", srv.URL)...); code != 2 {
+			t.Errorf("%v: %d", args, code)
+		}
 	}
 }

@@ -14,6 +14,10 @@ import (
 )
 
 const workflowUsage = `usage: kigumi workflow gate <namespace>/<name> --on-error allow|deny [flags]
+       kigumi workflow triggers <namespace>/<name> [flags]
+       kigumi workflow approve|refuse <namespace>/<name> <id> [--reason TEXT]
+
+triggers, approve and refuse: see kigumi workflow triggers -h.
 
 Asks the workflows plugin's run gate whether a run of the Workflow may go
 on, from the run's first step, such as a Dagu DAG's precondition:
@@ -49,6 +53,10 @@ func workflowCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		switch args[0] {
 		case "gate":
 			return workflowGate(ctx, args[1:], stdout, stderr)
+		case "triggers":
+			return workflowTriggers(ctx, args[1:], stdout, stderr)
+		case "approve", "refuse":
+			return workflowDecide(ctx, args[0] == "approve", args[1:], stdout, stderr)
 		case "-h", "-help", "--help", "help":
 			fmt.Fprint(stdout, workflowUsage)
 			return 0
