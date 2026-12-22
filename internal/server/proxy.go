@@ -208,6 +208,7 @@ type forwardSpec struct {
 	unreachableCode string   // error code for transport failures
 	public          bool     // a public asset: only allowlisted headers cross in either direction
 	anonymous       bool     // an x-kigumi-anonymous operation: no cookies cross in either direction
+	webhook         bool     // an x-kigumi-webhook operation: the sender's Authorization crosses as X-Kigumi-Webhook-Authorization
 }
 
 // publicRequestHeaders pass from the browser to a public asset request;
@@ -320,6 +321,12 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 						delete(hdr, k)
 					}
 				}
+			}
+			if a := pr.In.Header.Get("Authorization"); f.webhook && a != "" {
+				// A webhook's sender, such as a registry, may hold its
+				// shared secret only in Authorization: the provider checks
+				// it, under a name no one mistakes for kigumi's own.
+				h.Set("X-Kigumi-Webhook-Authorization", a)
 			}
 			h.Set("X-Forwarded-Prefix", e.Mount)
 			h.Set("X-Request-Id", f.rid)

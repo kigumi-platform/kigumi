@@ -223,8 +223,9 @@ $defs:
       repository:
         description: >
           Which repository and which changes to it. At least one of `push`,
-          `pullRequest` and `tag`; a kind of change it leaves out starts
-          nothing. Not with `workflowRun`.
+          `pullRequest` and `tag`, for a git Repository, or `image`, for an
+          oci one; a kind of change it leaves out starts nothing. Not with
+          `workflowRun`.
         x-kigumi-doc-type: mapping
         type: object
         additionalProperties: false
@@ -237,6 +238,7 @@ $defs:
           - required: [push]
           - required: [pullRequest]
           - required: [tag]
+          - required: [image]
         properties:
           ref:
             description: The Repository.
@@ -296,6 +298,17 @@ $defs:
                 type: string
                 enum: [ignore, approve]
                 default: ignore
+          image:
+            description: >
+              Images pushed to an oci Repository, which the registry plugin
+              hears of from the registry. Needs `ref`, and is not with
+              `push`, `pullRequest`, `tag` or `target: matchedEntities`. A run gets the tag and digest in
+              `{trigger.tag}` and `{trigger.digest}`; deploy by the digest,
+              which a tag pushed again cannot change.
+            type: object
+            additionalProperties: false
+            properties:
+              tags: { $ref: "#/$defs/globs", description: "The tags, such as `v*`. A push by digest alone, without a tag, starts nothing." }
           tag:
             description: Tags pushed.
             type: object
@@ -402,8 +415,9 @@ $defs:
           has the fields of `prefill`, of the entity the run is for, and
           `{trigger.<field>}`: ref, the branch or tag's short name; sha,
           the commit; before, the commit before a push; repository, the
-          Repository's ref; event, push, pullRequest or tag; number, a pull
-          request's; actor, the git host's login of who pushed. The run also
+          Repository's ref; event, push, pullRequest, tag, image or workflowRun; number, a pull
+          request's; actor, the git host's or registry's login of who pushed;
+          for an image, tag, digest and image (`oci://<host>/<path>`). The run also
           gets all of them as KIGUMI_TRIGGER, one JSON object, where the
           workflow asks for it.
         type: object

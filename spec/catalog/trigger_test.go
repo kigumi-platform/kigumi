@@ -17,6 +17,12 @@ func TestWorkflowTriggers(t *testing.T) {
 		{`triggers: [{name: t, serviceAccount: ci, repository: {ref: r, tag: {tags: {include: ["v[0-9"]}}}}]`, "spec.triggers[0].repository.tag.tags: glob v[0-9 has a [ with no ]"},
 		{`triggers: [{name: t, serviceAccount: ci, target: matchedEntities, repository: {fromTargets: true, push: {}}}]`, "spec.triggers[0].repository.fromTargets: the Workflow has no targets"},
 		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, repository: {fromTargets: true, push: {}}}]}`, "spec.triggers[0].repository.fromTargets: needs target: matchedEntities"},
+		{`triggers: [{name: t, serviceAccount: ci, repository: {ref: images, image: {tags: {include: ["v*"]}}}}]`, ""},
+		{`triggers: [{name: t, serviceAccount: ci, repository: {ref: images, image: {tags: {include: ["v[1"]}}}}]`, "spec.triggers[0].repository.image.tags: glob v[1 has a [ with no ]"},
+		{`triggers: [{name: t, serviceAccount: ci, repository: {ref: r, push: {}, image: {}}}]`, "spec.triggers[0].repository.image: an oci Repository's"},
+		{`triggers: [{name: t, serviceAccount: ci, reportStatus: {enabled: true}, repository: {ref: images, image: {}}}]`, "spec.triggers[0].reportStatus: commit statuses"},
+		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, target: matchedEntities, repository: {fromTargets: true, image: {}}}]}`, "spec.triggers[0].repository.image: needs repository.ref"},
+		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, target: matchedEntities, repository: {ref: images, image: {}}}]}`, "spec.triggers[0].target: matchedEntities needs a git change"},
 	} {
 		spec := c.spec
 		if !strings.HasPrefix(spec, "{") {

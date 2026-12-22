@@ -62,6 +62,9 @@ type TriggerRepository struct {
 	Tag *struct {
 		Tags Globs `json:"tags,omitzero"`
 	} `json:"tag,omitempty"`
+	Image *struct {
+		Tags Globs `json:"tags,omitzero"`
+	} `json:"image,omitempty"`
 	OnUnknownPaths string `json:"onUnknownPaths,omitempty"`
 	// SkipMarkers is default, none or {markers: [...]}; Markers answers
 	// what it means.
@@ -183,6 +186,19 @@ func ParseTriggers(spec map[string]any) ([]Trigger, []string) {
 		if t.WorkflowRun != nil && t.Target == "matchedEntities" {
 			bad = append(bad, at+".target: matchedEntities needs a repository change; a workflowRun trigger starts one run")
 		}
+		if rp.Image != nil {
+			switch {
+			case rp.Push != nil || rp.PullRequest != nil || rp.Tag != nil:
+				bad = append(bad, at+".repository.image: an oci Repository's; push, pullRequest and tag are a git one's, so not with them")
+			case rp.Ref == "":
+				bad = append(bad, at+".repository.image: needs repository.ref, the oci Repository")
+			case t.Target == "matchedEntities":
+				bad = append(bad, at+".target: matchedEntities needs a git change; an image trigger starts one run")
+			}
+			if t.ReportStatus.Enabled {
+				bad = append(bad, at+".reportStatus: commit statuses are a git change's; an image has no commit")
+			}
+		}
 		if rp.FromTargets {
 			if !hasTargets {
 				bad = append(bad, at+".repository.fromTargets: the Workflow has no targets to take repositories from")
@@ -203,6 +219,9 @@ func ParseTriggers(spec map[string]any) ([]Trigger, []string) {
 		}
 		if p := rp.Tag; p != nil {
 			globs["tag.tags"] = p.Tags
+		}
+		if p := rp.Image; p != nil {
+			globs["image.tags"] = p.Tags
 		}
 		keys := make([]string, 0, len(globs))
 		for k := range globs {

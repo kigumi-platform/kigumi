@@ -197,7 +197,8 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		// limited as an anonymous one, by address; a webhook by the
 		// webhook limit, as hosts send many from few addresses.
 		limit := func() error { return s.limit(r, nil) }
-		if browserWebhook(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability)) {
+		webhook := browserWebhook(capability, r.Method, strings.TrimPrefix(outPath, pluginCapPrefix+"/"+capability))
+		if webhook {
 			limit = func() error { return s.limitWebhook(r) }
 		}
 		if err := limit(); err != nil {
@@ -210,7 +211,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 		}
 		*label = p.Name
 		sw.capability, sw.caller = capability, browserCaller
-		s.forward(sw, r, forwardSpec{target: p, rid: rid, path: outPath, anonymous: true, unreachableCode: "provider_unreachable"})
+		s.forward(sw, r, forwardSpec{target: p, rid: rid, path: outPath, anonymous: true, webhook: webhook, unreachableCode: "provider_unreachable"})
 		return
 	}
 	id, err := s.authenticate(r)

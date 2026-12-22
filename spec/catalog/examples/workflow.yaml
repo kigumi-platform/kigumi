@@ -126,6 +126,14 @@ spec:
       rateLimit: {perMinute: 30}
       concurrency: {policy: cancelPrevious}
       reportStatus: {enabled: true, context: kigumi/check}   # a check on the commit
+    - name: deploy-on-image
+      serviceAccount: ci-builder
+      repository:
+        ref: acme-platform-images    # a Repository of type oci
+        image:
+          tags: {include: ["v*"], exclude: ["*-rc*"]}
+      with:
+        IMAGE: "{trigger.digest}"
     - name: release-after-build
       serviceAccount: ci-builder
       workflowRun:                   # chain: when a run of build-service ends

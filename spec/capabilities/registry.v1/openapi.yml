@@ -1,0 +1,261 @@
+openapi: 3.1.0
+info:
+  title: kigumi registry.v1
+  version: 1.0.0
+  description: >
+    Capability provided by the plugin that connects kigumi to artifact
+    registries, such as Harbor, GitHub's container registry, Docker Hub,
+    Azure Container Registry, Amazon ECR, Quay and Artifactory: it hears
+    of images pushed, from the registry's webhooks. One plugin provides
+    it, usually registry.
+
+
+    Pushes come in two ways, to one handler. A registry sends its webhook
+    straight to kigumi, at /api/_cap/registry.v1/registries/{registry}/hooks,
+    with a secret the operator shares with it: no kigumi credential, so
+    the operation is marked x-kigumi-anonymous and x-kigumi-webhook. Or a
+    tool that already takes the registry's events, such as Argo Events,
+    passes them on, at /api/_cap/registry.v1/registries/{registry}/events,
+    with a credential of its own that holds registry.event.create. kigumi
+    never creates webhooks on a registry. The same push heard both ways is
+    one push.
+
+
+    The provider matches the image's repository to the catalog's
+    Repositories of type oci by URL (`oci://<host>/<path>`, catalog.v1
+    lookupRepository) and publishes registry.push.v1 (x-kigumi-events;
+    manifest events.provides). A push to a repository no Repository names,
+    or only archived ones, is dropped. Tags and digests are events, never
+    entities. The plugin that starts Workflows' runs from their
+    spec.triggers subscribes to them, and resumes from listEvents after
+    missing some.
+x-kigumi-browser: true
+x-kigumi-permissions:
+  - name: registry.event.create
+    description: Pass the registry plugin an artifact registry's event, as a forwarder such as Argo Events does
+  - name: registry.event.read
+    description: "Read the image pushes the registry plugin heard of in the last day: repositories, tags, digests and the registry's login of who pushed"
+x-kigumi-events:
+  - type: registry.push.v1
+    description: An image, or another OCI artifact, was pushed to a registry's repository; subject is the repository's identity, such as ghcr.io/acme/payments
+    visibility: plugins
+    schema: &push
+      type: object
+      additionalProperties: false
+      required: [registry, url, repositories, tag, deliveryId]
+      description: >
+        An artifact pushed, by its repository, tag and digest. A push by
+        digest alone, such as each platform's manifest of a multi-platform
+        image, makes no event. Docker Hub and Quay send no digest; a run
+        that deploys should resolve the tag to a digest itself first.
+      properties:
+        registry: { type: string, maxLength: 63, description: "The registry, by its id in the registry plugin's configuration." }
+        url: { type: string, maxLength: 2048, description: "The repository, as `oci://<host>/<path>`." }
+        repositories:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: The Repositories with that URL, full refs; archived ones left out.
+          items: { type: string, maxLength: 300 }
+        tag: { type: string, maxLength: 128, description: "The tag pushed. A registry that tells of several tags in one push makes one event each." }
+        digest: { type: string, pattern: "^[a-z0-9]+:[a-f0-9]{32,128}$", description: "The manifest's digest, such as sha256:…, where the registry sends it." }
+        mediaType: { type: string, maxLength: 256, description: "The manifest's media type, where the registry says." }
+        actor:
+          type: object
+          additionalProperties: false
+          description: Who pushed it, as the registry knows them; not a kigumi identity.
+          properties:
+            login: { type: string, maxLength: 256 }
+        deliveryId: { type: string, maxLength: 256, description: "The registry's id of the delivery, else one made from the push." }
+x-kigumi-audit-types:
+  - type: registry.event.create
+    description: A forwarder passed the registry plugin a registry's event, which it took or refused.
+    class: api_activity
+    severity: low
+    activity: create
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        registry: { type: string, description: "The registry, by its id in the registry plugin's configuration." }
+        event: { type: string, description: "The event's id, when it was taken." }
+        repositories: { type: array, items: { type: string }, description: "The Repositories the push was matched to, full refs." }
+        duplicate: { type: boolean, description: "The same push was heard before, so nothing new happened." }
+        reason: { type: string, description: "Why it was refused." }
+  - type: registry.webhook.refuse
+    description: Webhooks sent straight to kigumi were refused, such as for a wrong secret, counted per registry and address each minute.
+    class: authentication
+    severity: medium
+    activity: other
+    when: Each minute in which the registry plugin refused webhooks sent straight to it, one event for each registry and address.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        registry: { type: string, description: "The registry, by its id in the registry plugin's configuration." }
+        address: { type: string, description: "Where the webhooks came from." }
+        count: { type: integer, description: "How many were refused in the minute." }
+        reason: { type: string, description: "Why, such as a wrong secret." }
+paths:
+  /_kigumi/cap/registry.v1/registries/{registry}/hooks:
+    parameters:
+      - { name: registry, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The registry, by its id in the registry plugin's configuration." }
+    post:
+      operationId: receiveWebhook
+      x-kigumi-anonymous: true
+      x-kigumi-webhook: true
+      x-kigumi-requires: {anyOf: []}
+      x-kigumi-audit-exempt: >
+        The registry's own delivery: a run it starts is audited as
+        workflow.run.start, and refused deliveries are counted as
+        registry.webhook.refuse.
+      summary: Take a registry's webhook
+      description: >
+        The webhook as the registry sends it, checked against the
+        registry's secret the way it can send one: GitHub's package events
+        signed in X-Hub-Signature-256; Harbor's auth header, which core
+        passes on as X-Kigumi-Webhook-Authorization; the header
+        X-Registry-Token, for registries that send headers of your own
+        (Azure Container Registry, Amazon ECR through an EventBridge API
+        destination, Artifactory); or, for those that can send neither
+        (Docker Hub, Quay), the query parameter token, which core never
+        logs, with the registry's allowedAddresses where it publishes them.
+        The provider takes the delivery before it does anything with it and
+        answers at once; a delivery it cannot keep is 503 with Retry-After.
+        A delivery it heard before answers as the first time, with
+        duplicate. One without a valid secret is 401.
+      security: []
+      parameters:
+        - { name: token, in: query, schema: { type: string, maxLength: 256 }, description: "The shared secret, for a registry that can send it nowhere else." }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The registry's webhook payload." }
+      responses:
+        "202":
+          description: Taken; what it starts happens after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/registry.v1/registries/{registry}/events:
+    parameters:
+      - { name: registry, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The registry, by its id in the registry plugin's configuration." }
+    post:
+      operationId: forwardEvent
+      x-kigumi-requires: {anyOf: [registry.event.create]}
+      x-kigumi-audit:
+        type: registry.event.create
+        emitter: provider
+      summary: Pass on a registry's event
+      description: >
+        For a tool that takes the registry's events itself, such as Argo
+        Events, and has checked them: the payload as the registry sent it.
+        Holding registry.event.create starts every image trigger's runs, so
+        grant it only to the forwarder's service account. Answers as
+        receiveWebhook does.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The registry's event payload." }
+      responses:
+        "202":
+          description: Taken; what it starts happens after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/registry.v1/events:
+    get:
+      operationId: listEvents
+      x-kigumi-requires: {anyOf: [registry.event.read]}
+      summary: List the pushes heard of in the last day
+      description: >
+        The events the provider published in the last 24 hours, oldest
+        first, for a subscriber that missed some: it reads from the cursor
+        it kept, or from the start, and takes each event once by its id. A
+        cursor older than the window is 410 gone.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: "The nextCursor of the page before; left out, from the oldest kept." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  nextCursor: { type: string, description: "Where the next page starts; there is always one, for events still to come." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body or parameter it cannot take,
+        bad_cursor; 401 unauthenticated without X-Kigumi-Identity, or
+        bad_secret for a webhook whose secret or signature is wrong or
+        missing; 403 forbidden without the permission, or bad_address for a
+        webhook from an address the registry's allowedAddresses leave out;
+        404 no_registry for a registry the provider is not configured for;
+        410 gone for a cursor past the kept window; 413 too_large; 429
+        rate_limited; 503 while the provider cannot take or answer it, with
+        Retry-After.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_secret, bad_address, no_registry, gone] }
+            message: { type: string }
+    Accepted:
+      type: object
+      required: [received]
+      properties:
+        received: { type: string, description: "The delivery's id: the registry's own where it has one." }
+        duplicate: { type: boolean, description: "The same push was heard before; nothing new happens." }
+        ignored: { type: string, description: "Why nothing happens for it, such as a delete or a scan finished." }
+    Event:
+      type: object
+      required: [id, type, time, data]
+      description: An event as published, a CloudEvent.
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [registry.push.v1] }
+        time: { type: string, format: date-time }
+        subject: { type: string }
+        data: { $ref: "#/components/schemas/PushEvent" }
+    PushEvent: *push

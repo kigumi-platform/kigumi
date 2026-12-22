@@ -17,6 +17,8 @@ core.session.revoke authentication logoff
 core.session.revoke_all account_change logoff
 core.session.signin authentication logon
 core.session.signout authentication logoff
+registry.event.create api_activity create
+registry.webhook.refuse authentication other
 scm.event.create api_activity create
 scm.status.create api_activity create
 scm.webhook.refuse authentication other

@@ -730,3 +730,27 @@ func TestPluginOwnIdentity(t *testing.T) {
 		t.Errorf("catalog: %q", got)
 	}
 }
+
+// A webhook's sender may hold its shared secret only in Authorization, as
+// a registry does: it reaches the provider as X-Kigumi-Webhook-Authorization,
+// never as Authorization, and only for an x-kigumi-webhook operation.
+func TestWebhookAuthorization(t *testing.T) {
+	_, env := setup(t, nil, spec{name: "scm", mount: "/scm", provides: []string{"scm.v1"}}, spec{name: "tokens", mount: "/tokens", provides: []string{"cli-login.v1"}})
+	for _, n := range []string{"scm", "tokens"} {
+		e, _ := env.reg.Get(n)
+		e.Token = "tok-" + n
+	}
+	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: AnonymousAuth{}})
+	hdr := map[string]string{"Authorization": "Basic c2VjcmV0", "X-Kigumi-Webhook-Authorization": "forged"}
+	e := decodeEcho(t, do(h, "POST", "/api/_cap/scm.v1/hosts/harbor/hooks", hdr))
+	if got := e.Headers["X-Kigumi-Webhook-Authorization"]; len(got) != 1 || got[0] != "Basic c2VjcmV0" {
+		t.Errorf("webhook: %v", got)
+	}
+	if got := e.Headers["Authorization"]; len(got) != 1 || got[0] != "Bearer tok-scm" {
+		t.Errorf("authorization %v, want the provider's token only", got)
+	}
+	e = decodeEcho(t, do(h, "POST", "/api/_cap/cli-login.v1/start", hdr))
+	if v, ok := e.Headers["X-Kigumi-Webhook-Authorization"]; ok {
+		t.Errorf("not a webhook, yet %v crossed", v)
+	}
+}

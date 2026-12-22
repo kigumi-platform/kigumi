@@ -442,6 +442,37 @@ Someone signed out of this browser.
 - Class `authentication`, activity `logoff`, severity `info`.
 - Written by core for `POST /_kigumi/logout`.
 
+### `registry.v1`
+
+#### `registry.event.create`
+
+A forwarder passed the registry plugin a registry's event, which it took or refused.
+
+- Class `api_activity`, activity `create`, severity `low`.
+- Written by the capability's provider for `POST /_kigumi/cap/registry.v1/registries/{registry}/events`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `duplicate` | boolean | The same push was heard before, so nothing new happened. |
+| `event` | string | The event's id, when it was taken. |
+| `reason` | string | Why it was refused. |
+| `registry` | string | The registry, by its id in the registry plugin's configuration. |
+| `repositories` | array of string | The Repositories the push was matched to, full refs. |
+
+#### `registry.webhook.refuse`
+
+Webhooks sent straight to kigumi were refused, such as for a wrong secret, counted per registry and address each minute.
+
+- Class `authentication`, activity `other`, severity `medium`.
+- Written: Each minute in which the registry plugin refused webhooks sent straight to it, one event for each registry and address.
+
+| Data | Type | What it is |
+|---|---|---|
+| `address` | string | Where the webhooks came from. |
+| `count` | integer | How many were refused in the minute. |
+| `reason` | string | Why, such as a wrong secret. |
+| `registry` | string | The registry, by its id in the registry plugin's configuration. |
+
 ### `scm.v1`
 
 #### `scm.event.create`
@@ -571,6 +602,8 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/notify.v1/notifications` | Plugins send notifications of what happened, which is audited where it happened. |
 | `POST /_kigumi/cap/permission.v1/authorize` | Decides permission checks; core records them as core.permission.check. |
 | `PUT /_kigumi/config` | Core pushes each plugin its settings from kigumi.yml; core.config.load records the configuration they come from. |
+| `POST /_kigumi/cap/registry.v1/registries/{registry}/hooks` | The registry's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as registry.webhook.refuse.
+ |
 | `POST /_kigumi/cap/scm.v1/hosts/{host}/hooks` | The git host's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as scm.webhook.refuse.
  |
 | `POST /_kigumi/cap/signin-observer.v1/signins` | Core tells observers of a sign-in that core.session.signin already records. |
