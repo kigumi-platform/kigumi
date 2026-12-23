@@ -182,7 +182,7 @@ $defs:
         not: { required: [repository] }
     properties:
       name:
-        description: Its id, unique in the Workflow, for pausing it and in its runs' trigger.
+        description: Its id, unique in the Workflow, in its decisions and its runs' trigger.
         type: string
         pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
       serviceAccount:
@@ -354,16 +354,6 @@ $defs:
         type: string
         minLength: 1
         maxLength: 2000
-      approval:
-        description: >
-          Hold each run until someone who holds workflows.approval.use on
-          the Workflow approves it, as for a release: the change waits on
-          the Workflow's page, and expires after a week.
-        type: object
-        additionalProperties: false
-        required: [required]
-        properties:
-          required: { type: boolean }
       debounce:
         description: >
           Wait this long after a change before starting, such as 2m: a

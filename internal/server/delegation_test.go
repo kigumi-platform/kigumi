@@ -78,7 +78,7 @@ func TestDelegation(t *testing.T) {
 		id           *identity.Identity
 		want         string
 	}{
-		{"app", "/_kigumi/cap/workflow.v1@engine/runs", alice, "workflow.log.read,workflow.run.delete,workflow.run.stop,workflow.trigger.manage"},
+		{"app", "/_kigumi/cap/workflow.v1@engine/runs", alice, "workflow.log.read,workflow.run.delete,workflow.run.stop,workflow.wait.use"},
 		{"app", "/_kigumi/cap/catalog.v1/entities", alice, "catalog.problems.read"},
 		{"engine", "/_kigumi/cap/catalog.v1/entities", alice, "catalog.entity.discover,catalog.problems.read"},
 		// What was withheld from the engine's caller stays withheld.

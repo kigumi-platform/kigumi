@@ -64,9 +64,9 @@ x-kigumi-permissions:
   - name: workflow.run.delete
     resource: catalog-entity
     description: Delete a finished run of a catalog entity; checked with the run's context
-  - name: workflow.trigger.manage
+  - name: workflow.wait.use
     resource: catalog-entity
-    description: Pause and resume the schedules and other triggers of a catalog Workflow
+    description: Approve or reject a run's step that waits for a person, giving the values it asks for; checked with the run's context
 x-kigumi-events:
   - type: workflow.run.changed.v1
     description: A run was queued, started, waited, finished or was deleted, in kigumi or in the engine; subject is the entity it was started for, else its Workflow. Ask the engine again
@@ -110,18 +110,20 @@ x-kigumi-audit-types:
       properties:
         action: { type: string, description: "What they did: stop, cancel, retry, rerun or delete." }
         entity: { type: string, description: "The Workflow the run belongs to." }
-  - type: workflow.trigger.suspend
-    description: Someone paused or resumed a Workflow's trigger, such as its schedule.
-    class: entity_management
+  - type: workflow.run.decide
+    description: Someone approved or rejected a run's step that waited for a person.
+    class: api_activity
     severity: medium
     activity: update
-    resource: entity
+    resource: run
     schema:
       type: object
       additionalProperties: false
       properties:
-        trigger: { type: string, description: "The trigger's id." }
-        suspended: { type: boolean, description: "True when paused, false when resumed." }
+        step: { type: string, description: "The waiting step's id." }
+        decision: { type: string, description: "approve or reject." }
+        entity: { type: string, description: "The entity the run was seen through." }
+        reason: { type: string, description: "Why, as the person gave it." }
 paths:
   /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}:
     parameters:
@@ -305,71 +307,6 @@ paths:
                             additionalProperties: { type: string }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/triggers/{id}/suspended:
-    parameters:
-      - { name: namespace, in: path, required: true, schema: { type: string } }
-      - { name: name, in: path, required: true, schema: { type: string } }
-      - { name: id, in: path, required: true, schema: { type: string } }
-    put:
-      operationId: suspendTrigger
-      x-kigumi-audit:
-        type: workflow.trigger.suspend
-        emitter: core
-        resource: { type: entity, kind: Workflow, namespace: $path.namespace, name: $path.name }
-        data: { trigger: $path.id, suspended: $body.suspended }
-      x-kigumi-requires: {anyOf: [workflow.trigger.manage]}
-      summary: Pause or resume a trigger
-      description: >
-        Checks workflow.trigger.manage on the Workflow, then pauses or
-        resumes the trigger in the engine. Setting what it is already is
-        no change and answers the same. An engine offers it only for a
-        trigger it can pause without fighting where the trigger is kept,
-        such as a CronWorkflow that Argo CD would set back from git; such a
-        trigger is 409. Pausing takes a reason and may take when to resume;
-        the engine keeps them, logs who did it and tells the Workflow's
-        team, as it tells them of runs, and again when it resumes the
-        trigger by itself.
-      security:
-        - pluginToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [suspended]
-              additionalProperties: false
-              properties:
-                suspended: { type: boolean }
-                reason:
-                  type: string
-                  minLength: 1
-                  maxLength: 500
-                  description: >
-                    Why it is paused, for the Workflow's team and the log:
-                    required to pause, and not taken to resume.
-                until:
-                  type: string
-                  format: date-time
-                  description: >
-                    When to resume it, at most 90 days ahead: the engine
-                    resumes it then, unless someone resumed or paused it
-                    again since, so a resume undoes only its own pause.
-                    Left out, it stays paused until someone resumes it.
-                    Not taken to resume.
-      responses:
-        "200":
-          description: The trigger as it is now.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Trigger" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/workflow.v1/runs:
     get:
       operationId: listRuns
@@ -410,6 +347,15 @@ paths:
             them, such as a deployment source reading the version a deploy
             ran with. An engine answers those it has; one that does not take
             this answers none.
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 6, items: { $ref: "#/components/schemas/RunStatus" } }
+          description: >
+            Only runs in these statuses, such as waiting, for a caller that
+            counts the runs waiting on a person. An engine that does not
+            filter answers them all, so a caller filters again.
       responses:
         "200":
           description: A page of runs, newest first.
@@ -465,6 +411,63 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/workflow.v1/runs/{id}/waits/{step}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+      - { name: step, in: path, required: true, schema: { type: string, maxLength: 256 } }
+    post:
+      operationId: decideWait
+      x-kigumi-audit:
+        type: workflow.run.decide
+        emitter: core
+        resource: { type: run, id: $path.id }
+        data: { step: $path.step, decision: $body.decision, entity: $body.entity, reason: $body.reason }
+        correlation: $path.id
+      x-kigumi-requires: {anyOf: [workflow.wait.use]}
+      x-kigumi-optional: true
+      summary: Approve or reject a waiting step
+      description: >
+        Decides a step the run waits on a person for (RunInfo waits), in
+        the engine, which keeps the wait: kigumi holds none. Checks
+        workflow.wait.use on the entity with the run's context, as runAction
+        does, and with context.startedBy, who started the run, so a policy
+        can keep people from approving their own runs. Approving gives the
+        values the wait asks for, each a string;
+        one it requires and left out is 400. A step that no longer waits,
+        as when the run was stopped, deleted or someone decided it, is 409:
+        nothing changes. A decision the wait doesn't offer is 422.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity, decision]
+              additionalProperties: false
+              properties:
+                entity: { type: string, description: The ref of the entity the run is seen through. }
+                decision: { type: string, enum: [approve, reject] }
+                inputs:
+                  type: object
+                  maxProperties: 50
+                  additionalProperties: { type: string, maxLength: 4096 }
+                reason: { type: string, maxLength: 500, description: "Why, kept with the decision." }
+      responses:
+        "200":
+          description: The run as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunInfo" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/workflow.v1/runs/{id}/log:
@@ -669,6 +672,14 @@ components:
             Where to see the workflow in the engine, outside kigumi. The
             engine is named by its plugin's title in the providers of
             workflow.v1, which the operator may set.
+        suspended:
+          type: boolean
+          description: >
+            The engine has the workflow paused, such as a suspended Dagu
+            DAG: nothing starts it on its own, its schedule nor a
+            Workflow's repository triggers, which the workflows plugin skips
+            while this is true. Pausing and resuming are done in the engine;
+            kigumi only shows it. Left out, or false, when it isn't.
         triggers:
           type: array
           maxItems: 50
@@ -712,16 +723,7 @@ components:
           description: The zone the expressions are read in, as the engine names it, an IANA name such as Asia/Tokyo where it has one; the engine's own when left out.
         suspended:
           type: boolean
-          description: It is paused and starts no runs.
-        pause:
-          $ref: "#/components/schemas/Pause"
-          description: Who paused it, when and why, while it is paused.
-        canSuspend:
-          type: boolean
-          description: >
-            The user may pause and resume it here (suspendTrigger): the
-            engine can, and the user holds workflow.trigger.manage on the
-            Workflow.
+          description: It is paused in the engine and starts no runs; pausing and resuming are done there.
         gated:
           type: boolean
           description: >
@@ -738,25 +740,6 @@ components:
             works them out, which kigumi never does: engines differ on
             seconds, zones and calendars.
           items: { type: string, format: date-time }
-    Pause:
-      type: object
-      required: [outside]
-      description: >
-        A paused trigger's pause. It is an override, as in an incident,
-        not configuration: the engine keeps whether a trigger is paused,
-        and kigumi asks it once, never setting it again, so nothing that
-        also keeps it, such as Argo CD syncing a CronWorkflow from git,
-        is fought.
-      properties:
-        outside:
-          type: boolean
-          description: >
-            It was paused in the engine, not through kigumi, so who, when
-            and why are not known.
-        by: { type: string, description: "The ref of who paused it, such as user:default/alice." }
-        at: { type: string, format: date-time }
-        reason: { type: string, maxLength: 500 }
-        until: { type: string, format: date-time, description: When the engine resumes it by itself. }
     Field:
       type: object
       required: [name, type]
@@ -800,7 +783,8 @@ components:
         Where the run is, in words every engine maps its own to: queued, not
         started yet; waiting, started and held for a person, such as an
         approval; running; succeeded; failed, which includes a run that
-        partly failed; cancelled, stopped before it finished. A run skipped
+        partly failed; cancelled, stopped before it finished, or rejected
+        at a wait, with the statusLabel rejected. A run skipped
         before it started, as when its gate or the engine's own
         precondition said not to run, is cancelled with the statusLabel
         skipped.
@@ -871,7 +855,10 @@ components:
         trigger:
           type: string
           enum: [manual, schedule, retry, rerun, api, repository, other]
-          description: What started it.
+          description: >
+            What started it, or last started it again: retry is the engine
+            running it again in place, after a failure or, for some engines,
+            to go on after an approval. startedBy stays who first started it.
         labels:
           type: object
           maxProperties: 100
@@ -892,6 +879,70 @@ components:
             caller offers these and no others; the engine checks again when
             one is taken.
           items: { $ref: "#/components/schemas/RunAction" }
+        waits:
+          type: array
+          maxItems: 20
+          description: >
+            The steps the run waits on a person for now, as the engine has
+            them, such as Dagu approval gates: the engine keeps them, and a
+            run stopped, deleted or decided has none. Left out when it waits
+            for none.
+          items: { $ref: "#/components/schemas/Wait" }
+    Wait:
+      type: object
+      required: [step, decisions]
+      properties:
+        step: { type: string, maxLength: 256, description: "The waiting step's id, as Step has it; decideWait takes it." }
+        title: { type: string, maxLength: 500, description: "The step's name." }
+        prompt: { type: string, maxLength: 2000, description: "What the person is asked, with the run's values filled in." }
+        since: { type: string, format: date-time, description: "When it began to wait." }
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the engine gives up waiting, if it ever does; left out when it waits until decided or the run is stopped.
+        inputs:
+          type: array
+          maxItems: 50
+          description: The values approving asks for, each a string.
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, maxLength: 128 }
+              required: { type: boolean }
+        decisions:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: What the engine lets this wait be decided as.
+          items: { type: string, enum: [approve, reject] }
+        canDecide:
+          type: boolean
+          description: "decideWait would let the user approve it now: workflow.wait.use checked with the run's context, startedBy among it, so a policy refusing people their own runs' approvals leaves it false. The engine checks again when they decide."
+        review:
+          type: object
+          required: [value]
+          description: >
+            What the person reviews before deciding, such as a plan the step
+            made: the output the engine names for it. Only getRun has it.
+          properties:
+            name: { type: string, maxLength: 256, description: "The output's name." }
+            value: { type: string, maxLength: 65536 }
+            truncated: { type: boolean, description: "The engine has more than value holds; the run's log has it all." }
+    Approval:
+      type: object
+      required: [step, decision]
+      properties:
+        step: { type: string, maxLength: 256, description: "The step's id, as Step has it." }
+        title: { type: string, maxLength: 500, description: "The step's name." }
+        decision: { type: string, enum: [approved, rejected] }
+        at: { type: string, format: date-time, description: "When it was decided." }
+        inputs:
+          type: object
+          maxProperties: 50
+          description: The values given with approving, such as a change ticket.
+          additionalProperties: { type: string, maxLength: 1000 }
+        reason: { type: string, maxLength: 500, description: "Why it was rejected, when a reason was given." }
     RunList:
       type: object
       required: [items]
@@ -964,6 +1015,15 @@ components:
               description: The parameters the run had, as the engine reports them, to be shown. A caller that reads one, such as a version, asks listRuns for it by name (params).
               additionalProperties: { type: string, maxLength: 65536 }
             error: { type: string, maxLength: 16384, description: Why the run failed, in the engine's words. }
+            approvals:
+              type: array
+              maxItems: 50
+              description: >
+                Its waits already decided, as the engine records them, in the
+                order decided. Who decided is in kigumi's audit trail
+                (workflow.run.decide, correlated by the run's id): an engine
+                records only the plugin that called it.
+              items: { $ref: "#/components/schemas/Approval" }
             logs:
               type: object
               required: [run, steps]

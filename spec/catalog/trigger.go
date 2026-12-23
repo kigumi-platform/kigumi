@@ -19,10 +19,7 @@ type Trigger struct {
 		Workflow string   `json:"workflow"`
 		Statuses []string `json:"statuses,omitempty"`
 	} `json:"workflowRun,omitempty"`
-	When     string `json:"when,omitempty"`
-	Approval struct {
-		Required bool `json:"required"`
-	} `json:"approval,omitzero"`
+	When      string `json:"when,omitempty"`
 	Debounce  string `json:"debounce,omitempty"`
 	RateLimit struct {
 		PerMinute int `json:"perMinute,omitempty"`

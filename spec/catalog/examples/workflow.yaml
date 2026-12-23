@@ -139,4 +139,5 @@ spec:
       workflowRun:                   # chain: when a run of build-service ends
         workflow: build-service
         statuses: [succeeded]
-      approval: {required: true}     # someone approves each before it starts
+      # an approval before it deploys is a step of the engine's workflow,
+      # such as a Dagu approval gate: the run waits there, kigumi shows it

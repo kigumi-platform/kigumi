@@ -19,15 +19,14 @@ const triggersUsage = `usage: kigumi workflow triggers <namespace>/<name> [--lim
 
 triggers shows what the Workflow's repository triggers (spec.triggers)
 decided about the changes the scm plugin heard of and the runs they
-follow, newest first: a run started, or why not. Changes waiting for
-approval come first, each with its id: pull requests from forks, and
-changes of triggers with approval: required.
+follow, newest first: a run started, or why not. Pull requests from
+forks waiting for approval come first, each with its id.
 
-approve and refuse decide on such a change: approved, its runs start as
-the trigger's service account. A pull request from a fork needs
-workflows.fork-pull-request.start on the Workflow, read its change on the
-git host first; approval: required needs workflows.approval.use. Each
-decision is recorded in the audit trail.
+approve and refuse decide on such a pull request: approved, its runs
+start as the trigger's service account. It needs
+workflows.fork-pull-request.start on the Workflow; read its change on the
+git host first. Each decision is recorded in the audit trail. A run's
+own approval steps are the engine's: decide them on the run.
 
 ` + connectNote
 
@@ -128,7 +127,7 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 		if may {
 			fmt.Fprintf(stdout, "To approve one: kigumi workflow approve %s <id>; read a pull request from a fork on the git host first.\n\n", ref)
 		} else {
-			fmt.Fprintf(stdout, "You don't have permission to approve these: it needs workflows.approval.use, or workflows.fork-pull-request.start for forks.\n\n")
+			fmt.Fprintf(stdout, "You don't have permission to approve these: it needs workflows.fork-pull-request.start on the Workflow.\n\n")
 		}
 	}
 	if len(activity.Items) == 0 {

@@ -545,6 +545,21 @@ Someone stopped, cancelled, retried, ran again or deleted a run.
 | `action` | string | What they did: stop, cancel, retry, rerun or delete. |
 | `entity` | string | The Workflow the run belongs to. |
 
+#### `workflow.run.decide`
+
+Someone approved or rejected a run's step that waited for a person.
+
+- Class `api_activity`, activity `update`, severity `medium`, resource `run`.
+- Written by core for `POST /_kigumi/cap/workflow.v1/runs/{id}/waits/{step}`.
+  Its `correlationId` is `$path.id`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `decision` | string | approve or reject. |
+| `entity` | string | The entity the run was seen through. |
+| `reason` | string | Why, as the person gave it. |
+| `step` | string | The waiting step's id. |
+
 #### `workflow.run.start`
 
 Someone, or a trigger, started a run of a Workflow.
@@ -558,18 +573,6 @@ Someone, or a trigger, started a run of a Workflow.
 | `cause` | string | The id of the event that started it, such as the scm.v1 event of a push. |
 | `runId` | string | The run's id. |
 | `trigger` | string | The Workflow's trigger that started it, by name, for a run a repository change started. |
-
-#### `workflow.trigger.suspend`
-
-Someone paused or resumed a Workflow's trigger, such as its schedule.
-
-- Class `entity_management`, activity `update`, severity `medium`, resource `entity`.
-- Written by core for `PUT /_kigumi/cap/workflow.v1/workflows/{namespace}/{name}/triggers/{id}/suspended`.
-
-| Data | Type | What it is |
-|---|---|---|
-| `suspended` | boolean | True when paused, false when resumed. |
-| `trigger` | string | The trigger's id. |
 
 ## Operations not audited
 
