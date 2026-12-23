@@ -29,12 +29,19 @@ info:
     entities. The plugin that starts Workflows' runs from their
     spec.triggers subscribes to them, and resumes from listEvents after
     missing some.
+    A Repository's tags are read from its registry when asked, through
+    the OCI Distribution API with the provider's own read credential
+    (listTags): reading its Repository and registry.tag.read on it. The
+    provider keeps what it read for a minute, and forgets it when a push
+    to the repository is heard.
 x-kigumi-browser: true
 x-kigumi-permissions:
   - name: registry.event.create
     description: Pass the registry plugin an artifact registry's event, as a forwarder such as Argo Events does
   - name: registry.event.read
     description: "Read the image pushes the registry plugin heard of in the last day: repositories, tags, digests and the registry's login of who pushed"
+  - name: registry.tag.read
+    description: "Read a Repository's tags from its registry: what each is (image, Helm chart, another artifact), its digest, platforms, size and when it was made, never its contents"
 x-kigumi-events:
   - type: registry.push.v1
     description: An image, or another OCI artifact, was pushed to a registry's repository; subject is the repository's identity, such as ghcr.io/acme/payments
@@ -212,6 +219,43 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/registry.v1/repositories/{namespace}/{name}/tags:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listTags
+      x-kigumi-requires: {anyOf: [registry.tag.read]}
+      summary: List a Repository's tags
+      description: >
+        The tags of an oci Repository, as its registry has them: versions
+        first, newest first, then the other tags by name. Each says what
+        it is, from its manifest: an image, an index of images for several
+        platforms, a Helm chart, or another artifact by its artifactType.
+        Signatures, attestations and SBOMs tagged for another tag's digest,
+        as cosign tags them (`sha256-<hex>.sig`, `.att`, `.sbom`), are not listed
+        on their own but marked on that tag. The provider reads up to 1000
+        tags and says truncated past them. A Repository on no registry the
+        provider is configured for is 404 no_registry, which a page takes
+        as nothing to show.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 128 }, description: "Only tags whose name has this in it." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
+      responses:
+        "200":
+          description: The tags.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tags" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
@@ -223,7 +267,9 @@ components:
         bad_secret for a webhook whose secret or signature is wrong or
         missing; 403 forbidden without the permission, or bad_address for a
         webhook from an address the registry's allowedAddresses leave out;
-        404 no_registry for a registry the provider is not configured for;
+        404 no_registry for a registry the provider is not configured for,
+        or for a Repository on none; 502 registry_error when its registry
+        refused or failed the read;
         410 gone for a cursor past the kept window; 413 too_large; 429
         rate_limited; 503 while the provider cannot take or answer it, with
         Retry-After.
@@ -231,6 +277,40 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Tags:
+      type: object
+      required: [items, image]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+        image: { type: string, maxLength: 512, description: "The repository as a pull names it, host/path, such as ghcr.io/acme/receipts." }
+        nextCursor: { type: string }
+        total: { type: integer, description: "How many tags match, of those read." }
+        truncated: { type: boolean, description: "The registry has more than the 1000 tags read." }
+        registryTitle: { type: string, maxLength: 100, description: "What people call the registry, such as Harbor." }
+        updatedAt: { type: string, format: date-time, description: "When the provider last read them from the registry." }
+    Tag:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string, maxLength: 128 }
+        kind: { type: string, enum: [image, index, helm, artifact], description: "What its manifest is: an image, an index of images for several platforms, a Helm chart, or another artifact." }
+        digest: { type: string, maxLength: 100, description: "Its manifest's digest, as `sha256:<hex>`, which pulling by digest takes." }
+        artifactType: { type: string, maxLength: 256, description: "An artifact's or a Helm chart's media type, as its manifest has it." }
+        platforms: { type: array, maxItems: 50, items: { type: string, maxLength: 64 }, description: "An image's or index's platforms, such as linux/amd64." }
+        created: { type: string, format: date-time, description: "When it was made, from its config or annotations; left out when the registry can't say." }
+        size: { type: integer, description: "Its layers' size in bytes, of one platform for an index." }
+        chart:
+          type: object
+          description: A Helm chart's name and versions.
+          properties:
+            name: { type: string, maxLength: 256 }
+            version: { type: string, maxLength: 128 }
+            appVersion: { type: string, maxLength: 128 }
+        signed: { type: boolean, description: "A signature is tagged for its digest." }
+        attested: { type: boolean, description: "An attestation is tagged for its digest." }
+        sbom: { type: boolean, description: "An SBOM is tagged for its digest." }
     Error:
       type: object
       required: [error]
