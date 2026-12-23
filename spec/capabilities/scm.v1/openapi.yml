@@ -484,6 +484,7 @@ components:
         nextCursor: { type: string }
         scanned: { type: integer, description: "With path: how many of the newest pull requests were looked through for it." }
         updatedAt: { type: string, format: date-time, description: "When the provider last read them from the host." }
+        hostTitle: { type: string, maxLength: 100, description: "What people call the git host the links go to, such as GitHub, for \"Open on GitHub\"." }
     PullRequest:
       type: object
       required: [number, title, state, href]
@@ -516,3 +517,4 @@ components:
               href: { type: string, maxLength: 2048 }
         nextCursor: { type: string }
         updatedAt: { type: string, format: date-time }
+        hostTitle: { type: string, maxLength: 100, description: "What people call the git host the links go to, such as GitHub, for \"Open on GitHub\"." }
