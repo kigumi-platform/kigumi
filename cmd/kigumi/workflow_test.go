@@ -182,7 +182,7 @@ func TestWorkflowTriggers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals":
-			fmt.Fprint(w, `{"items": [{"id": "0123456789abcdef", "kind": "fork", "type": "pullRequest", "canApprove": true, "trigger": "pr", "pullRequest": 9, "sha": "def4560aaaaaaaaa", "actor": "mallory", "expires": "2026-12-29T00:00:00Z"}, {"id": "fedcba9876543210", "kind": "required", "type": "workflowRun", "canApprove": true, "trigger": "deploy", "run": {"workflow": "workflow:default/build", "id": "r1", "status": "succeeded"}, "expires": "2026-12-29T00:00:00Z"}], "canApprove": true}`)
+			fmt.Fprint(w, `{"items": [{"id": "0123456789abcdef", "kind": "fork", "type": "pullRequest", "canApprove": true, "trigger": "pr", "pullRequest": 9, "ref": "main", "sha": "def4560aaaaaaaaa", "actor": "mallory"}], "canApprove": true}`)
 		case r.Method == "GET" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/activity":
 			fmt.Fprint(w, `{"items": [{"time": "2026-12-22T00:00:00Z", "trigger": "pr", "type": "pullRequest", "pullRequest": 9, "ref": "main", "sha": "def4560", "result": "waiting", "reason": "ForkNeedsApproval", "message": "Waits"}]}`)
 		case r.Method == "POST" && r.URL.Path == "/api/workflows/workflows/default/build/triggers/approvals/0123456789abcdef":
@@ -200,7 +200,7 @@ func TestWorkflowTriggers(t *testing.T) {
 		return code, out.String(), errs.String()
 	}
 	code, out, errs := run("triggers", "default/build", "--server", srv.URL)
-	if code != 0 || !strings.Contains(out, "WAITING  0123456789abcdef  pull request #9") || !strings.Contains(out, "kigumi workflow approve default/build <id>") || !strings.Contains(out, "WAITING  fedcba9876543210  run r1 of workflow:default/build, which succeeded (trigger deploy)") ||
+	if code != 0 || !strings.Contains(out, "WAITING  0123456789abcdef  pull request #9 from a fork into main, commit def4560aaaaa, pushed by mallory (trigger pr)") || !strings.Contains(out, "kigumi workflow approve default/build <id>") ||
 		!strings.Contains(out, "WAITING  pr: pull request #9 into main def4560 — Waits") {
 		t.Errorf("triggers: %d %q %s", code, out, errs)
 	}
@@ -210,6 +210,73 @@ func TestWorkflowTriggers(t *testing.T) {
 	}
 	for _, args := range [][]string{{"approve", "default/build", "nope"}, {"approve", "build", "0123456789abcdef"}, {"triggers", "default/build", "--limit", "0"}} {
 		if code, _, _ := run(append(args, "--server", srv.URL)...); code != 2 {
+			t.Errorf("%v: %d", args, code)
+		}
+	}
+}
+
+// kigumi workflow waiting lists the runs waiting for approval; run approve
+// and reject decide one, the step found when the run waits at only one.
+func TestWorkflowWaits(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	var posted atomic.Value
+	posted.Store("")
+	const waiting = `{"engine": "workflow-dagu", "id": "deploy~r1", "status": "waiting", "waits": [{"step": "review", "prompt": "Deploy 1.5.0?", "canDecide": true, "inputs": [{"name": "ticket", "required": true}]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/runs":
+			if q := r.URL.Query(); q.Get("entity") != "workflow:default/build" || q.Get("status") != "waiting" {
+				t.Errorf("listed %s", r.URL.RawQuery)
+			}
+			fmt.Fprint(w, `{"items": [`+waiting+`]}`)
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/runs/workflow-dagu/deploy~r1":
+			fmt.Fprint(w, waiting)
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/runs/workflow-dagu/two":
+			fmt.Fprint(w, `{"status": "waiting", "waits": [{"step": "a"}, {"step": "b"}]}`)
+		case r.Method == "GET" && r.URL.Path == "/api/workflows/runs/workflow-dagu/done":
+			fmt.Fprint(w, `{"status": "succeeded"}`)
+		case r.Method == "POST" && r.URL.Path == "/api/workflows/runs/workflow-dagu/deploy~r1/waits/review":
+			b, _ := io.ReadAll(r.Body)
+			posted.Store(string(b))
+			fmt.Fprint(w, `{"status": "running"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	run := func(args ...string) (int, string, string) {
+		var out, errs bytes.Buffer
+		code := workflowCmd(context.Background(), append(args, "--server", srv.URL), &out, &errs)
+		return code, out.String(), errs.String()
+	}
+	code, out, errs := run("waiting", "default/build")
+	if code != 0 || !strings.Contains(out, "workflow-dagu/deploy~r1  review  Deploy 1.5.0?  ticket (required)  yes") {
+		t.Errorf("waiting: %d %q %s", code, out, errs)
+	}
+	code, out, errs = run("run", "approve", "default/build", "workflow-dagu/deploy~r1", "--input", "ticket=CHG-42", "--reason", "ok")
+	if code != 0 || !strings.HasPrefix(out, "Approved review") ||
+		posted.Load() != `{"decision":"approve","entity":"workflow:default/build","inputs":{"ticket":"CHG-42"},"reason":"ok"}` {
+		t.Errorf("approve: %d %q %s %v", code, out, errs, posted.Load())
+	}
+	code, out, _ = run("run", "reject", "default/build", "workflow-dagu/deploy~r1", "--step", "review")
+	if code != 0 || !strings.HasPrefix(out, "Rejected review") || posted.Load() != `{"decision":"reject","entity":"workflow:default/build"}` {
+		t.Errorf("reject: %d %q %v", code, out, posted.Load())
+	}
+	if code, _, errs := run("run", "approve", "default/build", "workflow-dagu/two"); code != 2 || !strings.Contains(errs, "waits at a, b: give --step") {
+		t.Errorf("two waits: %d %s", code, errs)
+	}
+	if code, _, errs := run("run", "approve", "default/build", "workflow-dagu/done"); code != 1 || !strings.Contains(errs, "isn't waiting") {
+		t.Errorf("not waiting: %d %s", code, errs)
+	}
+	for _, args := range [][]string{
+		{"run", "approve", "default/build", "nope"},
+		{"run", "approve", "build", "workflow-dagu/deploy~r1"},
+		{"run", "approve", "default/build", "workflow-dagu/deploy~r1", "--input", "ticket"},
+		{"run", "reject", "default/build", "workflow-dagu/deploy~r1", "--input", "ticket=x"},
+		{"run", "stop", "default/build", "workflow-dagu/deploy~r1"},
+		{"waiting"},
+	} {
+		if code, _, _ := run(args...); code != 2 {
 			t.Errorf("%v: %d", args, code)
 		}
 	}

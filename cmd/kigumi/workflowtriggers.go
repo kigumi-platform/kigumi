@@ -26,7 +26,7 @@ approve and refuse decide on such a pull request: approved, its runs
 start as the trigger's service account. It needs
 workflows.fork-pull-request.start on the Workflow; read its change on the
 git host first. Each decision is recorded in the audit trail. A run's
-own approval steps are the engine's: decide them on the run.
+own approval steps are the engine's: see kigumi workflow waiting -h.
 
 ` + connectNote
 
@@ -65,11 +65,9 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	api := workflowAPI(base, *mount, ref)
 	var approvals struct {
 		Items []struct {
-			ID, Kind, Type, Trigger, Title, Href, Actor, Ref, SHA, Expires string
-			PullRequest                                                    int
-			Entities                                                       []string
-			CanApprove                                                     bool
-			Run                                                            *struct{ Workflow, ID, Status string }
+			ID, Trigger, Title, Href, Actor, Ref, SHA string
+			PullRequest                               int
+			CanApprove                                bool
 		} `json:"items"`
 		CanApprove bool `json:"canApprove"`
 	}
@@ -104,23 +102,8 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	may := false
 	for _, a := range approvals.Items {
-		var what string
-		switch {
-		case a.Kind == "fork":
-			what = fmt.Sprintf("pull request #%d from a fork, commit %s, pushed by %s", a.PullRequest, short(a.SHA, 12), orDash(a.Actor))
-		case a.Type == "pullRequest":
-			what = fmt.Sprintf("pull request #%d into %s, commit %s", a.PullRequest, a.Ref, short(a.SHA, 12))
-		case a.Type == "workflowRun" && a.Run != nil:
-			what = fmt.Sprintf("run %s of %s, which %s", a.Run.ID, a.Run.Workflow, a.Run.Status)
-		case a.Type == "tag":
-			what = fmt.Sprintf("tag %s, commit %s", a.Ref, short(a.SHA, 12))
-		default:
-			what = fmt.Sprintf("push to %s, commit %s, by %s", a.Ref, short(a.SHA, 12), orDash(a.Actor))
-		}
-		if len(a.Entities) > 0 {
-			what += " for " + strings.Join(a.Entities, ", ")
-		}
-		fmt.Fprintf(stdout, "WAITING  %s  %s (trigger %s), expires %s\n", a.ID, what, a.Trigger, a.Expires)
+		fmt.Fprintf(stdout, "WAITING  %s  pull request #%d from a fork into %s, commit %s, pushed by %s (trigger %s)\n",
+			a.ID, a.PullRequest, a.Ref, short(a.SHA, 12), orDash(a.Actor), a.Trigger)
 		may = may || a.CanApprove
 	}
 	if len(approvals.Items) > 0 {
