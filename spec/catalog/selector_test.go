@@ -101,7 +101,7 @@ func TestSelectorValid(t *testing.T) {
 		`{owners: [me, my-groups, dev, "group:default/dev"]}`,
 		`{owners: [ME]}`,
 		`{relations: [{type: hasMember, targets: [me, "user:alice", "user:default/alice"]}]}`,
-		`{kinds: [webhook.notify.kigumi, Component]}`,
+		`{kinds: [outgoingwebhook.notify.kigumi, Component]}`,
 		`{fields: {"spec.region": "eu-*", "metadata.annotations.kigumi/x": "*", "spec.a.b-c": "1"}}`,
 		`{groupDepth: 0}`,
 		`{groupDepth: 5}`,

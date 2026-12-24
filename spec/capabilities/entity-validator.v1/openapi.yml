@@ -40,7 +40,7 @@ paths:
                   items:
                     type: array
                     maxItems: 50
-                    items: { type: string, examples: ["notificationpolicy.notify.kigumi", "webhook.notify.kigumi"] }
+                    items: { type: string, examples: ["notificationpolicy.notify.kigumi", "outgoingwebhook.notify.kigumi"] }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/entity-validator.v1/validate:

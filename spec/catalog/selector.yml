@@ -16,7 +16,7 @@ properties:
   kinds:
     x-kigumi-doc-type: list of kinds
     description: >
-      Kinds the entity may be, such as `component` or `webhook.notify.kigumi`.
+      Kinds the entity may be, such as `component` or `outgoingwebhook.notify.kigumi`.
       Matched exactly and without regard to letter case. A kind without a
       group resolves as the catalog does: a built-in kind first, else the one
       loaded group that has it.

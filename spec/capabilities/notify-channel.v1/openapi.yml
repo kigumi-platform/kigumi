@@ -61,7 +61,7 @@ paths:
                           pattern: "^([A-Za-z0-9][A-Za-z0-9._-]{0,62}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
                           description: What routes name it by, such as `ops`, or `default/dev-pager` for one declared in the catalog.
                         title: { type: string }
-                        source: { type: string, description: "Where it is declared, such as the catalog entity `webhook.notify.kigumi:default/dev-pager`, to link to." }
+                        source: { type: string, description: "Where it is declared, such as the catalog entity `outgoingwebhook.notify.kigumi:default/dev-pager`, to link to." }
                         groups:
                           type: array
                           minItems: 1

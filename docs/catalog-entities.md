@@ -1034,7 +1034,7 @@ Describes a set of catalog entities. Every field is optional and an empty select
 
 | Field | Type | Description |
 |---|---|---|
-| `kinds` | list of kinds | Kinds the entity may be, such as `component` or `webhook.notify.kigumi`. Matched exactly and without regard to letter case. A kind without a group resolves as the catalog does: a built-in kind first, else the one loaded group that has it. |
+| `kinds` | list of kinds | Kinds the entity may be, such as `component` or `outgoingwebhook.notify.kigumi`. Matched exactly and without regard to letter case. A kind without a group resolves as the catalog does: a built-in kind first, else the one loaded group that has it. |
 | `types` | list of patterns | Patterns of the entity's `spec.type`, such as `service` or `web-*`. Matched as a glob without regard to letter case. |
 | `lifecycles` | list of patterns | Patterns of the entity's `spec.lifecycle`, such as `production`. Matched as a glob without regard to letter case. |
 | `tiers` | list of tiers | Tiers of the environment the entity is in: its own `tier` when it is an Environment, else that of the Environment it is in. Matched exactly. |

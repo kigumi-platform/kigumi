@@ -352,7 +352,7 @@ func TestSystemOperations(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("x-kigumi-system operations %q, want %q", got, want)
 	}
-	if !systemOp("entity-status.v1", "PUT", "/entities/webhook.notify.kigumi/default/x") || systemOp("entity-status.v1", "GET", "/entities/webhook.notify.kigumi/default/x") {
+	if !systemOp("entity-status.v1", "PUT", "/entities/outgoingwebhook.notify.kigumi/default/x") || systemOp("entity-status.v1", "GET", "/entities/outgoingwebhook.notify.kigumi/default/x") {
 		t.Error("systemOp")
 	}
 }
