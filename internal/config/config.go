@@ -803,6 +803,12 @@ type PluginRef struct {
 	// takes both keys: this one, the operator's, and the entity's, its
 	// owner team's.
 	AssumeServiceAccounts bool `yaml:"assumeServiceAccounts"`
+	// ExportEvents lets the plugin hear the events of every type that may
+	// leave kigumi (an event type's export), to deliver them outside it,
+	// such as notify-webhook to the webhooks teams subscribe them to. The
+	// plugin still delivers each only to whoever holds the type's
+	// permission on its entities.
+	ExportEvents bool `yaml:"exportEvents"`
 	// TrustRoot confirms that the plugin is part of the trust root: it
 	// provides auth.v1, permission.v1 or catalog.v1, which policies rest
 	// on, so its calls are plain system calls no policy scopes. Core
@@ -869,6 +875,18 @@ func (c *Config) AssumeServiceAccounts() map[string]bool {
 	out := map[string]bool{}
 	for _, p := range c.Plugins {
 		if p.AssumeServiceAccounts {
+			out[p.Name] = true
+		}
+	}
+	return out
+}
+
+// ExportEvents is the set of plugins kigumi.yml lets hear every event
+// that may leave kigumi (plugins[].exportEvents).
+func (c *Config) ExportEvents() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range c.Plugins {
+		if p.ExportEvents {
 			out[p.Name] = true
 		}
 	}

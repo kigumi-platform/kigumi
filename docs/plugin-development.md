@@ -332,6 +332,28 @@ Core has an event hub that works as Kubernetes' watches do. A plugin publishes e
 
 The window lives in core's memory (`server.events`), so several cores need a shared log behind it; events are not an audit trail.
 
+### Events that may leave kigumi
+
+Teams can have events delivered to tools outside kigumi, such as Argo Events, through a plugin the operator lets export events (`plugins[].exportEvents` in kigumi.yml), such as notify-webhook with its `EventSubscription`s. Only the types their publisher marks with `export` go out:
+
+```yaml
+events:
+  publishes:
+    - type: hello.greeting.changed.v1
+      description: A greeting changed; subject is its entity
+      schema: {type: object, properties: {editors: {type: array, items: {type: string}}}}
+      export:
+        entities: subject           # what each event is about: subject, or data.<field> with a ref or a list of refs
+        refs: [data.editors]        # other refs in its data
+        permission: hello.greeting.read   # on one of its entities; catalog.entity.read by default
+```
+
+- Only whoever holds `permission` on one of an event's entities gets it. Other refs they can't read are left out of the data.
+- Everything else in the data goes to them as it is. So mark a type only when its data is for whoever holds that permission.
+- The entities and refs must be full refs, such as `component:default/receipts`. Core refuses an event with any other (`400`), so nothing about an unknown entity goes out. An event about no entity is allowed; it is never delivered, and subscribers are told to read their state again instead.
+- `permission` is your own permission, or a contract's, checked on catalog entities. A contract marks its types the same way (`x-kigumi-events`); `workflow.run.changed.v1`, `deployment-source.deployment.changed.v1`, `scm.*` and `registry.push.v1` may leave, as may the catalog's entity changes.
+- An exporting plugin watches with `exportable=true`: every event of such a type, with data, without subscribing to them. Any other caller gets `403`. `GET /_kigumi/event-types` shows each type's `export`.
+
 ## Badges
 
 A badge is a count or a short word beside a sidebar item or an entity page's tab, such as how many runs of the entity are going, or that its last deployment failed. A plugin serves badges by providing `badge.v1` ([contract](../spec/capabilities/badge.v1/openapi.yml)) and declaring each in its manifest:

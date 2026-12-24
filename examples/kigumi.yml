@@ -180,6 +180,11 @@ plugins:                                # at least one auth plugin (auth.v1)
     url: https://search.internal:8443
     tokenFile: ./secrets/search-token   # in place of token: a file holding it, such as a mounted secret; read when core starts
 
+  - name: notify-webhook
+    run: ./kigumi-plugins/notify-webhook/bin/notify-webhook
+    exportEvents: true                  # delivers the events teams subscribe (EventSubscription) to their webhooks
+    assumeServiceAccounts: true         # checks each event as the subscription's account, if its entity's assumableBy names notify-webhook
+
 # Named pickers: pages ask for one by role (<kigumi-picker name="user">) and
 # get the picker.v1 picker named here, so the operator decides what answers.
 # Unset, user, group and serviceaccount are the catalog.v1 provider's entity picker.

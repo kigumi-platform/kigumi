@@ -58,6 +58,7 @@ x-kigumi-events:
   - type: scm.push.v1
     description: Commits were pushed to a branch of a repository, or a branch was made or deleted; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
+    export: {entities: data.repositories, permission: scm.pullrequest.read}
     schema: &change
       type: object
       additionalProperties: false
@@ -136,10 +137,12 @@ x-kigumi-events:
   - type: scm.pullrequest.v1
     description: A pull request was opened, updated with commits, reopened, closed, merged, marked ready for review or labeled; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
+    export: {entities: data.repositories, permission: scm.pullrequest.read}
     schema: *change
   - type: scm.tag.v1
     description: A tag was pushed or deleted; subject is the repository's identity, such as github.com/acme/payments
     visibility: plugins
+    export: {entities: data.repositories, permission: scm.pullrequest.read}
     schema: *change
 x-kigumi-audit-types:
   - type: scm.event.create

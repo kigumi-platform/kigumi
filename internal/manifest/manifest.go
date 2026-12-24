@@ -754,7 +754,7 @@ func (m *Manifest) Validate() error {
 	}
 
 	if m.Events != nil {
-		m.Events.validate(m.Name, m.Provides, add)
+		m.Events.validate(m.Name, m.Provides, m.Permissions, add)
 	}
 	if m.Audit != nil {
 		m.Audit.validate(m.Name, add)

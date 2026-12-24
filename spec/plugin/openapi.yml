@@ -418,6 +418,7 @@ components:
                     default: plugins
                     description: browser also lets the users and groups each event names (to) hear it in their browsers, without data.
                   schema: { type: object, description: "A JSON Schema for the events' data, referring to nothing outside itself; without one, events carry no data." }
+                  export: { type: object, required: [entities], additionalProperties: false, description: "Lets the type's events leave kigumi, through a plugin kigumi.yml lets export events (plugins[].exportEvents), to whoever holds permission on one of the entities an event is about; the other refs it names are left out for whoever can't read them. Everything in its data must be for whoever holds that permission.", properties: { entities: { type: string, maxLength: 64, description: "Where the entities an event is about are: subject (a full entity ref), or `data.<field>` holding a full ref or a list of them.", examples: [subject, data.repositories] }, refs: { type: array, maxItems: 8, items: { type: string, maxLength: 64 }, description: "Other data fields, `data.<field>`, holding full entity or identity refs, or lists of them.", examples: [[data.workflows]] }, permission: { type: string, maxLength: 128, description: "What whoever has an event needs on one of its entities, a permission checked on catalog entities; catalog.entity.read when left out.", examples: [workflow.run.read] } } }
             provides:
               type: array
               maxItems: 32

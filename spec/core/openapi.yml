@@ -236,6 +236,8 @@ x-kigumi-audit-types:
       permissions.delegation: { description: "What a plugin takes for a person when nothing says: all or declared." }
       server.trustedProxies: { description: "The proxies whose X-Forwarded-For core believes." }
       server.contractCheck: { description: "How core holds plugins to the contracts: off, warn or enforce." }
+      plugins.assumeServiceAccounts: { description: "The plugins that may assume the service accounts whose entities name them." }
+      plugins.exportEvents: { description: "The plugins that may hear every event that may leave kigumi, to deliver it outside." }
 paths:
   /_kigumi/health:
     get:
@@ -570,7 +572,9 @@ paths:
         names them, one of their groups or their service account, without
         data, traceparent or datacontenttype; with all=true, users holding
         core.events.watch hear every event with its data and may list, as
-        the admin's events page does. Filters: types, source, subject.
+        the admin's events page does. A plugin kigumi.yml lets export
+        events hears, with exportable=true, every event of a type that may
+        leave kigumi, to deliver it outside. Filters: types, source, subject.
         Without watch, the latest events in the window, newest first, and
         the head; 403 for people without core.events.watch. 429 when a caller has 10
         streams open or core 10,000.
@@ -605,6 +609,11 @@ paths:
           required: false
           schema: { type: string, enum: ["true"] }
           description: For users with core.events.watch, every event with its data.
+        - name: exportable
+          in: query
+          required: false
+          schema: { type: string, enum: ["true"] }
+          description: "For a plugin kigumi.yml lets export events (plugins[].exportEvents): the events of every type that may leave kigumi (export), with data, whether or not it subscribes to them; types narrows them. 403 for any other caller."
         - name: limit
           in: query
           required: false
@@ -1010,6 +1019,7 @@ paths:
                         visibility: { type: string, enum: [plugins, browser] }
                         schema: { type: object, description: The JSON Schema of its data. }
                         contract: { type: string, examples: [workflow.v1], description: "The capability whose contract declares the type, which every provider of it may publish (events.provides); absent for a plugin's own type." }
+                        export: { type: object, required: [entities], additionalProperties: false, description: "Lets the type's events leave kigumi, through a plugin kigumi.yml lets export events (plugins[].exportEvents), to whoever holds permission on one of the entities an event is about; the other refs it names are left out for whoever can't read them. Everything in its data must be for whoever holds that permission.", properties: { entities: { type: string, maxLength: 64, description: "Where the entities an event is about are: subject (a full entity ref), or `data.<field>` holding a full ref or a list of them.", examples: [subject, data.repositories] }, refs: { type: array, maxItems: 8, items: { type: string, maxLength: 64 }, description: "Other data fields, `data.<field>`, holding full entity or identity refs, or lists of them.", examples: [[data.workflows]] }, permission: { type: string, maxLength: 128, description: "What whoever has an event needs on one of its entities, a permission checked on catalog entities; catalog.entity.read when left out.", examples: [workflow.run.read] } } }
                         subscribers: { type: array, items: { type: string } }
         "304":
           description: Unchanged since the ETag sent in If-None-Match.

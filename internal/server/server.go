@@ -100,6 +100,9 @@ type Options struct {
 	RecentSignIn time.Duration
 	// Events is the event hub; nil makes one with the defaults.
 	Events *EventHub
+	// ExportEvents is the set of plugins that may hear every event of a
+	// type that may leave kigumi (plugins[].exportEvents).
+	ExportEvents map[string]bool
 	// Restart restarts a managed plugin's process (POST
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
 	// not run. Nil answers that core restarts none.
@@ -176,6 +179,7 @@ type server struct {
 	groupMap         *GroupMap
 	observers        *SigninObservers
 	hub              *hub
+	exportEvents     map[string]bool
 	breakers         *breakers
 	tracing          *tracing.Tracing
 	// audit is Options.Audit; decisions are the permission decisions
@@ -196,15 +200,16 @@ func New(opts Options) http.Handler {
 		managed: opts.Managed,
 		version: opts.Version,
 		// hideVersion keeps it from users, not from admins.
-		hideVersion: opts.HideVersion,
-		timezone:    opts.Timezone,
-		reg:         opts.Registry,
-		signer:      opts.Signer,
-		chains:      newCallChains(),
-		breakers:    newBreakers(nil),
-		auth:        opts.Auth,
-		limits:      newRateLimiter(opts.RateLimits, nil),
-		browser:     opts.Browser,
+		hideVersion:  opts.HideVersion,
+		timezone:     opts.Timezone,
+		reg:          opts.Registry,
+		signer:       opts.Signer,
+		chains:       newCallChains(),
+		breakers:     newBreakers(nil),
+		exportEvents: opts.ExportEvents,
+		auth:         opts.Auth,
+		limits:       newRateLimiter(opts.RateLimits, nil),
+		browser:      opts.Browser,
 
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,

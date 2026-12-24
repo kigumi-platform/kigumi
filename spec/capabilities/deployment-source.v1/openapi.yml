@@ -51,6 +51,7 @@ x-kigumi-events:
   - type: deployment-source.deployment.changed.v1
     description: What a deploy tool says of an entity's deployments changed, such as one started or finished; subject is the entity. Ask again
     visibility: browser
+    export: {entities: subject, permission: deployment-source.history.read}
 paths:
   /_kigumi/cap/deployment-source.v1/deployments:
     get:

@@ -23,6 +23,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 // The event hub, as Kubernetes' API server has watches: plugins publish
@@ -132,6 +133,7 @@ type hubEvent struct {
 	ev      cloudEvent
 	to      []string // who may hear it in a browser; empty for plugins only
 	browser bool
+	export  bool   // its type may leave kigumi
 	full    []byte // ev, as plugins and admins get it
 	bare    []byte // ev without data, as browsers get it
 }
@@ -168,6 +170,7 @@ type watcher struct {
 	source string
 	subj   string
 	refs   map[string]bool // addressed: the user and groups it hears for
+	export bool            // only the types that may leave kigumi
 	data   bool
 	since  time.Time
 	ch     chan *hubEvent
@@ -441,6 +444,9 @@ func (w *watcher) hears(e *hubEvent) bool {
 			return false
 		}
 	}
+	if w.export && !e.export {
+		return false
+	}
 	if len(w.types) > 0 && !slices.ContainsFunc(w.types, func(t string) bool { return manifest.CoversType(t, e.ev.Type) }) {
 		return false
 	}
@@ -587,6 +593,16 @@ func (s *server) eventFilter(w http.ResponseWriter, r *http.Request, c *eventsCa
 		}
 	}
 	switch {
+	case c.plugin != nil && q.Get("exportable") == "true":
+		if !s.exportEvents[c.plugin.Name] {
+			writeError(w, http.StatusForbidden, "forbidden", "plugin "+c.plugin.Name+" may not export events: kigumi.yml has to let it (plugins[].exportEvents)")
+			return nil, false
+		}
+		f.export = true
+		f.caller, f.kind, f.who, f.data = "plugin:"+c.plugin.Name, watcherPlugin, c.plugin.Name, true
+	case q.Get("exportable") == "true":
+		writeError(w, http.StatusForbidden, "forbidden", "only plugins kigumi.yml lets export events may hear them all (plugins[].exportEvents)")
+		return nil, false
 	case c.plugin != nil:
 		subs := c.plugin.Manifest.Events
 		if len(f.types) == 0 {
@@ -892,6 +908,11 @@ func (s *server) checkPublished(caller *registry.Entry, p publishedEvent, now ti
 	case t.Browser() && (len(p.To) == 0 || len(p.To) > maxEventTargets):
 		return nil, "invalid", fmt.Sprintf("to names 1 to %d users, groups or service accounts, who hear it in their browsers", maxEventTargets)
 	}
+	if t.Export != nil {
+		if msg := checkExportRefs(t.Export, p.Subject, p.Data); msg != "" {
+			return nil, "invalid", msg
+		}
+	}
 	for _, to := range p.To {
 		ref, err := entityref.Parse(to, "")
 		if err != nil || (ref.Kind != "user" && ref.Kind != "group" && ref.Kind != "serviceaccount") || ref.String() != to {
@@ -905,11 +926,55 @@ func (s *server) checkPublished(caller *registry.Entry, p publishedEvent, now ti
 		},
 		to:      slices.Clone(p.To),
 		browser: t.Browser(),
+		export:  t.Export != nil,
 	}
 	if len(p.Data) > 0 {
 		e.ev.DataContentType = "application/json"
 	}
 	return e, "", ""
+}
+
+// checkExportRefs answers what is wrong with an event of a type that may
+// leave kigumi (x): the entities it is about and the other refs it names
+// must be full refs, so whoever delivers it can check them; "" for nothing.
+// An event about no entity (no subject, or an empty field) is allowed: it
+// is delivered to nobody, only told as something to read again.
+func checkExportRefs(x *apispec.EventExport, subject string, data json.RawMessage) string {
+	full := func(what, v string) string {
+		if ref, err := entityref.Parse(v, ""); err != nil || ref.String() != v {
+			return fmt.Sprintf("%s: %q is not a full entity ref, such as component:default/receipts (the type's export)", what, v)
+		}
+		return ""
+	}
+	if x.Entities == apispec.ExportSubject && subject != "" {
+		if msg := full("subject", subject); msg != "" {
+			return msg
+		}
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(data, &fields) // checked against the schema already
+	for _, path := range append([]string{x.Entities}, x.Refs...) {
+		f, ok := apispec.ExportField(path)
+		if !ok || fields[f] == nil {
+			continue
+		}
+		var one string
+		var many []string
+		if json.Unmarshal(fields[f], &one) == nil {
+			many = []string{one}
+		} else if json.Unmarshal(fields[f], &many) != nil {
+			continue // not text: the schema says what it is
+		}
+		for _, v := range many {
+			if v == "" {
+				continue
+			}
+			if msg := full(path, v); msg != "" {
+				return msg
+			}
+		}
+	}
+	return ""
 }
 
 // handleEventWatchers serves GET /_kigumi/events/watchers: the open
@@ -938,6 +1003,9 @@ type declaredEventType struct {
 	// Contract is the capability whose contract declares the type, which
 	// every provider of it may publish; "" for a plugin's own type.
 	Contract string `json:"contract,omitempty"`
+	// Export is how events of the type may leave kigumi; absent when
+	// they may not.
+	Export *apispec.EventExport `json:"export,omitempty"`
 }
 
 // handleEventTypes serves GET /_kigumi/event-types: every event type the
@@ -970,7 +1038,7 @@ func (s *server) handleEventTypes(w http.ResponseWriter, r *http.Request) {
 				subs = append(subs, o.Name)
 			}
 		}
-		items = append(items, item{declaredEventType{Plugin: plugin, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema, Contract: t.Contract}, subs})
+		items = append(items, item{declaredEventType{Plugin: plugin, Type: t.Type, Description: t.Description, Visibility: t.Visibility, Schema: t.Schema, Contract: t.Contract, Export: t.Export}, subs})
 	}
 	for _, t := range coreEventTypes {
 		add(coreSource, t)

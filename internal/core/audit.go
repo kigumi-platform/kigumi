@@ -80,6 +80,8 @@ func configValues(cfg *config.Config) map[string]any {
 		"permissions.delegation":        cfg.Permissions.Delegation,
 		"server.trustedProxies":         orEmpty(cfg.Server.TrustedProxies),
 		"server.contractCheck":          cfg.Server.ContractCheck,
+		"plugins.assumeServiceAccounts": orEmpty(slices.Sorted(maps.Keys(cfg.AssumeServiceAccounts()))),
+		"plugins.exportEvents":          orEmpty(slices.Sorted(maps.Keys(cfg.ExportEvents()))),
 	}
 }
 

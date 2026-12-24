@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"kigumi.sadman.xyz/kigumi/spec"
 )
 
 const specExample = `
@@ -323,6 +325,22 @@ func TestValidate(t *testing.T) {
 		{"event bad schema", func(m *Manifest) {
 			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"type": 5}}}}
 		}, "events.publishes[0].schema:"},
+		{"event export ok", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.thing.read", Description: "See things", Resource: "catalog-entity"}}
+			m.Events = &Events{Publishes: []EventType{
+				{Type: "ok.a.v1", Description: "x", Export: &spec.EventExport{Entities: "subject"}},
+				{Type: "ok.b.v1", Description: "x", Export: &spec.EventExport{Entities: "subject", Permission: "ok.thing.read"}},
+				{Type: "ok.c.v1", Description: "x", Export: &spec.EventExport{Entities: "data.refs", Permission: "workflow.run.read"},
+					Schema: map[string]any{"type": "object", "properties": map[string]any{"refs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}},
+			}}
+		}, ""},
+		{"event export unknown field", func(m *Manifest) {
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Export: &spec.EventExport{Entities: "data.nope"}}}}
+		}, "events.publishes[0].export.entities: data.nope must be a text field"},
+		{"event export global permission", func(m *Manifest) {
+			m.Permissions = []Permission{{Name: "ok.thing.manage", Description: "Manage things"}}
+			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Export: &spec.EventExport{Entities: "subject", Permission: "ok.thing.manage"}}}}
+		}, "events.publishes[0].export.permission: ok.thing.manage is not checked on catalog entities"},
 		{"event schema refers out", func(m *Manifest) {
 			m.Events = &Events{Publishes: []EventType{{Type: "ok.a.v1", Description: "x", Schema: map[string]any{"$ref": "file:///etc/passwd"}}}}
 		}, "events.publishes[0].schema:"},

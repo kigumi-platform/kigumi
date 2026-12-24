@@ -327,6 +327,8 @@ Core read kigumi.yml, at start or on a reload, and what it changed: its security
 | `permissions.delegation` | kept | What a plugin takes for a person when nothing says: all or declared. |
 | `permissions.pluginAccess` | kept | Whether the permission provider decides who may use each plugin. |
 | `permissions.required` | kept | Whether core refuses to run without a permission provider. |
+| `plugins.assumeServiceAccounts` | kept | The plugins that may assume the service accounts whose entities name them. |
+| `plugins.exportEvents` | kept | The plugins that may hear every event that may leave kigumi, to deliver it outside. |
 | `server.contractCheck` | kept | How core holds plugins to the contracts: off, warn or enforce. |
 | `server.trustedProxies` | kept | The proxies whose X-Forwarded-For core believes. |
 

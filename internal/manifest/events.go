@@ -38,7 +38,7 @@ type Events struct {
 var contractTypes = sync.OnceValue(func() map[string]*EventType {
 	out := map[string]*EventType{}
 	for _, c := range spec.ContractEventTypes() {
-		t := &EventType{Type: c.Type, Description: c.Description, Visibility: c.Visibility, Schema: c.Schema, Contract: c.Capability}
+		t := &EventType{Type: c.Type, Description: c.Description, Visibility: c.Visibility, Schema: c.Schema, Export: c.Export, Contract: c.Capability}
 		if err := t.Compile(); err != nil {
 			panic(err) // embedded at build time; spec's tests catch it
 		}
@@ -69,6 +69,8 @@ type EventType struct {
 	// Schema is a JSON Schema for the events' data; without one, events
 	// of the type carry no data.
 	Schema map[string]any `yaml:"schema" json:"schema,omitempty"`
+	// Export lets the type's events leave kigumi; nil keeps them inside.
+	Export *spec.EventExport `yaml:"export" json:"export,omitempty"`
 	// Contract is the capability whose contract declares the type, for
 	// one a plugin provides (events.provides); "" for the plugin's own.
 	Contract string `yaml:"-" json:"-"`
@@ -193,7 +195,7 @@ func ValidSubscription(s string) bool {
 	return len(s) <= maxEventType && eventType.MatchString(s)
 }
 
-func (e *Events) validate(name string, provides []string, add func(string, ...any)) {
+func (e *Events) validate(name string, provides []string, perms []Permission, add func(string, ...any)) {
 	if len(e.Publishes) > maxEventTypes {
 		add("events.publishes: at most %d", maxEventTypes)
 	}
@@ -225,6 +227,21 @@ func (e *Events) validate(name string, provides []string, add func(string, ...an
 				add("events.publishes[%d].schema: %v", i, err)
 			}
 			t.compiled = compiled
+		}
+		if t.Export != nil {
+			resource := func(p string) (string, bool) {
+				if c, ok := spec.ContractPermission(p); ok {
+					return c.Resource, true
+				}
+				i := slices.IndexFunc(perms, func(q Permission) bool { return q.Name == p })
+				if i < 0 {
+					return "", false
+				}
+				return perms[i].Resource, true
+			}
+			for _, msg := range t.Export.Check(t.Schema, resource) {
+				add("events.publishes[%d].export.%s", i, msg)
+			}
 		}
 	}
 	if len(e.Provides) > maxEventTypes {

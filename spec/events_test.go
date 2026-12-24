@@ -75,6 +75,65 @@ func TestContractEventTypes(t *testing.T) {
 	}
 }
 
+// A contract type that may leave kigumi names its entities and refs by
+// fields its schema has, and a contract permission on catalog entities.
+func TestContractEventExports(t *testing.T) {
+	contractResource := func(name string) (string, bool) {
+		p, ok := spec.ContractPermission(name)
+		return p.Resource, ok
+	}
+	n := 0
+	for _, e := range spec.ContractEventTypes() {
+		if e.Export == nil {
+			continue
+		}
+		n++
+		for _, msg := range e.Export.Check(e.Schema, contractResource) {
+			t.Errorf("%s: export.%s", e.Type, msg)
+		}
+	}
+	if n == 0 {
+		t.Error("no contract event type may leave kigumi")
+	}
+}
+
+func TestEventExportCheck(t *testing.T) {
+	schema := map[string]any{"properties": map[string]any{
+		"repositories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"entity":       map[string]any{"type": "string"},
+		"count":        map[string]any{"type": "integer"},
+	}}
+	res := func(p string) (string, bool) {
+		switch p {
+		case "catalog.entity.read":
+			return "catalog-entity", true
+		case "scm.event.read":
+			return "", true
+		}
+		return "", false
+	}
+	for name, c := range map[string]struct {
+		x    spec.EventExport
+		want string
+	}{
+		"subject":       {spec.EventExport{Entities: "subject"}, ""},
+		"list and ref":  {spec.EventExport{Entities: "data.repositories", Refs: []string{"data.entity"}}, ""},
+		"none":          {spec.EventExport{}, "entities: required"},
+		"not data":      {spec.EventExport{Entities: "id"}, `entities: "id" must be data.<field>`},
+		"nested":        {spec.EventExport{Entities: "data.a.b"}, "must be data.<field>"},
+		"missing field": {spec.EventExport{Entities: "data.nope"}, "data.nope must be a text field"},
+		"number":        {spec.EventExport{Entities: "data.count"}, "data.count must be a text field"},
+		"twice":         {spec.EventExport{Entities: "data.entity", Refs: []string{"data.entity"}}, "named twice"},
+		"unknown perm":  {spec.EventExport{Entities: "subject", Permission: "x.y.read"}, "x.y.read is not a declared permission"},
+		"global perm":   {spec.EventExport{Entities: "subject", Permission: "scm.event.read"}, "not checked on catalog entities"},
+	} {
+		got := strings.Join(c.x.Check(schema, res), "; ")
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestEventPrefix(t *testing.T) {
 	for in, want := range map[string]string{"workflow.v1": "workflow.", "deployment-source.v1": "deployment-source.", "catalog-entity-ui.v12": "catalog-entity-ui."} {
 		if got := spec.EventPrefix(in); got != want {

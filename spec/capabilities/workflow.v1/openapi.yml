@@ -71,6 +71,7 @@ x-kigumi-events:
   - type: workflow.run.changed.v1
     description: A run was queued, started, waited, finished or was deleted, in kigumi or in the engine; subject is the entity it was started for, else its Workflow. Ask the engine again
     visibility: plugins
+    export: {entities: subject, refs: [data.workflows, data.entity, data.startedBy], permission: workflow.run.read}
     schema:
       type: object
       additionalProperties: false

@@ -41,11 +41,13 @@ x-kigumi-permissions:
   - name: registry.event.read
     description: "Read the image pushes the registry plugin heard of in the last day: repositories, tags, digests and the registry's login of who pushed"
   - name: registry.tag.read
+    resource: catalog-entity
     description: "Read a Repository's tags from its registry: what each is (image, Helm chart, another artifact), its digest, platforms, size and when it was made, never its contents"
 x-kigumi-events:
   - type: registry.push.v1
     description: An image, or another OCI artifact, was pushed to a registry's repository; subject is the repository's identity, such as ghcr.io/acme/payments
     visibility: plugins
+    export: {entities: data.repositories, permission: registry.tag.read}
     schema: &push
       type: object
       additionalProperties: false

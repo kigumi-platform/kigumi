@@ -20,6 +20,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 // headerAuth authenticates X-User as user:default/<name>, in the groups
@@ -399,6 +400,79 @@ func TestWatchPlugin(t *testing.T) {
 	}
 	if _, resp := e.watch(t, bearer("quiet"), ""); resp.StatusCode != 403 {
 		t.Errorf("subscribing to nothing: %d", resp.StatusCode)
+	}
+}
+
+// exportPlugins add exp, which publishes a type that may leave kigumi
+// and one that may not, and out, the plugin kigumi.yml lets export events.
+var exportPlugins = extraPlugins{
+	nodes: []graph.Node{{Name: "exp", Mount: "/exp"}, {Name: "out", Mount: "/out"}},
+	manifests: map[string]*manifest.Manifest{
+		"exp": {Name: "exp", Events: &manifest.Events{Publishes: []manifest.EventType{
+			{Type: "exp.thing.changed.v1", Description: "A thing changed", Schema: map[string]any{
+				"type": "object", "additionalProperties": false, "properties": map[string]any{
+					"owners": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"by":     map[string]any{"type": "string"},
+				},
+			}, Export: &apispec.EventExport{Entities: "subject", Refs: []string{"data.owners", "data.by"}}},
+			{Type: "exp.secret.changed.v1", Description: "Something inside changed"},
+		}}},
+		"out": {Name: "out"},
+	},
+}
+
+// An event of a type that may leave kigumi names its entities and refs in
+// full, so whoever delivers it can check them; one about no entity is
+// allowed, to be told as something to read again.
+func TestPublishExportable(t *testing.T) {
+	e := eventsSetupWith(t, EventsOptions{}, exportPlugins)
+	for body, want := range map[string]string{
+		`{"type":"exp.thing.changed.v1","subject":"receipts","data":{}}`:                                                        "is not a full entity ref",
+		`{"type":"exp.thing.changed.v1","subject":"component:default/receipts","data":{"owners":["group:default/a","team-b"]}}`: "team-b",
+		`{"type":"exp.thing.changed.v1","subject":"component:default/receipts","data":{"by":"alice"}}`:                          "data.by",
+	} {
+		if rec := e.publish(t, "exp", `{"events":[`+body+`]}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	for _, body := range []string{
+		`{"type":"exp.thing.changed.v1","subject":"component:default/receipts","data":{"owners":["group:default/a"],"by":"user:default/alice"}}`,
+		`{"type":"exp.thing.changed.v1","data":{}}`,
+		`{"type":"exp.secret.changed.v1","subject":"anything"}`,
+	} {
+		if rec := e.publish(t, "exp", `{"events":[`+body+`]}`); rec.Code != 202 {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A plugin kigumi.yml lets export events hears every event of a type that
+// may leave kigumi, with data, subscribing to none; no other plugin, and
+// no person, hears them that way.
+func TestWatchExportable(t *testing.T) {
+	e := eventsSetupWith(t, EventsOptions{}, exportPlugins, func(o *Options) { o.ExportEvents = map[string]bool{"out": true} })
+	for name, hdr := range map[string]map[string]string{"plugin not let": bearer("sub"), "admin": as("admin")} {
+		if _, resp := e.watch(t, hdr, "&exportable=true"); resp.StatusCode != 403 {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+	s, _ := e.watch(t, bearer("out"), "&exportable=true")
+	s.ready()
+	e.publish(t, "exp", `{"events":[{"type":"exp.secret.changed.v1","subject":"x"},{"type":"exp.thing.changed.v1","subject":"component:default/receipts","data":{"by":"user:default/alice"}}]}`)
+	e.published(t, `{"events":[{"type":"pub.job.done.v1","subject":"job:1"}]}`)
+	if ce := s.event(); ce.Type != "exp.thing.changed.v1" || string(ce.Data) != `{"by":"user:default/alice"}` {
+		t.Errorf("heard %+v", ce)
+	}
+	if _, resp := e.watch(t, bearer("out"), ""); resp.StatusCode != 403 {
+		t.Errorf("without exportable, its subscriptions (none): %d", resp.StatusCode)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", eventTypesPath, nil)
+	req.Header.Set("Authorization", "Bearer tok-out")
+	e.h.ServeHTTP(rec, req)
+	checkSpec("GET", eventTypesPath, rec)
+	if !strings.Contains(rec.Body.String(), `"export":{"entities":"subject","refs":["data.owners","data.by"]}`) {
+		t.Errorf("event types: %s", rec.Body)
 	}
 }
 
