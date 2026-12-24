@@ -205,6 +205,35 @@ Tests hold kigumi to this: the schema and the list of types are compared with sn
 
 ## Types
 
+### `cdevents.v1`
+
+#### `cdevents.event.create`
+
+A tool or plugin sent events into kigumi, which were taken or refused, each.
+
+- Class `api_activity`, activity `create`, severity `low`.
+- Written by the capability's provider for `POST /_kigumi/cap/cdevents.v1/events`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `accepted` | array of string | The taken events, as `<entity> <type> <id>`, at most 100. |
+| `duplicates` | integer | How many were heard before, so nothing new happened. |
+| `refused` | object | How many were refused, by why. |
+
+#### `cdevents.webhook.refuse`
+
+Requests to an incoming webhook were refused, such as for a wrong signature or an address it doesn't allow, counted per incoming webhook and address each minute.
+
+- Class `authentication`, activity `other`, severity `medium`.
+- Written: Each minute in which an incoming webhook refused requests, one event for each incoming webhook and address.
+
+| Data | Type | What it is |
+|---|---|---|
+| `address` | string | Where the requests came from. |
+| `count` | integer | How many were refused in the minute. |
+| `reason` | string | Why, such as a wrong signature. |
+| `webhook` | string | The incoming webhook, a full entity ref; none for a path that names none. |
+
 ### `cli-login.v1`
 
 #### `cli-login.token.issue`
@@ -590,6 +619,8 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/catalog.v1/check` | Checks entity files before someone commits them; it reads and changes nothing. |
 | `POST /_kigumi/cap/catalog.v1/entities/query` | A query sent as a POST for its size; it reads entities and changes nothing. |
 | `POST /_kigumi/cap/catalog.v1/repositories/lookup` | A lookup sent as a POST for the size of its paths; it reads entities and changes nothing. |
+| `POST /_kigumi/cap/cdevents.v1/hooks/{namespace}/{name}` | A tool's own delivery, sent on as the incoming webhook's service account: refused deliveries are counted as cdevents.webhook.refuse, and the events it makes name their incoming webhook (via).
+ |
 | `POST /_kigumi/cap/cli-login.v1/start` | Starts a login a person must still approve; cli-login.token.issue records the token it ends in. |
 | `POST /_kigumi/audit` | Plugins report audit events here; each event it takes is itself recorded. |
 | `POST /_kigumi/events` | Plugins publish hints that something changed; the change itself is audited where it was made. |

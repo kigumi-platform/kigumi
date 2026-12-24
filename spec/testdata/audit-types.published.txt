@@ -1,4 +1,6 @@
 # The contracts' audit types as published: type class activity. Made by TestAuditTypesOnlyGrow.
+cdevents.event.create api_activity create
+cdevents.webhook.refuse authentication other
 cli-login.token.issue authentication create
 cli-login.token.revoke authentication delete
 core.audit.checkpoint api_activity other

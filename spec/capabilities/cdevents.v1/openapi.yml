@@ -1,0 +1,422 @@
+openapi: 3.1.0
+info:
+  title: kigumi cdevents.v1
+  version: 1.0.0
+  description: >
+    Capability provided by the plugin that takes events into kigumi from
+    the tools around it: CI, deploy tools, test runners and incident
+    tools, as CDEvents (https://cdevents.dev), the CD Foundation's
+    vocabulary of delivery events on CloudEvents. The provider ties each
+    event to the catalog entity it is about, checks that whoever sent it
+    may send events about that entity, drops duplicates, keeps it, and
+    publishes it on core's event hub as one of the types below, with the
+    entity as subject. A plugin that reacts to delivery events, such as
+    one starting a Workflow when a pipeline run finishes, subscribes to
+    these types and hears every tool alike, and reads listEvents after
+    missing some.
+
+
+    Events come in three ways. A tool that sends CDEvents posts them to
+    /api/_cap/cdevents.v1/events with a kigumi credential: a service
+    account's API token, or a CI job's token exchanged for one
+    (token-exchange.v1). A plugin here posts them to the same operation.
+    A tool that can't send CDEvents, such as a git host, a monitoring tool
+    or an old CI server, posts its own webhook to an incoming webhook the
+    owning team declares in the catalog (the provider's kind, such as
+    IncomingWebhook), at /api/_cap/cdevents.v1/hooks/{namespace}/{name}:
+    no kigumi credential, so the operation is marked x-kigumi-anonymous,
+    and x-kigumi-webhook, so core limits it by address with the webhook
+    rate limit and passes the sender's Authorization on. The provider
+    checks the request as the incoming webhook says (a signature, a
+    token, or the sender's address), maps it to a CDEvent, and sends it
+    as the service account the incoming webhook names.
+
+
+    Versions: CDEvents keeps a version for its spec (context.specversion)
+    and for each event type (the last part of context.type, such as
+    dev.cdevents.pipelinerun.finished.0.2.0). The provider takes spec
+    versions 0.3, 0.4 and 0.5 (the released ones while this contract was
+    written) and any version of the eight event types below, as their
+    fields read here are the same in all of them; the event's own type and
+    spec version are kept in the data (cdevent.type, cdevent.specVersion)
+    for a reader that needs more of subject.content. Other CDEvents types
+    are refused (unsupported_type), as are custom types (dev.cdeventsx.*).
+
+
+    Who may send: sending an event about an entity takes
+    cdevents.event.create on it (resource catalog-entity), checked as the
+    sender: the service account whose token a tool sends with, a plugin
+    sending as itself, or the service account an incoming webhook names.
+    So a team's tools send events about the team's entities only. Seeing
+    the events, in listEvents or out of kigumi, takes cdevents.event.read
+    on the entity. Without a permission.v1 provider, permissions are off
+    and everyone may.
+
+
+    Matching: an event is about the entity it names (customData.kigumiEntity,
+    a full ref), else the Repository its subject's repository URL names
+    (catalog.v1 lookupRepository) and what that Repository is linked to,
+    else the provider's own rules, such as an artifact purl's name to a
+    Component's. An event that matches no entity is not published
+    (unmatched): an event about nothing in the catalog has no owner to
+    check, nor anyone to tell.
+x-kigumi-providers: one
+x-kigumi-browser: true
+x-kigumi-permissions:
+  - name: cdevents.event.create
+    resource: catalog-entity
+    description: "Send delivery events about an entity into kigumi, such as a pipeline run that finished or a service deployed; given to the service accounts tools send with"
+  - name: cdevents.event.read
+    resource: catalog-entity
+    description: See the delivery events sent about an entity, and have them sent out of kigumi
+x-kigumi-audit-types:
+  - type: cdevents.event.create
+    description: A tool or plugin sent events into kigumi, which were taken or refused, each.
+    class: api_activity
+    severity: low
+    activity: create
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        accepted: { type: array, items: { type: string }, description: "The taken events, as `<entity> <type> <id>`, at most 100." }
+        refused:
+          type: object
+          additionalProperties: false
+          description: How many were refused, by why.
+          properties:
+            forbidden: { type: integer, description: "The sender lacks cdevents.event.create on their entities." }
+            unmatched: { type: integer, description: About no entity. }
+            invalid: { type: integer, description: "Not CDEvents, or too large." }
+            unsupportedType: { type: integer, description: Of a type the contract has not. }
+            tooOld: { type: integer, description: "Made more than a day ago, or more than 5 minutes ahead." }
+        duplicates: { type: integer, description: "How many were heard before, so nothing new happened." }
+  - type: cdevents.webhook.refuse
+    description: Requests to an incoming webhook were refused, such as for a wrong signature or an address it doesn't allow, counted per incoming webhook and address each minute.
+    class: authentication
+    severity: medium
+    activity: other
+    when: Each minute in which an incoming webhook refused requests, one event for each incoming webhook and address.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        webhook: { type: string, description: "The incoming webhook, a full entity ref; none for a path that names none." }
+        address: { type: string, description: "Where the requests came from." }
+        count: { type: integer, description: "How many were refused in the minute." }
+        reason: { type: string, description: "Why, such as a wrong signature." }
+x-kigumi-events:
+  - type: cdevents.pipelinerun.finished.v1
+    description: A pipeline run finished, successfully or not (CDEvents pipelineRun finished); subject is the entity. data.outcome is success, failure, cancel or error
+    visibility: plugins
+    export: &export {entities: subject, refs: [data.sentBy, data.via], permission: cdevents.event.read}
+    schema: &data
+      type: object
+      additionalProperties: false
+      required: [cdevent, subject, sentBy]
+      properties:
+        cdevent:
+          type: object
+          additionalProperties: false
+          required: [type, specVersion, id, source, timestamp]
+          description: The CDEvent's own context, as the tool sent it.
+          properties:
+            type: { type: string, maxLength: 256, description: "Its type, such as dev.cdevents.pipelinerun.finished.0.2.0." }
+            specVersion: { type: string, maxLength: 32, description: "Its spec version, such as 0.4.1." }
+            id: { type: string, maxLength: 256, description: "Its id: with source, what duplicates are told by." }
+            source: { type: string, maxLength: 1024, description: "Where the tool says it comes from." }
+            timestamp: { type: string, format: date-time }
+            chainId: { type: string, maxLength: 256, description: "The chain of events it is part of, when the tool gives one." }
+        subject:
+          type: object
+          additionalProperties: false
+          required: [id, type]
+          description: The CDEvent's subject, as the tool sent it.
+          properties:
+            id: { type: string, maxLength: 512 }
+            source: { type: string, maxLength: 1024 }
+            type: { type: string, maxLength: 64, description: "Such as pipelineRun or service." }
+            content: { type: object, description: "Its content, at most 32 KiB, as the tool sent it." }
+        outcome: { type: string, maxLength: 32, description: "How a run or test suite ended: success, failure, cancel or error for runs; pass, fail, cancel or error for test suites." }
+        name: { type: string, maxLength: 256, description: "The pipeline, task or test suite's name, when the tool gives one." }
+        url: { type: string, maxLength: 2048, description: "A link to it in the tool." }
+        repository: { type: string, maxLength: 1024, description: "The repository a change is in." }
+        artifactId: { type: string, maxLength: 1024, description: "The artifact, a purl such as pkg:oci/receipts@sha256:…" }
+        environment: { type: string, maxLength: 512, description: "The environment it happened in, as the tool names it." }
+        description: { type: string, maxLength: 2048, description: "What an incident is, as the tool says." }
+        sentBy: { type: string, maxLength: 512, description: "Who sent it: a service account or plugin identity ref." }
+        via: { type: string, maxLength: 512, description: "The incoming webhook it came through, an entity ref; none for an event sent as CDEvents." }
+  - type: cdevents.taskrun.finished.v1
+    description: A task run finished, successfully or not (CDEvents taskRun finished); subject is the entity
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.change.merged.v1
+    description: A change was merged (CDEvents change merged); subject is the entity, data.repository where
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.artifact.published.v1
+    description: An artifact was published (CDEvents artifact published); subject is the entity, data.artifactId which
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.service.deployed.v1
+    description: A service was deployed to an environment (CDEvents service deployed); subject is the entity, data.environment and data.artifactId what and where
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.testsuiterun.finished.v1
+    description: A test suite run finished (CDEvents testSuiteRun finished); subject is the entity, data.outcome pass, fail, cancel or error
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.incident.detected.v1
+    description: An incident was detected (CDEvents incident detected); subject is the entity
+    visibility: plugins
+    export: *export
+    schema: *data
+  - type: cdevents.incident.resolved.v1
+    description: An incident was resolved (CDEvents incident resolved); subject is the entity
+    visibility: plugins
+    export: *export
+    schema: *data
+paths:
+  /_kigumi/cap/cdevents.v1/events:
+    post:
+      operationId: sendEvents
+      x-kigumi-requires: {anyOf: [cdevents.event.create]}
+      x-kigumi-audit:
+        type: cdevents.event.create
+        emitter: provider
+      summary: Send CDEvents into kigumi
+      description: >
+        CDEvents as CloudEvents carry them over HTTP, in any of the
+        CloudEvents modes: binary (ce-* headers, the CDEvent as body),
+        structured (application/cloudevents+json, the CDEvent as data) or
+        batch (application/cloudevents-batch+json); or the CDEvent itself
+        as application/json, or {"events": [...]} of them. At most 100
+        events and 1 MiB. The sender is the caller (X-Kigumi-Identity):
+        a service account's token, a plugin as itself, or a person; it
+        needs cdevents.event.create on each event's entity. Each event is
+        answered on its own, in order, so a batch with refused events is
+        still 200; with one event, its status is also the answer's (202
+        accepted, 200 duplicate, 403, 422 or 400). Accepted events are
+        kept before the answer, so an accepted event is never lost to a
+        restart.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: "#/components/schemas/CDEvent" }
+                - type: object
+                  additionalProperties: false
+                  required: [events]
+                  properties:
+                    events: { type: array, minItems: 1, maxItems: 100, items: { $ref: "#/components/schemas/CDEvent" } }
+          application/cloudevents+json:
+            schema: { type: object, description: "A CloudEvent whose data is a CDEvent." }
+          application/cloudevents-batch+json:
+            schema: { type: array, maxItems: 100, items: { type: object }, description: "CloudEvents whose data are CDEvents." }
+      responses:
+        "200":
+          description: How each event went; one event, a duplicate.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Results" }
+        "202":
+          description: One event, taken.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Results" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listEvents
+      x-kigumi-requires: {anyOf: [cdevents.event.read]}
+      summary: List the events taken in the last day
+      description: >
+        The events the provider published in the last 24 hours, oldest
+        first, as the events themselves, for a subscriber that missed some,
+        such as after core's event stream answered 410: it reads from the
+        cursor it kept, or from the start, and takes each event once by its
+        id. Only events about entities the caller holds cdevents.event.read
+        on. A cursor older than the window is 410 gone: events before it
+        can't be read again.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: "The nextCursor of the page before; left out, from the oldest kept." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+                  nextCursor: { type: string, description: "Where the next page starts; there is always one, for events still to come." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/cdevents.v1/hooks/{namespace}/{name}:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }, description: "The incoming webhook, by its catalog namespace and name." }
+    post:
+      operationId: receiveWebhook
+      x-kigumi-anonymous: true
+      x-kigumi-webhook: true
+      x-kigumi-requires: {anyOf: []}
+      x-kigumi-audit-exempt: >
+        A tool's own delivery, sent on as the incoming webhook's service
+        account: refused deliveries are counted as cdevents.webhook.refuse,
+        and the events it makes name their incoming webhook (via).
+      summary: Take a tool's webhook
+      description: >
+        The webhook as the tool sends it, body and headers untouched. The
+        provider checks it as the incoming webhook says, before reading
+        its body: a signature (Standard Webhooks, or an HMAC in a header
+        of the tool's, as GitHub's X-Hub-Signature-256), a token or HTTP
+        Basic (the sender's Authorization arrives as
+        X-Kigumi-Webhook-Authorization), and the addresses it may come
+        from; a signed delivery made more than 5 minutes ago is refused,
+        so one caught on the way can't be sent again later. It maps the
+        delivery to a CDEvent with the incoming webhook's expressions, and
+        sends it as sendEvents does, as the incoming webhook's service
+        account. A delivery the incoming webhook filters out is 204. A
+        path that names no incoming webhook, and a failed check, are both
+        401, so the answer doesn't tell which incoming webhooks exist.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The tool's webhook payload." }
+          application/x-www-form-urlencoded:
+            schema: { type: object, description: "A payload a tool sends as a form field, as GitHub may." }
+      responses:
+        "200":
+          description: Heard before; nothing new happened.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Results" }
+        "202":
+          description: Taken.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Results" }
+        "204": { description: "Filtered out by the incoming webhook: nothing to do." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body that is no CDEvent or
+        CloudEvent, bad_cursor or bad_limit; 401 unauthenticated without
+        a credential, or for an incoming webhook that refused the
+        request or isn't there; 403 forbidden for one event the sender may
+        not send; 410 gone for a cursor older than a day; 413 too_large
+        over 1 MiB or 100 events; 422 unmatched or unsupported_type for
+        one event, or map_failed when an incoming webhook's expressions
+        don't make a CDEvent of the delivery; 429 rate_limited, with
+        Retry-After; 503 unavailable while the provider can't keep
+        events, with Retry-After.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    CDEvent:
+      type: object
+      description: A CDEvent in its JSON form (CDEvents spec.md), context and subject; customData.kigumiEntity names the entity outright.
+      required: [context, subject]
+      properties:
+        context:
+          type: object
+          required: [specversion, id, source, type, timestamp]
+          properties:
+            specversion: { type: string }
+            id: { type: string }
+            source: { type: string }
+            type: { type: string }
+            timestamp: { type: string }
+            chainId: { type: string }
+        subject:
+          type: object
+          required: [id, content]
+          properties:
+            id: { type: string }
+            source: { type: string }
+            type: { type: string }
+            content: { type: object }
+        customData: {}
+        customDataContentType: { type: string }
+    Event:
+      type: object
+      description: An event as core's hub carried it.
+      required: [id, type, source, subject, time, data]
+      properties:
+        id: { type: string }
+        type: { type: string, description: "One of the contract's types, such as cdevents.service.deployed.v1." }
+        source: { type: string }
+        subject: { type: string, description: The entity, a full ref. }
+        time: { type: string, format: date-time }
+        data: { type: object, description: "As the type's schema says." }
+    Results:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [index, status]
+            properties:
+              index: { type: integer, description: The event's place in the request, from 0. }
+              id: { type: string, description: "The event's context.id." }
+              status:
+                type: string
+                enum: [accepted, duplicate, unmatched, forbidden, invalid, unsupported_type, too_old]
+                description: >
+                  accepted: kept, and published; duplicate: one with its id
+                  and source came in the last 24 hours, so it was dropped;
+                  unmatched: about no entity; forbidden: the sender lacks
+                  cdevents.event.create on its entity; invalid: not a
+                  CDEvent, or too large; unsupported_type: a type this
+                  contract has not; too_old: its timestamp is more than 24
+                  hours ago or 5 minutes ahead.
+              entity: { type: string, description: The entity it was matched to, when it was. }
+              message: { type: string, description: What was wrong, for a refused event. }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_cursor, bad_limit, unauthenticated, forbidden, gone, too_large, unmatched, unsupported_type, map_failed, rate_limited, unavailable] }
+            message: { type: string }
