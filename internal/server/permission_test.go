@@ -579,12 +579,30 @@ func TestMeMenu(t *testing.T) {
 	})
 }
 
+// A scoped credential passes core's own checks of what its permissions
+// imply, such as a menu link of a permission another one includes.
+func TestCredentialPermissionsImply(t *testing.T) {
+	menu := func(t *testing.T, holds ...string) bool {
+		t.Helper()
+		e := permSetup(t, &fakePerm{}, false, staticAuth{&identity.Identity{Subject: "user:default/alice", Permissions: holds}})
+		a, _ := e.reg.Get("app")
+		a.Manifest.Permissions = []manifest.Permission{{Name: "app.manage", Implies: []string{"app.write"}}, {Name: "app.write", Implies: []string{"app.read"}}, {Name: "app.read"}}
+		a.Manifest.UI.Menu = []manifest.MenuItem{{Label: "Things", Path: "/things", Section: manifest.MenuAdmin, AnyPermission: []string{"app.read"}}}
+		return strings.Contains(do(e.h, "GET", "/_kigumi/me", nil).Body.String(), "/app/things")
+	}
+	for held, want := range map[string]bool{"app.read": true, "app.write": true, "app.manage": true, "app.other": false} {
+		if got := menu(t, held); got != want {
+			t.Errorf("holding %s: link shown %v, want %v", held, got, want)
+		}
+	}
+}
+
 func TestCredentialPermissions(t *testing.T) {
 	scoped := identity.Identity{Subject: "user:default/alice", Permissions: []string{"app.read"}}
 	t.Run("core checks", func(t *testing.T) {
 		e := permSetup(t, &fakePerm{}, false, nil)
 		for name, want := range map[string]bool{"app.read": true, "app.write": false} {
-			got, err := e.pc.Granted(t.Context(), scoped, name)
+			got, err := e.pc.Granted(t.Context(), scoped, name, nil)
 			if err != nil || got != want {
 				t.Errorf("%s: %v %v, want %v", name, got, err, want)
 			}
@@ -592,7 +610,7 @@ func TestCredentialPermissions(t *testing.T) {
 		if n := e.fake.calls.Load(); n != 1 {
 			t.Errorf("calls = %d, want 1: a check the permissions deny is not asked", n)
 		}
-		if got, err := e.pc.Granted(t.Context(), identity.Identity{Subject: "user:default/alice"}, "app.write"); err != nil || !got {
+		if got, err := e.pc.Granted(t.Context(), identity.Identity{Subject: "user:default/alice"}, "app.write", nil); err != nil || !got {
 			t.Errorf("unscoped: %v %v", got, err)
 		}
 		if got, err := e.pc.Allowed(t.Context(), scoped, []string{"app"}); err != nil || !got["app"] {

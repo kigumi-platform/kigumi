@@ -57,7 +57,7 @@ func (s *server) holdCaller(w http.ResponseWriter, r *http.Request, manage bool)
 		writeError(w, http.StatusForbidden, "forbidden", "only users with "+holdRead+" or "+holdManage+" may see legal holds")
 		return nil, false, false
 	}
-	may, err := s.perms.Granted(r.Context(), *id, holdManage)
+	may, err := s.granted(r.Context(), *id, holdManage)
 	if err != nil {
 		s.permissionFailed(w, err)
 		return nil, false, false
@@ -67,7 +67,7 @@ func (s *server) holdCaller(w http.ResponseWriter, r *http.Request, manage bool)
 		writeError(w, http.StatusForbidden, "forbidden", "only users with "+holdManage+" may place and release legal holds")
 		return nil, false, false
 	case !may:
-		read, err := s.perms.Granted(r.Context(), *id, holdRead)
+		read, err := s.granted(r.Context(), *id, holdRead)
 		if err != nil {
 			s.permissionFailed(w, err)
 			return nil, false, false

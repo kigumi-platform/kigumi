@@ -141,9 +141,10 @@ func (c *PermissionChecker) remove(el *list.Element) {
 }
 
 // Granted reports whether id holds the global permission name (a check
-// without a resource), cached as plugin access is.
-func (c *PermissionChecker) Granted(ctx context.Context, id identity.Identity, name string) (bool, error) {
-	if !permitted(id, name, nil) { // core's own imply nothing
+// without a resource), cached as plugin access is. reg says what the
+// permissions of a scoped credential imply; without any it is not read.
+func (c *PermissionChecker) Granted(ctx context.Context, id identity.Identity, name string, reg permissionSet) (bool, error) {
+	if !permitted(id, name, reg) {
 		return false, nil
 	}
 	// A key no plugin name can take: plugin names never contain a space.

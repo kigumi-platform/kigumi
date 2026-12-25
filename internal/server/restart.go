@@ -39,7 +39,7 @@ func (s *server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 	ok := false
 	if s.perms != nil {
-		if ok, err = s.perms.Granted(r.Context(), *id, pluginsRestart); err != nil {
+		if ok, err = s.granted(r.Context(), *id, pluginsRestart); err != nil {
 			s.permissionFailed(w, err)
 			return
 		}

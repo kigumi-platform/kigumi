@@ -260,7 +260,7 @@ func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, 
 				allow, done := granted[p]
 				if !done {
 					var err error
-					if allow, err = s.perms.Granted(ctx, id, p); err != nil {
+					if allow, err = s.granted(ctx, id, p); err != nil {
 						slog.WarnContext(ctx, what+": permission could not be checked", "permission", p, "err", err)
 						allow = false
 					}

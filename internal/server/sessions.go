@@ -70,7 +70,7 @@ func (s *server) canManage(r *http.Request, id *identity.Identity) (bool, error)
 	if s.perms == nil {
 		return false, nil
 	}
-	return s.perms.Granted(r.Context(), *id, sessionsManage)
+	return s.granted(r.Context(), *id, sessionsManage)
 }
 
 // sessionsUser is the user a sessions call is about: ?user=, as a full ref,

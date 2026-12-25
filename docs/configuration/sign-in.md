@@ -95,7 +95,11 @@ For other people's sessions, you need the permission `core.sessions.manage`. Wit
 
 ### Asking for a recent sign-in
 
-Some actions would do the most harm with a stolen session: making an API token, and finding a token's owner by its value. They need a recent sign-in.
+Some actions would do the most harm with a stolen session. They need a recent sign-in:
+
+- making an API token
+- finding a token's owner by its value
+- giving a user name to another account, with the [auth-oidc](https://kigumi.sadman.xyz/kigumi-plugins) plugin
 
 If the sign-in is older, the action answers `403 recent_sign_in_required`. The page then sends the person to `/_kigumi/reauth`, where their sign-in plugin asks them to prove who they are again. The plugin's manifest needs `auth.reauth` for that.
 

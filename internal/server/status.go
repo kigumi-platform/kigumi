@@ -54,7 +54,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "forbidden", "only users with "+statusRead+" may see the status")
 			return
 		}
-		ok, err := s.perms.Granted(r.Context(), *id, statusRead)
+		ok, err := s.granted(r.Context(), *id, statusRead)
 		if err != nil {
 			s.permissionFailed(w, err)
 			return
@@ -65,7 +65,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.restart != nil {
 			// Only the offer depends on it: the restart checks again.
-			restart, _ = s.perms.Granted(r.Context(), *id, pluginsRestart)
+			restart, _ = s.granted(r.Context(), *id, pluginsRestart)
 		}
 	}
 	details := s.reg.Details()
