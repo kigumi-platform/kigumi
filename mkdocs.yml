@@ -1,0 +1,66 @@
+# The menu of these docs where a site shows them, such as kigumi's docs
+# plugin. make docs-lint fails when a page is missing here or gone.
+site_name: kigumi
+docs_dir: .
+not_in_nav: |
+  AGENTS.md
+  CLAUDE.md
+nav:
+  - Overview: README.md
+  - All documentation: docs/README.md
+  - Getting started: docs/getting-started.md
+  - Concepts: docs/concepts.md
+  - Using kigumi: docs/using-kigumi.md
+  - Configuration:
+      - Overview: docs/configuration.md
+      - Server: docs/configuration/server.md
+      - Sign-in: docs/configuration/sign-in.md
+      - Permissions: docs/configuration/permissions.md
+      - Plugins: docs/configuration/plugins.md
+      - Pickers: docs/configuration/pickers.md
+      - Audit: docs/configuration/audit.md
+      - Telemetry: docs/configuration/telemetry.md
+      - Environment variables: docs/configuration/environment.md
+      - Time zones: docs/time-zones.md
+  - Operations:
+      - Overview: docs/operations.md
+      - Containers: docs/containers.md
+      - Monitoring: docs/operations/monitoring.md
+      - Alerts: docs/operations/alerts.md
+      - Failures and recovery: docs/operations/failures.md
+      - Logs: docs/operations/logs.md
+      - Metrics: docs/operations/metrics.md
+      - Traces and browser telemetry: docs/operations/telemetry.md
+      - Observability stack: docs/observability.md
+      - Audit log: docs/operations/audit.md
+      - Audit sinks: docs/operations/audit-sinks.md
+      - Privacy: docs/operations/privacy.md
+      - Backup: docs/operations/backup.md
+      - Trusting plugins: docs/operations/trusting-plugins.md
+      - Compliance: docs/compliance.md
+  - Troubleshooting: docs/troubleshooting.md
+  - Writing plugins:
+      - Your first plugin: docs/plugin-development.md
+      - A plugin for your portal: docs/plugins/tutorial.md
+      - Manifest: docs/plugins/manifest.md
+      - Running a plugin: docs/plugins/running.md
+      - Requests: docs/plugins/requests.md
+      - Calling capabilities: docs/plugins/capabilities.md
+      - Providing capabilities: docs/plugins/providing.md
+      - Sign-in plugins: docs/plugins/sign-in.md
+      - Permissions: docs/plugins/permissions.md
+      - Events: docs/plugins/events.md
+      - Audit events: docs/plugins/audit.md
+      - Badges: docs/plugins/badges.md
+      - Health: docs/plugins/health.md
+      - Metrics and traces: docs/plugins/telemetry.md
+      - Testing: docs/plugins/testing.md
+      - Architecture: docs/architecture.md
+  - Reference:
+      - Command line: docs/cli.md
+      - Catalog entities: docs/catalog-entities.md
+      - Workflow: docs/catalog-entities/workflow.md
+      - Entity selectors: docs/catalog-entities/selectors.md
+      - Other kinds: docs/catalog-entities/other-kinds.md
+      - Audit events: docs/audit-events.md
+  - Writing docs: docs/STYLE.md

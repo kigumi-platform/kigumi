@@ -12,6 +12,7 @@ People read these docs to get something done. Write for someone who is new to ki
 - **Link, don't copy.** Limits and fields live in the contracts and schemas. Say what they are for, and link.
 - **Put a rule where its reader looks for it.** Don't add it to the end of the nearest paragraph. If a section grows past a screen, split it.
 - **Name the kind of page.** A tutorial teaches, a guide solves one task, a reference lists everything. Don't mix them.
+- **Give a new page its place in the menu,** in `mkdocs.yml`, where its reader looks for it.
 
 ## Before and after
 

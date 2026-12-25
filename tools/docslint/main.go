@@ -2,6 +2,7 @@
 // that lead somewhere, and sentences, table cells and paragraphs short enough
 // to read. Files listed in docs/lint-floors.txt may have as many long ones as
 // it says and no more; -update lowers those numbers and never raises them.
+// Where there is a mkdocs.yml, every page must be in its nav.
 package main
 
 import (
@@ -56,6 +57,15 @@ func run(out io.Writer, floorsFile string, update bool, files []string) bool {
 	ok := len(files) > 0
 	if !ok {
 		fmt.Fprintln(out, "docslint: no files given")
+	}
+	menu, err := checkNav("mkdocs.yml", files)
+	if err != nil {
+		fmt.Fprintln(out, err)
+		return false
+	}
+	for _, p := range menu {
+		fmt.Fprintln(out, p)
+		ok = false
 	}
 	now := map[string]counts{}
 	for _, f := range files {

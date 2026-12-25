@@ -48,7 +48,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - **Errors read like a product.** Core's error messages reach people on plugin pages: "plugin catalog timed out", not "did not answer in time". Exact for developers (`limit is 1 to 200`), but no tools that "say" or "know" things, no hedging. `TestUIText` in `cmd/kigumi` fails on the phrases this rules out.
 - **Machine times are UTC.** API answers, audit events, events and logs are RFC 3339 in UTC. kigumi.yml's `timezone` is only for text people read (docs/time-zones.md); it never sets the process zone. `TestTimezoneOnlyForPeople` holds it.
 - **Format:** `gofmt` is enforced by `make test`.
-- **Docs are for humans:** follow docs/STYLE.md. A new rule goes in the section where its reader looks for it, not on the end of a paragraph. `make docs-lint` fails on text that got harder to read.
+- **Docs are for humans:** follow docs/STYLE.md. A new rule goes in the section where its reader looks for it, not on the end of a paragraph. `make docs-lint` fails on text that got harder to read, and on a page that is not in the menu, `mkdocs.yml`.
 - **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md`, `docs/operations.md` and `docs/operations/` give exist with their flags.
 
 ## Git
