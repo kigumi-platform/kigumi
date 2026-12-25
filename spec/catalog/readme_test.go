@@ -210,7 +210,7 @@ A ref names such a kind with its group: ` + "`ticket.tickets.acme.com:default/t-
 // objectFields are the mappings within a kind's list items that get a
 // table of their own, beside each list's.
 var objectFields = map[string][]string{
-	"Workflow": {"triggers.repository", "triggers.repository.push", "triggers.repository.pullRequest", "triggers.repository.tag"},
+	"Workflow": {"triggers.event", "triggers.repository", "triggers.repository.push", "triggers.repository.pullRequest", "triggers.repository.tag"},
 }
 
 type schema struct {

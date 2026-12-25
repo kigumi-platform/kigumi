@@ -134,6 +134,14 @@ spec:
           tags: {include: ["v*"], exclude: ["*-rc*"]}
       with:
         IMAGE: "{trigger.digest}"
+    - name: verify-after-deploy
+      serviceAccount: ci-builder
+      event:                         # a tool's delivery event (cdevents.v1)
+        types: [service.deployed]
+        entities: {kinds: [component], within: [group:default/dev]}
+      when: 'trigger.environment == "production"'
+      with:
+        SERVICE: "{trigger.entity}"
     - name: release-after-build
       serviceAccount: ci-builder
       workflowRun:                   # chain: when a run of build-service ends

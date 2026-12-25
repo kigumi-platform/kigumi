@@ -232,7 +232,8 @@ paths:
         the defaults of fields left out; KIGUMI_TRIGGER, triggerData as
         one JSON object, {} for a run no trigger started.
 
-        A run a repository change starts (the Workflow's spec.triggers) is
+        A run a repository change, another run's end or a delivery event
+        starts (the Workflow's spec.triggers) is
         started by the workflows plugin as the trigger's serviceAccount,
         which it assumes (core's plugins[].assumeServiceAccounts with the
         account's spec.assumableBy), naming the trigger, the event that caused it and what the run is

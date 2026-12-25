@@ -1,9 +1,12 @@
 package catalog_test
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"kigumi.sadman.xyz/kigumi/spec/catalog"
 )
@@ -23,6 +26,11 @@ func TestWorkflowTriggers(t *testing.T) {
 		{`triggers: [{name: t, serviceAccount: ci, reportStatus: {enabled: true}, repository: {ref: images, image: {}}}]`, "spec.triggers[0].reportStatus: commit statuses"},
 		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, target: matchedEntities, repository: {fromTargets: true, image: {}}}]}`, "spec.triggers[0].repository.image: needs repository.ref"},
 		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, target: matchedEntities, repository: {ref: images, image: {}}}]}`, "spec.triggers[0].target: matchedEntities needs a git change"},
+		{`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed], entities: {kinds: [component]}}}]`, ""},
+		{`{targets: [{kinds: [component]}], triggers: [{name: t, serviceAccount: ci, target: matchedEntities, event: {types: [service.deployed]}}]}`, ""},
+		{`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed]}}]`, "spec.triggers[0].event.entities: select the entities"},
+		{`triggers: [{name: t, serviceAccount: ci, target: matchedEntities, event: {types: [service.deployed]}}]`, "spec.triggers[0].target: matchedEntities needs the Workflow's targets"},
+		{`triggers: [{name: t, serviceAccount: ci, reportStatus: {enabled: true}, event: {types: [service.deployed], entities: {kinds: [component]}}}]`, "spec.triggers[0].reportStatus: commit statuses"},
 	} {
 		spec := c.spec
 		if !strings.HasPrefix(spec, "{") {
@@ -56,5 +64,49 @@ func TestTriggerDefaults(t *testing.T) {
 	}
 	if ts[1].Repository.PullRequestActions() != nil {
 		t.Error("no pullRequest, no actions")
+	}
+}
+
+// The event types a trigger takes are the schema's and cdevents.v1's.
+func TestTriggerEventTypes(t *testing.T) {
+	read := func(path string, out any) {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err == nil {
+			err = yaml.Unmarshal(b, out)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kind struct {
+		Defs struct {
+			Trigger struct {
+				Properties struct {
+					Event struct {
+						Properties struct {
+							Types struct {
+								Items struct{ Enum []string }
+							}
+						}
+					}
+				}
+			}
+		} `yaml:"$defs"`
+	}
+	read("kinds/workflow.yml", &kind)
+	if got := kind.Defs.Trigger.Properties.Event.Properties.Types.Items.Enum; !slices.Equal(got, catalog.TriggerEventTypes) {
+		t.Errorf("the schema takes %v, the parser %v", got, catalog.TriggerEventTypes)
+	}
+	var contract struct {
+		Events []struct{ Type string } `yaml:"x-kigumi-events"`
+	}
+	read("../capabilities/cdevents.v1/openapi.yml", &contract)
+	var got []string
+	for _, e := range contract.Events {
+		got = append(got, strings.TrimSuffix(strings.TrimPrefix(e.Type, "cdevents."), ".v1"))
+	}
+	if !slices.Equal(got, catalog.TriggerEventTypes) {
+		t.Errorf("cdevents.v1 has %v, a trigger takes %v", got, catalog.TriggerEventTypes)
 	}
 }

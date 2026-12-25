@@ -402,6 +402,7 @@ func TestWorkflowSelectors(t *testing.T) {
 		`fields: {SVC: {entity: {kinds: [component]}, where: {owners: ["{values.TEAM}"], systems: ["{spec.system}"], relations: [{type: dependsOn, targets: ["{values.DB}"]}], labels: {env: "{values.ENV}"}}}}`,
 		`fields: {REGION: {picker: {source: picker-static/regions, params: {cloud: "{spec.cloud}", tier: [a, b]}, depends: [ENV]}, multiple: true, maxItems: 3}}`,
 		`fields: {WINDOW: {picker: {name: maintenance-window}}}`,
+		`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed], entities: {kinds: [component]}}}]`,
 	} {
 		if p := s.Validate(workflow(spec)); len(p) > 0 {
 			t.Errorf("%s: %v", spec, p)
@@ -422,16 +423,20 @@ func TestWorkflowSelectors(t *testing.T) {
 		`fields: {A: {entity: {kinds: [user]}, where: {owners: [[]]}}}`:                                "spec.fields.A.where.owners[0]:",
 		`fields: {A: {entity: {kinds: [user]}, where: {relations: [{type: dependsOn, targets: []}]}}}`: "spec.fields.A.where.relations[0].targets:",
 		`fields: {A: {}}`: "spec.fields.A:",
-		`fields: {A: {entity: {kinds: [user]}, picker: {name: user}}}`:         "spec.fields.A:",
-		`fields: {A: {picker: {name: region}, requires: workflows.field.use}}`: "spec.fields.A:",
-		`fields: {A: {picker: {name: region}, where: {owners: [x]}}}`:          "spec.fields.A:",
-		`fields: {A: {picker: {name: region, params: {cloud: aws}}}}`:          "spec.fields.A.picker:",
-		`fields: {A: {picker: {name: region, source: x/y}}}`:                   "spec.fields.A.picker:",
-		`fields: {A: {picker: {}}}`:                                            "spec.fields.A.picker:",
-		`fields: {A: {picker: {source: regions}}}`:                             "spec.fields.A.picker.source:",
-		`fields: {A: {picker: {source: x/y, params: {Cloud: a}}}}`:             "'Cloud' does not match",
-		`fields: {A: {picker: {source: x/y, params: {cloud: []}}}}`:            "spec.fields.A.picker.params.cloud:",
-		`fields: {A: {picker: {source: x/y, depends: [a b]}}}`:                 "spec.fields.A.picker.depends[0]:",
+		`fields: {A: {entity: {kinds: [user]}, picker: {name: user}}}`:                                                  "spec.fields.A:",
+		`fields: {A: {picker: {name: region}, requires: workflows.field.use}}`:                                          "spec.fields.A:",
+		`fields: {A: {picker: {name: region}, where: {owners: [x]}}}`:                                                   "spec.fields.A:",
+		`fields: {A: {picker: {name: region, params: {cloud: aws}}}}`:                                                   "spec.fields.A.picker:",
+		`fields: {A: {picker: {name: region, source: x/y}}}`:                                                            "spec.fields.A.picker:",
+		`fields: {A: {picker: {}}}`:                                                                                     "spec.fields.A.picker:",
+		`fields: {A: {picker: {source: regions}}}`:                                                                      "spec.fields.A.picker.source:",
+		`fields: {A: {picker: {source: x/y, params: {Cloud: a}}}}`:                                                      "'Cloud' does not match",
+		`fields: {A: {picker: {source: x/y, params: {cloud: []}}}}`:                                                     "spec.fields.A.picker.params.cloud:",
+		`fields: {A: {picker: {source: x/y, depends: [a b]}}}`:                                                          "spec.fields.A.picker.depends[0]:",
+		`triggers: [{name: t, serviceAccount: ci, event: {types: [service.exploded]}}]`:                                 "spec.triggers[0].event.types[0]:",
+		`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed], entities: {colour: red}}}]`:        "spec.triggers[0].event.entities:",
+		`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed]}, workflowRun: {workflow: w}}]`:     "spec.triggers[0]:",
+		`triggers: [{name: t, serviceAccount: ci, event: {types: [service.deployed]}, repository: {ref: r, push: {}}}]`: "spec.triggers[0]:",
 	} {
 		if p := s.Validate(workflow(spec)); len(p) == 0 || !strings.HasPrefix(p[0].String(), want) {
 			t.Errorf("%s: %v, want %s", spec, p, want)

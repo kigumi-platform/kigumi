@@ -18,8 +18,8 @@ const triggersUsage = `usage: kigumi workflow triggers <namespace>/<name> [--lim
        kigumi workflow refuse <namespace>/<name> <id> [--reason TEXT]
 
 triggers shows what the Workflow's repository triggers (spec.triggers)
-decided about the changes the scm plugin heard of and the runs they
-follow, newest first: a run started, or why not. Pull requests from
+decided about the changes the scm plugin heard of, the runs they follow
+and the events tools sent, newest first: a run started, or why not. Pull requests from
 forks waiting for approval come first, each with its id.
 
 approve and refuse decide on such a pull request: approved, its runs
@@ -73,8 +73,8 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	var activity struct {
 		Items []struct {
-			Time, Trigger, Type, Event, Ref, SHA, Actor, Entity, Result, Reason, Message, Run string
-			PullRequest                                                                       int
+			Time, Trigger, Type, Event, Ref, SHA, Actor, Entity, Subject, Environment, Result, Reason, Message, Run string
+			PullRequest                                                                                             int
 		} `json:"items"`
 	}
 	get := func(u string, out any) error {
@@ -126,6 +126,18 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 			what = "tag " + d.Ref
 		case "workflowRun":
 			what = "run " + d.Event + " ended"
+		case "image":
+			what = "image tag " + d.Ref
+		default:
+			if strings.Contains(d.Type, ".") { // a delivery event's
+				what = d.Type
+				if d.Environment != "" {
+					what += " to " + d.Environment
+				}
+				if d.Subject != "" && d.Entity == "" {
+					what += " about " + d.Subject
+				}
+			}
 		}
 		line := fmt.Sprintf("%s  %-8s %s: %s %s", d.Time, strings.ToUpper(d.Result), d.Trigger, what, short(d.SHA, 7))
 		if d.Entity != "" {

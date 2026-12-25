@@ -159,11 +159,14 @@ properties:
     $ref: ../entity.yml#/$defs/repositories
   triggers:
     description: >
-      What starts its runs when a repository changes: a push, a pull
-      request or a tag, filtered by branch and by the files changed. kigumi
-      starts these runs itself, through the engine, when the scm plugin
-      hears of the change from the git host, directly or through a
-      forwarder such as Argo Events. Each run starts as the trigger's
+      What starts its runs when something changes: a repository (a push, a
+      pull request or a tag, filtered by branch and by the files changed,
+      or an image pushed), another Workflow's run that ended, or a delivery
+      event a tool sent, such as a service deployed. kigumi starts these
+      runs itself, through the engine, when the scm plugin hears of the
+      change from the git host, directly or through a forwarder such as
+      Argo Events, or when a tool's event is taken in (cdevents.v1). Each
+      run starts as the trigger's
       `serviceAccount` and goes through the run gate as any run does, so
       `suspend` and policies on workflow.run.start hold for it. A schedule
       is not one of these: it stays the engine's.
@@ -177,9 +180,11 @@ $defs:
     required: [name, serviceAccount]
     oneOf:
       - required: [repository]
-        not: { required: [workflowRun] }
+        not: { anyOf: [{ required: [workflowRun] }, { required: [event] }] }
       - required: [workflowRun]
-        not: { required: [repository] }
+        not: { anyOf: [{ required: [repository] }, { required: [event] }] }
+      - required: [event]
+        not: { anyOf: [{ required: [repository] }, { required: [workflowRun] }] }
     properties:
       name:
         description: Its id, unique in the Workflow, in its decisions and its runs' trigger.
@@ -202,7 +207,7 @@ $defs:
         description: >
           Start a run when a run of another Workflow ends, to chain them:
           build, then deploy. The service account needs workflow.run.read
-          on that Workflow. Not with `repository`.
+          on that Workflow. Not with `repository` or `event`.
         type: object
         additionalProperties: false
         required: [workflow]
@@ -220,12 +225,37 @@ $defs:
             minItems: 1
             uniqueItems: true
             items: { type: string, enum: [succeeded, failed, cancelled] }
+      event:
+        description: >
+          Start a run when a tool sends a delivery event about an entity,
+          such as a service deployed or an incident detected, whichever
+          tool it is (cdevents.v1, sent as CDEvents or through an
+          IncomingWebhook). The service account needs cdevents.event.read
+          on the entity, and to read it; an event about any other entity
+          starts nothing. Not with `repository` or `workflowRun`.
+        type: object
+        additionalProperties: false
+        required: [types]
+        properties:
+          types:
+            description: The events, by what happened.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: { type: string, enum: [pipelinerun.finished, taskrun.finished, change.merged, artifact.published, service.deployed, testsuiterun.finished, incident.detected, incident.resolved] }
+          entities:
+            description: >
+              Only events about entities this selector selects, as the
+              service account reads them, such as `{kinds: [component],
+              within: [group:default/dev]}`. Required, unless `target` is
+              matchedEntities, when the Workflow's `targets` select them.
+            $ref: ../selector.yml
       repository:
         description: >
           Which repository and which changes to it. At least one of `push`,
           `pullRequest` and `tag`, for a git Repository, or `image`, for an
           oci one; a kind of change it leaves out starts nothing. Not with
-          `workflowRun`.
+          `workflowRun` or `event`.
         x-kigumi-doc-type: mapping
         type: object
         additionalProperties: false
@@ -348,8 +378,10 @@ $defs:
           `trigger.files.exists(f, f.endsWith(".sql"))`. It has `trigger`,
           the change (event, ref, sha, actor, files, and for pull requests
           number, title, labels, source, draft; for workflowRun, run,
-          workflow and status), and `entity`, the entity the run is for,
-          with matchedEntities. An expression that fails to run starts
+          workflow and status; for event, entity, outcome, name,
+          environment, artifactId, url and data, the event's data in full),
+          and `entity`, the entity the run is for, with matchedEntities, or
+          the one an event is about. An expression that fails to run starts
           nothing, and the decision says why.
         type: string
         minLength: 1
@@ -377,6 +409,8 @@ $defs:
           one run for each entity its `targets` select whose repository
           folder holds a changed file, the deepest folder taking a file, as
           `kigumi catalog affected` answers; the run is for that entity.
+          With `event`, one run for the entity the event is about, when its
+          `targets` select it.
         type: string
         enum: [workflow, matchedEntities]
         default: workflow
@@ -393,7 +427,9 @@ $defs:
           and of several waiting only the newest runs. cancelPrevious: the
           older is stopped, where the engine can stop runs, else queued.
           allow: both run. The key is ref, the branch or tag; entity, the
-          entity the run is for; or ref+entity.
+          entity the run is for; or ref+entity. For an event, ref is the
+          entity with the event's type, environment and name, so a deploy
+          to staging never holds back one to production.
         type: object
         additionalProperties: false
         properties:
@@ -402,12 +438,16 @@ $defs:
       with:
         description: >
           Values for the form's fields, field name to template. A template
-          has the fields of `prefill`, of the entity the run is for, and
-          `{trigger.<field>}`: ref, the branch or tag's short name; sha,
+          has the fields of `prefill`, of the entity the run is for or an
+          event is about, and `{trigger.<field>}`: ref, the branch or tag's short name; sha,
           the commit; before, the commit before a push; repository, the
-          Repository's ref; event, push, pullRequest, tag, image or workflowRun; number, a pull
+          Repository's ref; event, push, pullRequest, tag, image, workflowRun
+          or a delivery event's type; number, a pull
           request's; actor, the git host's or registry's login of who pushed;
-          for an image, tag, digest and image (`oci://<host>/<path>`). The run also
+          for an image, tag, digest and image (`oci://<host>/<path>`); for a
+          delivery event, entity, outcome, name, environment, artifactId, url,
+          repositoryUrl and description. What a tool sent is
+          its own text: quote it in the workflow's scripts. The run also
           gets all of them as KIGUMI_TRIGGER, one JSON object, where the
           workflow asks for it.
         type: object

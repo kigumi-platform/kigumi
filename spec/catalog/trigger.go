@@ -9,7 +9,8 @@ import (
 )
 
 // Trigger is one of a Workflow's spec.triggers (kinds/workflow.yml): what
-// starts its runs when a repository changes. ParseTriggers reads them, so
+// starts its runs when a repository changes, another Workflow's run ends or
+// a tool sends a delivery event. ParseTriggers reads them, so
 // the catalog's checks and the plugin that starts the runs read them alike.
 type Trigger struct {
 	Name           string            `json:"name"`
@@ -19,8 +20,9 @@ type Trigger struct {
 		Workflow string   `json:"workflow"`
 		Statuses []string `json:"statuses,omitempty"`
 	} `json:"workflowRun,omitempty"`
-	When      string `json:"when,omitempty"`
-	Debounce  string `json:"debounce,omitempty"`
+	Event     *TriggerEvent `json:"event,omitempty"`
+	When      string        `json:"when,omitempty"`
+	Debounce  string        `json:"debounce,omitempty"`
 	RateLimit struct {
 		PerMinute int `json:"perMinute,omitempty"`
 	} `json:"rateLimit,omitzero"`
@@ -67,6 +69,19 @@ type TriggerRepository struct {
 	// what it means.
 	SkipMarkers any `json:"skipMarkers,omitempty"`
 }
+
+// TriggerEvent is the delivery events that start a trigger's runs.
+type TriggerEvent struct {
+	Types []string `json:"types"`
+	// Entities is an entity selector, nil when the Workflow's targets
+	// select the entities.
+	Entities json.RawMessage `json:"entities,omitempty"`
+}
+
+// TriggerEventTypes are the event types a trigger's event takes: those of
+// cdevents.v1, without their cdevents. and version.
+var TriggerEventTypes = []string{"pipelinerun.finished", "taskrun.finished", "change.merged", "artifact.published",
+	"service.deployed", "testsuiterun.finished", "incident.detected", "incident.resolved"}
 
 // DefaultRateLimit is the most runs a trigger starts in a minute unless
 // it says otherwise.
@@ -182,6 +197,14 @@ func ParseTriggers(spec map[string]any) ([]Trigger, []string) {
 		}
 		if t.WorkflowRun != nil && t.Target == "matchedEntities" {
 			bad = append(bad, at+".target: matchedEntities needs a repository change; a workflowRun trigger starts one run")
+		}
+		if ev := t.Event; ev != nil {
+			if len(ev.Entities) == 0 && t.Target != "matchedEntities" {
+				bad = append(bad, at+".event.entities: select the entities whose events start runs, or use target: matchedEntities to take them from the Workflow's targets")
+			}
+			if t.ReportStatus.Enabled {
+				bad = append(bad, at+".reportStatus: commit statuses are a git change's; a delivery event has no commit of its own")
+			}
 		}
 		if rp.Image != nil {
 			switch {
