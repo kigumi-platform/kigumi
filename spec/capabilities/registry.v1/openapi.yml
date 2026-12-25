@@ -196,7 +196,9 @@ paths:
       description: >
         The events the provider published in the last 24 hours, oldest
         first, for a subscriber that missed some: it reads from the cursor
-        it kept, or from the start, and takes each event once by its id. A
+        it kept, or from the start, and takes each event once by its id.
+        A page can hold fewer events than limit, or none, and not be the
+        last: there are no more when nextCursor is the cursor asked with. A
         cursor older than the window is 410 gone.
       security:
         - pluginToken: []

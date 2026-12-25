@@ -29,6 +29,8 @@ info:
     one of the contract's events: scm.push.v1, scm.pullrequest.v1 or
     scm.tag.v1 (x-kigumi-events; manifest events.provides). A change to a
     repository no Repository names, or only archived ones, is dropped.
+    An event whose files are more than it can carry (16 KiB) is published
+    without them, filesComplete false; listEvents has them.
     Events carry paths and names only: no file contents, diffs or commit
     messages; a commit message is read once, for the skip markers such as
     [skip ci] that Workflows' triggers name, and never kept. The plugin that starts Workflows' runs
@@ -295,7 +297,11 @@ paths:
         first, as the events themselves, for a subscriber that missed some,
         such as after core's event stream answered 410: it reads from the
         cursor it kept, or from the start, and takes each event once by its
-        id. A cursor older than the window is 410 gone: changes before it
+        id. A page can hold fewer events than limit, or none, and not be the
+        last: there are no more when nextCursor is the cursor asked with.
+        An event published without its files, as more than an event can
+        carry (16 KiB), has them here, up to 1 MiB. A cursor older than
+        the window is 410 gone: changes before it
         cannot be read again.
       security:
         - pluginToken: []
