@@ -60,7 +60,10 @@ func (s *Suite) AuditStatus(code int) {
 
 // serveAudit answers POST /_kigumi/audit as core does, keeping the events.
 func (s *Suite) serveAudit(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return // the plugin ended the call, as when it stops: core records nothing, and it sends them again
+	}
 	var in struct {
 		Events []AuditEvent `json:"events"`
 	}
