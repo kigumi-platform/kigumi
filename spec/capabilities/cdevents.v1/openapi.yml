@@ -123,7 +123,7 @@ x-kigumi-events:
           properties:
             type: { type: string, maxLength: 256, description: "Its type, such as dev.cdevents.pipelinerun.finished.0.2.0." }
             specVersion: { type: string, maxLength: 32, description: "Its spec version, such as 0.4.1." }
-            id: { type: string, maxLength: 256, description: "Its id: with source, what duplicates are told by." }
+            id: { type: string, maxLength: 256, description: "Its id: with source and type, what a sender's duplicates about an entity are told by." }
             source: { type: string, maxLength: 1024, description: "Where the tool says it comes from." }
             timestamp: { type: string, format: date-time }
             chainId: { type: string, maxLength: 256, description: "The chain of events it is part of, when the tool gives one." }
@@ -136,7 +136,7 @@ x-kigumi-events:
             id: { type: string, maxLength: 512 }
             source: { type: string, maxLength: 1024 }
             type: { type: string, maxLength: 64, description: "Such as pipelineRun or service." }
-            content: { type: object, description: "Its content, at most 32 KiB, as the tool sent it." }
+            content: { type: object, description: "Its content as the tool sent it. An event's data is at most 16 KiB in all, core's limit; a larger one is refused as invalid." }
         outcome: { type: string, maxLength: 32, description: "How a run or test suite ended: success, failure, cancel or error for runs; pass, fail, cancel or error for test suites." }
         name: { type: string, maxLength: 256, description: "The pipeline, task or test suite's name, when the tool gives one." }
         url: { type: string, maxLength: 2048, description: "A link to it in the tool." }
@@ -196,7 +196,7 @@ paths:
         structured (application/cloudevents+json, the CDEvent as data) or
         batch (application/cloudevents-batch+json); or the CDEvent itself
         as application/json, or {"events": [...]} of them. At most 100
-        events and 1 MiB. The sender is the caller (X-Kigumi-Identity):
+        events and 1 MiB, each event's data at most 16 KiB. The sender is the caller (X-Kigumi-Identity):
         a service account's token, a plugin as itself, or a person; it
         needs cdevents.event.create on each event's entity. Each event is
         answered on its own, in order, so a batch with refused events is
@@ -250,7 +250,9 @@ paths:
         such as after core's event stream answered 410: it reads from the
         cursor it kept, or from the start, and takes each event once by its
         id. Only events about entities the caller holds cdevents.event.read
-        on. A cursor older than the window is 410 gone: events before it
+        on. A page can hold fewer events than limit, or none, and not be
+        the last: there are no more when nextCursor is the cursor asked
+        with. A cursor older than the window is 410 gone: events before it
         can't be read again.
       security:
         - pluginToken: []
@@ -291,7 +293,7 @@ paths:
       description: >
         The webhook as the tool sends it, body and headers untouched. The
         provider checks it as the incoming webhook says, before reading
-        its body: a signature (Standard Webhooks, or an HMAC in a header
+        what its body says: a signature (Standard Webhooks, or an HMAC in a header
         of the tool's, as GitHub's X-Hub-Signature-256), a token or HTTP
         Basic (the sender's Authorization arrives as
         X-Kigumi-Webhook-Authorization), and the addresses it may come
@@ -401,8 +403,9 @@ components:
                 type: string
                 enum: [accepted, duplicate, unmatched, forbidden, invalid, unsupported_type, too_old]
                 description: >
-                  accepted: kept, and published; duplicate: one with its id
-                  and source came in the last 24 hours, so it was dropped;
+                  accepted: kept, and published; duplicate: the sender sent
+                  one with its id, source and type about the entity in the
+                  last 24 hours, so it was dropped;
                   unmatched: about no entity; forbidden: the sender lacks
                   cdevents.event.create on its entity; invalid: not a
                   CDEvent, or too large; unsupported_type: a type this
