@@ -2,32 +2,34 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/instance.yml
 title: Instance spec
 description: >
-  A component or resource as it runs in one environment, such as payments
-  in production. The component holds what is true everywhere, such as its
-  owner, system and APIs; the instance holds what differs by environment,
-  such as what it depends on there. It is inside what it is an instance
-  of, so it is in that one's system and domain. Its type and owner are
-  those of what it is an instance of unless it names its own.
+  A component or resource as it runs in one environment, such as payments in
+  production.
+
+  The component holds what is true everywhere, such as its owner, system and
+  APIs. The instance holds what differs by environment, such as what it
+  depends on there.
+
+  It is inside what it is an instance of, so it is in the same system and
+  domain. It has the same type and owner, unless it names its own.
 type: object
 required: [instanceOf, environment]
 properties:
   type:
     description: >
-      What it is, as a component's or resource's type: `service`,
-      `database`. Left out, the type of what it is an instance of, which it
-      is unless it differs. Not how or where it runs, such as a cluster or
-      a function: that is not a type.
+      What it is, as a component's or resource's type. Leave it out unless it
+      differs from what it is an instance of. How or where it runs, such as a
+      cluster or a function, is not a type.
     type: string
     examples: [service, website, worker, database]
   instanceOf:
-    description: The component or resource it is one deployment of; write `resource:<name>` for a resource.
+    description: The component or resource it is one deployment of. Write `resource:<name>` for a resource.
     x-kigumi-default-kind: component
     x-kigumi-allowed-kinds: [component, resource]
     x-kigumi-relation: instanceOf
     x-kigumi-inverse-relation: hasInstance
     $ref: ../entity.yml#/$defs/ref
   environment:
-    description: The environment it runs in. One instance of a component in each.
+    description: The environment it runs in. Declare one instance of a component for each environment.
     x-kigumi-default-kind: environment
     x-kigumi-allowed-kinds: [environment]
     x-kigumi-relation: inEnvironment
@@ -35,8 +37,9 @@ properties:
     $ref: ../entity.yml#/$defs/ref
   owner:
     description: >
-      Who is responsible for it, a group or a user (`user:<name>`), when not
-      the owner of what it is an instance of, which it is otherwise.
+      Who is responsible for it: a group, or a user written `user:<name>`.
+      Leave it out unless it differs from the owner of what it is an instance
+      of.
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
@@ -45,12 +48,15 @@ properties:
   dependsOn:
     description: >
       What it needs in its environment: other instances, or components and
-      resources that have none; write `resource:<name>` for a resource.
+      resources that have no instances. Write `component:<name>` or
+      `resource:<name>` for those.
     x-kigumi-default-kind: instance
     x-kigumi-allowed-kinds: [instance, component, resource]
     x-kigumi-relation: dependsOn
     x-kigumi-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs
   repositories:
-    description: The repositories its configuration for its environment is kept in, such as a folder of a GitOps repository.
+    description: >
+      The repositories its configuration for this environment is kept in, such
+      as a folder of a GitOps repository.
     $ref: ../entity.yml#/$defs/repositories

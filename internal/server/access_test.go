@@ -153,7 +153,7 @@ func TestAccessModes(t *testing.T) {
 }
 
 // TestLogSchemaDocumented: every field an access line has is in the log
-// schema of docs/operations.md, and every field the schema says access
+// schema of docs/operations/logs.md, and every field the schema says access
 // lines have is there.
 func TestLogSchemaDocumented(t *testing.T) {
 	h, buf := accessSetup(t, "")
@@ -164,7 +164,7 @@ func TestLogSchemaDocumented(t *testing.T) {
 			got[k] = true
 		}
 	}
-	doc, err := os.ReadFile("../../docs/operations.md")
+	doc, err := os.ReadFile("../../docs/operations/logs.md")
 	if err != nil {
 		t.Fatal(err)
 	}

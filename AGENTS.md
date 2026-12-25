@@ -32,8 +32,9 @@ make image     # core's container image for this machine (docker buildx, else po
 ```
 
 - Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.
+- `e2e/portal_test.go` follows docs/getting-started.md and docs/plugins/tutorial.md word for word. It needs `../kigumi-plugins`, or `KIGUMI_PLUGINS` in a worktree, and is skipped without.
 - Judge test results by exit code, not by grepping output.
-- Generated docs: `docs/catalog-entities.md` is built from the entity schemas and the text in `spec/catalog/readme_test.go`; run `go test ./catalog -update` in `spec/` after changing either. `docs/audit-events.md` is built from `spec/audit` and the contracts' audit keywords; run `go test -run TestAuditReference -update` in `spec/`. Commit the result. Never hand-edit a generated file.
+- Generated docs: `docs/catalog-entities.md` and the pages in `docs/catalog-entities/` are built from the entity schemas and the text in `spec/catalog/readme_test.go`; run `go test ./catalog -update` in `spec/` after changing either. `docs/audit-events.md` is built from `spec/audit` and the contracts' audit keywords; run `go test -run TestAuditReference -update` in `spec/`. Commit the result. Never hand-edit a generated file.
 - A new contract operation that is not a GET needs `x-kigumi-audit` or `x-kigumi-audit-exempt` (see docs/plugins/audit.md).
 
 ## Rules
@@ -48,7 +49,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - **Machine times are UTC.** API answers, audit events, events and logs are RFC 3339 in UTC. kigumi.yml's `timezone` is only for text people read (docs/time-zones.md); it never sets the process zone. `TestTimezoneOnlyForPeople` holds it.
 - **Format:** `gofmt` is enforced by `make test`.
 - **Docs are for humans:** follow docs/STYLE.md. A new rule goes in the section where its reader looks for it, not on the end of a paragraph. `make docs-lint` fails on text that got harder to read.
-- **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md` and `docs/operations.md` give exist with their flags.
+- **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md`, `docs/operations.md` and `docs/operations/` give exist with their flags.
 
 ## Git
 

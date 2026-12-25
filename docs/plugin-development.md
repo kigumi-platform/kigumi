@@ -179,6 +179,8 @@ $ curl -s http://127.0.0.1:8080/hello/
 
 To change the plugin, build it again, stop kigumi with Ctrl-C and start it again. Once you use a real sign-in plugin, you can [restart one plugin alone](plugins/running.md#change-and-restart). A guest can't.
 
+**Next:** [build a plugin for your portal](plugins/tutorial.md). It adds who is asking, the catalog and permissions.
+
 ## Guides
 
 | I want to | Read |

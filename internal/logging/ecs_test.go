@@ -10,9 +10,9 @@ import (
 )
 
 // TestECSMatchesSchema: the ecs format names each field of the log schema
-// in docs/operations.md as its ECS column says.
+// in docs/operations/logs.md as its ECS column says.
 func TestECSMatchesSchema(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/operations.md")
+	doc, err := os.ReadFile("../../docs/operations/logs.md")
 	if err != nil {
 		t.Fatal(err)
 	}

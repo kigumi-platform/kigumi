@@ -1,0 +1,150 @@
+# Failures and recovery
+
+One plugin that is down takes its own pages and capabilities with it, never core or the other plugins. Most failures heal without you.
+
+## What went wrong
+
+Find what you see, then read its section.
+
+| You see | Meaning |
+|---|---|
+| `plugin exited, restarting` in the log | [A plugin crashed](#a-plugin-crashes) |
+| `plugin stopped answering its health checks; restarting it` | [A plugin hangs](#a-plugin-hangs) |
+| Status `unhealthy`, `503 plugin_unavailable` | [A plugin is not ready](#a-plugin-is-not-ready), or its circuit breaker is open |
+| Breaker `open` on the Status page | [A plugin fails requests](#a-plugin-fails-requests) |
+| `503 plugin_busy` or `504 plugin_timeout` | [A plugin is slow or flooded](#a-plugin-is-slow-or-flooded) |
+| Status `degraded` | [A provider it requires is down](#a-required-provider-is-down) |
+| `plugin restart requested` in the log | Someone [restarted a plugin](#restart-a-plugin) |
+| An entity's Status panel may be out of date | [An entity status looks old](#an-entity-status-looks-old) |
+| `503 audit_unavailable` | [The audit log can't record](audit.md#when-the-log-cannot-write) |
+
+### A plugin crashes
+
+Its routes answer `503 plugin_unavailable` for a moment. Core starts it again after 0.5 seconds. The wait doubles up to 30 seconds while it keeps crashing, and resets once the plugin has run for 60 seconds.
+
+**You do:** nothing after one crash. If it keeps crashing, read its log lines from before the crash.
+
+### A plugin hangs
+
+A deadlock or a stuck call leaves its health checks unanswered. Core checks every 2 seconds, and ends the process after 3 unanswered checks, or 30 while the plugin is still starting. Then it starts it again. `livenessRestarts` on the Status page goes up.
+
+Core sends SIGTERM, then SIGKILL after 10 seconds. It sends SIGCONT with the SIGTERM, so that a stopped process acts on it at once.
+
+Core can't restart an external plugin (`url:`). It only logs `plugin stopped answering its health checks; restart it`.
+
+**You do:** nothing, unless `livenessRestarts` keeps rising. Restart an external plugin where it runs.
+
+### A plugin is not ready
+
+It answers its health check with `503`, for example because it has no config yet or a source is down. Its status is `unhealthy`, and its routes answer `503 plugin_unavailable`. Core sends it its config again, and doesn't restart it.
+
+**You do:** read its conditions with `kigumi plugins status <plugin>`. They name the cause.
+
+### A plugin fails requests
+
+After 5 failures in a row, core opens the plugin's circuit breaker and answers `503` for it at once. A failure is no answer, or a `502` or `504`. After 5 seconds, core lets one request through. If that fails too, it waits twice as long, up to 60 seconds.
+
+`kigumi_plugin_breaker_trips_total` counts how often this happens.
+
+**You do:** fix what the plugin depends on. The breaker closes by itself.
+
+### A plugin is slow or flooded
+
+Core allows 256 open requests per plugin, and 2,000 event streams. More get `503 plugin_busy`. This keeps one plugin from taking core's connections from the others.
+
+**You do:** find what is slow, starting from its [traces](telemetry.md#tracing). Scaling out will help once plugins can have replicas.
+
+### A required provider is down
+
+Plugins that require it, such as those that need the catalog, show `degraded`. They keep serving what they can, and list everything again when the provider is back.
+
+**You do:** fix the provider.
+
+### Events are lost, or a watcher falls behind
+
+`kigumi_events_gone_total` and `kigumi_events_watchers_dropped_total` rise. Core answers the watcher `410`, and the watcher lists the owner's state again. Browsers reload what they show. Every watcher also lists again on a timer, so a lost event does no lasting harm.
+
+**You do:** nothing. If it happens often, raise [`server.events.retention`](../configuration/server.md#events).
+
+### Core restarts
+
+Every plugin restarts with it, and browsers reconnect. Watchers list everything again, and plugins report their entity status again.
+
+**You do:** nothing.
+
+### An entity status looks old
+
+The panel shows that it may be out of date. The plugin reports again within 2 minutes, and at once when something changes.
+
+**You do:** check the plugin's own status if the message stays.
+
+## Restart a plugin
+
+```sh
+kigumi auth login --scope core:write
+kigumi plugins restart catalog
+```
+
+Or use **Restart** on the Status page. The process ends gracefully and starts again at once.
+
+- **Permission:** you need `core.plugins.restart`, in the browser and on the command line. Seeing the status needs only `core.status.read`.
+- **Token:** `kigumi auth login` gives a read-only token unless you ask for `core:write`. A token with its own list of permissions needs `core.plugins.restart` in it.
+- **Which plugins:** only those core runs (`run:`). The Status page shows the button only for these, and only to people who may use it.
+- **Traces of it:** the log has `plugin restart requested`, with `audit` and who asked (`by`), then `plugin restarting, as asked`. The restart counts as `Requested`, which `KigumiPluginRestarting` ignores.
+
+## What core logs
+
+- `plugin status changed`, with `from` and `to`
+- `plugin exited, restarting`
+- `plugin restart failed`
+- `plugin stopped answering its health checks; restarting it`
+- `plugin ignored SIGTERM, killing`
+- `plugin unreachable`
+
+## What users see
+
+API clients and scripts get JSON with one of these errors:
+
+| Answer | Why |
+|---|---|
+| `503 plugin_unavailable` | The plugin is not ready, or its breaker is open. Carries `Retry-After`. |
+| `503 plugin_busy` | Too many requests are open. |
+| `502 plugin_unreachable` | Core couldn't reach the plugin. |
+| `504 plugin_timeout` | The plugin didn't answer in time. |
+
+Someone who opens one of the plugin's pages in a browser gets a notice in its place, such as "Docs is not available right now. Try again in a moment…". The top bar, sidebar and user menu stay. If the UI shell (the `ui.v1` provider) is down too, the notice is a plain page.
+
+- The status code is the same as for an API client.
+- A page counts as one when the request is a `GET` outside `/api` that accepts HTML.
+- A page the user may not open (`plugin.access`) shows its `403` the same way.
+- The notice doesn't show the cause. That is on the Status page, for people with `core.status.read`.
+
+## Fixed limits
+
+You can't change these today.
+
+| Limit | Value |
+|---|---|
+| Health check | Every 2 s, with a 5 s timeout |
+| Restart after unanswered health checks | 3 checks once ready, 30 while starting |
+| Wait before a crashed plugin starts again | 0.5 s, doubling to 30 s; reset after 60 s up |
+| Time for a plugin to stop before SIGKILL | 10 s |
+| Circuit breaker | Opens after 5 failures in a row, for 5 s, doubling to 60 s; then one trial request |
+| Open requests per plugin | 256, and 2,000 streams |
+| Connecting to a plugin | 5 s to connect, 60 s for its answer to start |
+| Event watchers | 10 per caller, 10,000 in all |
+| Event stream | A heartbeat every 25 s |
+| A browser's event stream | Ends after 10 minutes, so that core checks its user again |
+| A slow watcher | Dropped when more than 256 events behind; it then lists everything again |
+| Event data | 16 KiB an event, 500 events a publish |
+| Conditions in a health answer | 16 |
+
+The event window and the publish rate are settings: [`server.events`](../configuration/server.md#events).
+
+### Stopping kigumi
+
+On SIGTERM or Ctrl-C:
+
+1. Event streams end at once. Their watchers reconnect to the next core.
+2. Other requests get 10 seconds to finish.
+3. The plugins then get 60 seconds to stop. [Audit sinks](audit-sinks.md#when-core-stops) stop last.

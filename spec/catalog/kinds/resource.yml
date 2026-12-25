@@ -5,11 +5,11 @@ description: Something a component needs to run but nobody here builds, such as 
 type: object
 properties:
   type:
-    description: What it is, by convention, not from a fixed set.
+    description: What it is. Any value is allowed.
     type: string
     examples: [database, s3-bucket, queue, cluster]
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
@@ -17,9 +17,8 @@ properties:
     $ref: ../entity.yml#/$defs/ref
   environment:
     description: >
-      The environment it runs in, when it runs in one only. One that runs
-      in several has an Instance in each, which names its environment,
-      and leaves this out.
+      The environment it runs in, when there is only one. If it runs in
+      several, leave this out and declare an Instance in each.
     x-kigumi-default-kind: environment
     x-kigumi-allowed-kinds: [environment]
     x-kigumi-relation: inEnvironment
@@ -40,5 +39,7 @@ properties:
     x-kigumi-inverse-relation: dependencyOf
     $ref: ../entity.yml#/$defs/refs
   repositories:
-    description: The repositories its definition is kept in, such as its infrastructure code, each with the folder that holds it in a repository that holds more.
+    description: >
+      The repositories its definition is kept in, such as its infrastructure
+      code. Give a `path` for one that also holds other things.
     $ref: ../entity.yml#/$defs/repositories

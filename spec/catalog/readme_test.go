@@ -14,98 +14,225 @@ import (
 
 var update = flag.Bool("update", false, "write docs/catalog-entities.md from the schemas and examples")
 
-// reference is the entity reference, with kigumi's other docs.
-const reference = "../../docs/catalog-entities.md"
+// reference is the entity reference, with kigumi's other docs, and
+// referenceDir holds its pages of their own.
+const (
+	reference    = "../../docs/catalog-entities.md"
+	referenceDir = "../../docs/catalog-entities/"
+)
 
 var kinds = []string{"Component", "Instance", "API", "Resource", "Environment", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule", "Repository"}
+
+const generated = "<!-- Made from spec/catalog's schemas, examples/*.yaml and readme_test.go by `go test ./catalog -update` in spec/. Edit those, not this file. -->\n"
+
+// pages are the reference's pages, by file, made from the schemas, the
+// examples and the prose here.
+func pages(t *testing.T) map[string]string {
+	return map[string]string{
+		reference:                       generated + entitiesPage(t),
+		referenceDir + "workflow.md":    generated + workflowPage(t),
+		referenceDir + "selectors.md":   generated + selectorPage(t),
+		referenceDir + "other-kinds.md": generated + otherKinds,
+	}
+}
 
 // The entity reference is made from the schemas and the examples: a change
 // to either without it fails here. go test ./catalog -update writes it.
 func TestReadme(t *testing.T) {
-	var b strings.Builder
-	b.WriteString(`<!-- Made from spec/catalog's entity.yml, kinds/*.yml and examples/*.yaml by ` + "`go test ./catalog -update`" + ` in spec/. Edit those, not this file. -->
+	for file, want := range pages(t) {
+		if *update {
+			if err := os.MkdirAll(referenceDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if old, err := os.ReadFile(file); err != nil || string(old) != want {
+			t.Errorf("%s is not what the schemas and examples say: run go test ./catalog -update in spec/ (%v)", file, err)
+		}
+	}
+}
 
+func entitiesPage(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(entitiesIntro)
+	entity := load(t, "entity.yml")
+	b.WriteString("## Every entity\n\n")
+	b.WriteString(example(t, "entity"))
+	b.WriteString(fieldsOf(t, "entity"))
+	b.WriteString("\n### metadata\n\n")
+	b.WriteString(fieldsOf(t, "metadata"))
+	b.WriteString("\n### metadata.links\n\nEach link:\n\n")
+	b.WriteString(fieldsOf(t, "link"))
+	b.WriteString("\n### metadata.annotations\n\nAnnotations are free-form text. Keys that start with `kigumi/` are kigumi's own:\n\n")
+	b.WriteString(fieldsOf(t, "annotations"))
+	b.WriteString("\n## Kinds\n\n| Kind | What it is |\n|---|---|\n")
+	for _, k := range kinds {
+		fmt.Fprintf(&b, "| [%s](#%s) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
+	}
+	b.WriteString("\nA catalog can load more: see [other kinds](#other-kinds).\n")
+	for _, k := range kinds {
+		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n", k, catalog.Prose(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
+		if k == "Workflow" {
+			b.WriteString("Its fields have a page of their own: [Workflow](catalog-entities/workflow.md).\n")
+			continue
+		}
+		b.WriteString(kindFields(t, k, "####"))
+	}
+	b.WriteString("\n### Other kinds\n\nPlugins and organizations can add kinds of their own, such as permission-rbac's `Policy`. [Other kinds](catalog-entities/other-kinds.md) explains how to use one and how to add one.\n")
+	b.WriteString("\n## Shared shapes\n\nSeveral kinds have fields of these shapes.\n\n### Refs\n\n")
+	fmt.Fprintf(&b, "%s\n\nThe tables show which kinds a field may name, such as `ref (group or user)`. The first is the kind of a ref that names none. A ref to another kind is left out, with an error.\n\n", catalog.Prose(entity.Defs["ref"].Description))
+	b.WriteString("### repositories\n\n")
+	fmt.Fprintf(&b, "%s\n\n", catalog.Prose(entity.Defs["repositories"].Description))
+	b.WriteString("```yaml\nspec:\n  repositories:\n    - repository: payments          # repository:<name>\n      path: services/payments-api   # the folder it is in; left out, the whole repository\n    - repository: payments-gitops\n```\n\n")
+	b.WriteString(fieldsOf(t, "repositories"))
+	b.WriteString("\n### secretRef\n\n")
+	fmt.Fprintf(&b, "%s\n\n", catalog.Prose(entity.Defs["secretRef"].Description))
+	b.WriteString(fieldsOf(t, "secretRef"))
+	b.WriteString(secrets)
+	b.WriteString("\n### profile\n\nThe `profile` of a User or Group:\n\n")
+	b.WriteString(fieldsOf(t, "profile"))
+	b.WriteString("\n## Entity selectors\n\nA selector describes a set of entities, such as `{kinds: [component], tags: [go]}`. Its fields and examples are in [Entity selectors](catalog-entities/selectors.md).\n")
+	return b.String()
+}
+
+// kindFields is a kind's example, the fields of its spec, and those of the
+// mappings and lists in it, each under a heading.
+func kindFields(t *testing.T, k, heading string) string {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "%sIn `spec`:\n\n%s", example(t, strings.ToLower(k)), fieldsOf(t, k))
+	for _, path := range listFields(t, k) {
+		fmt.Fprintf(&b, "\n%s %s: %s\n\nEach item of `spec.%s`:\n\n%s", heading, k, path, path, fieldsOf(t, k+"."+path))
+	}
+	return b.String()
+}
+
+// workflowPage is the Workflow's own page: its parts in the order people
+// meet them, each the fields of one path of the schema.
+func workflowPage(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n# Workflow\n\n%s\n\n%s", catalog.Prose(load(t, "kinds/workflow.yml").Description), workflowIntro)
+	b.WriteString("## spec\n\n" + fieldsOf(t, "Workflow"))
+	said := map[string]bool{}
+	for _, s := range workflowSections {
+		said[s.path] = true
+		fmt.Fprintf(&b, "\n%s %s\n\n%s:\n\n%s", s.heading, s.title, s.lead, fieldsOf(t, "Workflow."+s.path))
+	}
+	for _, path := range listFields(t, "Workflow") {
+		if !said[path] {
+			t.Errorf("workflowSections has no %s", path)
+		}
+	}
+	b.WriteString("\n## Globs\n\nA trigger's branches, tags, paths and labels are globs.\n\n")
+	fmt.Fprintf(&b, "%s\n\n%s", catalog.Prose(load(t, "kinds/workflow.yml").Defs["globs"].Description), fieldsOf(t, "Workflow.globs"))
+	b.WriteString("\nEach of these is checked against the matcher every plugin uses:\n\n")
+	b.WriteString(globTable())
+	b.WriteString("\n## Examples\n\nTogether, these have every field. They are checked against the schema.\n\n")
+	b.WriteString(strings.TrimRight(example(t, "workflow"), "\n") + "\n")
+	return b.String()
+}
+
+var workflowSections = []struct{ heading, title, lead, path string }{
+	{"##", "Form pages", "Each item of `spec.steps`", "steps"},
+	{"##", "Form fields", "Each value of `spec.fields`", "field"},
+	{"###", "Picker fields", "`picker` of a form field", "field.picker"},
+	{"##", "Suspend", "`spec.suspend`", "suspend"},
+	{"##", "Deployment", "`spec.deployment`", "deployment"},
+	{"##", "Triggers", "Each item of `spec.triggers`", "triggers"},
+	{"###", "Repository changes", "`repository` of a trigger", "triggers.repository"},
+	{"####", "Pushes", "`repository.push`", "triggers.repository.push"},
+	{"####", "Pull requests", "`repository.pullRequest`", "triggers.repository.pullRequest"},
+	{"####", "Tags", "`repository.tag`", "triggers.repository.tag"},
+	{"####", "Images", "`repository.image`", "triggers.repository.image"},
+	{"###", "Another Workflow's runs", "`workflowRun` of a trigger", "triggers.workflowRun"},
+	{"###", "Tools' events", "`event` of a trigger", "triggers.event"},
+}
+
+const workflowIntro = `` + "`" + "`" + "`" + `yaml
+apiVersion: kigumi/v1
+kind: Workflow
+metadata: {name: restart-service}
+spec:
+  owner: platform
+  engine: workflow-dagu         # the engine plugin, by its name in kigumi.yml
+  workflow: restart-service     # its name in the engine
+  targets:                      # people can start it from a service's page
+    - {kinds: [component], types: [service]}
+  prefill:
+    SERVICE: "{name}"
+` + "`" + "`" + "`" + `
+
+[Examples](#examples) at the end show every field: a form, a deploy, and a build with triggers.
+
+`
+
+const entitiesIntro = `
 # Catalog entities
 
-What a kigumi catalog entity holds: the contract between the catalog, which reads entity files such as ` + "`catalog-info.yaml`" + `, and everything that reads entities from it. The schemas are [entity.yml](../spec/catalog/entity.yml), for what every kind shares, and [kinds/](../spec/catalog/kinds), one for each built-in kind's ` + "`spec`" + `. Each kind below starts with a whole document that has every field, from [examples/](../spec/catalog/examples), checked against the schemas. A catalog may load other kinds as well, each a group's, such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + ` (see [other kinds](#other-kinds)).
+An entity is one thing in the catalog, such as a service, a team or a database. You describe it in a YAML file, such as ` + "`" + `catalog-info.yaml` + "`" + `, next to your code:
 
-Fields the schemas do not name are allowed and kept as written. Backstage files (` + "`apiVersion: backstage.io/v1alpha1`" + ` or ` + "`v1beta1`" + `) are read as they are; kigumi's own is ` + "`kigumi/v1`" + `.
-
-` + "```yaml" + `
+` + "`" + "`" + "`" + `yaml
 apiVersion: kigumi/v1
 kind: Component
 metadata:
   name: payments
 spec:
   owner: dev
-` + "```" + `
+` + "`" + "`" + "`" + `
 
-In an editor with the YAML language server, such as VS Code's or JetBrains' YAML support, ` + "`kigumi catalog schema > catalog.schema.json`" + ` and a first line of ` + "`# yaml-language-server: $schema=./catalog.schema.json`" + ` give completion, these descriptions on hover and errors as you type. ` + "`kigumi catalog schema --kind Component`" + ` gives the schema of one kind's entities, for tools that work with one kind. ` + "`kigumi catalog validate`" + ` checks what a schema cannot, such as the kinds a ref or an entity selector names and names given twice; with ` + "`--server`" + `, also what the plugins that own a kind check, such as a selector's ` + "`filter`" + `.
+This page is the reference of every field. Each kind starts with an example that has all of its fields.
 
-`)
-	entity := load(t, "entity.yml")
-	b.WriteString("## Every entity\n\nEvery entity, of any kind, has these.\n\n")
-	b.WriteString(example(t, "entity"))
-	b.WriteString(table(t, "entity"))
-	b.WriteString("\n### metadata\n\n")
-	b.WriteString(table(t, "metadata"))
-	b.WriteString("\n### metadata.links\n\nEach link:\n\n")
-	b.WriteString(table(t, "link"))
-	b.WriteString("\n### metadata.annotations\n\nAnnotations are free-form text. These, with keys starting `kigumi/`, are kigumi's own:\n\n")
-	b.WriteString(table(t, "annotations"))
-	b.WriteString("\n## Kinds\n\nEach built-in kind, with the fields its entities have under `spec`.\n\n| Kind | What it is |\n|---|---|\n")
-	for _, k := range kinds {
-		fmt.Fprintf(&b, "| [%s](#%s) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
-	}
-	for _, k := range kinds {
-		s := load(t, "kinds/"+strings.ToLower(k)+".yml")
-		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n%sIn `spec`:\n\n", k, oneLine(s.Description), example(t, strings.ToLower(k)))
-		b.WriteString(table(t, k))
-		for _, path := range listFields(t, k) {
-			fmt.Fprintf(&b, "\n#### %s: %s\n\nEach item of `spec.%s`:\n\n", k, path, path)
-			b.WriteString(table(t, k+"."+path))
-		}
-		for _, path := range objectFields[k] {
-			fmt.Fprintf(&b, "\n#### %s: %s\n\n`spec.%s`:\n\n", k, path, strings.Replace(path, "triggers.", "triggers[].", 1))
-			b.WriteString(table(t, k+"."+path))
-		}
-	}
-	b.WriteString(otherKinds)
-	b.WriteString("\n## Shared shapes\n\nWhat several kinds' fields hold.\n\n### Refs\n\n")
-	fmt.Fprintf(&b, "%s A field that holds refs says which kinds its refs may name, such as `ref (group or user)`: the first is the kind of a ref without one, and a ref to another kind is left out, with an error.\n\n", oneLine(entity.Defs["ref"].Description))
-	b.WriteString("### repositories\n\n")
-	fmt.Fprintf(&b, "%s Each item of a kind's `spec.repositories`, such as a Component's:\n\n", oneLine(entity.Defs["repositories"].Description))
-	b.WriteString(table(t, "repositories"))
-	b.WriteString("\n```yaml\nspec:\n  repositories:\n    - repository: payments          # repository:<name>\n      path: services/payments-api   # the folder it is in; left out, the whole repository\n    - repository: payments-gitops\n```\n\n")
-	b.WriteString("### secretRef\n\n")
-	fmt.Fprintf(&b, "%s A field that names a secret, such as a Repository's `spec.credentials.read`, holds one; another kind's schema names it by its URL, `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef`, and the catalog finds it as it finds a built-in kind's.\n\n", oneLine(entity.Defs["secretRef"].Description))
-	b.WriteString(table(t, "secretRef"))
-	b.WriteString("\nA secret itself is never written in the catalog. An entity with what looks like one anywhere in it, such as a private key, a GitHub, GitLab or Slack token, an AWS access key or a password in a URL, is not loaded, so it is not shown, kept in history or sent on; the problem names the field, never the value. Remove it from the file, rotate it, and name where it is kept instead.\n\n")
-	b.WriteString("### globs\n\n")
-	fmt.Fprintf(&b, "%s A Workflow trigger's branches, tags and paths are globs:\n\n", oneLine(load(t, "kinds/workflow.yml").Defs["globs"].Description))
-	b.WriteString(table(t, "Workflow.globs"))
-	b.WriteString("\nEach of these is checked against the matcher every plugin uses:\n\n")
-	b.WriteString(globTable())
-	b.WriteString("\n")
-	b.WriteString("### profile\n\nThe `profile` of a User or Group:\n\n")
-	b.WriteString(table(t, "profile"))
-	b.WriteString(selectorSection(t))
-	got := b.String()
-	if *update {
-		if err := os.WriteFile(reference, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	if old, err := os.ReadFile(reference); err != nil || string(old) != got {
-		t.Errorf("docs/catalog-entities.md is not what the schemas and examples say: run go test ./catalog -update in spec/ (%v)", err)
-	}
-}
+- [Every entity](#every-entity): the fields all kinds share
+- [Kinds](#kinds): what each kind is for, and its ` + "`" + `spec` + "`" + `
+- [Workflow](catalog-entities/workflow.md): its form, triggers and deployments
+- [Entity selectors](catalog-entities/selectors.md): how to describe a set of entities
+- [Other kinds](catalog-entities/other-kinds.md): how to use or add a kind that is not built in
+- [Shared shapes](#shared-shapes): refs, repositories, secret refs and profiles
 
-// selectorSection is the entity selector's reference, made from
-// selector.yml: its description, a table of its fields, of the items of
-// relations, and its examples.
-func selectorSection(t *testing.T) string {
+Good to know:
+
+- Fields the schemas don't name are allowed, and kept as written.
+- Backstage files (` + "`" + `apiVersion: backstage.io/v1alpha1` + "`" + ` or ` + "`" + `v1beta1` + "`" + `) are read as they are. kigumi's own is ` + "`" + `kigumi/v1` + "`" + `.
+- The schemas are [entity.yml](../spec/catalog/entity.yml), for what every kind shares, and [kinds/](../spec/catalog/kinds), one for each kind's ` + "`" + `spec` + "`" + `. The examples are in [examples/](../spec/catalog/examples), checked against them.
+
+## Check your files
+
+**In your editor.** You get completion, these descriptions on hover, and errors as you type. It needs the YAML language server, such as in the YAML support of VS Code or JetBrains.
+
+1. Run ` + "`" + `kigumi catalog schema > catalog.schema.json` + "`" + `.
+2. Put this on the first line of your file: ` + "`" + `# yaml-language-server: $schema=./catalog.schema.json` + "`" + `
+
+For a tool that works with one kind, ` + "`" + `kigumi catalog schema --kind Component` + "`" + ` prints the schema of that kind alone.
+
+**In CI.** ` + "`" + `kigumi catalog validate` + "`" + ` also finds what a schema can't:
+
+- a ref or an entity selector that names a kind it can't
+- a name given twice
+- with ` + "`" + `--server` + "`" + `, what the plugins that own a kind check, such as a selector's ` + "`" + `filter` + "`" + `
+
+`
+
+const secrets = `
+A field that names a secret holds one, such as a Repository's ` + "`" + `spec.credentials.read` + "`" + `. In your own kind's schema, use its URL, ` + "`" + `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef` + "`" + `. The catalog then finds it as in a built-in kind.
+
+**Never write a secret in the catalog.** An entity that seems to hold one is not loaded. So it is not shown, kept in history or sent on. The catalog looks everywhere in the entity for such things as:
+
+- a private key
+- a GitHub, GitLab or Slack token
+- an AWS access key
+- a password in a URL
+
+The problem names the field, never the value. Remove the secret from the file, rotate it, and name where it is kept instead.
+`
+
+// selectorPage is the entity selector's reference, made from selector.yml:
+// its examples, its description and tables of its fields.
+func selectorPage(t *testing.T) string {
 	t.Helper()
 	var doc yaml.Node
 	b, err := catalog.FS.ReadFile("selector.yml")
@@ -116,11 +243,12 @@ func selectorSection(t *testing.T) string {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\n## Entity selectors\n\nThe schema is [selector.yml](../spec/catalog/selector.yml), for YAML or JSON.\n\n%s\n\n", oneLine(load(t, "selector.yml").Description))
-	out.WriteString(table(t, "selector"))
+	fmt.Fprintf(&out, "\n# Entity selectors\n\n%s\n\nThis one selects the production services written in Go:\n\n```yaml\nkinds: [component]\ntypes: [service]\nlifecycles: [production]\ntags: [go]\n```\n\n", catalog.Prose(load(t, "selector.yml").Description))
+	out.WriteString("You meet selectors in plugins' config (`match`), in a Workflow's `targets` and in the catalog's API. The schema is [selector.yml](../../spec/catalog/selector.yml), for YAML or JSON.\n\n## Fields\n\n")
+	out.WriteString(fieldsOf(t, "selector"))
 	out.WriteString("\n### relations\n\nEach item of `relations`:\n\n")
-	out.WriteString(table(t, "selector.relations"))
-	out.WriteString("\n### Examples\n\nEach of these is checked against the schema.\n\n")
+	out.WriteString(fieldsOf(t, "selector.relations"))
+	out.WriteString("\n## Examples\n\nEach of these is checked against the schema.\n\n")
 	ex := value(doc.Content[0], "examples")
 	for _, e := range ex.Content {
 		blockStyle(e)
@@ -158,20 +286,54 @@ func example(t *testing.T, name string) string {
 }
 
 const otherKinds = `
-### Other kinds
+# Other kinds
 
-A kind that is not built in is a group's, as in Kubernetes: the plugin or organization that owns it names it with a group, a DNS name it owns (` + "`acme.com`" + `; ` + "`*.kigumi`" + ` for kigumi's own plugins), such as permission-rbac's ` + "`Policy`" + ` in ` + "`rbac.kigumi`" + `. Two groups may each have a ` + "`Policy`" + `; a catalog loads both. Its documents say the group and version in ` + "`apiVersion`" + `:
+Fourteen [kinds](../catalog-entities.md#kinds) are built in. A plugin or an organization can add its own, such as permission-rbac's ` + "`" + `Policy` + "`" + `.
 
-` + "```yaml" + `
+**Before you add a kind,** check whether a built-in one fits. A database is a ` + "`" + `Resource` + "`" + ` with the ` + "`" + `type` + "`" + ` ` + "`" + `database` + "`" + `: every field that names resources can name it, with nothing to load.
+
+## Use one
+
+Each added kind belongs to a **group**, as in Kubernetes. The group is a DNS name its owner has, such as ` + "`" + `acme.com` + "`" + `. kigumi's own plugins use ` + "`" + `*.kigumi` + "`" + `. Two groups may each have a ` + "`" + `Policy` + "`" + `, and a catalog loads both.
+
+A document gives the group and version in ` + "`" + `apiVersion` + "`" + `:
+
+` + "`" + "`" + "`" + `yaml
 apiVersion: rbac.kigumi/v1
 kind: Policy
 metadata: {name: guard, namespace: kigumi-system}
 spec: {}
-` + "```" + `
+` + "`" + "`" + "`" + `
 
-The kind brings a schema: a JSON Schema of its ` + "`spec`" + `, in YAML or JSON, naming the kind with ` + "`x-kigumi-kind`" + ` and its group and version with ` + "`x-kigumi-api-version`" + `, one schema for each version. It may use the shared shapes below by their URL, such as ` + "`https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/ref`" + `, and its own ` + "`$defs`" + `. The plugin that reads the kind ships it; permission-rbac's are in its ` + "`schemas/`" + `.
+### Load it
 
-` + "```yaml" + `
+The plugin that reads the kind ships its schema. permission-rbac's are in its ` + "`" + `schemas/` + "`" + ` folder.
+
+| Where | How |
+|---|---|
+| The catalog | The catalog plugin's ` + "`" + `extraKindSchemas` + "`" + `. It then checks the kind's entities, and makes relations from their ref fields. |
+| CI | ` + "`" + `kigumi catalog validate --extra-kind-schemas <dir>` + "`" + ` |
+| Editors | ` + "`" + `kigumi catalog schema --extra-kind-schemas <dir>` + "`" + `. Add ` + "`" + `--kind ticket` + "`" + ` for one kind. |
+
+` + "`" + `kigumi catalog schema --server <url>` + "`" + ` prints the schema that a running kigumi applies.
+
+### Name it in a ref
+
+Write the kind with its group: ` + "`" + `ticket.tickets.acme.com:default/t-1` + "`" + `. The catalog always answers it that way.
+
+In a file you can leave the group out, as in ` + "`" + `ticket:t-1` + "`" + `. The catalog then takes the first of these:
+
+1. the built-in kind of that name
+2. the kind of that name in the group of the schema or document the ref is written in
+3. the kind of the one loaded group that has it
+
+When several groups have it, the ref is a problem that names the choices. So installing another group's kind never changes what a group's own files mean.
+
+## Add one
+
+A kind is a JSON Schema of its ` + "`" + `spec` + "`" + `, in YAML or JSON. Write one schema for each version:
+
+` + "`" + "`" + "`" + `yaml
 x-kigumi-kind: Ticket
 x-kigumi-api-version: tickets.acme.com/v1
 type: object
@@ -184,34 +346,55 @@ properties:
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
     x-kigumi-inverse-relation: ownerOf
-` + "```" + `
+` + "`" + "`" + "`" + `
 
-A field with ` + "`x-kigumi-default-kind`" + ` holds refs, as a built-in kind's ` + "`owner`" + ` does: one, or a list when it is an array or ` + "`$defs/refs`" + `. It may be at any depth: in a mapping, or in each item of a list of mappings, such as a policy's ` + "`routes[].activeDuring`" + `, the schema's own ` + "`$defs`" + ` followed; problems and relations name the place, such as ` + "`spec.routes[1].activeDuring`" + `. It names the kind of a ref without one, ` + "`x-kigumi-allowed-kinds`" + ` the kinds its refs may name (any when left out), and ` + "`x-kigumi-relation`" + ` and ` + "`x-kigumi-inverse-relation`" + ` the relations it makes, from the entity and back. A field may also hold reserved values that are not refs, declared with ` + "`x-kigumi-ref-literals`" + `, such as ` + "`[\"*\"]`" + ` for everyone: kept as written, making no relation. A literal must not read as a ref.
+| Keyword | Meaning |
+|---|---|
+| ` + "`" + `x-kigumi-kind` + "`" + ` | The kind. |
+| ` + "`" + `x-kigumi-api-version` + "`" + ` | Its group and version. |
+| ` + "`" + `x-kigumi-icon` + "`" + ` | The [icon](#icon-and-colour) of its entities. |
+| ` + "`" + `x-kigumi-ref-targets` + "`" + ` | Built-in or other kinds' fields that [may name it](#let-other-kinds-name-it). |
 
-Another kind's ref field names only the kinds it allows, built-in ones for a built-in kind. A kind may ask to be named there too, with ` + "`x-kigumi-ref-targets`" + `: the ref fields of each kind that may name it, beyond their ` + "`x-kigumi-allowed-kinds`" + `. The field must have ` + "`x-kigumi-allowed-kinds`" + `; a field that allows any kind names it already.
+The schema can use its own ` + "`" + `$defs` + "`" + `, and the [shared shapes](../catalog-entities.md#shared-shapes) by their URL, as ` + "`" + `owner` + "`" + ` does above.
 
-` + "```yaml" + `
+### Ref fields
+
+A field with ` + "`" + `x-kigumi-default-kind` + "`" + ` holds refs, like ` + "`" + `owner` + "`" + ` of a built-in kind. It holds one ref, or a list when it is an array or ` + "`" + `$defs/refs` + "`" + `.
+
+| Keyword | Meaning |
+|---|---|
+| ` + "`" + `x-kigumi-default-kind` + "`" + ` | The kind of a ref that names none. |
+| ` + "`" + `x-kigumi-allowed-kinds` + "`" + ` | The kinds its refs may name. Without it, any. |
+| ` + "`" + `x-kigumi-relation` + "`" + ` | The relation it makes from the entity. |
+| ` + "`" + `x-kigumi-inverse-relation` + "`" + ` | The relation it makes back. |
+| ` + "`" + `x-kigumi-ref-literals` + "`" + ` | Reserved values that are not refs, such as ` + "`" + `["*"]` + "`" + ` for everyone. They are kept as written and make no relation. A literal must not read as a ref. |
+
+A ref field can be at any depth: in a mapping, in each item of a list of mappings, or in the schema's own ` + "`" + `$defs` + "`" + `. A policy's ` + "`" + `routes[].activeDuring` + "`" + ` is one. Problems and relations name the place, such as ` + "`" + `spec.routes[1].activeDuring` + "`" + `.
+
+### Let other kinds name it
+
+A built-in kind's ref fields take only the kinds they allow. With ` + "`" + `x-kigumi-ref-targets` + "`" + `, your kind asks to be allowed too:
+
+` + "`" + "`" + "`" + `yaml
 x-kigumi-kind: Database
 x-kigumi-api-version: data.acme.com/v1
 x-kigumi-ref-targets:
   component: [dependsOn]
   resource: [dependsOn]
-` + "```" + `
+` + "`" + "`" + "`" + `
 
-A component may then depend on ` + "`database:payments-db`" + `, its relations made as for any other target. Without the kind loaded, the ref is a problem, as any ref to a kind not allowed. Before adding a kind for something a built-in kind already is, such as a database, consider a ` + "`Resource`" + ` with its ` + "`type`" + `: every field that names resources names it, with nothing to load.
+A component can now depend on ` + "`" + `database:payments-db` + "`" + `, and gets the usual relations. Where your kind isn't loaded, that ref is a problem, like any ref to a kind that isn't allowed.
 
-A kind names the icon that shows its entities with ` + "`x-kigumi-icon`" + `, one of kigumi's icons (` + "`spec.Icons`" + `, drawn in ui-shell's docs/icons), such as ` + "`x-kigumi-icon: shield`" + `; any other name is an error when the schema loads. Without it, its entities show a plain dot. The colour is not the kind's to choose: the catalog gives each group one of a few muted colours, so a group's kinds share a colour and their icons tell them apart, and a group's kinds never take a built-in kind's colour. The operator may set either, by kind or by group, in the catalog's config (` + "`kindStyles`" + `).
+You can name fields of any kind. Each must have ` + "`" + `x-kigumi-allowed-kinds` + "`" + `: a field that allows any kind takes yours already.
 
-A ref names such a kind with its group: ` + "`ticket.tickets.acme.com:default/t-1`" + `, and that is how a catalog answers it, whatever else is installed. A file may leave the group out, ` + "`ticket:t-1`" + `: a built-in kind's name means the built-in kind, then a kind of the group of the schema or document it is written in, then the kind of the one loaded group that has it; when several do, the ref is a problem that names the choices. So installing another group's kind never changes what a group's own files mean.
+### Icon and colour
 
-` + "`kigumi catalog validate --extra-kind-schemas <dir>`" + ` loads the kinds of the schemas in ` + "`<dir>`" + ` and checks their entities against them, and ` + "`kigumi catalog schema --extra-kind-schemas <dir>`" + ` adds them for editors (` + "`--kind ticket`" + ` for one). The catalog plugin loads them with ` + "`extraKindSchemas`" + `: their ref fields make relations and its check operation checks their entities against them; ` + "`kigumi catalog schema --server <url>`" + ` prints the schema a running kigumi applies.
+Choose one of kigumi's icons, such as ` + "`" + `x-kigumi-icon: shield` + "`" + `. They are listed in ` + "`" + `spec.Icons` + "`" + ` and drawn in ui-shell's docs/icons. Another name is an error when the schema loads. Without an icon, the entities show a plain dot.
+
+You can't choose the colour. The catalog gives each group one of a few muted colours, never a built-in kind's. A group's kinds share it, and their icons tell them apart.
+
+The operator can set both, by kind or by group, with ` + "`" + `kindStyles` + "`" + ` in the catalog's config.
 `
-
-// objectFields are the mappings within a kind's list items that get a
-// table of their own, beside each list's.
-var objectFields = map[string][]string{
-	"Workflow": {"triggers.event", "triggers.repository", "triggers.repository.push", "triggers.repository.pullRequest", "triggers.repository.tag"},
-}
 
 type schema struct {
 	Description string `yaml:"description"`
@@ -231,6 +414,16 @@ func load(t *testing.T, name string) schema {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// fieldsOf is a table of fields, then what does not fit its cells.
+func fieldsOf(t *testing.T, name string) string {
+	t.Helper()
+	more, err := catalog.FieldDetails(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return table(t, name) + more
 }
 
 func table(t *testing.T, name string) string {
@@ -306,7 +499,7 @@ func firstSentence(s string) string {
 // of several types, shapes and examples are told.
 func TestFieldTable(t *testing.T) {
 	for name, want := range map[string]string{
-		"Schedule":                 "| `timezone` | text | The IANA time zone its times and dates are in. Such as `Asia/Tokyo`, `Europe/Stockholm`, `UTC`. Required. |",
+		"Schedule":                 "| `timezone` | text | The IANA time zone its times and dates are in. Examples: `Asia/Tokyo`, `Europe/Stockholm`, `UTC`. Required. |",
 		"Schedule.intervals":       "| `daysOfMonth` | list of text or integers |",
 		"Schedule.intervals.times": "| `start` | text | A time of day, `HH:MM`. Required. |",
 		"Schedule.periods":         "| `title` | text | What it is, such as `New Year's Day`. |",
@@ -316,9 +509,14 @@ func TestFieldTable(t *testing.T) {
 			t.Errorf("%s: want %q in\n%s", name, want, got)
 		}
 	}
-	// A list or mapping example is left out of the cell.
-	if got := table(t, "Schedule"); strings.Contains(got, "Such as ``") || strings.Contains(got, "weekdays: ") {
+	// A list or mapping example is left out of the cell, and so is what follows
+	// the first paragraph of a description, which FieldDetails has.
+	if got := table(t, "Schedule"); strings.Contains(got, "Examples: ``") || strings.Contains(got, "weekdays: ") {
 		t.Errorf("an example that is no value:\n%s", got)
+	}
+	details, err := catalog.FieldDetails("Schedule.intervals")
+	if err != nil || !strings.Contains(details, "**`times`**\n\nA range can't cross midnight.") || strings.Contains(table(t, "Schedule.intervals"), "midnight") {
+		t.Errorf("details %v:\n%s", err, details)
 	}
 	for _, name := range []string{"Schedule.owner", "Schedule.intervals.nope", "Nope.x"} {
 		if _, err := catalog.FieldTable(name); err == nil {

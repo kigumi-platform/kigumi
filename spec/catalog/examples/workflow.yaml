@@ -138,7 +138,7 @@ spec:
       serviceAccount: ci-builder
       event:                         # a tool's delivery event (cdevents.v1)
         types: [service.deployed]
-        entities: {kinds: [component], within: [group:default/dev]}
+        entities: {kinds: [component], owners: [group:default/dev]}
       when: 'trigger.environment == "production"'
       with:
         SERVICE: "{trigger.entity}"

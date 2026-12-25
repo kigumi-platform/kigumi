@@ -70,12 +70,12 @@ func shellWords(s string) []string {
 	return words
 }
 
-// The commands the compliance and operations docs give exist, with the
+// The commands the docs give exist, with the
 // flags they use: an auditor's evidence steps must not fail on a command
 // renamed since. Each is asked for its help, so none runs.
 func TestDocCommands(t *testing.T) {
 	sub := regexp.MustCompile(`^[a-z]+$`)
-	for _, doc := range []string{"../../docs/compliance.md", "../../docs/operations.md"} {
+	for _, doc := range []string{"../../docs/compliance.md", "../../docs/operations.md", "../../docs/operations/alerts.md", "../../docs/operations/audit.md", "../../docs/operations/audit-sinks.md", "../../docs/operations/backup.md", "../../docs/operations/failures.md", "../../docs/operations/monitoring.md", "../../docs/operations/privacy.md", "../../docs/cli.md", "../../docs/configuration.md", "../../docs/configuration/environment.md", "../../README.md"} {
 		cmds := docCommands(t, doc)
 		if len(cmds) == 0 {
 			t.Fatalf("%s: no commands found", doc)

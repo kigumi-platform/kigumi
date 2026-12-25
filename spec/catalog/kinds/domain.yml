@@ -2,13 +2,14 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/domain.yml
 title: Domain spec
 description: >
-  A business area that groups systems. Systems name it with `domain`;
-  domains nest with `subdomainOf`, as in Backstage, the subdomain naming
-  the domain it is part of.
+  A business area that groups systems.
+
+  Systems name it with `domain`. Domains nest with `subdomainOf`, as in
+  Backstage: the subdomain names the domain it is part of.
 type: object
 properties:
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy

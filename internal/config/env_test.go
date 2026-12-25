@@ -314,13 +314,15 @@ func TestEnvReachesEveryKey(t *testing.T) {
 
 // The KIGUMI__ variables the docs give set real keys.
 func TestEnvDocsExamples(t *testing.T) {
+	docs := configDocs(t)
+	b, err := os.ReadFile("../../docs/containers.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs["containers.md"] = string(b)
 	var names []string
-	for _, doc := range []string{"../../docs/configuration.md", "../../docs/containers.md"} {
-		b, err := os.ReadFile(doc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(string(b)) {
+	for _, doc := range docs {
+		for line := range strings.Lines(doc) {
 			if strings.Contains(line, "has no setting") {
 				continue // an example of the error
 			}

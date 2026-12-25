@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,30 +72,104 @@ func TestReferenceExample(t *testing.T) {
 	}
 }
 
-// TestReferenceDocs keeps docs/configuration.md complete: every key core
-// reads is in its example block and its table.
+// configDocs are the pages that explain kigumi.yml: docs/configuration.md
+// and those under docs/configuration/.
+func configDocs(t *testing.T) map[string]string {
+	t.Helper()
+	docs := filepath.Join("..", "..", "docs")
+	pages, err := filepath.Glob(filepath.Join(docs, "configuration", "*.md"))
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("no pages in docs/configuration (%v)", err)
+	}
+	out := map[string]string{}
+	for _, p := range append(pages, filepath.Join(docs, "configuration.md")) {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[p] = string(b)
+	}
+	return out
+}
+
+// TestReferenceDocs keeps the configuration docs complete and true: every
+// key core reads is in an example and has a table row, and no example or
+// row has a key core does not read.
 func TestReferenceDocs(t *testing.T) {
-	path := filepath.Join("..", "..", "docs", "configuration.md")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc := string(data)
-	block := regexp.MustCompile("(?s)```yaml\n(.*?)```").FindStringSubmatch(doc)
-	if block == nil {
-		t.Fatalf("%s has no yaml block", path)
-	}
+	known := map[string]bool{}
 	for _, k := range coreKeys() {
-		key := k[strings.LastIndex(k, ".")+1:]
-		if !regexp.MustCompile(`(?m)^[\s#-]*` + regexp.QuoteMeta(key) + `:`).MatchString(block[1]) {
-			t.Errorf("%s: the yaml block has no %s", path, k)
+		known[k] = true
+	}
+	for object, keys := range pluginObjects {
+		for _, k := range prefixed("plugins[]."+object, keys) {
+			known[k] = true
+		}
+	}
+	for _, k := range prefixed("pickers.<name>", pickerKeys) {
+		known[k] = true
+	}
+
+	block := regexp.MustCompile("(?s)```yaml\n(.*?)```")
+	row := regexp.MustCompile("(?m)^\\| `([a-zA-Z]+(?:[.\\[][^`]*)?)` \\|")
+	// Keys below these are the plugins' and pickers' own, or names.
+	free := map[string]bool{"plugins[].config": true, "plugins[].env": true, "plugins[].delegation": true, "pickers.<name>.params": true}
+	set, rows := map[string]bool{}, map[string]bool{}
+	for page, doc := range configDocs(t) {
+		var walk func(n *yaml.Node, path string)
+		walk = func(n *yaml.Node, path string) {
+			switch n.Kind {
+			case yaml.MappingNode:
+				for i := 0; i+1 < len(n.Content); i += 2 {
+					key := n.Content[i].Value
+					if path == "pickers" {
+						key = "<name>"
+					}
+					p := strings.TrimPrefix(path+"."+key, ".")
+					set[p] = true
+					if !known[p] && p != "pickers.<name>" {
+						t.Errorf("%s: an example sets %s, which core does not read", page, p)
+					}
+					if !free[p] {
+						walk(n.Content[i+1], p)
+					}
+				}
+			case yaml.SequenceNode:
+				for _, c := range n.Content {
+					walk(c, path+"[]")
+				}
+			}
+		}
+		for _, m := range block.FindAllStringSubmatch(doc, -1) {
+			var example yaml.Node
+			if err := yaml.Unmarshal([]byte(m[1]), &example); err != nil {
+				t.Errorf("%s: an example is not YAML: %v\n%s", page, err, m[1])
+				continue
+			}
+			if len(example.Content) == 0 || mapValue(example.Content[0], "kind") != nil {
+				continue // a comment alone, or a catalog entity
+			}
+			walk(example.Content[0], "")
+		}
+		for _, m := range row.FindAllStringSubmatch(doc, -1) {
+			root, _, _ := strings.Cut(m[1], ".")
+			if root = strings.TrimSuffix(root, "[]"); !slices.Contains(rootKeys, root) {
+				continue // a table of something else, such as values
+			}
+			rows[m[1]] = true
+			if !known[m[1]] {
+				t.Errorf("%s: a table has %s, which core does not read", page, m[1])
+			}
+		}
+	}
+	for k := range known {
+		if !set[k] {
+			t.Errorf("no example in docs/configuration sets %s", k)
 		}
 		if k != "apiVersion" && !strings.Contains(k, ".") {
-			continue // a section; the table has its keys
+			continue // a section; the tables have its keys
 		}
-		// The table names plugins[].url with run: "`plugins[].run` / `url`".
-		if !strings.Contains(doc, "| `"+k+"`") && !(k == "plugins[].url" && strings.Contains(doc, "| `plugins[].run` / `url`")) {
-			t.Errorf("%s: the table has no row for %s", path, k)
+		if !rows[k] {
+			t.Errorf("no table in docs/configuration has %s", k)
 		}
 	}
 }

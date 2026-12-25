@@ -123,7 +123,7 @@ Core serves its API under `/_kigumi/`. Its [document](../../spec/core/openapi.ym
 | `service-identities` | [Acting as a service account](sign-in.md#act-as-a-service-account). |
 | `nav`, `apis`, `openapi/<name>.yml` | The sidebar and the API documents. |
 | `jwks` | The key that signs identities. |
-| `metrics` | Core's [metrics](../operations.md#metrics) and the plugins'. |
+| `metrics` | Core's [metrics](../operations/metrics.md) and the plugins'. |
 
 `health` and `jwks` also answer `HEAD`.
 

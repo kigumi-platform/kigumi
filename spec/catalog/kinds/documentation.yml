@@ -3,44 +3,60 @@ $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/documentation.yml
 title: Documentation spec
 description: >
   A set of documentation pages, such as a guide, a runbook or decision
-  records. The pages stay where they are written; the entity says where
-  they are and what they document.
+  records.
+
+  The pages stay where they are written. The entity tells where they are and
+  what they document.
 type: object
 required: [source]
 properties:
   type:
-    description: What it is, by convention, not from a fixed set.
+    description: What it is. Any value is allowed.
     type: string
     examples: [guide, runbook, reference, adr]
   lifecycle:
-    description: Where it is in its life, by convention, not from a fixed set.
+    description: Its stage of life. Any value is allowed.
     type: string
     examples: [experimental, production, deprecated]
   owner:
-    description: Who keeps it up to date, a group or a user (`user:<name>`).
+    description: "Who keeps it up to date: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
     x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   source:
-    description: Where the pages are, as `<scheme>:<location>` for the docs source of that scheme, such as `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`.
+    description: >
+      Where the pages are, as `<scheme>:<location>`, such as
+      `fs:handbook/payments` or `git:https://github.com/acme/payments#docs`.
+
+      The docs source of that scheme fetches them.
     type: string
     pattern: "^[a-z][a-z0-9+.-]*:.+$"
   documents:
-    description: What it documents; write `system:<name>` and so on for other kinds. Without it, it is about no entity in particular.
+    description: >
+      What it documents. For another kind than a component, write it in the
+      ref, such as `system:<name>`. Without it, it is about no entity in
+      particular.
     x-kigumi-default-kind: component
     x-kigumi-relation: documents
     x-kigumi-inverse-relation: documentedBy
     $ref: ../entity.yml#/$defs/refs
   siblings:
     description: >
-      Other documentation next to this one, such as a repository checked out
-      beside it, that relative links leave the source for: a link whose path,
-      from the source's folder, is `path` or under it goes to the page of
-      that Documentation at the rest of the path, as a `doc:` link does, and
-      shows as text to a reader who may not read it. The longest `path` that
-      matches wins. Other links that leave the source lead nowhere.
+      Other documentation that relative links in these pages lead to, such as
+      a repository checked out next to this one.
+
+      A link leaves the source when its path starts with `..`, such as
+      `../payments-api/setup.md`. When that path is a sibling's `path` or
+      under it, the link opens the rest of the path in the sibling's
+      Documentation, as a `doc:` link does.
+
+      - When several match, the longest `path` wins.
+
+      - A reader who may not read that Documentation sees plain text.
+
+      - Any other link that leaves the source leads nowhere.
     type: array
     maxItems: 20
     items:
@@ -49,7 +65,9 @@ properties:
       additionalProperties: false
       properties:
         path:
-          description: Where the other documentation is, from the source's folder, starting with `..`, such as `../payments-api`.
+          description: >
+            Where the other documentation is, from this source's folder. It
+            starts with `..`, such as `../payments-api`.
           type: string
           pattern: "^\\.\\.(/.*)?$"
           examples: [../payments-api]
@@ -61,5 +79,5 @@ properties:
           x-kigumi-inverse-relation: linkedFrom
           $ref: ../entity.yml#/$defs/ref
   repositories:
-    description: The repositories its pages are kept in, each with the folder that holds them in a repository that holds more.
+    description: The repositories its pages are kept in. Give a `path` for one that also holds other things.
     $ref: ../entity.yml#/$defs/repositories

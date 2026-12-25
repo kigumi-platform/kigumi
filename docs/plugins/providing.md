@@ -51,7 +51,7 @@ The rest are in [spec/capabilities](../../spec/capabilities).
 - **A value that is gone, or that the person can't see:** answer `missing: true` for both, so that nobody learns which it is.
 - **Unknown picker:** `404`. **Unknown parameter or bad value:** `400 bad_param`.
 
-Declare every parameter, and mark those that take several values with `multiple`. Core checks the pickers named in [kigumi.yml](../configuration.md) against your list.
+Declare every parameter, and mark those that take several values with `multiple`. Core checks the pickers named in [kigumi.yml](../configuration/pickers.md) against your list.
 
 A page shows it with `<kigumi-picker source="<your plugin>/<id>">`. A picker only helps people choose. Whoever receives the value checks it again.
 

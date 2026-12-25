@@ -1,0 +1,241 @@
+package e2e
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// docBlock is the first code block of lang in doc that contains text.
+func docBlock(t *testing.T, doc, lang, text string) string {
+	t.Helper()
+	for _, m := range regexp.MustCompile("(?ms)^```"+lang+"\n(.*?)^```").FindAllStringSubmatch(doc, -1) {
+		if strings.Contains(m[1], text) {
+			return m[1]
+		}
+	}
+	t.Fatalf("no %s block with %q", lang, text)
+	return ""
+}
+
+// TestPortalGuides follows docs/getting-started.md and then
+// docs/plugins/tutorial.md, with the files and commands they give, and
+// checks that alice and bob see what the pages say. It needs kigumi-plugins:
+// next to this repository, or where KIGUMI_PLUGINS says.
+func TestPortalGuides(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("end-to-end test skipped in short mode")
+	}
+	plugins := os.Getenv("KIGUMI_PLUGINS")
+	if plugins == "" {
+		plugins = "../../kigumi-plugins"
+	}
+	plugins, err := filepath.Abs(plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(plugins, "sdk", "go", "go.mod")); err != nil {
+		t.Skipf("no kigumi-plugins at %s; set KIGUMI_PLUGINS", plugins)
+	}
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	guide, tutorial := read("../docs/getting-started.md"), read("../docs/plugins/tutorial.md")
+
+	// kigumi, kigumi-plugins and my-portal side by side, as the guide has them.
+	root, err := os.MkdirTemp("", "kgpor") // short path: unix socket limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	portal := filepath.Join(root, "my-portal")
+	core, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{portal, filepath.Join(root, "kigumi"), filepath.Join(root, "kigumi-plugins")} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(from, to string) {
+		t.Helper()
+		if err := os.Symlink(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(filepath.Join(core, "spec"), filepath.Join(root, "kigumi", "spec"))
+	link(filepath.Join(plugins, "sdk"), filepath.Join(root, "kigumi-plugins", "sdk"))
+	kigumi := filepath.Join(root, "kigumi", "bin", "kigumi")
+	goBuild(t, kigumi, "./cmd/kigumi")
+	sh := func(dir, script, stdin string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-ec", script)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
+		cmd.Env = append(os.Environ(), "GOWORK=off", "PWD="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s\n%v\n%s", script, err, out)
+		}
+	}
+	for _, m := range regexp.MustCompile(`build/([a-z-]+)`).FindAllStringSubmatch(docBlock(t, guide, "sh", "make -C kigumi-plugins"), -1) {
+		to := filepath.Join(root, "kigumi-plugins", m[1])
+		sh(filepath.Join(plugins, m[1]), "go build -o '"+to+"/bin/"+m[1]+"' .", "")
+		if _, err := os.Stat(filepath.Join(plugins, m[1], "examples")); err == nil {
+			link(filepath.Join(plugins, m[1], "examples"), filepath.Join(to, "examples"))
+		}
+	}
+
+	write := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(portal, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const listen = "127.0.0.1:8080"
+	addr := freeAddr(t)
+	config := docBlock(t, guide, "yaml", "server:")
+	if !strings.Contains(config, listen) {
+		t.Fatalf("the guide's config does not listen on %s", listen)
+	}
+	config = strings.Replace(config, listen, addr, 1)
+
+	const password = "correct horse"
+	users := docBlock(t, guide, "sh", "users add")
+	for _, line := range strings.Split(strings.TrimSpace(users), "\n") {
+		sh(portal, line, password+"\n"+password+"\n")
+	}
+
+	var logs strings.Builder
+	var running *exec.Cmd
+	stop := func() {
+		if running != nil {
+			running.Process.Signal(syscall.SIGTERM)
+			running.Wait()
+			running = nil
+		}
+	}
+	t.Cleanup(func() {
+		stop()
+		if t.Failed() {
+			for line := range strings.Lines(logs.String()) {
+				if !strings.Contains(line, `"msg":"access"`) {
+					t.Log(strings.TrimSpace(line))
+				}
+			}
+		}
+	})
+	restart := func() {
+		t.Helper()
+		stop()
+		write("kigumi.yml", config)
+		running = exec.Command("sh", "-c", "exec "+strings.TrimSpace(docBlock(t, guide, "sh", "kigumi run")))
+		running.Dir, running.Stderr = portal, &logs
+		running.Env = append(os.Environ(), "PWD="+portal)
+		if err := running.Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(user, path string) (int, string) {
+		req, err := http.NewRequest("GET", "http://"+addr+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth(user, password)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, ""
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	const wait = 30 * time.Second
+
+	// 1. People sign in.
+	restart()
+	eventually(t, wait, "alice to be signed in, with a home page", func() bool {
+		_, me := get("alice", "/_kigumi/me")
+		code, _ := get("alice", "/home/")
+		return strings.Contains(me, "user:default/alice") && code == 200
+	})
+
+	// 2. A catalog, which everyone reads.
+	entities := docBlock(t, guide, "yaml", "kind: Component")
+	write("catalog/acme.yaml", entities)
+	config = strings.Replace(config, "plugins:\n", docBlock(t, guide, "yaml", "users: catalog")+"plugins:\n", 1) +
+		docBlock(t, guide, "yaml", "name: catalog-source-fs")
+	restart()
+	const shop, billing = "/api/_cap/catalog.v1/entities/component/default/shop", "/api/_cap/catalog.v1/entities/component/default/billing"
+	eventually(t, wait, "bob to read billing while permissions are off", func() bool {
+		code, body := get("bob", billing)
+		return code == 200 && strings.Contains(body, "Sends the invoices.")
+	})
+	write("catalog/acme.yaml", strings.Replace(entities, "Where customers buy things.", "Changed.", 1))
+	eventually(t, wait, "a changed file to show without a restart", func() bool {
+		_, body := get("bob", shop)
+		return strings.Contains(body, "Changed.")
+	})
+
+	// 3. Policies: bob reads what dev owns, and only finds the rest.
+	sh(portal, docBlock(t, guide, "sh", "examples/policies"), "")
+	config += docBlock(t, guide, "yaml", "name: permission-rbac")
+	restart()
+	eventually(t, wait, "bob to read shop and only find billing, and alice to read both", func() bool {
+		own, _ := get("bob", shop)
+		_, list := get("bob", "/catalog/")
+		_, other := get("bob", billing)
+		all, body := get("alice", billing)
+		return own == 200 && strings.Contains(list, "Billing") && strings.Contains(list, "Limited") &&
+			!strings.Contains(other, "Sends the invoices.") && all == 200 && strings.Contains(body, "Sends the invoices.")
+	})
+	if code, _ := get("alice", "/permissions/"); code != 200 {
+		t.Errorf("alice's Permissions page: %d", code)
+	}
+
+	// The plugin tutorial, in the same portal.
+	setup := docBlock(t, tutorial, "sh", "go mod init")
+	build := docBlock(t, tutorial, "sh", "go build")
+	write("my-services/main.go", docBlock(t, tutorial, "go", "package main"))
+	sh(portal, setup+build, "")
+	config += docBlock(t, tutorial, "yaml", "name: my-services")
+	restart()
+	const page, list = "/my-services/", "/my-services/list.csv"
+	seen := strings.Split(strings.TrimSpace(docBlock(t, tutorial, "text", "Hello,")), "\n")
+	eventually(t, wait, "the page the tutorial shows bob", func() bool {
+		_, body := get("bob", page)
+		for _, line := range seen {
+			if !strings.Contains(body, line) {
+				return false
+			}
+		}
+		return !strings.Contains(body, "Billing") && !strings.Contains(body, "Download")
+	})
+	if code, _ := get("bob", list); code != http.StatusForbidden {
+		t.Errorf("bob downloads before he may: %d", code)
+	}
+	if _, body := get("alice", page); !strings.Contains(body, "Billing (production)") || strings.Contains(body, "Shop") || !strings.Contains(body, "Download") {
+		t.Errorf("alice's page: %s", body)
+	}
+	write("policies/my-services.yaml", docBlock(t, tutorial, "yaml", "my-services-reader"))
+	eventually(t, wait, "bob to download once a policy lets him", func() bool {
+		code, body := get("bob", list)
+		_, html := get("bob", page)
+		return code == 200 && body == "Shop,production\n" && strings.Contains(html, "Download")
+	})
+}

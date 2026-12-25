@@ -5,15 +5,15 @@ description: Software that is built, deployed and owned, such as a service, a we
 type: object
 properties:
   type:
-    description: What it is, by convention, not from a fixed set.
+    description: What it is. Any value is allowed.
     type: string
     examples: [service, website, library, worker, cli, job]
   lifecycle:
-    description: Where it is in its life, by convention, not from a fixed set.
+    description: Its stage of life. Any value is allowed.
     type: string
     examples: [experimental, production, deprecated]
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
@@ -21,9 +21,8 @@ properties:
     $ref: ../entity.yml#/$defs/ref
   environment:
     description: >
-      The environment it runs in, when it runs in one only. One that runs
-      in several has an Instance in each, which names its environment,
-      and leaves this out.
+      The environment it runs in, when there is only one. If it runs in
+      several, leave this out and declare an Instance in each.
     x-kigumi-default-kind: environment
     x-kigumi-allowed-kinds: [environment]
     x-kigumi-relation: inEnvironment
@@ -38,15 +37,15 @@ properties:
     $ref: ../entity.yml#/$defs/ref
   subcomponentOf:
     description: >
-      The component it is part of, as in Backstage, such as a worker of a
-      service. It names its own system: it is not taken from the parent.
+      The component it is part of, such as the service a worker belongs to. It
+      does not take the parent's system: name its own.
     x-kigumi-default-kind: component
     x-kigumi-allowed-kinds: [component]
     x-kigumi-relation: partOf
     x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
   dependsOn:
-    description: Components or resources it needs; write `resource:<name>` for a resource.
+    description: Components or resources it needs. Write `resource:<name>` for a resource.
     x-kigumi-default-kind: component
     x-kigumi-allowed-kinds: [component, resource]
     x-kigumi-relation: dependsOn
@@ -67,5 +66,7 @@ properties:
     x-kigumi-inverse-relation: apiConsumedBy
     $ref: ../entity.yml#/$defs/refs
   repositories:
-    description: The repositories it is kept in, each with the folder that holds it in a repository that holds more, such as a monorepo.
+    description: >
+      The repositories it is kept in. Give a `path` for one that also holds
+      other things, such as a monorepo.
     $ref: ../entity.yml#/$defs/repositories

@@ -2,23 +2,24 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/workflow.yml
 title: Workflow spec
 description: >
-  Something people can start: a form, then a run in a workflow engine. The
-  form's fields come from the engine; `steps` only arranges them into pages.
+  Something people can start: a form, then a run in a workflow engine.
+
+  The engine gives the form's fields. `steps` only arranges them into pages.
 type: object
 required: [engine, workflow]
 properties:
   type:
-    description: A short id the Workflows page groups by, such as `cicd` or `scaffold`.
+    description: A short id that the Workflows page groups by, such as `cicd` or `scaffold`.
     type: string
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
     x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   engine:
-    description: The plugin that runs it, a `workflow.v1` provider, by its name in `kigumi.yml`.
+    description: "The plugin that runs it: a `workflow.v1` provider, by its name in `kigumi.yml`."
     type: string
     pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
   workflow:
@@ -27,69 +28,64 @@ properties:
     minLength: 1
   targets:
     description: >
-      The entities it can be started from, in their Workflows tab, each an
-      entity selector (see Entity selectors); an entity any of them selects
-      has the workflow. An entry with `tiers`, `problems`, `me`,
-      `my-groups` or a `filter` is asked of the catalog, as the user looking
-      at the entity, which applies all of it; if the catalog cannot answer,
-      it selects nothing. Without it, it shows on the Workflows page only.
+      The entities people can start it from, on their Workflows tab. One
+      matching selector is enough. Without it, only the Workflows page shows
+      it.
+
+      Each item is an entity selector. When one has `tiers`, `problems`, `me`,
+      `my-groups` or a `filter`, the catalog applies it for the user looking
+      at the entity. If the catalog can't answer, that selector matches
+      nothing.
     type: array
     items: { $ref: ../selector.yml }
   prefill:
     description: >
-      Form fields filled from the entity it is started from, field name to
-      template, such as `"{name}"` or `"{labels.env}"`; fields are `name`,
-      `namespace`, `kind`, `spec.<field>`, `labels.<key>` and
-      `annotations.<key>`.
+      Form fields to fill in from the entity the run is started from, by field
+      name, such as `SERVICE: "{name}"`.
+
+      A template can use `{name}`, `{namespace}`, `{kind}`, `{spec.<field>}`,
+      `{labels.<key>}` and `{annotations.<key>}`.
     type: object
     additionalProperties: { type: string }
   labels:
     description: >
-      Labels for its runs, if the engine takes them, as templates with the
-      fields of prefill, `{values.<field>}` for the form's values and
-      `{entities.<field>.<path>}` for a field of the entity an entity field
-      holds, as the user starting the run sees it.
+      Labels for its runs, if the engine takes them. Each value is a template.
+
+      A template can use:
+
+      - the fields of `prefill`
+
+      - `{values.<field>}`: a value from the form
+
+      - `{entities.<field>.<path>}`: a field of the entity picked in an entity
+      field, as the user starting the run sees it
     type: object
     additionalProperties: { type: string }
   fields:
     description: >
-      What kigumi adds to the engine's form fields, by field name. An
-      `entity` field takes catalog entities: the form suggests those its
-      `entity` selector selects, as the user may read them (`me` and
-      `my-groups` are the user starting the run), and the engine asks the
-      catalog, as that user, about each value, refusing one they may not
-      read or the selector does not select, hands the run its full ref
-      (`kind:namespace/name`, comma-separated when `multiple`), and adds
-      it to what workflow.run.start is checked with. The field must be
-      text in the engine. An entity field may also have `requires`, a
-      permission name such as `workflows.field.use`: the user must hold it
-      on each entity they pick, checked as them with the entity as the
-      resource (its ref, in full) and the context `workflow`, this Workflow
-      in full, `field`, the field's name, and `target`, the entity the run
-      is for in full, left out when there is none. The form shows an entity
-      they do not hold it on as one they cannot pick, and the engine refuses
-      it when the run starts and when it is retried or run again; an engine
-      that cannot ask permission.v1 refuses the run. A `picker` field takes
-      the values of any picker.v1 picker, such as a region or a branch: the
-      form draws that picker, and the engine asks its provider, as the user
-      starting the run, to name each value (picker.v1 lookup), refusing one
-      it answers as missing or not offered, and the run when the provider
-      cannot answer.
+      What kigumi adds to the engine's form fields, by field name.
+
+      An `entity` field takes catalog entities, and a `picker` field takes the
+      values of any picker, such as regions. The form offers the choices. The
+      engine checks each value again, as the user starting the run.
+
+      The field must be text in the engine.
     type: object
     maxProperties: 20
     propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
     additionalProperties: { $ref: "#/$defs/field" }
   suspend:
     description: >
-      Stops its scheduled runs, as a Kubernetes CronJob's suspend does: runs
-      a schedule starts are skipped, while people may still start it. It is
-      configuration, reviewed as the rest of the Workflow is; to stop a
-      schedule now, as in an incident, pause it on the Workflow's page
-      instead. kigumi does not change the engine for it: the run's gate step
-      (kigumi workflow gate, see the workflows plugin) skips the run, so a
-      Workflow whose engine runs no gate step is not suspended. After
-      `until` its runs are no longer skipped, and the Workflow's status says
-      to remove it.
+      Stops the runs a schedule starts, like `suspend` of a Kubernetes
+      CronJob. People can still start it.
+
+      This is configuration, reviewed like the rest of the Workflow. To stop a
+      schedule at once, such as in an incident, pause it in the engine. The
+      Workflow's page then shows it as paused.
+
+      kigumi changes nothing in the engine. The run's gate step (`kigumi
+      workflow gate`) skips the run, so this has no effect in a workflow
+      without that step. The workflows plugin's README explains the gate.
     type: object
     additionalProperties: false
     required: [enabled]
@@ -98,52 +94,64 @@ properties:
         description: Whether its scheduled runs are skipped.
         type: boolean
       reason:
-        description: Why, for the Workflow's team and whoever sees a run skipped. Anyone who may read the Workflow reads it.
+        description: >
+          Why, for the Workflow's team and people who see a skipped run.
+          Everyone who may read the Workflow can read it.
         type: string
         minLength: 1
         maxLength: 500
       until:
         description: >
-          When its scheduled runs are no longer skipped, a date and time with
-          its offset, such as 2026-12-01T09:00:00+09:00.
+          When scheduled runs stop being skipped: a date and time with its
+          offset, such as `2026-12-01T09:00:00+09:00`.
+
+          After that, the Workflow's status asks you to remove `suspend`.
         type: string
         format: date-time
         pattern: "(Z|z|[+-][0-9]{2}:[0-9]{2})$"
   deployment:
     description: >
-      Its runs are deployments: what the entity a run is for has live, and
-      its history, on the entity's Deployments tab and for whatever else
-      reads deployment-source.v1, through deployment-source-workflows. A
-      run that succeeded deployed its version, live until a later one
-      succeeds. Each is a parameter of the run, by its field name; an
-      engine reports the ones asked for (workflow.v1 listRuns params). Only
-      runs this Workflow's targets could be started for count, so a run
-      labelled for another team's entity is not taken for its deployment.
+      Makes its runs count as deployments: which version an entity has live,
+      and its history.
+
+      They show on the entity's Deployments tab, and to anything else that
+      reads deployment-source.v1. deployment-source-workflows provides them.
+
+      - A run that succeeded deployed its version. It is live until a later
+      run succeeds.
+
+      - Each field here names a form field, whose value the run had. The
+      engine reports it with the run (`params` of workflow.v1 listRuns).
+
+      - Only runs for entities that `targets` select count. A run labelled for
+      another team's entity is not its deployment.
     type: object
     additionalProperties: false
     required: [version]
     properties:
       version:
-        description: The field holding the version deployed, such as VERSION.
+        description: The form field that holds the version deployed, such as `VERSION`.
         type: string
         pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
       revision:
-        description: The field holding the source revision deployed, such as a commit, when it is one apart from the version.
+        description: >
+          The form field that holds the source revision deployed, such as a
+          commit. Give it when that is not the version.
         type: string
         pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
       environment:
         description: >
-          The entity field holding the Environment deployed to, for a
-          Workflow started on a component that deploys it to one of its
-          environments: the run is then the deployment of the component's
-          instance in that Environment (its spec.environment), and of the
-          component itself when it has none there.
+          The entity field that holds the Environment deployed to. For a
+          Workflow that is started on a component and deploys it to one of its
+          environments.
+
+          The run is then a deployment of the component's instance in that
+          Environment, by the instance's `spec.environment`. If there is no
+          such instance, it is a deployment of the component.
         type: string
         pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
   steps:
-    description: >
-      The pages of the form, each with a `title` and its `fields`. Without
-      it, one page; fields in no step go on a last page.
+    description: The pages of the form. Without it, there is one page. Fields in no step go on a last page.
     type: array
     items:
       type: object
@@ -155,21 +163,30 @@ properties:
           type: array
           items: { type: string }
   repositories:
-    description: The repositories its definition is kept in, each with the folder that holds it in a repository that holds more.
+    description: The repositories its definition is kept in. Give a `path` for one that also holds other things.
     $ref: ../entity.yml#/$defs/repositories
   triggers:
     description: >
-      What starts its runs when something changes: a repository (a push, a
-      pull request or a tag, filtered by branch and by the files changed,
-      or an image pushed), another Workflow's run that ended, or a delivery
-      event a tool sent, such as a service deployed. kigumi starts these
-      runs itself, through the engine, when the scm plugin hears of the
-      change from the git host, directly or through a forwarder such as
-      Argo Events, or when a tool's event is taken in (cdevents.v1). Each
-      run starts as the trigger's
-      `serviceAccount` and goes through the run gate as any run does, so
-      `suspend` and policies on workflow.run.start hold for it. A schedule
-      is not one of these: it stays the engine's.
+      Starts runs when something changes: a repository, another Workflow's
+      run, or something a tool reports.
+
+      - `repository`: a push, a pull request or a tag, filtered by branch and
+      by the files changed. Or an image pushed.
+
+      - `workflowRun`: a run of another Workflow ended.
+
+      - `event`: a tool sent a delivery event, such as a service deployed.
+
+      kigumi starts these runs through the engine. It hears of repository
+      changes from the scm plugin, directly from the git host or through a
+      forwarder such as Argo Events. Tools' events come in through
+      cdevents.v1.
+
+      Each run starts as the trigger's `serviceAccount` and passes the run
+      gate, as every run does. So `suspend` and policies on workflow.run.start
+      apply to it.
+
+      Schedules are not triggers. They stay in the engine.
     type: array
     maxItems: 20
     items: { $ref: "#/$defs/trigger" }
@@ -187,17 +204,25 @@ $defs:
         not: { anyOf: [{ required: [repository] }, { required: [workflowRun] }] }
     properties:
       name:
-        description: Its id, unique in the Workflow, in its decisions and its runs' trigger.
+        description: Its id, unique in the Workflow. The trigger's decisions and its runs show it.
         type: string
         pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
       serviceAccount:
         description: >
-          Who its runs start as, a ServiceAccount the Workflow's owner also
-          owns, whose `assumableBy` names the workflows plugin, which
-          kigumi.yml lets assume accounts. It needs workflow.run.start on
-          the Workflow, and to read the Repository and every entity a run is
-          for; a trigger whose account lacks any of these starts nothing,
-          and the Workflow's status says why.
+          The ServiceAccount its runs start as. The Workflow's owner must own
+          it too.
+
+          The account must:
+
+          - name the workflows plugin in `assumableBy`, and kigumi.yml must
+          let that plugin assume accounts
+
+          - hold workflow.run.start on the Workflow
+
+          - be allowed to read the Repository and every entity a run is for
+
+          If any of these is missing, the trigger starts nothing, and the
+          Workflow's status gives the reason.
         x-kigumi-default-kind: serviceaccount
         x-kigumi-allowed-kinds: [serviceaccount]
         x-kigumi-relation: runsAs
@@ -205,9 +230,11 @@ $defs:
         $ref: ../entity.yml#/$defs/ref
       workflowRun:
         description: >
-          Start a run when a run of another Workflow ends, to chain them:
-          build, then deploy. The service account needs workflow.run.read
-          on that Workflow. Not with `repository` or `event`.
+          Starts a run when a run of another Workflow ends, such as to deploy
+          after a build.
+
+          The service account needs workflow.run.read on that Workflow. Not
+          with `repository` or `event`.
         type: object
         additionalProperties: false
         required: [workflow]
@@ -220,42 +247,55 @@ $defs:
             x-kigumi-inverse-relation: triggers
             $ref: ../entity.yml#/$defs/ref
           statuses:
-            description: How the run ended; succeeded when left out.
+            description: How that run must have ended. Without it, `succeeded`.
             type: array
             minItems: 1
             uniqueItems: true
             items: { type: string, enum: [succeeded, failed, cancelled] }
       event:
         description: >
-          Start a run when a tool sends a delivery event about an entity,
-          such as a service deployed or an incident detected, whichever
-          tool it is (cdevents.v1, sent as CDEvents or through an
-          IncomingWebhook). The service account needs cdevents.event.read
-          on the entity, and to read it; an event about any other entity
-          starts nothing. Not with `repository` or `workflowRun`.
+          Starts a run when a tool sends a delivery event about an entity,
+          such as a service deployed or an incident detected.
+
+          Any tool can send them through cdevents.v1, as CDEvents or through
+          an IncomingWebhook.
+
+          The service account must be allowed to read the entity and hold
+          cdevents.event.read on it. An event about any other entity starts
+          nothing.
+
+          Not with `repository` or `workflowRun`.
         type: object
         additionalProperties: false
         required: [types]
         properties:
           types:
-            description: The events, by what happened.
+            description: Which events, by what happened.
             type: array
             minItems: 1
             uniqueItems: true
             items: { type: string, enum: [pipelinerun.finished, taskrun.finished, change.merged, artifact.published, service.deployed, testsuiterun.finished, incident.detected, incident.resolved] }
           entities:
             description: >
-              Only events about entities this selector selects, as the
-              service account reads them, such as `{kinds: [component],
-              within: [group:default/dev]}`. Required, unless `target` is
-              matchedEntities, when the Workflow's `targets` select them.
+              Only events about entities this selector selects, such as
+              `{kinds: [component], owners: [group:default/dev]}`. The
+              entities are read as the service account.
+
+              Required, unless `target` is `matchedEntities`. The Workflow's
+              `targets` then select them.
             $ref: ../selector.yml
       repository:
         description: >
-          Which repository and which changes to it. At least one of `push`,
-          `pullRequest` and `tag`, for a git Repository, or `image`, for an
-          oci one; a kind of change it leaves out starts nothing. Not with
-          `workflowRun` or `event`.
+          Starts a run when a repository changes. It names the repository and
+          which changes count.
+
+          Give at least one kind of change. Those you leave out start nothing.
+
+          - For a git Repository: `push`, `pullRequest` or `tag`.
+
+          - For an oci Repository: `image`.
+
+          Not with `workflowRun` or `event`.
         x-kigumi-doc-type: mapping
         type: object
         additionalProperties: false
@@ -271,7 +311,7 @@ $defs:
           - required: [image]
         properties:
           ref:
-            description: The Repository.
+            description: The Repository. Give this or `fromTargets`.
             x-kigumi-default-kind: repository
             x-kigumi-allowed-kinds: [repository]
             x-kigumi-relation: triggeredBy
@@ -279,10 +319,12 @@ $defs:
             $ref: ../entity.yml#/$defs/ref
           fromTargets:
             description: >
-              The repositories of the entities its `targets` select, each
-              at the folders they name: a change starts a run only when it
-              touches one of their folders, for the monorepo shared by many
-              services. Needs `targets` and `target: matchedEntities`.
+              Uses the repositories of the entities that `targets` select,
+              each at the folder it names. Made for a monorepo that many
+              services share.
+
+              A change starts a run only when it touches one of those folders.
+              Needs `targets` and `target: matchedEntities`.
             type: boolean
             const: true
           push:
@@ -290,20 +332,25 @@ $defs:
             type: object
             additionalProperties: false
             properties:
-              branches: { $ref: "#/$defs/globs", description: "The branches, by short name such as `main` or `release/*`." }
-              paths: { $ref: "#/$defs/globs", description: "The files changed, relative to the repository's root; a push that changes none of them starts nothing." }
+              branches: { $ref: "#/$defs/globs", description: "The branches, by short name, such as `main` or `release/*`." }
+              paths: { $ref: "#/$defs/globs", description: "The files changed, from the repository's root. A push that changes none of them starts nothing." }
           pullRequest:
-            description: Pull requests (merge requests), opened or updated.
+            description: Pull requests (merge requests) that are opened or updated.
             type: object
             additionalProperties: false
             properties:
               branches: { $ref: "#/$defs/globs", description: "The branches they would merge into, by short name." }
-              paths: { $ref: "#/$defs/globs", description: "The files the pull request changes, relative to the repository's root." }
+              paths: { $ref: "#/$defs/globs", description: "The files the pull request changes, from the repository's root." }
               actions:
                 description: >
-                  What happened to it; opened, synchronize (new commits) and
-                  reopened when left out. ready_for_review is a draft marked
-                  ready; labeled and unlabeled, a label added or removed.
+                  What happened to it. Without it, `opened`, `synchronize` and
+                  `reopened`.
+
+                  - `synchronize`: it has new commits.
+
+                  - `ready_for_review`: a draft was marked ready.
+
+                  - `labeled`, `unlabeled`: a label was added or removed.
                 type: array
                 minItems: 1
                 uniqueItems: true
@@ -311,30 +358,40 @@ $defs:
               labels:
                 $ref: "#/$defs/globs"
                 description: >
-                  Its labels: with `include`, one of its labels must match;
-                  with `exclude`, none may. Such as include `ci:full`, or
-                  exclude `do-not-build`.
+                  Its labels. With `include`, one of its labels must match.
+                  With `exclude`, none may.
+
+                  For example, include `ci:full` or exclude `do-not-build`.
               drafts:
-                description: Whether draft pull requests start runs; skip when left out.
+                description: Whether draft pull requests start runs. `skip` is the default.
                 type: string
                 enum: [skip, run]
                 default: skip
               forks:
                 description: >
-                  Pull requests from forks run code nobody in the team
-                  reviewed: ignore starts nothing for them (the default);
-                  approve waits until someone who may approve runs of the
-                  Workflow, not the pull request's author, approves each.
+                  What to do with pull requests from forks. They run code that
+                  nobody in the team has reviewed.
+
+                  - `ignore`, the default: start nothing.
+
+                  - `approve`: wait until someone approves each one. That
+                  person must be allowed to approve runs of the Workflow.
+                  kigumi knows the author only by their git host login, so it
+                  can't stop someone from approving their own.
                 type: string
                 enum: [ignore, approve]
                 default: ignore
           image:
             description: >
-              Images pushed to an oci Repository, which the registry plugin
-              hears of from the registry. Needs `ref`, and is not with
-              `push`, `pullRequest`, `tag` or `target: matchedEntities`. A run gets the tag and digest in
-              `{trigger.tag}` and `{trigger.digest}`; deploy by the digest,
-              which a tag pushed again cannot change.
+              Images pushed to an oci Repository. The registry plugin hears of
+              them from the registry.
+
+              It needs `ref`, and `tags` can filter it. Not with `push`,
+              `pullRequest`, `tag` or `target: matchedEntities`.
+
+              A run gets the tag as `{trigger.tag}` and the digest as
+              `{trigger.digest}`. Deploy by digest: a tag can be pushed again
+              for another image.
             type: object
             additionalProperties: false
             properties:
@@ -344,21 +401,29 @@ $defs:
             type: object
             additionalProperties: false
             properties:
-              tags: { $ref: "#/$defs/globs", description: "The tags, by short name such as `v*`." }
+              tags: { $ref: "#/$defs/globs", description: "The tags, by short name, such as `v*`." }
           onUnknownPaths:
             description: >
-              What to do when the files changed are not known in full, such
-              as a push too big for the git host to list: run (the default),
-              as if the paths matched, or skip.
+              What to do when the full list of changed files is not known,
+              such as for a push too big for the git host to list.
+
+              `run`, the default, starts runs as if the paths matched. `skip`
+              starts nothing.
             type: string
             enum: [run, skip]
             default: run
           skipMarkers:
             description: >
-              Commit messages that skip the run: default, the usual
-              `[skip ci]`, `[ci skip]` and `***NO_CI***`; none; or your own
-              list. The newest commit's message is read when the change is
-              heard of and never kept.
+              Words in a commit message that skip the run.
+
+              - `default`: `[skip ci]`, `[ci skip]` and `***NO_CI***`
+
+              - `none`: no words
+
+              - `{markers: [...]}`: your own list
+
+              Only the newest commit's message counts. It is read when the
+              change arrives and never kept.
             x-kigumi-doc-type: "`default`, `none` or a mapping with `markers`"
             oneOf:
               - { type: string, enum: [default, none] }
@@ -373,31 +438,55 @@ $defs:
                     items: { type: string, minLength: 1, maxLength: 64 }
       when:
         description: >
-          A CEL expression that must be true for a run to start, on top of
-          the rest, such as `!trigger.actor.endsWith("[bot]")` or
-          `trigger.files.exists(f, f.endsWith(".sql"))`. It has `trigger`,
-          the change (event, ref, sha, actor, files, and for pull requests
-          number, title, labels, source, draft; for workflowRun, run,
-          workflow and status; for event, entity, outcome, name,
-          environment, artifactId, url and data, the event's data in full),
-          and `entity`, the entity the run is for, with matchedEntities, or
-          the one an event is about. An expression that fails to run starts
-          nothing, and the decision says why.
+          A CEL expression that must be true for a run to start, besides
+          everything else, such as `!trigger.actor.endsWith("[bot]")`.
+
+          It can use two things:
+
+          - `trigger`: the change.
+
+          - `entity`: the entity the run is for, with `matchedEntities`, or
+          the one an event is about.
+
+          What `trigger` has depends on what started it, besides `event`:
+
+          - a git change: `ref`, `sha`, `actor` and `files`
+
+          - a pull request, also: `number`, `title`, `labels`, `source` and
+          `draft`
+
+          - an image: `tag`, `digest`, `image` and `actor`
+
+          - `workflowRun`: `run`, `workflow` and `status`
+
+          - `event`: `entity`, `outcome`, `name`, `environment`, `artifactId`,
+          `url`, `repositoryUrl`, `description` and `data`, the event's data
+          in full
+
+          Another example, for changes to SQL files: `trigger.files.exists(f,
+          f.endsWith(".sql"))`.
+
+          If the expression fails, no run starts, and the decision gives the
+          reason.
         type: string
         minLength: 1
         maxLength: 2000
       debounce:
         description: >
-          Wait this long after a change before starting, such as 2m: a
-          newer change in the meantime, with the same concurrency key,
-          replaces it, so a burst of pushes starts one run. 5s to 1h.
+          How long to wait after a change before starting a run, from `5s` to
+          `1h`, such as `2m`.
+
+          A newer change with the same concurrency key replaces the one that
+          waits, so a burst of pushes starts one run.
         type: string
         pattern: "^[1-9][0-9]{0,3}[sm]$"
       rateLimit:
         description: >
-          The most runs it starts in a minute; past it, changes start
-          nothing and the Workflow's status says so. A guard against a
-          loop or a flood, 30 when left out.
+          The most runs it starts in a minute (`perMinute`), as a guard
+          against loops and floods. Without it, 30.
+
+          Changes beyond that start nothing, and the Workflow's status reports
+          it.
         type: object
         additionalProperties: false
         required: [perMinute]
@@ -405,31 +494,52 @@ $defs:
           perMinute: { type: integer, minimum: 1, maximum: 600 }
       target:
         description: >
-          workflow (the default): one run for the change. matchedEntities:
-          one run for each entity its `targets` select whose repository
-          folder holds a changed file, the deepest folder taking a file, as
-          `kigumi catalog affected` answers; the run is for that entity.
-          With `event`, one run for the entity the event is about, when its
-          `targets` select it.
+          Whether a change starts one run, or one for each entity it touches.
+
+          - `workflow`, the default: one run for the change.
+
+          - `matchedEntities`: one run for each entity that `targets` select
+          and whose repository folder has a changed file. With `event`, one
+          run for the entity the event is about, when `targets` select it.
+
+          When folders are nested, a file counts for the deepest one, as in
+          `kigumi catalog affected`.
         type: string
         enum: [workflow, matchedEntities]
         default: workflow
       fanOut:
-        description: For matchedEntities, the most runs one change starts; over it, none start and the Workflow's status says why.
+        description: >
+          With `matchedEntities`, the most runs one change may start (`max`).
+          Without it, 20. If a change would start more, none start, and the
+          Workflow's status gives the reason.
         type: object
         additionalProperties: false
         properties:
           max: { type: integer, minimum: 1, maximum: 200, default: 20 }
       concurrency:
         description: >
-          What happens when a change comes while a run it started for the
-          same key is still going. queue (the default): the newer waits,
-          and of several waiting only the newest runs. cancelPrevious: the
-          older is stopped, where the engine can stop runs, else queued.
-          allow: both run. The key is ref, the branch or tag; entity, the
-          entity the run is for; or ref+entity. For an event, ref is the
-          entity with the event's type, environment and name, so a deploy
-          to staging never holds back one to production.
+          What to do when a change comes while the run for an earlier one is
+          still going.
+
+          `policy` decides, among runs with the same `key`:
+
+          - `queue`, the default: the newer run waits. If several wait, only
+          the newest runs.
+
+          - `cancelPrevious`: the older run is stopped. If the engine can't
+          stop runs, the newer one waits.
+
+          - `allow`: both run.
+
+          `key` is one of:
+
+          - `ref`, the default: the branch or tag. For an event, its entity,
+          type, environment and name, so a deploy to staging never holds back
+          one to production.
+
+          - `entity`: the entity the run is for.
+
+          - `ref+entity`: both.
         type: object
         additionalProperties: false
         properties:
@@ -437,54 +547,87 @@ $defs:
           key: { type: string, enum: [ref, entity, ref+entity], default: ref }
       with:
         description: >
-          Values for the form's fields, field name to template. A template
-          has the fields of `prefill`, of the entity the run is for or an
-          event is about, and `{trigger.<field>}`: ref, the branch or tag's short name; sha,
-          the commit; before, the commit before a push; repository, the
-          Repository's ref; event, push, pullRequest, tag, image, workflowRun
-          or a delivery event's type; number, a pull
-          request's; actor, the git host's or registry's login of who pushed;
-          for an image, tag, digest and image (`oci://<host>/<path>`); for a
-          delivery event, entity, outcome, name, environment, artifactId, url,
-          repositoryUrl and description. What a tool sent is
-          its own text: quote it in the workflow's scripts. The run also
-          gets all of them as KIGUMI_TRIGGER, one JSON object, where the
-          workflow asks for it.
+          Values for the form's fields, by field name, such as `BRANCH:
+          "{trigger.ref}"`. Each value is a template.
+
+          A template can use the fields of `prefill`, from the entity the run
+          is for or the event is about. It can also use `{trigger.<field>}`:
+
+          - `event`: `push`, `pullRequest`, `tag`, `image`, `workflowRun`, or
+          the type of a delivery event
+
+          - `ref`: the short name of the branch or tag
+
+          - `sha`: the commit, but not for an image
+
+          - `before`: the commit before a push
+
+          - `repository`: the Repository's ref
+
+          - `number`: a pull request's number
+
+          - `actor`: who made the change, by their login at the git host or
+          registry
+
+          - for an image: `tag`, `digest` and `image` (`oci://<host>/<path>`)
+
+          - for a delivery event: `entity`, `outcome`, `name`, `environment`,
+          `artifactId`, `url`, `repositoryUrl` and `description`
+
+          A tool chooses the text it sends, so quote these values in the
+          workflow's scripts.
+
+          A workflow that asks for `KIGUMI_TRIGGER` gets all of them as one
+          JSON object.
         type: object
         maxProperties: 20
         propertyNames: { pattern: "^[A-Za-z0-9_.-]{1,128}$" }
         additionalProperties: { type: string, maxLength: 1000 }
       reportStatus:
         description: >
-          Report each run to the git host as a commit status (a check),
-          pending when it starts, then success or failure. The scm plugin
-          needs a credential that may write statuses on that host.
+          Shows each run on the commit at the git host, as a status (a check),
+          when `enabled` is `true`.
+
+          The status is pending when the run starts, then success or failure.
+          `context` is its name on the host. Without it, the name is
+          `kigumi/<trigger name>`.
+
+          The scm plugin needs a credential that may write statuses on that
+          host.
         type: object
         additionalProperties: false
         required: [enabled]
         properties:
           enabled: { type: boolean }
           context:
-            description: What the status is called on the host; kigumi/<trigger name> when left out.
+            description: The status's name on the host. Without it, `kigumi/<trigger name>`.
             type: string
             minLength: 1
             maxLength: 100
   globs:
     description: >
-      Names matched by globs: `*` matches within one part between `/`,
-      `**` any number of parts, `?` one character and `[abc]` one of
-      those. A name matches when it matches an `include` (any, when there
-      is none) and no `exclude`.
+      Filters names such as branches, tags or files. A name matches when it
+      matches an `include` and no `exclude`.
+
+      In a glob:
+
+      - `*` matches within one part between `/`
+
+      - `**` matches any number of parts
+
+      - `?` matches one character
+
+      - `[abc]` matches one of those characters
     type: object
     additionalProperties: false
     properties:
       include:
-        description: The globs a name must match one of; any name, when left out.
+        description: A name must match one of these. Without it, any name matches.
         type: array
         maxItems: 50
         items: { type: string, minLength: 1, maxLength: 256 }
       exclude:
-        description: The globs no name may match, even one an include matches.
+        description: A name must match none of these, even when it matches an `include`.
         type: array
         maxItems: 50
         items: { type: string, minLength: 1, maxLength: 256 }
@@ -504,11 +647,17 @@ $defs:
     properties:
       picker:
         description: >
-          The values of a picker.v1 picker, instead of entities: the form
-          draws it, and the engine checks each value with its provider as the
-          user starting the run, when it starts and when it is retried or run
-          again. The provider must answer lookup. Not with `entity`,
-          `requires`, `discover` or `where`.
+          Takes the values of a picker instead of entities. Name the picker
+          with `name` or `source`.
+
+          The form shows the picker. When a run starts, is retried or is run
+          again, the engine asks the picker's provider about each value, as
+          the user starting the run (picker.v1 lookup). It refuses a value the
+          provider answers as missing or not offered. If the provider can't
+          answer, it refuses the run.
+
+          The provider must support lookup. Not with `entity`, `requires`,
+          `discover` or `where`.
         type: object
         additionalProperties: false
         oneOf:
@@ -518,9 +667,11 @@ $defs:
         properties:
           name:
             description: >
-              A named picker of kigumi.yml (pickers), such as `user` or
-              `region`, so the operator decides what answers. It takes no
-              `params`: the name may point at another plugin.
+              A picker named in kigumi.yml (`pickers`), such as `user` or
+              `region`. The operator then decides which plugin answers.
+
+              It takes no `params`, since the name may point to another
+              plugin.
             type: string
             pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
           source:
@@ -529,12 +680,17 @@ $defs:
             pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9][a-z0-9-]{0,62}$"
           params:
             description: >
-              The picker's parameters, as its listing declares them: each a
-              string or a list of strings, which may be templates of the
-              entity the run is for, with the fields of `prefill` (`{spec.cloud}`).
-              While one cannot be filled in, because the run has no entity or
-              the entity lacks the field, the field takes nothing. `q`,
-              `limit`, `cursor`, `value` and `values` are the caller's.
+              The picker's parameters, as its listing declares them. Each is
+              text or a list of text.
+
+              A value can be a template of the entity the run is for, with the
+              fields of `prefill`, such as `{spec.cloud}`.
+
+              The field takes no value while a template can't be filled in,
+              because the run has no entity or the entity lacks the field.
+
+              `q`, `limit`, `cursor`, `value` and `values` are reserved for
+              the caller.
             type: object
             maxProperties: 20
             propertyNames: { pattern: "^[a-z][a-z0-9-]{0,31}$" }
@@ -544,79 +700,117 @@ $defs:
                 - { type: array, minItems: 1, maxItems: 50, items: { type: string, minLength: 1, maxLength: 1000 } }
           depends:
             description: >
-              Other fields of the form whose values the picker narrows by,
-              sent to it as `values=<field>=<value>`, as a page's picker
-              sends the fields it depends on; the engine sends the run's.
-              The form asks for them first.
+              Other form fields that narrow the picker's values. The form asks
+              for them first.
+
+              The picker gets each as `values=<field>=<value>`, from the form
+              and again from the engine.
             type: array
             maxItems: 20
             uniqueItems: true
             items: { type: string, pattern: "^[A-Za-z0-9_.-]{1,128}$" }
       entity:
-        description: The entities the field takes, an entity selector with `kinds`; a ref without a kind takes the first.
+        description: >
+          The entities the field takes: an entity selector with `kinds`. A ref
+          without a kind takes the first one.
+
+          The form suggests the entities the selector selects and the user may
+          read. `me` and `my-groups` are the user starting the run.
+
+          The engine checks each value with the catalog, as that user. It
+          refuses one they may not read or the selector doesn't select.
+
+          The run gets full refs, `kind:namespace/name`. They are also part of
+          what workflow.run.start is checked with.
         allOf:
           - $ref: ../selector.yml
           - { required: [kinds], properties: { kinds: { minItems: 1, maxItems: 20 } } }
       multiple:
-        description: The field takes several entities or values, not one, comma-separated.
+        description: Whether the field takes several entities or values. The run gets them separated by commas.
         type: boolean
       requires:
         description: >
           A permission the user must hold on each entity they pick, such as
-          `workflows.field.use`, so a team can say which entities a person may
-          use for the field, apart from which they may read. It is checked as
-          the user with the picked entity as the resource (type
-          `catalog-entity`, its ref, the entity in full as its attributes) and
-          the context `workflow`, this Workflow in full, `field`, the field's
-          name, and `target`, the entity the run is for in full, left out when
-          there is none. The form shows an entity they do not hold it on as
-          one they cannot pick, and the engine refuses it when the run starts
-          and when it is retried or run again, also when permission.v1 cannot
-          answer.
+          `workflows.field.use`. It decides which entities a person may use
+          here, apart from which they may read.
+
+          The form shows an entity without the permission as one they can't
+          pick. The engine refuses it when the run starts, is retried or is
+          run again, also when permission.v1 can't answer.
+
+          The check is made as the user. Its resource is the picked entity:
+          type `catalog-entity`, its ref, and the entity in full as its
+          attributes. Its context has:
+
+          - `workflow`: this Workflow in full
+
+          - `field`: the field's name
+
+          - `target`: the entity the run is for in full, left out when there
+          is none
         type: string
         pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
       discover:
         description: >
-          The field also takes entities the user may only find, not read
-          (catalog.entity.discover), such as a repository they ask access to.
-          The form offers them as limited rows, with only what finding shows,
-          found as the catalog's list finds them: only when `entity` and
-          `where` narrow by `kinds`, `namespaces`, `names` and `owners` alone, and by
-          a search in their name or title. Whether a user sees one is the
-          permission's, asked as them; without it they see none. The engine
-          takes such a value only through the same question, and the run
-          gets its full ref and nothing more of it; the permission check
-          reads it in full. Not with `requires`, which needs the entity read.
+          Also offers entities the user may find but not read, such as a
+          repository they ask access to.
+
+          Finding is its own permission, catalog.entity.discover, checked as
+          the user. Without it, they see none of these.
+
+          The form shows them as limited rows, with only what finding shows.
+          That works only when `entity` and `where` use nothing but `kinds`,
+          `namespaces`, `names` and `owners`. A search covers names and
+          titles.
+
+          The engine checks such a value the same way. The run gets its full
+          ref and nothing more. The permission check on the run reads the
+          entity in full.
+
+          Not with `requires`, which needs the entity read.
         type: boolean
       where:
         description: >
-          What narrows the entities the field takes for each run, beside
-          `entity`: a mapping shaped like an entity selector (see Entity
-          selectors) whose strings are templates, filled in for the run. The
-          template fields are those of `prefill`, read from the entity the run
-          is for (`{spec.system}`, `{namespace}`, `{name}`), and
-          `{values.<field>}`, what the form gave another field: `owners:
-          ["{values.TEAM}"]` offers the entities the team picked in TEAM
-          owns, and `{entities.<field>.<path>}`, a field of the entity
-          another entity field holds, one hop, read as the user sees it:
-          `names: ["{entities.SERVICE.spec.environment|name}"]`. That field
-          must take one entity and not `discover`. A template that is the whole of one list item, and names a
-          `multiple` entity field, makes one item of each entity picked. The
-          field takes an entity when `entity` and the filled `where` both
-          select it. It may have `types`, `lifecycles`, `namespaces`,
-          `names`, `tags`, `labels`, `annotations`, `owners`, `systems`,
-          `environments`, `relations` (whose `type` is literal and whose
-          `targets` are templates) and `fields`, but none that `entity` has
-          too, except `relations`, which add to it; it has no `kinds`,
-          `tiers`, `problems`, `groupDepth`, `not` or `filter`. `me` and
-          `my-groups` stay allowed in `owners` and in a relation's `targets`.
-          While a template cannot be filled in, because the run has no
-          entity, a field it names is empty, or the entity read lacks the
-          field, the field takes nothing: the
-          form asks for that field first, and the engine refuses a value for
-          the field then. A field may not name itself in `where`, nor
-          another entity field that names it. A string may have up to 1000
-          characters, and a list 50 items.
+          Narrows the entities for each run, from the entity the run is for or
+          from other fields. The field takes what both `entity` and `where`
+          select.
+
+          It is shaped like an entity selector whose texts are templates. A
+          template can use:
+
+          - the fields of `prefill`, from the entity the run is for, such as
+          `{spec.system}`
+
+          - `{values.<field>}`: what the form gave another field. `owners:
+          ["{values.TEAM}"]` offers what the team picked in TEAM owns.
+
+          - `{entities.<field>.<path>}`: a field of the entity picked in
+          another field, as the user sees it, such as `names:
+          ["{entities.SERVICE.spec.environment|name}"]`. That field must take
+          one entity and have no `discover`.
+
+          A list item that is one whole template, and names a `multiple`
+          entity field, becomes one item for each entity picked.
+
+          While a template can't be filled in, the field takes no value: the
+          run has no entity, a field it names is empty, or the entity lacks
+          the field. The form asks for that other field first, and the engine
+          refuses a value.
+
+          What it may have:
+
+          - It has no `kinds`, `tiers`, `problems`, `groupDepth`, `not` or
+          `filter`.
+
+          - It can't repeat a selector field that `entity` has. Only
+          `relations` can be in both, and they add up.
+
+          - `me` and `my-groups` work in `owners` and in a relation's
+          `targets`. A relation's `type` can't be a template.
+
+          - A field can't name itself, nor another entity field that names it.
+
+          - A text has at most 1000 characters, and a list at most 50 items.
         type: object
         additionalProperties: false
         properties:
@@ -640,18 +834,18 @@ $defs:
               required: [type, targets]
               properties:
                 type:
-                  description: The relation's type, as in an entity selector, written as it is.
+                  description: The relation's type, as in an entity selector. Not a template.
                   type: string
                   pattern: "^[A-Za-z][A-Za-z0-9]{0,63}$"
                 targets: { $ref: "#/$defs/templates", minItems: 1 }
           fields: { $ref: "#/$defs/templateMap" }
       maxItems:
-        description: The most entities or values a `multiple` field takes; 10 when left out.
+        description: How many entities or values a `multiple` field takes. Without it, 10.
         type: integer
         minimum: 1
         maximum: 50
   templates:
-    description: Up to 50 templates, as `{spec.system}` or `{values.TEAM}`, of up to 1000 characters.
+    description: Up to 50 templates, such as `{spec.system}` or `{values.TEAM}`, each of up to 1000 characters.
     type: array
     maxItems: 50
     items: { type: string, minLength: 1, maxLength: 1000 }

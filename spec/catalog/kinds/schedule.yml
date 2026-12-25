@@ -2,19 +2,29 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/schedule.yml
 title: Schedule spec
 description: >
-  When something applies, such as business hours, an on-call rotation's
-  quiet hours, a maintenance window or a team's holidays: recurring
-  `intervals`, in Alertmanager's time interval grammar, one-off
-  `periods` and `recurrences` that count from a start, such as every
-  two weeks, in `timezone`. It is active when any interval, period or
-  occurrence is. Plugins read it by ref, such as a notification policy that mutes
-  during it; kigumi ships no holiday data, so holidays are periods,
-  written by hand or loaded from a calendar feed.
+  When something applies, such as business hours, on-call quiet hours, a
+  maintenance window or a team's holidays.
+
+  It has three kinds of times, all in `timezone`:
+
+  - `intervals` repeat by the calendar, such as every weekday, in the grammar
+  of Alertmanager's time intervals.
+
+  - `periods` happen once.
+
+  - `recurrences` count from a start, such as every two weeks.
+
+  The schedule is active when any of them is.
+
+  Plugins read it by ref, such as a notification policy that mutes during it.
+
+  kigumi ships no holiday data. Holidays are periods, written by hand or
+  loaded from a calendar feed.
 type: object
 required: [owner, timezone]
 properties:
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
@@ -27,17 +37,19 @@ properties:
     examples: [Asia/Tokyo, Europe/Stockholm, UTC]
   type:
     description: >
-      What kind of schedule it is, which plugins may group it by, such as
-      a calendar showing holidays apart from business hours. Any name;
-      these are the usual ones.
+      What kind of schedule it is. Any name is allowed. Plugins may group by
+      it, such as a calendar that shows holidays apart from business hours.
     type: string
     pattern: "^[a-z][a-z0-9-]{0,62}$"
     examples: [business-hours, holidays, maintenance, freeze, on-call]
   intervals:
     description: >
-      Recurring times, as Alertmanager's time intervals: each matches when
-      all the fields it has match, a field it leaves out matching always.
-      A range is `start:end`, both included, or one value.
+      Times that repeat by the calendar, such as weekdays from 9 to 18.
+
+      An interval matches when all the fields you give match. A field you
+      leave out always matches.
+
+      A range is `start:end` with both ends included, or a single value.
     type: array
     maxItems: 100
     items:
@@ -46,9 +58,11 @@ properties:
       properties:
         times:
           description: >
-            Times of day, each from `start` (included) to `end` (not), as
-            `HH:MM`, `end` up to `24:00`. A range never crosses midnight:
-            `22:00`-`06:00` is two, `22:00`-`24:00` and `00:00`-`06:00`.
+            Times of day, each from `start` up to but not including `end`, as
+            `HH:MM`. `end` can be `24:00`.
+
+            A range can't cross midnight. Write `22:00` to `06:00` as two:
+            `22:00` to `24:00`, and `00:00` to `06:00`.
           type: array
           maxItems: 20
           items:
@@ -66,7 +80,10 @@ properties:
             type: string
             pattern: "^(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(:(sunday|monday|tuesday|wednesday|thursday|friday|saturday))?$"
         daysOfMonth:
-          description: Days of the month, 1 to 31, or counted back from its last day, -1 to -31, such as `1:5`, `15` or `-3:-1`.
+          description: >
+            Days of the month, 1 to 31, such as `1:5` or `15`. Negative
+            numbers count back from the last day, so `-3:-1` is the last
+            three.
           type: array
           maxItems: 31
           items:
@@ -75,7 +92,7 @@ properties:
                 pattern: "^-?[0-9]{1,2}(:-?[0-9]{1,2})?$"
               - type: integer
         months:
-          description: Months, by name or 1 to 12, such as `january:march` or `12`.
+          description: Months, by name or number, such as `january:march` or `12`.
           type: array
           maxItems: 12
           items:
@@ -96,11 +113,16 @@ properties:
       - [{ weekdays: ["monday:friday"], times: [{ start: "09:00", end: "18:00" }] }]
   periods:
     description: >
-      One-off times, such as holidays or a maintenance window. `start` and
-      `end` are each a date, `2027-01-01`, or a time, `2027-01-01T22:00`,
-      in `timezone` unless it says its offset. A date as `end` is included
-      to the end of its day; a time is not. Without `end`, a date `start`
-      is that one day.
+      Times that happen once, such as holidays or a maintenance window.
+
+      `start` and `end` are each a date, `2027-01-01`, or a time,
+      `2027-01-01T22:00`. They are in `timezone` unless the time has its own
+      offset.
+
+      A date as `end` is included, to the end of that day. A time as `end` is
+      not included.
+
+      Without `end`, a `start` that is a date means that one day.
     type: array
     maxItems: 2000
     items:
@@ -118,15 +140,26 @@ properties:
       - [{ start: "2027-01-01", title: "New Year's Day" }, { start: "2027-02-03T22:00", end: "2027-02-04T02:00", title: Database upgrade }]
   recurrences:
     description: >
-      Repeating times that count from a start, which `intervals` cannot
-      say: every other day, every two weeks, the last Friday of each
-      month, every quarter from a date. Each occurrence is at `start`'s
-      time of day and as long as `start` to `end`, by the clock in
-      `timezone`, so a summer time change moves no occurrence. Occurrences
-      fall every `every` units from `start`'s, on the days in each unit
-      that the fields it has keep, from `start` on. A unit with no field
-      saying which days takes `start`'s: weeks its weekday, months its day
-      of the month, years its month and day.
+      Times that repeat counted from a start, such as every two weeks or the
+      last Friday of each month.
+
+      Use them for what `intervals` can't express: every other day, or every
+      quarter from a date.
+
+      `start` and `end` give the first occurrence. The others have the same
+      time of day and length by the clock in `timezone`, so summer time does
+      not move them.
+
+      `every` says how often, counted in units from `start`. `weekdays`,
+      `nth`, `daysOfMonth` and `months` choose the days within each unit.
+
+      If you choose no days, `start` decides:
+
+      - weeks: its weekday
+
+      - months: its day of the month
+
+      - years: its month and day
     type: array
     maxItems: 100
     items:
@@ -135,9 +168,7 @@ properties:
       required: [every, start]
       properties:
         every:
-          description: >
-            How often: one unit, with how many of it, such as `{weeks: 2}`.
-            Weeks run Monday to Sunday.
+          description: "How often: one unit and how many of it, such as `{weeks: 2}`. Weeks run Monday to Sunday."
           type: object
           additionalProperties: false
           minProperties: 1
@@ -148,7 +179,7 @@ properties:
             months: { $ref: "#/$defs/count" }
             years: { $ref: "#/$defs/count" }
         weekdays:
-          description: The days of the week it is on, such as `friday` or `monday:friday`.
+          description: Days of the week it is on, such as `friday` or `monday:friday`.
           type: array
           maxItems: 7
           items:
@@ -156,10 +187,11 @@ properties:
             pattern: "^(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(:(sunday|monday|tuesday|wednesday|thursday|friday|saturday))?$"
         nth:
           description: >
-            Which of each weekday in its month, with `weekdays` and every
-            months or years: 1 to 5, or -1 to -5 counted back from the
-            month's end, so `weekdays: [friday]` with `nth: [-1]` is the
-            last Friday.
+            Which of the `weekdays` in the month: 1 to 5, or -1 to -5 counted
+            back from the month's end.
+
+            For the last Friday, give `weekdays: [friday]` and `nth: [-1]`. It
+            needs `weekdays` and an `every` in months or years.
           type: array
           maxItems: 10
           items:
@@ -168,7 +200,10 @@ properties:
             maximum: 5
             not: { const: 0 }
         daysOfMonth:
-          description: Days of the month it is on, 1 to 31, or counted back from its last day, -1 to -31, such as `1`, `1:5` or `-1`.
+          description: >
+            Days of the month it is on, 1 to 31, such as `1` or `1:5`.
+            Negative numbers count back from the last day, so `-1` is the
+            last.
           type: array
           maxItems: 31
           items:
@@ -177,7 +212,7 @@ properties:
                 pattern: "^-?[0-9]{1,2}(:-?[0-9]{1,2})?$"
               - type: integer
         months:
-          description: Months it is on, by name or 1 to 12, such as `march` or `1:3`.
+          description: Months it is on, by name or number, such as `march` or `1:3`.
           type: array
           maxItems: 12
           items:
@@ -187,27 +222,34 @@ properties:
               - type: integer
         start:
           description: >
-            When it starts, a date or a time as a period's: units count from
-            it and no occurrence is before it; a time gives each its time of
-            day, a date makes each whole days.
+            When it starts, as a date or a time. No occurrence is before it,
+            and units count from it.
+
+            A time gives every occurrence its time of day. A date makes each
+            one whole days.
           $ref: "#/$defs/instant"
         end:
           description: >
-            When the first time, from `start`, ends, as a period's end, which
-            makes each occurrence as long: a date is included to the end of
-            its day. Without it, a date `start` is one day; a time `start`
-            needs it. At most 366 days.
+            When the first occurrence ends, which sets the length of all of
+            them. At most 366 days.
+
+            A date is included, to the end of that day.
+
+            Without it, a `start` that is a date lasts one day. A `start` that
+            is a time needs an `end`.
           $ref: "#/$defs/instant"
         until:
-          description: The last day or time an occurrence may start, a date included to its end. Not with `count`.
+          description: >
+            The last day or time an occurrence may start. A date is included,
+            to its end. Not with `count`.
           $ref: "#/$defs/instant"
         count:
-          description: How many occurrences there are, before `except` takes any out. Not with `until`.
+          description: How many occurrences there are, counted before `except` removes any. Not with `until`.
           type: integer
           minimum: 1
           maximum: 10000
         except:
-          description: Days it is not on, though it would be, such as a holiday week, by the date an occurrence starts.
+          description: Dates it skips, such as a holiday week. Give the date an occurrence starts.
           type: array
           maxItems: 1000
           items:
@@ -233,6 +275,8 @@ $defs:
     minimum: 1
     maximum: 1000
   instant:
-    description: A date, `2027-01-01`, or a time, `2027-01-01T22:00`, with its offset or in `timezone`.
+    description: >
+      A date, `2027-01-01`, or a time, `2027-01-01T22:00`. In `timezone`,
+      unless the time has its own offset.
     type: string
     pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})?)?$"

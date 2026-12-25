@@ -1,6 +1,12 @@
 # Architecture
 
-How kigumi fits together: the plugins and their contracts, how a request is routed and signed, how permissions are checked, how core boots plugins, how changes travel as events, and how kigumi heals itself. Running it in production is [operations.md](operations.md), and sending its traces, metrics and logs to a collector [observability.md](observability.md).
+kigumi is a small core and a set of plugins. Core signs people in, routes requests, and connects plugins to each other. Everything people see, such as the catalog and workflows, comes from plugins.
+
+This page explains how the parts work together. To do something, go to:
+
+- [Operations](operations.md): run kigumi in production
+- [Observability](observability.md): send its traces, metrics and logs to a collector
+- [Plugin development](plugin-development.md): write a plugin
 
 ## Platform map
 
@@ -73,11 +79,13 @@ flowchart TB
     style external fill:#64748b0a,stroke:#64748b80,stroke-width:1px
 ```
 
-Each arrow is a contract, labelled with its capability, pointing from the plugin that uses it to the ones that provide it. Every call between plugins goes through core, never directly. Not drawn, to keep the picture readable: most plugins also use `catalog.v1` (the catalog) and `permission.v1` (permission checks).
+Each arrow is a **contract**: it goes from the plugin that uses it to the plugins that provide it. Every call between plugins goes through core, never directly.
+
+To keep the picture readable, two contracts are left out. Most plugins also use `catalog.v1` for the catalog and `permission.v1` for permission checks.
 
 ## Plugin model
 
-Plugins integrate with kigumi in two ways, both over HTTP.
+Plugins work with kigumi in two ways, both over HTTP: they call core, and through core they call each other.
 
 ```mermaid
 flowchart LR
@@ -107,30 +115,46 @@ flowchart LR
     style core fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
 ```
 
-**Contracts (capabilities).** A capability is a named, versioned interface such as `catalog.v1`, defined as an OpenAPI file in [`spec/capabilities/`](../spec/capabilities). A plugin declares in its manifest what it `provides`, `requires` and can use when present (`optional`). Core checks the graph at startup, starts providers first, and routes each call to the provider. Callers don't know or care which plugin answers, so any provider can be swapped for another that honours the contract.
+### Contracts
 
-- **One provider** for most capabilities: `catalog.v1`, `entity-status.v1`, `permission.v1`, `ui.v1`, `cli-login.v1`.
-- **Many providers** where it makes sense: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`. Callers list the providers and address each one by name.
-- **Versioned names.** A breaking change is a new capability (`catalog.v2`), so old and new plugins can coexist.
+A **capability** is a named, versioned interface, such as `catalog.v1`. Its contract is an OpenAPI file in [`spec/capabilities/`](../spec/capabilities).
 
-**Host APIs.** Core also serves a small set of endpoints that plugins and UIs call directly:
+A plugin's manifest names the capabilities it `provides`, those it `requires`, and those it uses when present (`optional`). Core checks at startup that they fit, starts providers first, and passes each call to the provider.
+
+Callers don't depend on which plugin answers. You can swap a provider for any other that keeps the contract.
+
+- **One provider**: most capabilities, such as `catalog.v1`, `entity-status.v1`, `permission.v1`, `ui.v1` and `cli-login.v1`.
+- **Many providers**: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`. Callers list the providers and call each by name.
+
+### Host APIs
+
+Core serves a few endpoints that plugins and pages call directly:
 
 | Endpoint | For |
 |---|---|
-| `/_kigumi/cap/<capability>/*` | Calling a contract, as the plugin or on behalf of the user |
-| `/_kigumi/providers/<capability>` | Listing the providers of a many-provider capability |
-| `/_kigumi/jwks` | Keys to verify the signed identity on each request |
-| `/_kigumi/permissions` | Permissions every plugin declares |
+| `/_kigumi/cap/<capability>/*` | Calling a contract, as the plugin or for a user |
+| `/_kigumi/providers/<capability>` | Listing the providers of a capability |
+| `/_kigumi/jwks` | The keys to verify the signed identity on each request |
+| `/_kigumi/permissions` | The permissions that plugins declare |
 | `/_kigumi/users/activity` | When users were last active, and when their API tokens stop unless they are active again |
-| `/_kigumi/me`, `/_kigumi/nav` | The signed-in user, sign-in options and navigation, for UIs |
-| `/_kigumi/apis` | API documents, for API docs |
+| `/_kigumi/me`, `/_kigumi/nav` | The signed-in user, sign-in options and navigation, for pages |
+| `/_kigumi/apis` | API documents, for the API docs |
 | `/_kigumi/ui/*` | The shell's stylesheet, script and icons, for every page |
 
-Host plugins add browser-side APIs of their own. [ui-shell](https://kigumi.sadman.xyz/kigumi-plugins) gives pages the `<kigumi-shell>` element (user, navigation, notifications, theme), and the catalog gives entity tabs and cards a `kigumi` object (fetch as the user, navigate, dialogs, confirmations, menu actions).
+[Requests](plugins/requests.md#cores-own-endpoints) lists more of them.
 
-**Contracts are enforced.** Every contract and plugin API is an OpenAPI document, and both ends test against them: Go plugins in their own tests (`spec/plugintest`), and core at its boundary, where `server.contractCheck` checks every answer a plugin gives, from any language. In CI it runs in `enforce`, so a plugin that drifts from its contract fails the build.
+Two plugins add APIs for pages in the browser:
 
-**Rules that keep it stable.** Host APIs stay small and only grow: new fields and endpoints are added, existing ones don't change. Plugins detect features instead of checking versions; an optional capability that isn't installed answers `404 capability_not_found`. SDKs, such as the Go [`authz`](https://kigumi.sadman.xyz/kigumi-plugins) package, only wrap these HTTP calls.
+- **[ui-shell](https://kigumi.sadman.xyz/kigumi-plugins)** gives pages the `<kigumi-shell>` element, with the user, navigation, notifications and theme.
+- **The catalog** gives entity tabs and cards a `kigumi` object. With it they fetch as the user, navigate, open dialogs, ask for confirmation and add menu actions.
+
+### Keeping it stable
+
+- **Contracts are tested at both ends.** Go plugins test against them with `spec/plugintest`. Core can check every answer a plugin gives, in any language (`server.contractCheck`). In CI this is set to `enforce`, so a plugin that breaks its contract fails the build.
+- **Host APIs stay small and only grow.** New fields and endpoints are added. Existing ones don't change.
+- **A breaking change is a new capability,** such as `catalog.v2`. Old and new plugins can then run side by side.
+- **Plugins detect features, not versions.** An optional capability that isn't installed answers `404 capability_not_found`.
+- **SDKs only wrap these HTTP calls,** such as the Go [`authz`](https://kigumi.sadman.xyz/kigumi-plugins) package.
 
 ## Requests
 
@@ -167,7 +191,16 @@ flowchart LR
     style C fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
 ```
 
-Core has no feature logic of its own. A request comes in, core authenticates it (by asking the `auth.v1` plugin), finds the plugin that owns the path in its registry and reverse-proxies the request with a signed identity header. Managed plugins are child processes that listen on a unix socket in a private runtime directory. External plugins (sidecars or remote services) listen wherever they like and are reached over HTTP. The protocol is identical in both modes.
+Core has no features of its own. For each request, it:
+
+1. finds out who is asking, through the `auth.v1` plugins
+2. finds the plugin that owns the path
+3. forwards the request to it, with a signed identity header
+
+Plugins run in one of two ways, and the protocol is the same for both:
+
+- **Managed plugins** are child processes of core. They listen on a unix socket in a private directory.
+- **External plugins** are sidecars or remote services. They listen where they like, and core reaches them over HTTP.
 
 ## Sign-in
 
@@ -203,7 +236,11 @@ sequenceDiagram
     end
 ```
 
-Core asks the sign-in plugins in `kigumi.yml` order and takes the first answer. It signs the result as a short-lived JWT for the plugin it forwards to, and plugins verify it with `/_kigumi/jwks`. API calls that nobody recognises get `401` instead of a redirect.
+Core asks the sign-in plugins in the order of `kigumi.yml` and takes the first answer. Plugins whose cookie the request carries come first.
+
+It signs the result as a short-lived JWT for the plugin that gets the request. The plugin verifies it with `/_kigumi/jwks`.
+
+When nobody recognises an API call, the answer is `401` instead of a redirect.
 
 ## Permission checks
 
@@ -227,7 +264,7 @@ sequenceDiagram
     Note over P: no provider (404): permissions off<br/>any other failure: deny
 ```
 
-Core makes the same check itself (`plugin.access`) before forwarding a request to a plugin and when building the navigation.
+Core makes the same kind of check itself, for the permission `plugin.access`. It does so before it forwards a request to a plugin, and when it builds the navigation.
 
 ## Boot
 
@@ -253,7 +290,16 @@ sequenceDiagram
     K->>K: serve HTTP
 ```
 
-Boot is fail-fast: a missing provider, a mount collision, a config that does not match a plugin's schema or a plugin that never becomes healthy aborts startup and stops everything already started. After boot, core polls each plugin's health every 2 seconds. A managed plugin that exits is restarted with backoff, and core pushes its config again when its health check fails or after a restart, resolved against the manifest the plugin answers then (its version, UI, API document and sign-in label are taken from it too), so an upgraded binary never gets defaults or keys from its old schema.
+**Boot stops at the first problem,** and stops everything it already started. These are problems:
+
+- a missing provider
+- two plugins on the same path
+- a config that doesn't match the plugin's schema
+- a plugin that never becomes healthy
+
+**After boot,** core checks each plugin's health every 2 seconds, and restarts a managed plugin that exits. It sends a plugin its config again after a restart, and when its health check fails.
+
+Before it sends the config, core reads the plugin's manifest again. So an upgraded plugin never gets defaults or keys from its old schema. Core also takes the new version, UI, API document and sign-in label from it.
 
 ## Capability calls
 
@@ -277,11 +323,18 @@ sequenceDiagram
     K-->>A: response
 ```
 
-A plugin never talks to another plugin directly. Core authenticates the caller by its plugin token, checks that the capability is in the caller's `requires` or `optional`, and forwards the call to the provider with the identity re-signed for that provider and `X-Kigumi-Caller` set. A capability has one provider, except the few marked as many-provider (`auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`), whose callers list the providers and address each one by name. This gives one place for auth, request IDs and error handling.
+Core does this for each call:
+
+1. It identifies the calling plugin by its token.
+2. It checks that the capability is in the caller's `requires` or `optional`.
+3. It signs the identity again, for the provider.
+4. It forwards the call, with the caller's name in `X-Kigumi-Caller`.
+
+Authentication, request IDs and errors are then handled in one place. For a capability with [many providers](#contracts), the caller names the one it wants. [Calling capabilities](plugins/capabilities.md) has the details.
 
 ## Events
 
-kigumi works as Kubernetes does: whoever owns a thing keeps its state and answers for it, and tells others when it changed. Core's event hub carries those tells.
+The owner of a thing keeps its state, and tells others when it changes. Core's event hub passes these events on. Kubernetes works the same way.
 
 ```mermaid
 sequenceDiagram
@@ -300,18 +353,35 @@ sequenceDiagram
     Note over W,K: missed some? the version left the window: 410, list again, watch on
 ```
 
-- **An event is a hint, never the state and never a command.** It says "this changed at version N", with little or no data; whoever hears it asks the owner for the current state through the usual API and its permission checks. A lost, repeated or late event costs one request, never correctness. Side effects that must happen once are explicit calls that ignore repeats (`notify.v1` with a `dedupeKey`), not events.
-- **Level-triggered.** Consumers reconcile to what the owner says now, not to what the event said, and still resync now and then, so they converge whatever the hub did. The SDK's informer and controller (`sdk/go/events`, `sdk/go/controller`) do this for plugins: list, watch, relist on `410`, a work queue that merges keys, backoff and resync.
-- **Declared.** A plugin's manifest lists the event types it publishes (with a JSON Schema of their data, and whether browsers see them) and those it subscribes to; core refuses others. `/_kigumi/event-types` lists them all.
-- **One window, in core's memory.** Core keeps the last events (15 minutes, 50,000 by default) with a rising `resourceVersion` that holds core's start, so a watcher resumes from where it was; one that fell out of the window, or whose core restarted, is told `410` and relists. Several cores would share the window through a Redis-compatible store; today there is one core.
-- **Browsers** hear only events addressed to the user or their groups, without data, through one stream per browser that one tab holds and shares with the others; pages keep a slow poll as the safety net.
-- **Not an audit trail**: the window forgets. Audit has its own durable path.
+- **An event is a hint.** It is neither the state nor a command. It says that something changed at version N, with little or no data. Whoever hears it asks the owner for the current state, and the usual permission checks apply.
+- **Lost, repeated and late events do no harm.** They cost a request at most. Something that must happen once is a call that ignores repeats, such as `notify.v1` with a `dedupeKey`.
+- **Watchers act on the current state,** not on what the event said. They also list everything again from time to time, so they end up right whatever the hub did.
+- **Event types are declared.** A manifest lists the types a plugin publishes and those it subscribes to. Core refuses others.
+- **Browsers** hear only events addressed to the user or their groups, without data. One tab holds the stream and shares it with the browser's other tabs. Pages still poll slowly, in case an event is missed.
+- **Events are not an audit trail.** The hub forgets them. [Audit events](plugins/audit.md) have a durable path of their own.
 
-What publishes today: the catalog (`catalog.entity.changed.v1`, which rbac, notifications, notify-webhook, docs, validation and workflow-dagu watch instead of polling), notifications (`inbox.changed.v1`, for the bell), workflow-dagu (`run.changed.v1` and `trigger.changed.v1`, for live run pages) and core (`kigumi.plugin.status.changed.v1`).
+### The window
+
+Core keeps recent events in memory: 15 minutes and 50,000 events by default. Each has a `resourceVersion` that only rises, so a watcher continues where it was.
+
+A watcher that was away too long gets `410` and lists everything again. The same happens after core restarts, since the version includes when core started.
+
+There is one core today. Several would share the window through a Redis-compatible store.
+
+### Who publishes
+
+| Publisher | Examples | Used for |
+|---|---|---|
+| The catalog | `catalog.entity.changed.v1` | Permissions, notifications, docs, validation and workflow-dagu watch it instead of polling |
+| Notifications | `notifications.inbox.changed.v1` | The bell |
+| workflow-dagu | `workflow-dagu.run.changed.v1`, `workflow-dagu.trigger.changed.v1` | Live run pages |
+| Core | `kigumi.plugin.status.changed.v1` | Changes of a plugin's status |
+
+Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi events types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
 
 ## Health and self-healing
 
-Nothing should need healing by hand. Each layer recovers on its own and says what it is doing:
+Nothing should need healing by hand. Each layer recovers on its own and reports what it is doing.
 
 ```mermaid
 flowchart LR
@@ -325,18 +395,30 @@ flowchart LR
     proxy --> bulkhead{"256 in flight"} -->|over| busy["503 plugin_busy"]
 ```
 
-- **Process.** Core starts managed plugins and starts them again when they exit, with backoff.
-- **Readiness and liveness**, as a kubelet's probes. A plugin that answers its health `503` is not ready: core stops sending it traffic and pushes its config again, and nothing restarts. A managed plugin that does not answer at all, as when it deadlocks, is ended and started again (after 3 polls once it was ready, after 30 while it starts).
-- **Conditions.** A plugin's health answer carries Kubernetes-style conditions (`Ready`, `Synced`, ...) with reasons; core's status shows them.
-- **Core's proxy** keeps one sick plugin from sinking the rest: a circuit breaker per plugin, a cap on its requests in flight, and timeouts (5 s to dial, 60 s for an answer to start).
-- **Plugins** are controllers: their informers relist and resync, their work queues retry with backoff, and they report what they could not do as conditions rather than failing silently.
-- **Browsers** reconnect their stream, another tab takes it over when its tab closes, and pages poll slowly underneath.
+| Layer | How it recovers |
+|---|---|
+| Process | Core restarts a managed plugin that exits, and waits longer each time. |
+| Readiness | A plugin that answers its health check with `503` gets no traffic. Core sends it its config again and doesn't restart it. |
+| Liveness | Core ends and restarts a managed plugin that doesn't answer at all, such as one in a deadlock. It waits for 3 missed answers, or 30 while the plugin starts. |
+| Core's proxy | Each plugin has a circuit breaker and a limit on open requests. Core waits 5 seconds to connect and 60 seconds for an answer to start. One bad plugin then can't slow the others. |
+| Plugins | They list again and retry with growing waits. What they could not do, they report as conditions instead of failing silently. |
+| Browsers | They reconnect their event stream. When the tab that holds it closes, another takes over. |
 
-Core publishes each plugin's status change as `kigumi.plugin.status.changed.v1`, serves every plugin's status, conditions, restarts and breaker at `/_kigumi/status` (`kigumi plugins status`, the admin's Status page), and counts all of it in `/_kigumi/metrics`. The smoke test proves it: it crashes a plugin (SIGKILL) and freezes one and Dagu (SIGSTOP), and checks that kigumi says so and recovers.
+A **condition** says how one thing is, such as `Ready` or `Synced`, and gives a reason. Plugins send them with their health answer, and core shows them with the plugin's status.
+
+You can see all of this in:
+
+- the admin's Status page, `kigumi plugins status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
+- `/_kigumi/metrics`: the counts
+- the event `kigumi.plugin.status.changed.v1`
+
+The smoke test proves it. It crashes a plugin (SIGKILL), freezes another and Dagu (SIGSTOP), and checks that kigumi reports it and recovers.
+
+[Health](plugins/health.md) has the rules for plugins, and [Failures and recovery](operations/failures.md) what to do as an operator.
 
 ## Entity status
 
-What a plugin found when it acted on an entity shows on the entity's page, as Kubernetes shows an object's `status`. The entity is what people declared; its status is what the plugins observed:
+An entity is what people declared. Its **status** is what plugins found when they acted on it, like `status` of a Kubernetes object. It shows on the entity's page.
 
 ```mermaid
 flowchart LR
@@ -346,14 +428,17 @@ flowchart LR
     catalog --> page["Status panel on the entity page"]
 ```
 
-- Each plugin reports its own conditions for an entity through `entity-status.v1` (the SDK's `StatusReporter` merges by type, retries and resends), and the catalog keeps them per plugin, readable by who may read the entity.
-- `Ready` is the one shared type: every plugin that acts on an entity says whether it could. Others are the plugin's own, such as workflow-dagu's `Scheduled` and `Suspend` or the run gate's `Admitted`. A condition has a severity, so an `Info` one never alarms.
-- A status reported before the entity last changed is marked as possibly out of date until the plugin reports again.
-- Status lives in the catalog's memory: plugins report again after a restart (every 2 minutes, and at once on a change).
+- **Each plugin reports its own conditions** through `entity-status.v1`. The catalog keeps them apart by plugin. Everyone who may read the entity can read them.
+- **`Ready` means the same for all.** Every plugin that acts on an entity reports whether it could. Other conditions are the plugin's own, such as `Scheduled` and `Suspend` of workflow-dagu, or `Admitted` of the run gate.
+- **A condition has a severity.** `Info` never raises an alarm.
+- **Old statuses are marked.** When the entity changed after the report, the page shows that the status may be out of date, until the plugin reports again.
+- **The catalog keeps statuses in memory.** Plugins report at once on a change, and again every 2 minutes, so statuses return after a restart.
+
+[Entity status](plugins/providing.md#entity-status) shows how to report one.
 
 ## Security model
 
-Core treats every request as untrusted, from inside as much as from outside: a plugin is trusted with nothing it does not prove on each call, and a plugin trusts only what core signs. There is no network position that grants access.
+Core trusts no request, from outside or inside. A plugin must prove who it is on each call, and it trusts only what core signs. No place in the network gives access.
 
 ```mermaid
 sequenceDiagram
@@ -382,36 +467,104 @@ sequenceDiagram
     K-->>U: page
 ```
 
-- **Every plugin has its own credential.** Core makes a random 256-bit token for each plugin at start, hands it over in `KIGUMI_TOKEN` and compares tokens in constant time. Core sends a plugin its own token on every request, so a plugin answers only core; a plugin's calls to core carry its token, so core always knows which plugin is calling.
-- **Plugins never reach each other.** Managed plugins listen on unix sockets in a private runtime directory (mode `0700`); every call between plugins goes through core's capability proxy, which checks the caller's token and that the capability is in its `requires` or `optional` before anything is forwarded.
-- **Identity is signed, short-lived and addressed.** Core signs each request's identity as an EdDSA JWT valid for 5 minutes, with the receiving plugin as its audience and a `jti` of its own. Plugins check it with the key at `/_kigumi/jwks`. A plugin may forward an identity only to core, which takes it only when it was signed for that plugin, then signs it afresh for the provider: an identity taken from one plugin is worthless at any other.
-- **Nothing from the client is believed.** Core drops any `X-Kigumi-*` header a client sends, replaces `Authorization` with the plugin's token, removes cookies belonging to other plugins' sign-ins, and sets `X-Kigumi-Identity`, `X-Kigumi-Caller`, `X-Forwarded-For` (past trusted proxies only) and `X-Request-Id` itself.
-- **The caller is named.** A provider sees `X-Kigumi-Caller` on every capability call.
-- **Plugins are scoped like anyone.** A call a plugin makes for no user, forwarding no identity, is made as the service account kigumi.yml binds to it, or else as the plugin itself, `plugin:default/<name>`, an identity core alone signs, as a Kubernetes pod runs as a default service account when it names none. Providers check it as any caller, so policies say what each plugin may read and do, a stolen plugin token reaches only that, and the logs name the plugin. The exception is the trust root, the providers of `auth.v1`, `permission.v1` and `catalog.v1`, on which policies rest (the permission provider reads its policies from the catalog): their calls stay plain system calls, which providers do not scope, as do the operations a contract marks `x-kigumi-system` (`entity-status.v1`'s writes, which a plugin makes under its own name). kigumi.yml confirms each with `trustRoot: true`, so no plugin joins it unannounced, and `GET /_kigumi/status` lists them. Without a permission provider nothing is scoped.
-- **What a plugin's process may do on the host is the platform's to limit.** A managed plugin runs as core's user and can read the other plugins' files; run a plugin you do not trust as much as core as an external one, in its own container ([operations.md](operations.md#trusting-plugins)).
-- **A plugin acting for a person gets only what it declared.** When a plugin calls a capability with a person's identity, core withholds the contract's permissions the plugin's manifest `delegation` (narrowed by kigumi.yml) does not take, and denies every check of them on that call and on what follows from it: the person's rights, intersected with the plugin's declared ones, as an OAuth client's scopes. Which capabilities it may call at all is already its manifest's `requires` and `optional`.
-- **Policies judge the catalog's facts.** A permission check names a catalog entity by ref; the permission provider reads it in full, so a plugin outside the trust root cannot shape the facts a policy judges, and an entity-shaped value it cannot swap is refused. The rest of a check is the asking plugin's account of its own action: the plugin that owns a permission is where it is enforced.
-- **Least privilege by contract.** Capabilities reserved for core (`auth.v1`) or for plugins (`permission.v1`) cannot be called by anyone else. Browsers reach only capabilities whose contract is for them, and only the operations it lists; the few operations a core contract marks anonymous (`x-kigumi-anonymous`), such as those a command-line tool signs in with and a git host's webhooks, go through as nobody's, with no identity, cookie or caller's credential, limited by address. A user reaches a provider of a many-provider capability only when `plugin.access` allows it, and a scoped credential, such as an API token, only what its scopes and permissions allow, whichever plugin checks.
-- **Call chains are followed.** A plugin may provide a many-provider capability and use its other providers, but core follows each caller's chain of capability calls by the `jti` of the identities it signs, and refuses a call to a capability already in the chain (`508 capability_loop`) or one more than 8 calls deep (`508 call_too_deep`), so no plugin, faulty or hostile, can make others call each other without end. A plugin calling itself is refused (`400 self_call`).
-- **Machines hold no long-lived secrets.** A CI job need not keep an API token: it exchanges the token its own platform signs, such as a GitHub Actions ID token, for a service account's token that lasts an hour (`token-exchange.v1`, workload identity federation). The operator lists the platforms accepted, locked to the organisation; the account's team lists, in its `spec.federation`, which repositories and branches may act as it; both are reviewed changes, and the catalog flags a rule that would accept nothing. The provider checks the platform's signature, audience, times and claims and takes each platform token once, and tells a refused caller nothing of the rules.
-- **Plugins keep their own state.** Each plugin has a private data directory (mode `0700`) that no other plugin is pointed at.
+### Plugins and core
+
+- **Every plugin has its own token.** Core makes a random 256-bit one at each start and hands it over in `KIGUMI_TOKEN`. It compares tokens in constant time.
+- **The token works both ways.** Core sends a plugin its token on every request, so the plugin answers only core. The plugin sends it on its calls, so core knows which plugin is calling.
+- **Plugins never reach each other.** Managed plugins listen on unix sockets in a private directory (mode `0700`). Core checks every call between plugins before it forwards it.
+- **Plugins keep their own state.** Each has a private data directory (mode `0700`), and core points no other plugin at it.
+- **The operating system limits the process, not kigumi.** A managed plugin runs as core's user and can read the other plugins' files. If you don't trust a plugin as much as core, [run it as an external one](operations/trusting-plugins.md), in its own container.
+
+### Identity
+
+- **Signed and short-lived.** Core signs each request's identity as an EdDSA JWT, valid for 5 minutes. Plugins check it with the key at `/_kigumi/jwks`.
+- **Made for one plugin.** The receiving plugin is its audience, and each has its own `jti`. A plugin can forward it only to core, which takes it only from the plugin it was signed for. Core then signs a new one for the provider. An identity stolen from one plugin is worthless at any other.
+- **Nothing from the client is believed.** Core drops every `X-Kigumi-*` header a client sends, and the cookies of other plugins' sign-ins. It replaces `Authorization` with the plugin's token.
+- **Core sets the trusted headers itself:** `X-Kigumi-Identity`, `X-Kigumi-Caller`, `X-Request-Id` and `X-Forwarded-For`. The last one counts only trusted proxies.
+- **The caller is named.** A provider gets `X-Kigumi-Caller` on every capability call.
+
+### What a plugin may do
+
+**For itself,** a plugin has only the access that policies give it, like anyone else. Core makes its call as:
+
+1. the service account that kigumi.yml binds to it, or else
+2. the plugin itself, `plugin:default/<name>`, an identity only core can sign
+
+A stolen plugin token then reaches only what that identity may, and the logs name the plugin. Without a permission provider, nothing is limited.
+
+**For a person,** a plugin gets the rights that both have: the person, and the plugin's `delegation` in its manifest. kigumi.yml can narrow the delegation. Core denies every check of another permission on that call, and on the calls that follow from it. OAuth scopes work the same way. See [Delegation](plugins/permissions.md#delegation).
+
+**The trust root is the exception.** Policies rest on the providers of `auth.v1`, `permission.v1` and `catalog.v1`: the permission provider reads its policies from the catalog. Their own calls carry no identity, and providers don't limit them.
+
+- kigumi.yml confirms each of them with `trustRoot: true`, so no plugin joins unannounced.
+- `GET /_kigumi/status` lists them.
+
+Operations that a contract marks `x-kigumi-system` carry no identity either. A plugin writes to `entity-status.v1` this way, under its own name.
+
+### Who can call what
+
+- **Some capabilities are reserved.** Only core can call `auth.v1`, and only plugins `permission.v1`.
+- **Browsers** reach only capabilities whose contract is for them, and only the operations it lists.
+- **Providers of a many-provider capability** are open to a user only when `plugin.access` allows it.
+- **A scoped credential,** such as an API token, reaches only what its scopes and permissions allow, whichever plugin checks.
+- **Calls without sign-in** are possible for the few operations a core contract marks `x-kigumi-anonymous`. Examples are a command-line sign-in and a git host's webhooks. They carry no identity, cookie or credential of the caller, and are limited by address.
+
+### Policies judge the catalog's facts
+
+A permission check names a catalog entity by its ref. The permission provider then reads the entity in full from the catalog. So a plugin outside the trust root can't shape the facts a policy judges. If the provider gets something shaped like an entity and can't replace it with the real one, it refuses the check.
+
+The rest of a check is what the asking plugin tells of its own action. The plugin that owns a permission is where it is enforced.
+
+### Loops are refused
+
+Core follows each chain of capability calls by the `jti` of the identities it signs. So no plugin, faulty or hostile, can make others call each other forever.
+
+| Answer | When |
+|---|---|
+| `508 capability_loop` | The capability is already in the chain. |
+| `508 call_too_deep` | The chain is more than 8 calls deep. |
+| `400 self_call` | A plugin calls itself. |
+
+A plugin can still provide a many-provider capability and use the other providers of it.
+
+### Machines hold no long-lived secrets
+
+A CI job doesn't need to keep an API token. Its platform signs a token for it, such as a GitHub Actions ID token. The job exchanges that for a service account's token that lasts an hour by default (`token-exchange.v1`). This is called workload identity federation.
+
+Two people decide who can do this, and both changes are reviewed:
+
+- **The operator** lists the accepted platforms, locked to the organisation.
+- **The account's team** lists the repositories and branches that may act as it, in the account's [`spec.federation`](catalog-entities.md#serviceaccount-federation). The catalog flags a rule that would accept nothing.
+
+The provider checks the platform's signature, audience, times and claims, and takes each platform token once. A refused caller learns nothing about the rules.
 
 ## Project layout
 
 ```
-cmd/kigumi/             CLI entry point
+cmd/kigumi/             the CLI, and kigumi run
+internal/core/          boot sequence, tying the packages below together
 internal/config/        kigumi.yml loading and validation
 internal/manifest/      plugin manifest and config schema checks
 internal/graph/         provides/requires resolution and boot order
 internal/plugin/        managed process supervision and the plugin HTTP client
 internal/registry/      live plugin state, mounts, capability providers, health monitor
+internal/server/        HTTP routing, reverse proxy, capability proxy, auth, events, metrics
 internal/identity/      identity JWT signing, JWKS, plugin tokens
+internal/session/       the sign-in sessions core keeps
+internal/audit/         the audit log on disk
+internal/contractcheck/ checks of plugins' answers against their contracts
+internal/logging/       core's and the plugins' logs
+internal/tracing/       traces
+internal/otlpexport/    logs and metrics to a collector
+internal/browser/       telemetry from pages in the browser
 internal/entityref/     entity ref parsing (user:default/alice)
-internal/server/        HTTP routing, reverse proxy, capability proxy, auth, metrics
-internal/core/          boot sequence tying the above together
+internal/naming/        naming rules that config and manifests share
 internal/testplugin/    echo plugin used as a test fixture
 spec/                   OpenAPI documents: core's endpoints and the shared capability contracts
 spec/catalog/           the entity contract: JSON Schemas of catalog entities, each built-in kind's spec
+monitoring/             dashboards and alerts
+docs/                   these docs
+tools/                  checks that make test runs
 e2e/                    end-to-end test with the real binary
 examples/               example kigumi.yml
 ```

@@ -2,56 +2,64 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/repository.yml
 title: Repository spec
 description: >
-  Where code, configuration, images or charts are kept: a git repository,
-  an OCI repository of a registry, or a Helm chart repository. Components,
-  APIs, resources and others name the repositories they are kept in, with
-  the folder for a repository that holds several. kigumi only declares
-  it: tools act on it with their own access, and its credentials are
-  named here by where they are kept, never written.
+  Where code, configuration, images or charts are kept: a git repository, an
+  OCI repository in a registry, or a Helm chart repository.
+
+  Components, APIs, resources and others name the repositories they are kept
+  in, with the folder when a repository holds several.
+
+  kigumi only declares a repository. Tools act on it with their own access.
+  The entity names where its credentials are kept, never the credentials.
 type: object
 required: [type, url, owner]
 properties:
   type:
     description: >
-      What kind of repository it is: `git`, `oci` (an OCI registry's
-      repository, such as container images) or `helm` (a Helm chart
-      repository served over HTTPS).
+      What kind of repository it is: `git`, `oci` (in an OCI registry, such as
+      container images) or `helm` (a Helm chart repository over HTTPS).
     type: string
     enum: [git, oci, helm]
   url:
     description: >
-      Where it is, and what it is known by: no two repositories have the
-      same. For git, its https URL, the page or the clone URL, such as
-      `https://github.com/acme/payments`; for helm, its https or `oci://`
-      URL; for oci, `oci://` and the registry's host and repository, such
-      as `oci://ghcr.io/acme/payments`. Never with a user name or password.
+      Where it is, and what kigumi finds it by, such as when a git host
+      reports a push.
+
+      - **git:** the https URL of its page or clone URL, such as
+      `https://github.com/acme/payments`.
+
+      - **oci:** `oci://`, then the registry's host and the repository, such
+      as `oci://ghcr.io/acme/payments`.
+
+      - **helm:** its https or `oci://` URL.
+
+      Never put a user name or password in it.
     type: string
     maxLength: 2048
     examples: [https://github.com/acme/payments, oci://ghcr.io/acme/payments]
   sshUrl:
     description: >
-      For git, its SSH clone URL, for tools that clone with an SSH key, such
-      as `git@github.com:acme/payments.git`: of the same repository as
-      `url`.
+      For git, the SSH clone URL of the same repository as `url`. For tools
+      that clone with an SSH key.
     type: string
     maxLength: 2048
     examples: [git@github.com:acme/payments.git]
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
     x-kigumi-inverse-relation: ownerOf
     $ref: ../entity.yml#/$defs/ref
   purpose:
-    description: What it holds, by convention, not from a fixed set.
+    description: What it holds. Any value is allowed.
     type: string
     examples: [source, gitops, images, charts, config, docs]
   lifecycle:
     description: >
-      Where it is in its life, by convention, as a component's. `archived`
-      is one that changes no more: what starts from its changes leaves it
-      out. Who uses a `deprecated` one is warned.
+      Its stage of life. Any value is allowed.
+
+      `archived` means it no longer changes, so its changes start nothing.
+      People who use a `deprecated` one are warned.
     type: string
     examples: [production, deprecated, archived]
   defaultBranch:
@@ -61,10 +69,14 @@ properties:
     examples: [main]
   credentials:
     description: >
-      Where the credentials tools use with it are kept, by store and key,
-      never the credentials: `read` to read it, `write` to change it and,
-      for git, `webhook`, the secret its host signs the events it sends
-      with.
+      Where the credentials for it are kept, by store and key. Never the
+      credentials themselves.
+
+      - `read`: to read it.
+
+      - `write`: to change it.
+
+      - `webhook`: for git, the secret its host signs its events with.
     type: object
     additionalProperties: false
     properties:

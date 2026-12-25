@@ -9,7 +9,7 @@ import (
 )
 
 // globCases are what a glob matches, and the table of Globs in
-// docs/catalog-entities.md, so the docs show what the matcher does.
+// docs/catalog-entities/workflow.md, so the docs show what the matcher does.
 var globCases = []struct {
 	glob, name string
 	match      bool

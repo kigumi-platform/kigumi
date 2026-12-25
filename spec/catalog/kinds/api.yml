@@ -1,19 +1,21 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/api.yml
 title: API spec
-description: A boundary between components, what one offers and others call. Components link it with `providesApis` and `consumesApis`.
+description: >
+  A boundary between components: what one offers and others call. Components
+  link it with `providesApis` and `consumesApis`.
 type: object
 properties:
   type:
-    description: What it is, by convention, not from a fixed set.
+    description: What it is. Any value is allowed.
     type: string
     examples: [openapi, asyncapi, graphql, grpc]
   lifecycle:
-    description: Where it is in its life, by convention, not from a fixed set.
+    description: Its stage of life. Any value is allowed.
     type: string
     examples: [experimental, production, deprecated]
   owner:
-    description: Who is responsible for it, a group or a user (`user:<name>`).
+    description: "Who is responsible for it: a group, or a user written `user:<name>`."
     x-kigumi-default-kind: group
     x-kigumi-allowed-kinds: [group, user]
     x-kigumi-relation: ownedBy
@@ -27,8 +29,8 @@ properties:
     x-kigumi-inverse-relation: hasPart
     $ref: ../entity.yml#/$defs/ref
   definition:
-    description: The API's definition, such as an OpenAPI document, inline as text or as a mapping.
+    description: The API's definition, such as an OpenAPI document, as text or as a mapping.
     type: [string, object]
   repositories:
-    description: The repositories its definition is kept in, each with the folder that holds it in a repository that holds more.
+    description: The repositories its definition is kept in. Give a `path` for one that also holds other things.
     $ref: ../entity.yml#/$defs/repositories

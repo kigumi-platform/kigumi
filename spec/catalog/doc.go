@@ -17,10 +17,66 @@ import (
 // "Schedule.intervals" or "Schedule.intervals.times", or "selector" for the
 // entity selector and "selector.relations" for its relation items. Docs that show the
 // fields are made from it, so they say what the schemas say.
+//
+// A row has the first paragraph of the field's description; FieldDetails
+// has the rest.
 func FieldTable(name string) (string, error) {
-	entity, err := load("entity.yml")
+	var b strings.Builder
+	b.WriteString("| Field | Type | Description |\n|---|---|---|\n")
+	err := eachField(name, func(r *renderer, field string, s *yaml.Node, req bool) {
+		desc := r.summary(s)
+		if req {
+			desc = strings.TrimSpace(desc + " Required.")
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", field, cell(r.typeOf(s)), cell(desc))
+	})
 	if err != nil {
 		return "", err
+	}
+	return b.String(), nil
+}
+
+// FieldDetails answers, as Markdown, what the descriptions of the fields of
+// FieldTable's name hold after their first paragraph, each under its field's
+// name; "" when they hold no more.
+func FieldDetails(name string) (string, error) {
+	var b strings.Builder
+	err := eachField(name, func(r *renderer, field string, s *yaml.Node, _ bool) {
+		if _, more, ok := strings.Cut(r.text(s), "\n"); ok {
+			fmt.Fprintf(&b, "\n**`%s`**\n\n%s\n", field, Prose(more))
+		}
+	})
+	return b.String(), err
+}
+
+// Prose is a description as Markdown. In the schemas a paragraph or a list
+// item is one line.
+func Prose(description string) string {
+	var b strings.Builder
+	list := false
+	for line := range strings.SplitSeq(strings.TrimSpace(description), "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		item := strings.HasPrefix(line, "- ")
+		if b.Len() > 0 {
+			b.WriteString("\n")
+			if !item || !list {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString(line)
+		list = item
+	}
+	return b.String()
+}
+
+// eachField calls do with each field of a part of the contract, by
+// FieldTable's names.
+func eachField(name string, do func(r *renderer, field string, s *yaml.Node, required bool)) error {
+	entity, err := load("entity.yml")
+	if err != nil {
+		return err
 	}
 	var (
 		props, patterns *yaml.Node
@@ -46,7 +102,7 @@ func FieldTable(name string) (string, error) {
 		}
 		file, err = load(fileName)
 		if err != nil {
-			return "", fmt.Errorf("no kind %q: %w", kind, err)
+			return fmt.Errorf("no kind %q: %w", kind, err)
 		}
 		obj := file
 		if path != "" {
@@ -64,7 +120,7 @@ func FieldTable(name string) (string, error) {
 					next = get(get(file, "$defs"), strings.TrimPrefix(ref, "#/$defs/"))
 				}
 				if get(next, "properties") == nil {
-					return "", fmt.Errorf("%s: no field %s with fields", name, f)
+					return fmt.Errorf("%s: no field %s with fields", name, f)
 				}
 				obj = next
 			}
@@ -75,28 +131,19 @@ func FieldTable(name string) (string, error) {
 		}
 	}
 	if props == nil {
-		return "", fmt.Errorf("%s has no fields", name)
+		return fmt.Errorf("%s has no fields", name)
 	}
 	r := &renderer{entity: entity, file: file}
-	var b strings.Builder
-	b.WriteString("| Field | Type | Description |\n|---|---|---|\n")
-	row := func(field string, s *yaml.Node, req bool) {
-		desc := r.description(s)
-		if req {
-			desc = strings.TrimSpace(desc + " Required.")
-		}
-		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", field, cell(r.typeOf(s)), cell(desc))
-	}
 	for i := 0; i+1 < len(props.Content); i += 2 {
 		field := props.Content[i].Value
-		row(field, props.Content[i+1], slices.Contains(required, field))
+		do(r, field, props.Content[i+1], slices.Contains(required, field))
 	}
 	if patterns != nil {
 		for i := 0; i+1 < len(patterns.Content); i += 2 {
-			row(keyOf(patterns.Content[i].Value), patterns.Content[i+1], false)
+			do(r, keyOf(patterns.Content[i].Value), patterns.Content[i+1], false)
 		}
 	}
-	return b.String(), nil
+	return nil
 }
 
 type renderer struct{ entity, file *yaml.Node }
@@ -153,6 +200,9 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 		}
 		return def // a mapping the contract names, such as profile, link or match
 	}
+	if all := get(s, "allOf"); all != nil && len(all.Content) > 0 {
+		return r.typeOf(all.Content[0]) // a shape, narrowed by the rest
+	}
 	if alts := get(s, "anyOf"); alts != nil {
 		var words []string
 		for _, a := range alts.Content {
@@ -204,25 +254,29 @@ func (r *renderer) typeOf(s *yaml.Node) string {
 	return strings.Join(words, " or ")
 }
 
-// description is the field's description, else that of the mapping it
-// refers to, with its examples.
-func (r *renderer) description(s *yaml.Node) string {
+// text is the field's description, else that of the mapping it refers to.
+func (r *renderer) text(s *yaml.Node) string {
 	d := str(get(s, "description"))
 	if d == "" {
 		if def := r.def(str(get(s, "$ref"))); def != nil {
 			d = str(get(def, "description"))
 		}
 	}
-	d = strings.TrimSpace(d)
+	return strings.TrimSpace(d)
+}
+
+// summary is the first paragraph of the field's text, with its examples.
+func (r *renderer) summary(s *yaml.Node) string {
+	d, _, _ := strings.Cut(r.text(s), "\n")
 	if ex := get(s, "examples"); ex != nil && len(ex.Content) > 0 {
 		var vs []string
 		for _, v := range ex.Content {
-			if v.Kind == yaml.ScalarNode { // a list or mapping does not fit a table cell
+			if v.Kind == yaml.ScalarNode && !strings.Contains(d, "`"+v.Value+"`") { // a list or mapping does not fit a table cell
 				vs = append(vs, "`"+v.Value+"`")
 			}
 		}
 		if len(vs) > 0 {
-			d = strings.TrimSpace(d + " Such as " + strings.Join(vs, ", ") + ".")
+			d = strings.TrimSpace(d + " Examples: " + strings.Join(vs, ", ") + ".")
 		}
 	}
 	return d

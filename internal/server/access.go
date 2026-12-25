@@ -118,7 +118,7 @@ func (s *server) logAccess(r *http.Request, pattern, rid string, w *accessWriter
 	}
 	ua := truncateUA(r.UserAgent())
 	// Keys are OpenTelemetry's semantic conventions, and kigumi's own
-	// under kigumi.; docs/operations.md's log schema lists them.
+	// under kigumi.; docs/operations/logs.md's log schema lists them.
 	attrs := []slog.Attr{
 		slog.String("http.request.method", r.Method), slog.String("url.path", r.URL.Path), slog.String("http.route", pattern),
 	}

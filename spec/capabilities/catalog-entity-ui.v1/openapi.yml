@@ -409,62 +409,61 @@ components:
         kinds:
           x-kigumi-doc-type: list of kinds
           description: >
-            Kinds the entity may be, such as `component` or `outgoingwebhook.notify.kigumi`.
-            Matched exactly and without regard to letter case. A kind without a
-            group resolves as the catalog does: a built-in kind first, else the one
-            loaded group that has it.
+            Kinds the entity may be, such as `component` or
+            `outgoingwebhook.notify.kigumi`. Matched exactly, in any letter
+            case.
+
+            A kind without a group is a built-in kind first, else the one
+            loaded group's that has it, as in the catalog.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorKind" }
         types:
           x-kigumi-doc-type: list of patterns
-          description: >
-            Patterns of the entity's `spec.type`, such as `service` or `web-*`.
-            Matched as a glob without regard to letter case.
+          description: Patterns of `spec.type`, such as `service` or `web-*`. Letter case does not matter.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         lifecycles:
           x-kigumi-doc-type: list of patterns
-          description: >
-            Patterns of the entity's `spec.lifecycle`, such as `production`.
-            Matched as a glob without regard to letter case.
+          description: Patterns of `spec.lifecycle`, such as `production`. Letter case does not matter.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         tiers:
           x-kigumi-doc-type: list of tiers
-          description: >
-            Tiers of the environment the entity is in: its own `tier` when it is an
-            Environment, else that of the Environment it is in. Matched exactly.
+          description: Tiers of the environment the entity is in. For an Environment, its own `tier`. Matched exactly.
           type: array
           maxItems: 50
           items: { enum: [production, staging, testing, development, other] }
         namespaces:
           x-kigumi-doc-type: list of patterns
-          description: Patterns of the entity's namespace, such as `team-*`. Matched as a glob, with letter case.
+          description: Patterns of the entity's namespace, such as `team-*`. Letter case matters.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         names:
           x-kigumi-doc-type: list of patterns
-          description: Patterns of the entity's name, such as `payments-*`. Matched as a glob, with letter case.
+          description: Patterns of the entity's name, such as `payments-*`. Letter case matters.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         tags:
           x-kigumi-doc-type: list of patterns
-          description: Patterns of the entity's tags, such as `go` or `pci-*`. The entity needs one tag that matches one pattern. Matched as a glob, with letter case.
+          description: >
+            Patterns of the entity's tags, such as `go` or `pci-*`. One tag
+            that matches one pattern is enough. Letter case matters.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorPattern" }
         labels:
           x-kigumi-doc-type: mapping of patterns
           description: >
-            Label keys and the pattern each one's value must match, such as
-            `env: prod*`. The entity needs every key, with a matching value; `"*"`
-            means any value, so the label only has to be there. Keys are matched
-            exactly and values as a glob, both with letter case.
+            Label keys, each with the pattern its value must match, such as
+            `env: prod*`. The entity needs every key.
+
+            `"*"` means any value, so the label only has to be there. Keys are
+            matched exactly, and letter case matters in both.
           type: object
           maxProperties: 50
           propertyNames: { maxLength: 256 }
@@ -472,8 +471,8 @@ components:
         annotations:
           x-kigumi-doc-type: mapping of patterns
           description: >
-            Annotation keys and the pattern each one's value must match, such as
-            `kigumi/created-by: user:*`. Matched as `labels` are.
+            Annotation keys, each with the pattern its value must match, such
+            as `kigumi/created-by: user:*`. Matched as `labels` are.
           type: object
           maxProperties: 50
           propertyNames: { maxLength: 256 }
@@ -481,50 +480,78 @@ components:
         owners:
           x-kigumi-doc-type: list of refs (`group`, `me`, `my-groups`)
           description: >
-            Refs of the entities that own the entity, those its `ownedBy` relations
-            name. A ref without a kind is a group, and without a namespace is in
-            `default`. `me` is the user making the request, and `my-groups` the
-            groups the user is a direct member of, widened by `groupDepth`; both
-            are taken from the caller's verified identity, so a selector that uses
-            them matches nothing when there is no user. Write `group:default/me`
-            for a group that is called me.
+            Who owns the entity: the refs in its `ownedBy` relations. A ref
+            without a kind is a group, and without a namespace is in
+            `default`.
+
+            Two words stand for the user making the request:
+
+            - `me` is the user.
+
+            - `my-groups` is the groups they are a direct member of.
+            `groupDepth` adds parent groups.
+
+            Both come from the caller's verified identity. When there is no
+            user, a selector that uses them matches nothing.
+
+            For a group that is named me, write `group:default/me`.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRefOrUser" }
         systems:
           x-kigumi-doc-type: list of refs (`system`)
-          description: Refs of the systems the entity is directly part of, those its `partOf` relations name, so a subsystem too but not what is in it. A ref without a kind is a system, and without a namespace is in `default`.
+          description: >
+            Systems the entity is directly part of: the refs in its `partOf`
+            relations. A ref without a kind is a system, and without a
+            namespace is in `default`.
+
+            A subsystem of the system matches too, but not what is in the
+            subsystem. Use `within` for that.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRef" }
         environments:
           x-kigumi-doc-type: list of refs (`environment`)
-          description: Refs of the environments the entity is in, those its `inEnvironment` relations name. A ref without a kind is an environment, and without a namespace is in `default`.
+          description: >
+            Environments the entity is in: the refs in its `inEnvironment`
+            relations. A ref without a kind is an environment, and without a
+            namespace is in `default`.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorRef" }
         within:
           x-kigumi-doc-type: list of refs (any kind, named)
           description: >
-            Refs of the entities the entity is inside, at any depth: those its
-            chain of containment reaches, followed to the top however deep. That
-            chain is its `partOf` relations (`domain`, `system`, `subdomainOf`,
-            `subsystemOf`, `subcomponentOf`), its `childOf` ones (a group's
-            `parent`) and its `instanceOf` one (an Instance's), so
-            `domain:commerce` takes its subdomains, their systems, subsystems and
-            components, their subcomponents and every instance of them. Not the entity
-            itself. Each ref names its kind, such as `domain:commerce`, and
-            without a namespace is in `default`. Only the catalog knows the chain:
-            where it is not asked, a selector with it matches nothing.
+            Entities that contain the entity, at any depth, such as
+            `domain:commerce`. The entity itself does not match.
+
+            `domain:commerce` takes its subdomains, their systems and
+            subsystems, the components in them, their subcomponents and every
+            instance of them.
+
+            Three relations say what contains what:
+
+            - `partOf`, from `domain`, `system`, `subdomainOf`, `subsystemOf`
+            and `subcomponentOf`
+
+            - `childOf`, from a group's `parent`
+
+            - `instanceOf`, from an Instance
+
+            Each ref names its kind. Without a namespace it is in `default`.
+
+            Only the catalog can follow the whole chain. Where the catalog is
+            not asked, a selector with `within` matches nothing.
           type: array
           maxItems: 50
           items: { $ref: "#/components/schemas/SelectorKindRef" }
         relations:
           description: >
-            Relations the entity must have: each item holds when the entity has a
-            relation of its `type` to one of its `targets`, such as `hasMember`,
-            `dependsOn`, `memberOf` or `childOf`. Each item must hold. Up to 50
-            items.
+            Relations the entity must have, up to 50. Every item must hold.
+
+            An item holds when the entity has a relation of its `type`, such
+            as `hasMember`, `dependsOn`, `memberOf` or `childOf`, to one of
+            its `targets`.
           type: array
           maxItems: 50
           items:
@@ -540,9 +567,8 @@ components:
               targets:
                 x-kigumi-doc-type: list of full refs, `me` or `my-groups`
                 description: >
-                  Refs the relation may point to, as full refs with their kind,
-                  such as `user:default/alice`, or `me` or `my-groups` as for
-                  `owners`. Up to 50, and at least one.
+                  What the relation may point to, 1 to 50: full refs such as
+                  `user:default/alice`, or `me` or `my-groups` as in `owners`.
                 type: array
                 minItems: 1
                 maxItems: 50
@@ -550,12 +576,19 @@ components:
         fields:
           x-kigumi-doc-type: mapping of patterns
           description: >
-            Dotted paths into the entity and the pattern the value there must
-            match, such as `spec.region: eu-*`. A path starts with `metadata` or
-            `spec`. The value, whether text, number or boolean, is read as text and
-            matched as a glob, with letter case; `"*"` means any value, so the
-            field only has to be there. Write a pattern in quotes, so YAML does not
-            read it as a number or boolean. Up to 20 paths.
+            Paths into the entity, each with the pattern the value there must
+            match, such as `spec.region: "eu-*"`. Up to 20.
+
+            A path starts with `metadata` or `spec` and has dots between its
+            parts.
+
+            The value may be text, a number or a boolean. It is matched as
+            text, and letter case matters.
+
+            `"*"` means any value, so the field only has to be there.
+
+            Write patterns in quotes, so YAML does not read them as numbers or
+            booleans.
           type: object
           maxProperties: 20
           propertyNames:
@@ -564,23 +597,26 @@ components:
           additionalProperties: { $ref: "#/components/schemas/SelectorPattern" }
         problems:
           description: >
-            `none` matches an entity that has no problems, `no-errors` one that has
-            no problems of severity error, as the catalog's validators found them.
+            `none` matches an entity without problems, `no-errors` one without
+            problems of severity error. The catalog's validators find the
+            problems.
           type: string
           enum: [none, no-errors]
         groupDepth:
           description: >
-            How far `my-groups` reaches. 0, the default, is the groups the user is
-            a direct member of; a larger number also takes their parent groups, up
-            to that many `childOf` steps. At most 5.
+            How many levels of parent groups `my-groups` also takes. At most
+            5.
+
+            0, the default, is only the groups the user is a direct member of.
+            Each level is one `childOf` step up.
           type: integer
           minimum: 0
           maximum: 5
           default: 0
         not:
           description: >
-            Selectors that exclude: an entity that matches any of them does not
-            match. Up to 20, and none may have `not` itself.
+            Selectors that exclude: an entity that matches any of them does
+            not match. Up to 20, and none may have a `not` of its own.
           type: array
           maxItems: 20
           items:
@@ -589,25 +625,39 @@ components:
         filter:
           x-kigumi-doc-type: CEL text
           description: >
-            A CEL expression that must give true, for entities the other fields
-            select. It reads `entity`, the entity as catalog.v1 answers it
-            (`apiVersion`, `kind`, `metadata`, `spec` and `relations`) and as the
-            user making the request may see it, so a field a closed catalog hides
-            from them is not there, and `user`, `{ref, groups}` of the verified
-            caller, the groups as `my-groups` takes them, widened by `groupDepth`;
-            `user` is null when the caller has no verified user, such as a guest,
-            so write `user != null && ...` where that matters. It has CEL's
-            standard functions and strings extension, `ref` and `tier`, as
-            guides/expressions.md lists them. It fails closed: an expression that
-            errors for an entity, such as a missing field, that costs more than
-            10000, or that does not give a bool, selects nothing of that entity,
-            and is not an error for the query. One that does not compile, or
-            gives another type than bool, is refused as an invalid selector. It
-            may be in an entry of `not`. It is for selectors in a request's or a
-            file's body; the query-string form of a selector has no filter, so that a
-            link cannot bring CEL. An evaluator that cannot apply it, such as one
-            without the user's view of an entity, refuses the selector. At most
+            A CEL expression that must be true, for what the other fields
+            can't express. It is applied to the entities they select. At most
             2000 characters.
+
+            It can use:
+
+            - `entity`: the entity as catalog.v1 answers it, with
+            `apiVersion`, `kind`, `metadata`, `spec` and `relations`. It is
+            what the user making the request may see, so a field that a closed
+            catalog hides from them is missing.
+
+            - `user`: `{ref, groups}` of the verified caller, with the same
+            groups as `my-groups`. It is `null` when there is no verified
+            user, such as for a guest, so write `user != null && ...` where
+            that matters.
+
+            - CEL's standard functions and strings extension, and kigumi's
+            `ref` and `tier`. kigumi-plugins' guides/expressions.md lists
+            them.
+
+            It fails closed. An entity is not selected when the expression
+            fails for it, such as on a missing field, costs more than 10000,
+            or doesn't give a bool. That is no error for the query.
+
+            An expression that does not compile, or whose type is not bool, is
+            refused as an invalid selector.
+
+            You can use it in a file or a request's body, also in an entry of
+            `not`. The query-string form of a selector has no filter, so that
+            a link can't bring CEL.
+
+            Something that can't apply a filter, such as for lack of the
+            user's view of the entity, refuses the selector.
           type: string
           minLength: 1
           maxLength: 2000

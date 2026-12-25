@@ -13,11 +13,12 @@ import (
 	"github.com/prometheus/prometheus/promql/promqltest"
 )
 
-// operations is docs/operations.md, whose metrics table core's own test
-// ties to core's code, and whose alert headings are the runbooks.
-func operations(t *testing.T) string {
+// operations is a page of docs/operations: metrics.md, whose tables core's
+// own test ties to core's code, or alerts.md, whose headings are the
+// runbooks.
+func operations(t *testing.T, page string) string {
 	t.Helper()
-	b, err := os.ReadFile("../docs/operations.md")
+	b, err := os.ReadFile("../docs/operations/" + page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestRecordedValues(t *testing.T) {
 // and every metric there by a running kigumi.
 func TestCoreMetrics(t *testing.T) {
 	core := map[string]bool{}
-	for _, m := range regexp.MustCompile("(?m)^\\| `(kigumi_[a-z_]+)` \\|").FindAllStringSubmatch(operations(t), -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\| `(kigumi_[a-z_]+)` \\|").FindAllStringSubmatch(operations(t, "metrics.md"), -1) {
 		core[m[1]] = true
 	}
 	reads, err := Reads()
@@ -159,8 +160,8 @@ func TestRecordedRead(t *testing.T) {
 }
 
 // TestAlerts: each alert routes by severity, says what is wrong, and has
-// its runbook in docs/operations.md, which has none for an alert that is
-// not here.
+// its runbook in docs/operations/alerts.md, which has none for an alert
+// that is not here, gives its severities and links it from its index.
 // burnWindows finds the windows of the SLO ratios an alert reads.
 var burnWindows = regexp.MustCompile(`:ratio_rate(\d+[mhd])\b`)
 
@@ -169,11 +170,17 @@ func TestAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := operations(t)
+	doc := operations(t, "alerts.md")
 	headings := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^### (Kigumi[A-Za-z]+)$`).FindAllStringSubmatch(doc, -1) {
 		headings[m[1]] = true
 	}
+	index, _, _ := strings.Cut(doc, "\n### ")
+	documented := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^### (Kigumi[A-Za-z]+)\n\n\*\*Severity:\*\* (.+)$`).FindAllStringSubmatch(doc, -1) {
+		documented[m[1]] = m[2]
+	}
+	severities := map[string][]string{}
 	alerts := map[string]bool{}
 	seen := map[string]bool{}
 	for _, r := range rules {
@@ -197,14 +204,17 @@ func TestAlerts(t *testing.T) {
 		if s := r.Labels["severity"]; s != "page" && s != "ticket" {
 			t.Errorf("%s: severity %q, want page or ticket", r.Alert, s)
 		}
+		if s := r.Labels["severity"]; !slices.Contains(severities[r.Alert], s) {
+			severities[r.Alert] = append(severities[r.Alert], s)
+		}
 		if r.Annotations["summary"] == "" {
 			t.Errorf("%s has no summary", r.Alert)
 		}
-		if want := "operations.md#" + strings.ToLower(r.Alert); r.Annotations["runbook"] != want {
+		if want := "operations/alerts.md#" + strings.ToLower(r.Alert); r.Annotations["runbook"] != want {
 			t.Errorf("%s: runbook %q, want %q", r.Alert, r.Annotations["runbook"], want)
 		}
 		if !headings[r.Alert] {
-			t.Errorf("docs/operations.md has no ### %s, its runbook", r.Alert)
+			t.Errorf("docs/operations/alerts.md has no ### %s, its runbook", r.Alert)
 		}
 		if !regexp.MustCompile(`^Kigumi[A-Z][A-Za-z]+$`).MatchString(r.Alert) {
 			t.Errorf("%s is not named Kigumi<What>", r.Alert)
@@ -212,7 +222,16 @@ func TestAlerts(t *testing.T) {
 	}
 	for h := range headings {
 		if !alerts[h] {
-			t.Errorf("docs/operations.md has a runbook for %s, which no rule alerts", h)
+			t.Errorf("docs/operations/alerts.md has a runbook for %s, which no rule alerts", h)
+		}
+		if !strings.Contains(index, "["+h+"](#"+strings.ToLower(h)+")") {
+			t.Errorf("docs/operations/alerts.md does not link %s from its index", h)
+		}
+	}
+	for a, s := range severities {
+		slices.Sort(s) // page before ticket
+		if want := strings.Join(s, " and "); documented[a] != want {
+			t.Errorf("docs/operations/alerts.md gives %s the severity %q, want %q", a, documented[a], want)
 		}
 	}
 }
@@ -286,7 +305,7 @@ func TestReadsFile(t *testing.T) {
 }
 
 // TestExternal: each external metric is one the dashboard reads, and
-// operations.md says where it comes from.
+// docs/operations/metrics.md says where it comes from.
 func TestExternal(t *testing.T) {
 	reads, err := Reads()
 	if err != nil {
@@ -296,13 +315,13 @@ func TestExternal(t *testing.T) {
 	for _, r := range reads {
 		read[r.Metric] = true
 	}
-	doc := operations(t)
+	doc := operations(t, "metrics.md")
 	for m, source := range External {
 		if !read[m] {
 			t.Errorf("External lists %s, which nothing reads", m)
 		}
 		if !strings.Contains(doc, "`"+m+"`") || !strings.Contains(strings.ToLower(doc), source) {
-			t.Errorf("docs/operations.md does not name %s and %s, its source", m, source)
+			t.Errorf("docs/operations/metrics.md does not name %s and %s, its source", m, source)
 		}
 	}
 }

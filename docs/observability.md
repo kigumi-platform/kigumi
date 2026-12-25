@@ -1,15 +1,15 @@
 # Observability
 
-Setting up kigumi's traces, metrics and logs with an OpenTelemetry Collector, and linking them in Grafana: a slow bucket on a dashboard opens a trace, a trace opens its log lines, a log line opens its trace. What each signal holds, and what to alert on, is in [operations.md](operations.md); every setting is in [configuration.md](configuration.md).
+Send kigumi's traces, metrics and logs to a collector, and link them in Grafana. A slow point on a graph then opens a trace, a trace opens its log lines, and a log line opens its trace.
+
+1. [Turn them on in `kigumi.yml`](#kigumiyml).
+2. [Run the collector](#the-collector).
+3. [Link them in Grafana](#linking-them-in-grafana).
+4. [Check that it works](#checking-it-works).
+
+[Telemetry](operations/telemetry.md) explains what each signal holds, [Setting up monitoring](operations/monitoring.md) covers alerts, and [Configuration](configuration.md) lists every setting.
 
 ## What kigumi sends
-
-| Signal | How it leaves core | Settings |
-|---|---|---|
-| Traces | Core pushes spans over OTLP/HTTP to `<endpoint>/v1/traces`, and each managed plugin its own, to the same collector | [`telemetry.tracing`](configuration.md), [`plugins[].telemetry.tracing`](configuration.md) |
-| Metrics | The scraper pulls `/metrics` from core's metrics address, in the Prometheus text format or OpenMetrics with exemplars; plugins' own metrics come through core's, with a `plugin` label and their exemplars. Or core pushes them over OTLP/HTTP to `<endpoint>/v1/metrics` | [`telemetry.metrics`](configuration.md), [`telemetry.metrics.otlp`](configuration.md) |
-| Logs | Core writes JSON lines to stderr and, with `telemetry.log.file`, to files an agent reads; plugins' lines come through core's. Or core pushes them too over OTLP/HTTP to `<endpoint>/v1/logs`, each plugin's as its own service | [`telemetry.log`](configuration.md), [`telemetry.log.otlp`](configuration.md) |
-| Browser | The UI's pages send spans, web vitals and script errors to core, which counts them in its metrics and pushes what it keeps over OTLP/HTTP to `<endpoint>/v1/traces` and `/v1/logs`, as the service `kigumi-browser` | [`telemetry.browser`](configuration.md) |
 
 ```mermaid
 flowchart LR
@@ -26,26 +26,51 @@ flowchart LR
   loki --> grafana
 ```
 
-The collector forwards and stores nothing: metrics need a store that answers PromQL, as the rules and dashboard are written in it (Prometheus, Mimir, VictoriaMetrics, Thanos), and traces and logs a backend of their own (Tempo and Loki here; [other backends](#other-backends) change only the exporters). With `telemetry.metrics.otlp` core pushes its metrics too, and Prometheus only stores them; without it, the collector or Prometheus scrapes them.
-
-The three share their keys: log lines and exemplars, core's and the plugins', carry `trace_id`, log lines and metrics carry `plugin`, and log lines and spans carry the request id (`request_id`, and `kigumi.request_id` on spans). Core makes every span itself, for each request it serves and each call it makes to a plugin while serving it, so a request that goes from the browser through core to a plugin, and from the plugin through core to a capability's provider, is one trace even without plugins tracing. Managed plugins built with the SDK add their own spans to it, sent to the collector directly, never through core: core gives them the collector's address as `OTEL_*` variables ([plugins' own spans](operations.md#plugins-own-spans)), each plugin is its own service, named for it, and the collector's or Tempo's service graph shows `kigumi` calling each plugin. Core never passes on the collector's credentials: run the collector next to kigumi without them, as here, or give one plugin its own with `plugins[].env`.
-
-A trace also goes on after the request, into the work it set going later:
-
-| Work | In the trace of | How |
+| Signal | How it leaves core | Setting |
 |---|---|---|
-| An event a plugin publishes while serving a request | The request | The event's `traceparent` (the SDK's `PublishContext`); a plugin that hears it continues it, and core's event list shows it to those who may watch every event |
-| A reconcile an event or a request kicked | What kicked it | An internal span `reconcile <name>` in that trace (the SDK's `controller`, or a loop that keeps the latest kick's trace, as workflow-dagu's status) |
-| Each attempt of a notification's delivery, retries too | The send that made the delivery | A span `deliver <channel>` per attempt, under the send; the channel's span of it under that. A delivery keeps its `traceparent` (see the notifications API); one made before deliveries kept it starts a trace of its own |
-| A workflow run's steps | The request that started the run | The DAG's `TRACEPARENT` param (workflow-dagu's run params), OpenTelemetry's name for a trace in the environment, which OpenTelemetry-aware tools in a step read |
+| Traces | Core sends its spans to `<endpoint>/v1/traces`. Each plugin core runs sends its own to the same place | `telemetry.tracing` |
+| Metrics | A scraper reads `/metrics`, which includes the plugins' metrics. Or core sends them to `<endpoint>/v1/metrics` | `telemetry.metrics`, `telemetry.metrics.otlp` |
+| Logs | JSON lines on stderr and in files, with the plugins' lines. Or core sends them to `<endpoint>/v1/logs` | `telemetry.log`, `telemetry.log.otlp` |
+| Browser | Pages send core their spans, web vitals and script errors. Core counts them, and sends them to `/v1/traces` and `/v1/logs` | `telemetry.browser` |
 
-Work no request set going, such as a schedule's run or a catalog source read on its timer, starts a trace of its own.
+Core sends everything over OTLP/HTTP.
 
-The browser is traced too with [`telemetry.browser`](operations.md#browser-telemetry): the UI's pages send their spans, web vitals and script errors to core, which counts them as `kigumi_browser_*` metrics and sends them on to the collector as the `kigumi-browser` service. A sampled page load's calls carry `traceparent`, which core continues, so a trace starts at the user's click and runs through core to the plugin. Keep that data, which shows what users do, under the same access rules as the access log.
+**The collector only forwards.** You need something to store each signal:
+
+- **Metrics:** a store that answers PromQL, such as Prometheus, Mimir, VictoriaMetrics or Thanos. kigumi's rules and dashboard need it.
+- **Traces and logs:** a backend for each. This page uses Tempo and Loki. For others, [only the exporters change](#other-backends).
+
+### What links them
+
+| Key | On |
+|---|---|
+| `trace_id` | Log lines, and exemplars of core's and the plugins' metrics |
+| `plugin` | Log lines and metrics |
+| `request_id` (`kigumi.request_id` on spans) | Log lines and spans |
+
+A request that goes from the browser through core to a plugin, and on through core to another plugin, is one trace. Core records each step, so this works even for plugins that don't trace. Plugins built with the SDK [add their own spans](operations/telemetry.md#plugins-own-spans), each as a service of its own. The service graph then shows `kigumi` calling each plugin.
+
+### Work that goes on after the request
+
+A trace also follows the work that a request started:
+
+| Work | Its trace |
+|---|---|
+| An event a plugin published while serving a request | The request's |
+| A reconcile that an event or a request caused | The one that caused it, in a span `reconcile <name>` |
+| Each attempt to deliver a notification, retries too | The one that sent the notification, in a span `deliver <channel>`. The channel's own span is under it |
+| The steps of a workflow run | The request that started the run |
+
+- **Events** carry a `traceparent`, set by the SDK's `PublishContext`. A plugin that hears the event continues the trace. People who may watch every event see it in core's event list.
+- **Reconciles** are traced by the SDK's `controller`, or by a loop that keeps the trace of what last woke it, as workflow-dagu's status does.
+- **Notifications** made before deliveries kept their `traceparent` start a trace of their own.
+- **Workflow steps** get the trace in the `TRACEPARENT` parameter of workflow-dagu's runs. Tools that know OpenTelemetry read it from the environment.
+
+Work that no request started begins a trace of its own, such as a scheduled run or a catalog source read on its timer.
 
 ## kigumi.yml
 
-All three on, with the collector on the same host:
+This turns everything on, with the collector on the same host:
 
 ```yaml
 telemetry:
@@ -69,11 +94,14 @@ telemetry:
     sampleRatio: 0.1                # spans of a tenth of page loads; vitals and errors of all
 ```
 
-Credentials for a collector that asks for them go in `OTEL_EXPORTER_OTLP_HEADERS`, never in the file. The metrics token is at least 16 characters, readable by core and by the collector (mode `0640`, a group both are in). Only sampled requests have a trace, so with `sampleRatio` below 1 only some log lines carry `trace_id` and only some buckets an exemplar.
+- **Collector credentials** go in `OTEL_EXPORTER_OTLP_HEADERS`, never in this file. Plugins never get them, so [run a collector next to kigumi](operations/telemetry.md#a-collector-that-needs-credentials) that needs none.
+- **The metrics token** has at least 16 characters. Core and the collector must both be able to read it: use mode `0640` and a group they share.
+- **With `sampleRatio` below 1,** only some log lines have a `trace_id`, and only some points on a graph link to a trace.
+- **Browser data** shows what users do. Give it the same access rules as the access log.
 
 ## The collector
 
-A complete config for the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), 0.160 or later: the core distribution (`otelcol`) has every component it uses, and the contrib one (`otelcol-contrib`) also has `journald`, [below](#journald-instead-of-files). Component names follow the collector's current snake case (`file_log`, `otlp_http`, `prometheus_remote_write`); the old `filelog`, `otlphttp` and `prometheusremotewrite` still work, as deprecated aliases. It sends to the Grafana stack: traces to Tempo, metrics to Prometheus or Mimir, logs to Loki. [Other backends](#other-backends) change only the exporters.
+This is a complete config for the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), 0.160 or later. It sends traces to Tempo, metrics to Prometheus or Mimir, and logs to Loki. The core distribution (`otelcol`) has every component it uses.
 
 ```yaml
 receivers:
@@ -168,18 +196,32 @@ service:
       exporters: [otlp_http/loki]
 ```
 
-- **Order of processors**: `memory_limiter` first, so a flood is refused before it is held, and `batch` last.
-- **Prometheus's OTLP receiver** instead of remote write: with core pushing its metrics (`telemetry.metrics.otlp`, the `otlp` receiver in the metrics pipeline, no `prometheus` one), the collector can send them on with `otlp_http`, `metrics_endpoint: http://prometheus:9090/api/v1/otlp/v1/metrics`, to a Prometheus 3 started with `--web.enable-otlp-receiver`, and `--enable-feature=exemplar-storage` for exemplars. Give Prometheus `otlp: {translation_strategy: UnderscoreEscapingWithSuffixes}`: the names then match the scrape's (`_total`, `_seconds`), which the rules and dashboard read, and the job is `kigumi`, from `service.name`. The demo's `make monitoring` runs it this way. There is no `up` series without a scrape; none of kigumi's rules read it.
-- **`service.name`** is set only on the logs: core's spans say `kigumi` and each managed plugin's its own name, and the scrape names its job, so setting it on every pipeline would make all plugins one service.
-- **The `file_log` receiver** reads both files and follows them across rotation, whether core or logrotate rotates them. It needs JSON lines with `schema: otel`: `text`, or `ecs`'s other names, do not parse with these operators. The `trace_parser` makes `trace_id` and `span_id` the log record's own trace context, which Loki keeps as structured metadata of that name, so Grafana finds a trace's lines by it; the `remove`s keep them from being stored a second time as attributes. Lines without a trace keep none. The access lines' other fields, such as `http.route`, `user.id` and `http.response.status_code`, stay as the record's attributes with their names from the [log schema](operations.md#log-schema); Loki keeps them as structured metadata with `_` for `.` (`http_route`, `user_id`, `http_response_status_code`), and makes `service.name` and `deployment.environment.name` the stream's labels `service_name` and `deployment_environment_name`.
-- **Tempo** listens for OTLP only on `localhost` unless told otherwise: give it `distributor.receivers.otlp.protocols.http.endpoint: 0.0.0.0:4318` for the collector to reach it as `tempo:4318`.
-- **Loki** takes OTLP at `/otlp` from Loki 3 on, with structured metadata on (`limits_config.allow_structured_metadata`, the default since 3.0).
-- **Prometheus or Mimir** must accept remote writes (Prometheus: `--web.enable-remote-write-receiver`) and keep exemplars (Prometheus: `--enable-feature=exemplar-storage`; Mimir: `max_global_exemplars_per_user` above 0).
-- **Without `telemetry.metrics.listen`**, scrape core's own address with `metrics_path: /_kigumi/metrics`.
+Component names are the collector's current ones, such as `file_log` and `otlp_http`. The older `filelog`, `otlphttp` and `prometheusremotewrite` still work as deprecated names.
+
+### Prepare the backends
+
+- **Tempo** listens for OTLP only on `localhost` by default. Set `distributor.receivers.otlp.protocols.http.endpoint: 0.0.0.0:4318`, so that the collector can reach it as `tempo:4318`.
+- **Loki** must be version 3 or later, for OTLP at `/otlp`. Structured metadata must be on (`limits_config.allow_structured_metadata`), which is the default since 3.0.
+- **Prometheus** must accept remote writes and keep exemplars. Start it with `--web.enable-remote-write-receiver` and `--enable-feature=exemplar-storage`.
+- **Mimir** needs `max_global_exemplars_per_user` above 0.
+
+### If you change the config
+
+- **Processors:** keep `memory_limiter` first, so that a flood is refused before it takes memory. Keep `batch` last.
+- **`service.name`:** set it only on the logs, as here. Spans and metrics already name their service. Setting it for all of them would make every plugin the same service.
+- **No `telemetry.metrics.listen`:** scrape core's own address, with `metrics_path: /_kigumi/metrics`.
+
+### How the log files are read
+
+The `file_log` receiver follows both files, whether core or logrotate rotates them. It needs JSON lines with `schema: otel`. These operators can't parse `text` lines or the names of `schema: ecs`.
+
+- **Traces:** `trace_parser` makes `trace_id` and `span_id` the record's own trace context. Loki keeps them as structured metadata, and Grafana finds a trace's lines by them. The `remove` operators stop them from being stored twice. A line without a trace has none.
+- **Other fields** stay as attributes, with the names in the [log schema](operations/logs.md#log-schema). Loki writes `_` for `.`, such as `http_route`, `user_id` and `http_response_status_code`.
+- **Labels in Loki:** `service_name` and `deployment_environment_name`.
 
 ### OTLP instead of scraping and files
 
-With [`telemetry.log.otlp` and `telemetry.metrics.otlp`](operations.md#sending-logs-and-metrics-over-otlp) core pushes its logs and metrics to the collector's `otlp` receiver, as it pushes spans: no `prometheus` or `file_log` receiver, and no file operators, as the records come with their level, trace context and service already.
+Core can send its logs and metrics to the collector too, as it does its traces. You then need no `prometheus` or `file_log` receiver:
 
 ```yaml
 telemetry:
@@ -188,7 +230,7 @@ telemetry:
   metrics: {otlp: {interval: 30s}}
 ```
 
-and in the collector, every pipeline takes `otlp`:
+In the collector, every pipeline takes `otlp`:
 
 ```yaml
 service:
@@ -198,11 +240,21 @@ service:
     logs:    {receivers: [otlp], processors: [memory_limiter, resource, batch], exporters: [otlp_http/loki]}
 ```
 
-`resource/logs` is not needed: each record names its service, `kigumi` or the plugin's. Lines that come faster than the collector takes them are dropped from a queue, oldest first, and counted; keep the file and an agent where every line must arrive.
+You don't need `resource/logs`, because each record names its service: `kigumi` or the plugin. If lines come faster than the collector takes them, core drops the oldest and counts them. Keep the files and an agent where every line must arrive.
+
+### Prometheus's OTLP receiver
+
+When core sends its metrics, Prometheus 3 can take them over OTLP instead of remote write:
+
+1. Start Prometheus with `--web.enable-otlp-receiver`, and with `--enable-feature=exemplar-storage` for exemplars.
+2. Give it `otlp: {translation_strategy: UnderscoreEscapingWithSuffixes}`. The names then match the scrape's (`_total`, `_seconds`), which the rules and the dashboard need.
+3. In the collector, use an `otlp_http` exporter with `metrics_endpoint: http://prometheus:9090/api/v1/otlp/v1/metrics`.
+
+The job is `kigumi`, from `service.name`. There is no `up` series without a scrape, and none of kigumi's rules need it. The demo's `make monitoring` runs this way.
 
 ### journald instead of files
 
-Under systemd, with no `telemetry.log.file`, read core's stderr from the journal instead, with the contrib distribution (`otelcol-contrib`), whose `journald` receiver runs `journalctl`. `telemetry.log.format` must be `json`, the default:
+Under systemd, without `telemetry.log.file`, you can read core's stderr from the journal. This needs the contrib distribution (`otelcol-contrib`), whose `journald` receiver runs `journalctl`. `telemetry.log.format` must be `json`, the default.
 
 ```yaml
 receivers:
@@ -238,19 +290,38 @@ receivers:
         to: body                      # in place of the journal entry's fields
 ```
 
-and put `journald` in place of `file_log` in the logs pipeline. The collector's user must be able to read the journal (the `systemd-journal` group).
+Put `journald` in place of `file_log` in the logs pipeline. The collector's user must be able to read the journal, through the `systemd-journal` group.
 
 ### Other backends
 
-| Backend | Change |
+| Backend | What to change |
 |---|---|
-| Any OTLP backend (Grafana Cloud, Honeycomb, Datadog, New Relic, Dynatrace, Elastic APM) | One `otlp_http` exporter, `endpoint: https://<their OTLP endpoint>` and `headers: {authorization: "Bearer ${env:OTLP_TOKEN}"}` as they say, in all three pipelines; for a backend that wants metrics pushed rather than scraped this sends the scraped metrics on as OTLP |
-| Prometheus alone, no collector | Prometheus scrapes core itself, below; no traces or logs |
-| A plugin with more series than core should carry | `plugins[].telemetry.metrics.maxSeries` raises its limit (default 2000); or `enabled: false` stops core reading its metrics, and Prometheus scrapes the plugin where it serves them itself, an external plugin's own business |
-| Elasticsearch, logs | Filebeat, below, rather than the collector |
-| OpenSearch, logs | Logstash with OpenSearch's `logstash-output-opensearch` plugin: current Filebeat refuses to talk to OpenSearch, and the last that does, Filebeat OSS 7.12.1, predates the `filestream` parsers below |
+| Any OTLP backend, such as Grafana Cloud, Honeycomb, Datadog, New Relic, Dynatrace or Elastic APM | [One exporter](#any-otlp-backend) |
+| Prometheus alone, with no traces or logs | [Scrape core directly](#prometheus-alone) |
+| Elasticsearch, for logs | [Filebeat](#elasticsearch) instead of the collector |
+| OpenSearch, for logs | [Logstash](#opensearch) |
 
-**Prometheus alone** scrapes core as the collector does; start it with `--enable-feature=exemplar-storage` to keep the exemplars:
+If one plugin has more metrics than core should carry:
+
+- **Raise its limit** with `plugins[].telemetry.metrics.maxSeries` (default 2000).
+- **Or set `plugins[].telemetry.metrics.enabled: false`,** and let Prometheus scrape the plugin itself. This suits an external plugin that serves its metrics where Prometheus can reach them.
+
+#### Any OTLP backend
+
+Use one `otlp_http` exporter in all three pipelines. The backend's docs give the endpoint and the header, such as:
+
+```yaml
+exporters:
+  otlp_http:
+    endpoint: https://<their OTLP endpoint>
+    headers: {authorization: "Bearer ${env:OTLP_TOKEN}"}
+```
+
+This also sends on the metrics the collector scraped, for a backend that only takes them pushed.
+
+#### Prometheus alone
+
+Start Prometheus with `--enable-feature=exemplar-storage` to keep the exemplars:
 
 ```yaml
 scrape_configs:
@@ -260,7 +331,9 @@ scrape_configs:
     authorization: {credentials_file: /etc/prometheus/kigumi-token}
 ```
 
-**Elasticsearch** takes the Elastic Common Schema as it is. Set `telemetry.log.file.schema: ecs` (and `format: json`), and Filebeat ships the files with no ingest pipeline; `trace.id` then matches the trace in Elastic APM, which takes core's spans over OTLP:
+#### Elasticsearch
+
+Set `telemetry.log.file.schema: ecs` and `format: json`. Filebeat then sends the files with no ingest pipeline. Elastic APM can take core's spans over OTLP, and `trace.id` links the two.
 
 ```yaml
 filebeat.inputs:
@@ -277,13 +350,17 @@ output.elasticsearch:
   hosts: ["https://elasticsearch:9200"]
 ```
 
-With `schema: ecs` the collector's `file_log` operators above do not apply: send the files through Filebeat, or point the operators at `@timestamp`, `log.level`, `message`, `trace.id` and `span.id`.
+To read these files with the collector instead, point the `file_log` operators at `@timestamp`, `log.level`, `message`, `trace.id` and `span.id`.
+
+#### OpenSearch
+
+Use Logstash with OpenSearch's `logstash-output-opensearch` plugin. Current versions of Filebeat refuse to talk to OpenSearch. The last one that does, Filebeat OSS 7.12.1, is too old for the `filestream` parsers above.
 
 ## Linking them in Grafana
 
-For kigumi's own dashboard, import [`monitoring/grafana/kigumi.json`](../monitoring/grafana/kigumi.json) and pick the Prometheus that scrapes core: service level, plugins, catalog, workflows, notifications and access. Its alerts and SLOs are [`monitoring/prometheus/kigumi-rules.yml`](../monitoring/prometheus/kigumi-rules.yml) ([operations](operations.md#alerts-and-slos)).
+Import kigumi's dashboard, [`kigumi.json`](../monitoring/grafana/kigumi.json), and pick your Prometheus. It covers service level, plugins, catalog, workflows, notifications and access. [Setting up monitoring](operations/monitoring.md#alerts-and-slos) adds the alerts.
 
-Three data sources, each pointing at the next by trace id:
+Then add three data sources, each linked to the next by trace id:
 
 ```yaml
 apiVersion: 1
@@ -320,27 +397,56 @@ datasources:
           url: "$${__value.raw}"
 ```
 
-- **Metric → trace**: on a latency panel, such as `histogram_quantile(0.95, sum by (plugin, route, le) (rate(kigumi_request_duration_seconds_bucket[5m])))`, turn on *Exemplars*: each dot is one sampled request in that bucket, and opens its trace in Tempo.
-- **Trace → logs**: a span's *Logs for this span* opens Loki's lines with its `trace_id`: core's access line for the request and every line core and the plugins wrote while serving it.
-- **Log → trace**: a Loki line with `trace_id` has a link to its trace.
-- **Metrics ↔ logs** share the plugin and its route: a metric's `plugin` and `route` are an access line's `kigumi_plugin` and `kigumi_route` in Loki, and a plugin's own lines carry `plugin`, so filter both by `plugin="catalog"` (`kigumi_plugin="catalog"` for access lines).
-
 `$$` is how Grafana's provisioning files write a literal `$`.
+
+You can now go:
+
+- **From a metric to its trace:** turn on *Exemplars* on a latency panel. Each dot is one sampled request, and opens its trace in Tempo. For example:
+
+  ```promql
+  histogram_quantile(0.95, sum by (plugin, route, le) (rate(kigumi_request_duration_seconds_bucket[5m])))
+  ```
+
+- **From a trace to its logs:** *Logs for this span* opens the lines with its `trace_id`. These are core's access line, and every line core and the plugins wrote while serving the request.
+- **From a log line to its trace:** a line with a `trace_id` has a link.
+- **Between metrics and logs:** filter both by plugin. A plugin's own lines have `plugin="catalog"`. Access lines have `kigumi_plugin="catalog"`, and `kigumi_route` for the `route` of a metric.
 
 ## Checking it works
 
 | Look at | Expect |
 |---|---|
-| Tempo, TraceQL `{resource.service.name="kigumi"}` | Server spans named for core's routes (`GET /_kigumi/me`, `POST /_kigumi/cap/`) or a plugin's (`catalog GET /entities`); none for `/_kigumi/health` or `/_kigumi/metrics` |
-| A trace of a page | The server span, and under it client spans named `<method> <plugin>`, such as `GET catalog` for the forward and one for each auth plugin core asked; a plugin's capability calls appear as server spans of the same trace |
-| Prometheus, `kigumi_plugin_up` | 1 for each plugin; `kigumi_tracing_spans_failed_total` stays 0 |
-| A latency panel with *Exemplars* on | Dots once traced requests came in |
-| Loki, `{service_name="kigumi"} \|~ "^access$"` | An access line for each request, sampled ones with `trace_id` |
-| Core's log | No `cannot send spans to the collector`, `cannot send log lines` or `cannot send metrics`; `kigumi_log_write_errors_total` and `kigumi_log_records_dropped_total` stay 0 |
-| With `log.otlp`, Loki, `{service_name="catalog"}` | The catalog plugin's own lines, each linked to its trace |
-| A trace of pausing a schedule | workflow-dagu's span of it, `reconcile workflow status` after it, and the plugins' lines; on a latency panel of a plugin's histogram, exemplars that open it |
-| With `telemetry.browser`, Tempo, `{resource.service.name="kigumi-browser"}` | Sampled page loads (`documentLoad`) and their calls (`HTTP GET`), each call's trace going on into core's server span and the plugin's |
-| With `telemetry.browser`, Prometheus, `kigumi_browser_page_loads_total` | Rising by plugin as people use pages; `kigumi_browser_dropped_total{reason=~"queue_full\|export_failed"}` stays 0 |
-| A notification's delivery, by its `kigumi.delivery.id` | A `deliver <channel>` span per attempt, in the send's trace, with the channel plugin's span under it |
+| Tempo, `{resource.service.name="kigumi"}` | Spans named for core's routes (`GET /_kigumi/me`) or a plugin's (`catalog GET /entities`). None for `/_kigumi/health` or `/_kigumi/metrics` |
+| A trace of a page | Core's span, and under it `GET catalog` for the forwarded request and one for each auth plugin core asked. A plugin's capability calls are in the same trace |
+| Prometheus, `kigumi_plugin_up` | 1 for each plugin |
+| A latency panel with *Exemplars* on | Dots, once there were sampled requests |
+| Loki, `{service_name="kigumi"} \|~ "^access$"` | A line for each request, sampled ones with a `trace_id` |
+| Core's log | No `cannot send spans to the collector`, `cannot send log lines` or `cannot send metrics` |
+| Prometheus: `kigumi_tracing_spans_failed_total`, `kigumi_log_write_errors_total`, `kigumi_log_records_dropped_total` | They stay 0 |
 
-When nothing arrives: tracing is on only with `telemetry.tracing.endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) set and not `OTEL_SDK_DISABLED=true`; the scrape answers `401` without the token and `404` on core's own address when `telemetry.metrics.listen` is set; and `file_log` reads only files its user may read (core makes them `0640`).
+With `telemetry.log.otlp`:
+
+| Look at | Expect |
+|---|---|
+| Loki, `{service_name="catalog"}` | The catalog plugin's own lines, those with a trace linked to it |
+
+With `telemetry.browser`:
+
+| Look at | Expect |
+|---|---|
+| Tempo, `{resource.service.name="kigumi-browser"}` | Sampled page loads (`documentLoad`) and their calls (`HTTP GET`). Each call's trace goes on into core and the plugin |
+| Prometheus, `kigumi_browser_page_loads_total` | Rises by plugin as people use pages |
+| Prometheus, `kigumi_browser_dropped_total{reason=~"queue_full\|export_failed"}` | Stays 0 |
+
+Work after a request:
+
+| Look at | Expect |
+|---|---|
+| A trace of pausing a schedule | workflow-dagu's span, `reconcile workflow status` after it, and the plugins' log lines. Exemplars on a panel of the plugin's own histogram open it |
+| A notification's delivery, by its `kigumi.delivery.id` | A `deliver <channel>` span for each attempt, in the sender's trace, with the channel plugin's span under it |
+
+### When nothing arrives
+
+- **No traces:** set `telemetry.endpoint`, `telemetry.tracing.endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Check that `OTEL_SDK_DISABLED` isn't `true`.
+- **The scrape gets `401`:** the token is missing or wrong.
+- **The scrape gets `404`:** you scrape core's own address, but `telemetry.metrics.listen` is set. Use that address.
+- **No logs:** the user `file_log` runs as must be able to read the files. Core creates them with mode `0640`.

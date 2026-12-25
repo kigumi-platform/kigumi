@@ -2,36 +2,39 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/entity.yml
 title: kigumi catalog entity
 description: >
-  One document of a catalog file, such as catalog-info.yaml: what any
-  catalog.v1 provider reads and every plugin that reads entities relies on.
-  Each built-in kind's spec is in kinds/<kind>.yml. A spec may hold fields
-  the schema does not name: they are kept as written. A kind that is not
-  built in is a group's, such as permission-rbac's Policy in rbac.kigumi,
-  and brings a schema of its spec that a catalog loads as well.
+  One document of a catalog file, such as catalog-info.yaml.
+
+  Every catalog.v1 provider reads it, and every plugin that reads entities
+  relies on it. The spec of each built-in kind is in kinds/<kind>.yml.
+
+  A spec may hold fields the schema does not name: they are kept as written.
+
+  A kind that is not built in belongs to a group, such as permission-rbac's
+  Policy in rbac.kigumi. It brings its own schema, which the catalog loads as
+  well.
 type: object
 required: [apiVersion, kind, metadata]
 properties:
   apiVersion:
     description: >
-      The kind's group and version: `kigumi/v1` for a built-in kind
-      (Backstage's `backstage.io/v1alpha1` and `v1beta1` are read as they
-      are), or the group/version of another kind's schema, such as
-      `rbac.kigumi/v1`.
+      The kind's group and version: `kigumi/v1` for a built-in kind, or that
+      of another kind's schema, such as `rbac.kigumi/v1`.
+
+      Backstage's `backstage.io/v1alpha1` and `backstage.io/v1beta1` are read
+      as they are.
     enum: [kigumi/v1, backstage.io/v1alpha1, backstage.io/v1beta1]
   kind:
     type: string
-    description: >
-      A built-in kind, such as `Component` (see the kinds), or a kind of the
-      group apiVersion names, such as `Policy`.
+    description: A built-in kind, such as `Component`, or a kind of the group in apiVersion, such as `Policy`.
     anyOf:
       - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule, Repository]
       - type: string
         pattern: "^[A-Z][A-Za-z0-9]*$"
   metadata:
-    description: Its name and what describes it, the same for every kind.
+    description: Its name and what describes it. The same fields for every kind.
     $ref: "#/$defs/metadata"
   spec:
-    description: What its kind says of it; each built-in kind's fields are in `kinds/<kind>.yml`.
+    description: The fields of its kind. Those of each built-in kind are in `kinds/<kind>.yml`.
     type: object
 allOf:
   - if: { properties: { kind: { const: Component } }, required: [kind] }
@@ -64,16 +67,21 @@ allOf:
     then: { properties: { spec: { $ref: kinds/repository.yml } } }
 $defs:
   name:
-    description: Lowercase letters, digits, '.', '_' and '-', 1-64 characters, starting and ending with a letter or digit.
+    description: 1 to 64 lowercase letters, digits, `.`, `_` and `-`. It starts and ends with a letter or digit.
     type: string
     pattern: "^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$"
   ref:
     description: >
-      An entity ref, `kind:namespace/name`, or a short form the field
-      completes: `name`, `namespace/name` or `kind:name`. A kind that is not
-      built in is named with its group, `policy.rbac.kigumi:name`, or
-      without while no other loaded group has a kind of its name. Letter
-      case does not matter.
+      An entity's address: `kind:namespace/name`.
+
+      You can write a short form, `name`, `namespace/name` or `kind:name`, and
+      the field completes it.
+
+      A kind that is not built in is written with its group, such as
+      `policy.rbac.kigumi:name`. You can leave the group out while no other
+      loaded group has a kind of that name.
+
+      Letter case does not matter.
     type: string
     pattern: "^\\s*([A-Za-z][A-Za-z0-9]*(\\.[A-Za-z0-9-]+)*:)?([A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\\s*$"
     examples: [dev, "group:default/dev", "resource:payments-db", "policy.rbac.kigumi:kigumi-system/guard"]
@@ -81,9 +89,7 @@ $defs:
     type: array
     items: { $ref: "#/$defs/ref" }
   repositories:
-    description: >
-      The repositories it is kept in, each a Repository and, in a
-      repository that holds more than it, the folder it is in.
+    description: The repositories it is kept in. Give a `path` for one that also holds other things.
     type: array
     maxItems: 20
     items:
@@ -100,17 +106,19 @@ $defs:
           $ref: "#/$defs/ref"
         path:
           description: >
-            The folder it is in, relative to the repository's root, such as
-            `services/payments`: no leading `/`, no `.` or `..` and no empty
-            part. Left out, the whole repository.
+            The folder it is in, from the repository's root, such as
+            `services/payments`. Without it, the whole repository.
+
+            It has no leading `/`, no `.` or `..` and no empty part.
           type: string
           maxLength: 1024
           examples: [services/payments]
   secretRef:
     description: >
-      Where a secret is kept, never the secret: the store a secret-store
-      provider names, the key in it and, for a key that holds several
-      values, the one meant.
+      Where a secret is kept, never the secret itself.
+
+      It names the store, the key in it and, when the key holds several
+      values, which one. A secret-store provider names the stores.
     x-kigumi-secret-ref: true
     type: object
     required: [store, key]
@@ -118,24 +126,24 @@ $defs:
     properties:
       store: { type: string, minLength: 1, maxLength: 128, description: "The secret store, such as `vault`." }
       key: { type: string, minLength: 1, maxLength: 512, description: "The secret's key in the store, such as `repos/payments`." }
-      property: { type: string, minLength: 1, maxLength: 256, description: "The value in the key, for a key that holds several, such as `token`." }
+      property: { type: string, minLength: 1, maxLength: 256, description: "Which value of the key, when it holds several, such as `token`." }
   profile:
-    description: How the User or Group is shown, with `displayName`, `email`, `picture`, an image URL, and `timezone`.
+    description: "How a User or Group is shown: its name, email address, picture and time zone."
     type: object
     properties:
       displayName: { type: string, description: The name to show. }
       email: { type: string, description: The email address. }
       picture: { type: string, description: An image URL. }
-      timezone: { type: string, examples: [Europe/Berlin], description: "The IANA time zone what is sent to them is written in: for a User, unless they chose one themselves; for a Group, what goes to the group as a whole, such as its email address, never its members' own. A zone name, not an offset." }
+      timezone: { type: string, examples: [Europe/Berlin], description: "The IANA time zone for what is sent to them.\nA User's own choice in their settings comes first.\nA Group's is for what goes to the group as a whole, such as its email address. Its members keep their own.\nGive a zone name, not an offset." }
   metadata:
     type: object
     required: [name]
     properties:
       name: { $ref: "#/$defs/name" }
       namespace:
-        description: Its namespace; `default` when left out.
+        description: Its namespace. Without it, `default`.
         $ref: "#/$defs/name"
-      title: { type: string, description: The name to show; pages add the name when the two differ by more than letter case. }
+      title: { type: string, description: "The name to show. Pages add `name` when the two differ by more than letter case." }
       description: { type: string, description: "What it is, in a sentence or two." }
       labels:
         description: "Values to select and filter by, such as `env: prod`."
@@ -147,53 +155,59 @@ $defs:
         type: array
         items: { type: string }
       links:
-        description: Links to what is outside the catalog, such as the repository or a dashboard, in order.
+        description: Links to things outside the catalog, such as a dashboard. Shown in this order.
         type: array
         maxItems: 50
         items: { $ref: "#/$defs/link" }
       access:
         description: >
-          Permissions the entity grants itself, kept as written for the
-          `permission.v1` provider to read. permission-rbac reads a list of
-          `{role, permissions}`.
+          Permissions the entity grants itself.
+
+          The catalog keeps them as written, for the `permission.v1` provider
+          to read. permission-rbac reads a list of `{role, permissions}`.
   link:
     type: object
     required: [url]
     properties:
       url:
-        description: An http or https URL, with no user name or password.
+        description: An http or https URL, without a user name or password.
         type: string
         pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/@\\s]+([/?#]\\S*)?$"
         maxLength: 2048
-      title: { type: string, maxLength: 200, description: "What to show, at most 200 characters; the URL's host when left out." }
+      title: { type: string, maxLength: 200, description: "What to show, at most 200 characters. Without it, the URL's host." }
       icon:
-        description: A kigumi icon, such as `git-branch`; `link` when left out.
+        description: A kigumi icon, such as `git-branch`. Without it, `link`.
         type: string
         enum: [link, home, list, shield, users, user, settings, box, book, code, database, git-branch, rocket, chart, key, lock, search, server, cloud, file, layers, bell, calendar, check, webhook, wand, clipboard-check]
-      type: { type: string, maxLength: 64, description: "What the link is, such as `repo` or `dashboard`, at most 64 characters." }
+      type: { type: string, maxLength: 64, description: "What the link is, such as `repo` or `dashboard`. At most 64 characters." }
   annotations:
     description: >
-      Text values. Keys starting with `kigumi/` are kigumi's own, each
-      with the meaning its schema gives it.
+      Free-form text values. Keys that start with `kigumi/` are kigumi's own,
+      and each has a fixed meaning.
     type: object
     additionalProperties: { type: string }
     properties:
       kigumi/created-by:
-        description: The user who created the entity, as a user ref such as `user:default/alice`, written by the workflow that created it.
+        description: >
+          The user who created the entity, such as `user:default/alice`. The
+          workflow that created it writes this.
         type: string
       kigumi/created-with:
-        description: The Workflow that created the entity, as a ref such as `workflow:default/new-service`.
+        description: The Workflow that created the entity, such as `workflow:default/new-service`.
         type: string
       kigumi/managed-by:
         description: >
-          Who keeps the entity. `signin`: catalog-source-signins lists the
-          user from their sign-ins, and core takes such a User as no entity.
+          Who keeps the entity up to date.
+
+          `signin` means catalog-source-signins lists the user from their
+          sign-ins. Core treats such a User as having no entity.
         type: string
     patternProperties:
       "^kigumi/idp-group\\.[a-z0-9-]+$":
         description: >
-          On a Group: the ids of the provider's groups that are this group,
-          comma-separated, as the auth plugin `<plugin>` hands them over.
+          On a Group: which of the identity provider's groups are this group.
+          Give their ids, separated by commas, as the auth plugin `<plugin>`
+          hands them over.
         type: string
       "^kigumi/synced-at\\.[a-z0-9-]+$":
         description: When the plugin `<plugin>` last synced the entity.
@@ -204,11 +218,15 @@ $defs:
         type: string
       "^kigumi/labels\\.[a-z0-9-]+$":
         description: >
-          The labels the workflow engine plugin `<plugin>` finds the
-          entity's runs by, and gives the runs started for it, in place of
-          those its rule for the entity's kind makes, as comma-separated
-          key=value pairs such as `service=legacy-receipts`: for an entity
-          the rule does not fit, such as one whose engine name differs.
-          Only the keys it names are replaced.
+          Labels that identify the entity's runs in the workflow engine plugin
+          `<plugin>`, as comma-separated pairs such as
+          `service=legacy-receipts`.
+
+          The plugin finds the entity's runs by them and adds them to the runs
+          it starts for it.
+
+          Use it when the plugin's rule for the entity's kind doesn't fit,
+          such as when the engine has another name for it. Only the keys you
+          give replace those of the rule.
         type: string
         maxLength: 1000

@@ -2,9 +2,10 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://kigumi.sadman.xyz/schemas/catalog/kinds/user.yml
 title: User spec
 description: >
-  A person. With `auth.users: catalog`, core takes a signed-in user's
-  groups from their `memberOf` relations and their name and email from
-  `profile`.
+  A person.
+
+  With `auth.users: catalog`, core takes a signed-in user's groups from their
+  `memberOf` relations, and their name and email from `profile`.
 type: object
 properties:
   profile: { $ref: ../entity.yml#/$defs/profile }

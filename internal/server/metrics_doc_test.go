@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestMetricsDocumented keeps docs/operations.md's metrics table and core's
+// TestMetricsDocumented keeps docs/operations/metrics.md's tables and core's
 // metrics the same: every metric core's code names has a row, and every row
 // names one core has.
 func TestMetricsDocumented(t *testing.T) {
@@ -33,7 +33,7 @@ func TestMetricsDocumented(t *testing.T) {
 	if len(inCode) < 10 {
 		t.Fatalf("found only %v in core's code", inCode)
 	}
-	doc, err := os.ReadFile(filepath.Join(root, "docs", "operations.md"))
+	doc, err := os.ReadFile(filepath.Join(root, "docs", "operations", "metrics.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,12 +43,12 @@ func TestMetricsDocumented(t *testing.T) {
 	}
 	for _, m := range inCode {
 		if !slices.Contains(inDoc, m) {
-			t.Errorf("docs/operations.md has no row for %s", m)
+			t.Errorf("docs/operations/metrics.md has no row for %s", m)
 		}
 	}
 	for _, m := range inDoc {
 		if !slices.Contains(inCode, m) {
-			t.Errorf("docs/operations.md lists %s, which core does not have", m)
+			t.Errorf("docs/operations/metrics.md lists %s, which core does not have", m)
 		}
 	}
 }

@@ -36,7 +36,7 @@ Add conditions to the answer. Admins see them on the Status page:
 
 Core keeps at most 16 and drops malformed ones.
 
-Each condition is also a metric, `kigumi_plugin_condition`. The alert `KigumiPluginConditionFalse` fires after 15 minutes of `False`. Alerts and [health notifications](../operations.md#health-notifications) leave out `Info`, so use it for what is no problem, such as an optional provider that is away.
+Each condition is also a metric, `kigumi_plugin_condition`. The alert `KigumiPluginConditionFalse` fires after 15 minutes of `False`. Alerts and [health notifications](../operations/monitoring.md#health-notifications) leave out `Info`, so use it for what is no problem, such as an optional provider that is away.
 
 ### Which conditions to report
 

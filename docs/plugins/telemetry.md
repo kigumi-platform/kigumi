@@ -41,7 +41,7 @@ Core drops a metric rather than let it damage the rest, and counts it in `kigumi
 
 So keep labels to a small set of values, such as a reason or a kind. Never use a user, an entity or a run.
 
-List every metric in your README. Go plugins use the SDK's `metrics` package, which does all of this. [Operations](../operations.md#metrics) lists core's own.
+List every metric in your README. Go plugins use the SDK's `metrics` package, which does all of this. [Operations](../operations/metrics.md) lists core's own.
 
 ### Link a metric to a trace
 
@@ -63,7 +63,7 @@ Also put its trace id on your log lines as `trace_id`. Core trusts the trace con
 
 ### Send your own spans
 
-Any OpenTelemetry SDK works. Core sets the standard variables for a managed plugin while [tracing is on](../operations.md#plugins-own-spans):
+Any OpenTelemetry SDK works. Core sets the standard variables for a managed plugin while [tracing is on](../operations/telemetry.md#plugins-own-spans):
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, for OTLP over HTTP. With neither, send nothing.
 - `OTEL_SERVICE_NAME`, your plugin's name.

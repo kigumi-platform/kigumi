@@ -1,29 +1,17 @@
 # Time zones
 
-kigumi shows people times in their own zone, and keeps every stored and machine-read time in UTC.
+People see times in their own zone. Everything kigumi stores or sends to machines is in UTC.
 
-## Who sees which zone
+## Set the zones
 
-| What | Zone |
-|---|---|
-| Times on pages | The person's chosen zone (**Settings**, General), else the browser's |
-| What is sent to a person: inbox, email | Their chosen zone, else their User's `spec.profile.timezone`, else `timezone` in kigumi.yml |
-| What is sent to a group as a whole: its email address, a webhook | The Group's `spec.profile.timezone`, else `timezone` in kigumi.yml |
-| Text written once for everyone: status messages, catalog history | `timezone` in kigumi.yml |
-| API answers, audit events, events, logs, metrics | UTC, always |
-
-A group's zone never becomes its members' zone: a person in two groups reads what is sent to them in their own zone.
-
-## Setting zones
-
-Most companies in one zone set it once:
+If most of your company is in one zone, set it once:
 
 ```yaml
 # kigumi.yml
 timezone: Europe/Berlin   # default UTC
 ```
 
-Teams in other regions set their own, in the catalog:
+A team in another region sets its own in the catalog:
 
 ```yaml
 kind: Group
@@ -33,23 +21,57 @@ spec:
     timezone: Asia/Tokyo
 ```
 
-People choose theirs in **Settings** (user menu), under General. When they haven't, their User's `spec.profile.timezone` applies to what is sent to them. It comes from:
+People choose theirs in **Settings** (user menu), under General.
 
-- a User written in git, which wins;
-- the sign-in provider's OIDC `zoneinfo` claim, when it sends one and `catalog-source-signins` is installed. Many providers leave it out unless you map it.
+Until they do, what is sent to them uses `spec.profile.timezone` of their `User` entity. That comes from:
 
-## Rules
+- the entity you wrote in git, which wins;
+- the sign-in provider's OIDC claim `zoneinfo`, if `catalog-source-signins` is installed. Many providers send it only after you map it.
 
-- **Zone names, not offsets.** Write `Europe/Berlin`, not `+01:00`. A zone name follows daylight saving time, so the same setting reads `CET` in winter and `CEST` in summer. kigumi refuses offsets and `Local` everywhere: in kigumi.yml, in profiles and in preferences.
-- **The zone is shown** wherever a time could be read in the wrong zone: in text sent to people and status messages ("Jan 19, 2027, 09:00 CET"), next to a time you type, such as when a paused schedule resumes, and on a calendar ("Times in Asia/Tokyo"). That includes the hour daylight saving time repeats. Elsewhere on pages, times are in your zone, which Settings shows.
-- **Display never changes data.** Changing `timezone` changes what people read, never what is stored, signed or sent to machines. The audit chain verifies the same before and after.
-- **Schedules keep their own zone.** A Schedule entity's `timezone`, and the zone of a workflow engine's cron, decide when things run. kigumi.yml's `timezone` never moves a run. A workflow's page shows the cron's zone next to it, and its next runs in yours.
-- **A pause ends at the moment you chose.** "Until a time I choose" takes the time in your zone and keeps it as UTC, so the schedule resumes then, whatever zone its cron is in.
-- **Keep time zone data current.** Countries change their daylight saving rules. kigumi uses the host's time zone data, and the copy built into each binary where the host has none, so update images and hosts as you would for security fixes.
+**Use zone names, not offsets.** `Europe/Berlin` follows daylight saving time: `CET` in winter, `CEST` in summer. `+01:00` doesn't, so kigumi refuses offsets everywhere. It also refuses `Local`.
+
+## Who sees which zone
+
+The first zone that is set counts:
+
+| What | Zone |
+|---|---|
+| Times on pages | The person's choice in Settings, else the browser's |
+| Sent to a person: inbox, email | Their choice in Settings, else their `User` entity's, else `timezone` in kigumi.yml |
+| Sent to a whole group: its email address, a webhook | The `Group` entity's, else `timezone` in kigumi.yml |
+| Written once for everyone: status messages, catalog history | `timezone` in kigumi.yml |
+| API answers, audit events, events, logs, metrics | Always UTC |
+
+A group's zone never becomes its members' zone. Someone in two groups still reads their own messages in their own zone.
+
+## When the zone is shown
+
+Times on pages are in your zone, which Settings shows. kigumi adds the zone where you could misread a time:
+
+- in messages and status text, such as "Jan 19, 2027, 09:00 CET";
+- next to a time you type, such as when a paused schedule resumes;
+- on a calendar, such as "Times in Asia/Tokyo";
+- in the hour that daylight saving time repeats.
+
+## Schedules
+
+Schedules keep their own zone. A Schedule entity's `timezone`, or the zone of a workflow engine's cron, decides when something runs. `timezone` in kigumi.yml never moves a run.
+
+A workflow's page shows the cron's zone next to it, and the next runs in yours.
+
+When you pause a schedule until a time you choose, that time is in your zone. The schedule resumes at that moment, whatever zone its cron is in.
+
+## What changing a zone does
+
+It changes what people read. It never changes what is stored, signed or sent to machines, so the audit chain still verifies.
+
+## Keep zone data current
+
+Countries change their daylight saving rules. kigumi uses the host's time zone data, or the copy in each binary if the host has none. Update images and hosts for this as you do for security fixes.
 
 ## For plugin authors
 
-- Send times in notifications as `timestamps`, and write them in the text by name (`{expires}`, `{expires|date}`): see notify.v1. Each recipient then reads them in their own zone.
-- For other text people read, use the Go SDK's `timezone` package, which reads `KIGUMI_TIMEZONE`.
-- On pages, format times with the shell's `time.js`, which uses the person's zone.
-- Keep API fields, events and logs in UTC (RFC 3339).
+- **Notifications:** send times as `timestamps`, and name them in the text, such as `{expires}` or `{expires|date}`. Each person then reads them in their own zone. See [`notify.v1`](../spec/capabilities/notify.v1/openapi.yml).
+- **Other text for people:** use the Go SDK's `timezone` package, which reads `KIGUMI_TIMEZONE`.
+- **Pages:** format times with the UI shell's `time.js`, which uses the person's zone.
+- **API fields, events and logs:** keep them in UTC (RFC 3339).

@@ -16,6 +16,7 @@ import (
 // TestTutorial follows docs/plugin-development.md with the code, commands
 // and config it gives, and gets the answer it shows.
 func TestTutorial(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("end-to-end test skipped in short mode")
 	}
