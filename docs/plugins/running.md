@@ -1,0 +1,101 @@
+# Running a plugin
+
+A plugin runs in one of two ways:
+
+- **Managed:** kigumi.yml says `run:`. Core starts the program, gives it its settings and restarts it when it fails.
+- **External:** kigumi.yml says `url:`. You run it yourself, for example in Kubernetes, and give it its settings.
+
+## Endpoints
+
+| Endpoint | What to answer |
+|---|---|
+| `GET /_kigumi/manifest` | The [manifest](manifest.md). |
+| `PUT /_kigumi/config` | Take the config core sends as JSON: checked, with defaults filled in. |
+| `GET /_kigumi/health` | `200` when ready for traffic, else `503`. Answer `503` until you have your config. See [Health](health.md). |
+| `GET /_kigumi/metrics` | Your [metrics](telemetry.md#metrics), if the manifest declares them. |
+| `<mount>/*` | Your pages. Core passes on the full path, with the mount. |
+| `/api<mount>/*` | Your API. |
+| `/_kigumi/cap/<capability>/*` | Each [capability you provide](providing.md). |
+
+A `ui.v1` provider also answers `/_kigumi/cap/ui.v1/<file>` with the shell's static files. Core serves them at `/_kigumi/ui/<file>`.
+
+## Environment
+
+| Variable | Value |
+|---|---|
+| `KIGUMI_PLUGIN_NAME` | The plugin's name in kigumi.yml. |
+| `KIGUMI_LISTEN` | Where to listen: `unix:<path>`. |
+| `KIGUMI_TOKEN` | Your token. Core sends it with every request, and you send it with every call to core. |
+| `KIGUMI_CORE` | Core's address, for your calls to it. |
+| `KIGUMI_BASE_URL` | kigumi's public address (`server.baseUrl`), for links and redirects. |
+| `KIGUMI_CONFIG` | Your config as JSON, defaults filled in. `{}` until core has read your manifest. |
+| `KIGUMI_DATA_DIR` | A directory of your own. Keep anything that must survive a restart here. |
+| `KIGUMI_LOG_LEVEL` | `debug`, `info`, `warn` or `error`, from `telemetry.log.level` in kigumi.yml. |
+| `KIGUMI_TIMEZONE` | The zone for times you write as text for people, when no person's or group's zone applies. See [Time zones](../time-zones.md). |
+
+A managed plugin gets only these variables of core's own: `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SSL_CERT_FILE` and `SSL_CERT_DIR`. Pass secrets through `${VAR}` in the plugin's config.
+
+`KIGUMI_CORE` is the address core listens on. When core listens on every address (`0.0.0.0` or `::`), it is the loopback address instead.
+
+### Use the name you are given
+
+Use `KIGUMI_PLUGIN_NAME` wherever the plugin names itself. Then one binary can run as several plugins, such as two `auth-oidc` for two identity providers, each with its own `mount`.
+
+### Never choose your own address
+
+A fixed port in your code can clash with another plugin's. Listen where `KIGUMI_LISTEN` says:
+
+- **Managed:** a socket only core's plugins can reach. Make it readable by your plugin only (`0600`). Core removes it when it stops.
+- **External:** whoever deploys the plugin sets the address, with `KIGUMI_LISTEN` or a `-listen` flag. `-listen 127.0.0.1:0` takes any free port, and the plugin logs which.
+
+With no address at all, exit with code 2 and an error. The Go SDK's `listener` package does all of this.
+
+## Change and restart
+
+Build the plugin again and restart it. Core and the other plugins keep running:
+
+```sh
+go build -o bin/hello ./hello && kigumi plugins restart hello
+```
+
+The command waits until the plugin is ready; `--wait=false` skips that. You need the permission `core.plugins.restart`, and `core.status.read` to wait.
+
+To do it on every save, use any file watcher:
+
+```sh
+watchexec -e go -- 'go build -o bin/hello ./hello && kigumi plugins restart hello'
+```
+
+Some manifest changes need a restart of core:
+
+- **Taken at once:** the config schema, version, pages and API.
+- **Need a core restart:** what the plugin provides, requires or mounts, and its sign-in settings. Core logs that they changed.
+
+A restart you ask for never counts as a crash. `kigumi plugins status hello` shows the plugin's status, its conditions and why it last restarted. Over HTTP, a restart is `POST /_kigumi/plugins/<name>/restart`.
+
+## Logs
+
+Write one JSON object per line to stderr:
+
+```json
+{"level": "INFO", "msg": "report ready", "report": "r-42", "request_id": "8f3a"}
+```
+
+Core logs it again in its own format, with the plugin's name as `plugin`. In Go, `slog.NewJSONHandler(os.Stderr, nil)` writes exactly this.
+
+- **Level:** `DEBUG`, `INFO`, `WARN` or `ERROR`. Respect `KIGUMI_LOG_LEVEL`.
+- **Time:** core sets it, so yours is dropped.
+- **A field named `plugin`** becomes `plugin_field`.
+- **Anything else,** such as plain text or stdout, is logged as text at `INFO`.
+- **Requests:** put core's `X-Request-Id` on the lines of a request as `request_id`. You can then follow it from core's log into yours.
+
+Never log tokens, cookies, `X-Kigumi-Identity` or secrets from your config.
+
+## External plugins and containers
+
+Whoever deploys an external plugin sets the variables above. Support two more things so that it runs well in a container:
+
+- **`KIGUMI_TOKEN_FILE`:** a file with the token, read when `KIGUMI_TOKEN` is not set. A mounted secret is safer: `docker inspect` and `/proc` show environment variables.
+- **`-probe`:** a flag for the container's health check. The binary asks the running plugin for `/_kigumi/health` with its own token, and exits `0` when it is ready. The check then needs no curl and no token.
+
+In Go, the SDK's `envfile` and `listener.Probe` do these. Every plugin in kigumi-plugins has both. See [Running in containers](../containers.md).

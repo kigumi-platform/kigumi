@@ -14,7 +14,8 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 | `internal/` | Core: server, routing, identity, plugin supervision, events, sessions |
 | `spec/` | Its own Go module: the contracts. `spec/core`, `spec/plugin` and `spec/capabilities/*` are OpenAPI files; `spec/catalog` holds the entity kinds and their schemas |
 | `monitoring/` | Its own Go module: dashboards and alerts |
-| `docs/` | Human docs. Some are generated (see below) |
+| `docs/` | Human docs, `docs/plugins/` for plugin authors. Some are generated (see below) |
+| `tools/` | Checks `make test` runs, such as `tools/docslint` |
 | `e2e/` | End-to-end test |
 | `examples/` | A commented example config, `examples/kigumi.yml` |
 
@@ -22,7 +23,8 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 
 ```sh
 make build     # bin/kigumi
-make test      # gofmt check, then every module's tests (core, spec, monitoring)
+make test      # gofmt and docs checks, then every module's tests (core, spec, monitoring)
+make docs-lint # links, and docs that are hard to read; docs/STYLE.md says what counts
 make vet
 make demo      # the full demo from ../kigumi-plugins, http://127.0.0.1:8080
 make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports 8080, 8090 and 5556 free)
@@ -32,7 +34,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.
 - Judge test results by exit code, not by grepping output.
 - Generated docs: `docs/catalog-entities.md` is built from the entity schemas and the text in `spec/catalog/readme_test.go`; run `go test ./catalog -update` in `spec/` after changing either. `docs/audit-events.md` is built from `spec/audit` and the contracts' audit keywords; run `go test -run TestAuditReference -update` in `spec/`. Commit the result. Never hand-edit a generated file.
-- A new contract operation that is not a GET needs `x-kigumi-audit` or `x-kigumi-audit-exempt` (see docs/plugin-development.md, Audit events).
+- A new contract operation that is not a GET needs `x-kigumi-audit` or `x-kigumi-audit-exempt` (see docs/plugins/audit.md).
 
 ## Rules
 
@@ -45,7 +47,7 @@ make image     # core's container image for this machine (docker buildx, else po
 - **Errors read like a product.** Core's error messages reach people on plugin pages: "plugin catalog timed out", not "did not answer in time". Exact for developers (`limit is 1 to 200`), but no tools that "say" or "know" things, no hedging. `TestUIText` in `cmd/kigumi` fails on the phrases this rules out.
 - **Machine times are UTC.** API answers, audit events, events and logs are RFC 3339 in UTC. kigumi.yml's `timezone` is only for text people read (docs/time-zones.md); it never sets the process zone. `TestTimezoneOnlyForPeople` holds it.
 - **Format:** `gofmt` is enforced by `make test`.
-- **Docs are for humans:** short sentences, lists for three or more items, examples before rules.
+- **Docs are for humans:** follow docs/STYLE.md. A new rule goes in the section where its reader looks for it, not on the end of a paragraph. `make docs-lint` fails on text that got harder to read.
 - **Say what kigumi supports,** never that it is "compliant" or "certified": auditors certify organisations, not software. Tests in `cmd/kigumi` hold it, and check that the commands `docs/compliance.md` and `docs/operations.md` give exist with their flags.
 
 ## Git

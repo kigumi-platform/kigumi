@@ -1,0 +1,11 @@
+# Long sentences, table cells and paragraphs each file still has.
+# make docs-lint-update lowers these; nothing raises them. See docs/STYLE.md.
+README.md 7 5 0
+docs/architecture.md 16 0 5
+docs/catalog-entities.md 28 23 3
+docs/compliance.md 1 0 0
+docs/configuration.md 37 33 9
+docs/containers.md 1 0 0
+docs/observability.md 13 0 2
+docs/operations.md 39 3 16
+docs/time-zones.md 1 0 0

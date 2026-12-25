@@ -250,13 +250,13 @@ func TestAnonymousOperations(t *testing.T) {
 // TestBrowserCapabilityDocs ties the docs' list of the capabilities marked
 // for browsers to the contracts.
 func TestBrowserCapabilityDocs(t *testing.T) {
-	src, err := os.ReadFile("../../docs/plugin-development.md")
+	src, err := os.ReadFile("../../docs/plugins/capabilities.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("\\(`x-kigumi-browser: true`: ([^)]*)\\)").FindSubmatch(src)
+	m := regexp.MustCompile("Capabilities open to browsers: ([^\n]*)").FindSubmatch(src)
 	if m == nil {
-		t.Fatal("docs/plugin-development.md does not list the capabilities marked for browsers")
+		t.Fatal("docs/plugins/capabilities.md does not list the capabilities marked for browsers")
 	}
 	var got []string
 	for _, c := range regexp.MustCompile("`([a-z0-9-]+\\.v[0-9]+)`").FindAllSubmatch(m[1], -1) {

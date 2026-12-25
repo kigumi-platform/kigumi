@@ -162,7 +162,7 @@ scrape_configs:
 
 Core also serves the Go runtime's `go_*` metrics (goroutines, heap, GC pauses) and its own process's `process_*` (CPU, resident memory, open file descriptors against their limit, start time), as every Go service does; dashboards built for those work unchanged.
 
-A plugin whose manifest has `telemetry.metrics` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. A plugin serves names starting its prefix (`telemetry.metrics.prefix`, else its name with `-` as `_`) and the shared families every plugin may serve, such as `http_client_` and `workflow_runs_`; core drops any other ([plugin development](plugin-development.md#metrics)). Go plugins use the SDK's `metrics` package, which names them so.
+A plugin whose manifest has `telemetry.metrics` serves its own at its `GET /_kigumi/metrics`; core reads every ready or degraded one's each time its own are read, at most 2 s each, and serves them with a `plugin` label added (a plugin's own `plugin` label becomes `exported_plugin`). A slow or failing plugin never fails core's answer: it is counted and left out. Each plugin's README lists its metrics. A plugin serves names starting its prefix (`telemetry.metrics.prefix`, else its name with `-` as `_`) and the shared families every plugin may serve, such as `http_client_` and `workflow_runs_`; core drops any other ([plugin development](plugins/telemetry.md#metrics)). Go plugins use the SDK's `metrics` package, which names them so.
 
 ### Plugins' CPU and memory
 
@@ -514,7 +514,7 @@ Core refuses requests to a plugin because 256 are in flight. Severity: ticket. L
 
 ### KigumiPluginMetricsMissing
 
-Core cannot read a plugin's metrics, or drops some: `foreign` or `reserved` are names not the plugin's to serve, `limit` past its series, `conflict` a name another plugin serves as another type. Severity: ticket. Look at: Core's log names the plugin and the first name dropped; [plugin development](plugin-development.md#metrics) says which names a plugin serves.
+Core cannot read a plugin's metrics, or drops some: `foreign` or `reserved` are names not the plugin's to serve, `limit` past its series, `conflict` a name another plugin serves as another type. Severity: ticket. Look at: Core's log names the plugin and the first name dropped; [plugin development](plugins/telemetry.md#metrics) says which names a plugin serves.
 
 ### KigumiContractViolations
 

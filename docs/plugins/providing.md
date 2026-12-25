@@ -1,0 +1,276 @@
+# Providing capabilities
+
+To connect a tool to kigumi, provide the capability that stands for it. Core and other plugins then use your plugin without knowing which tool is behind it.
+
+```yaml
+provides: [calendar-source.v1]
+```
+
+Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has a **contract**: an OpenAPI file with every operation, field and limit. This page says what each is for and what to watch out for.
+
+| I want to | Provide |
+|---|---|
+| Suggest values in a form field | [`picker.v1`](#pickers) |
+| Show events on the calendar | [`calendar-source.v1`](#calendar-events) |
+| Show what is deployed where | [`deployment-source.v1`](#deployments) |
+| Connect git hosts | [`scm.v1`](#git-hosts) |
+| Connect container registries | [`registry.v1`](#registries) |
+| Take events from CI and other tools | [`cdevents.v1`](#delivery-events) |
+| Draw diagrams from text | [`diagram.v1`](#diagrams) |
+| Check catalog entities | [`entity-validator.v1`](#checking-entities) |
+| Fill in missing catalog fields | [`entity-defaults.v1`](#filling-in-entities) |
+| Send notifications to a channel | [`notify-channel.v1`](#a-notification-channel) |
+| Sign people in | [`auth.v1`](sign-in.md) |
+| Sign in command-line tools | [`cli-login.v1`](#command-line-sign-in) |
+| Hear who signs in | [`signin-observer.v1`](#sign-ins) |
+| Show a count beside a tab | [`badge.v1`](badges.md) |
+
+Two things you use rather than provide: [report an entity's status](#entity-status) and [send notifications](#notifications).
+
+The rest are in [spec/capabilities](../../spec/capabilities).
+
+## Rules for every provider
+
+- **Answer for the person asking.** `X-Kigumi-Identity` says who. Show only what they can see, and answer `401` without an identity where the contract wants one.
+- **Check permissions.** Ask `permission.v1` before you answer, for the permissions the contract names. The [tests](testing.md#permission-checks) hold you to it.
+- **Say when you are not sure.** Many answers have a `complete` field. Set it to `false` while something may be missing, so that nobody takes "not loaded yet" for "none".
+
+## Pickers
+
+[`picker.v1`](../../spec/capabilities/picker.v1/openapi.yml) suggests values as someone types, such as repositories or projects.
+
+| Operation | Answer |
+|---|---|
+| `GET pickers` | Your pickers, with the parameters each takes. |
+| `GET pickers/<id>?q=&limit=` | `{"items": [{"value", "label", "description"}]}`, best first. |
+| `GET pickers/<id>/values?value=` | Optional: the suggestion for each stored value. |
+
+- **Empty `q`:** answer your best first suggestions.
+- **More than `limit`:** add a `nextCursor`, and take it back as `cursor`.
+- **Nothing to show yet:** add a `notice`, such as "Choose a team first".
+- **A value that is gone, or that the person can't see:** answer `missing: true` for both, so that nobody learns which it is.
+- **Unknown picker:** `404`. **Unknown parameter or bad value:** `400 bad_param`.
+
+Declare every parameter, and mark those that take several values with `multiple`. Core checks the pickers named in [kigumi.yml](../configuration.md) against your list.
+
+A page shows it with `<kigumi-picker source="<your plugin>/<id>">`. A picker only helps people choose. Whoever receives the value checks it again.
+
+## Calendar events
+
+[`calendar-source.v1`](../../spec/capabilities/calendar-source.v1/openapi.yml) shows events on the calendar, such as maintenance windows or change freezes.
+
+You answer `GET events?from=&to=&entity=` with two lists:
+
+- **`layers`:** every layer the person can see, even the empty ones. People turn layers on and off. Give one few people want `"default": "off"`.
+- **`events`:** those that overlap the range, by start time. With `entity`, only those about it.
+
+Details:
+
+- `end` is not included, as in iCalendar.
+- An all-day event has dates. A timed one has RFC 3339 times with an offset.
+- A range longer than 366 days is `400 bad_range`.
+- `Cache-Control: max-age=<seconds>` says how long the calendar can keep your answer. `no-store` means never.
+
+To show `Schedule` entities in Go, use `Schedule.DaySpans` from `spec/schedule`. It keeps whole days whole.
+
+## Deployments
+
+[`deployment-source.v1`](../../spec/capabilities/deployment-source.v1/openapi.yml) shows what is deployed where, from a tool such as Argo CD.
+
+You answer `GET deployments?entity=` with:
+
+- **`current`:** what is live now, the last deployment that succeeded.
+- **`health`:** when your tool watches it.
+- **`items`:** the entity's deployments, newest first.
+
+Before you answer:
+
+1. Read the entity as the person. Answer `404` when they can't read it.
+2. Ask `permission.v1` for `deployment-source.history.read` on it. Answer `403 forbidden` without it.
+
+Pass on what a deployment is, never the tool's logs or parameters. Your access to the tool is often wider than the person's.
+
+Let the operator say how an entity maps to the tool: a rule for each kind, and an annotation for exceptions.
+
+Are your deploys workflow runs? Then you need no provider. `deployment-source-workflows` reads them from any `workflow.v1` engine, for Workflows with `spec.deployment`.
+
+## Git hosts
+
+[`scm.v1`](../../spec/capabilities/scm.v1/openapi.yml) connects git hosts. One plugin provides it, usually `scm`.
+
+For a host's webhook, `POST hosts/{host}/hooks`:
+
+1. Check the signature before you read the body. Core [doesn't know who sent it](capabilities.md#calls-without-sign-in).
+2. Keep the delivery on disk and answer `202` at once.
+3. Match the repository to the catalog, with `lookupRepository` of `catalog.v1`.
+4. List the changed files. Ask the host when the webhook leaves some out.
+5. Publish `scm.push.v1`, `scm.pullrequest.v1` or `scm.tag.v1`. Send paths and names, never contents or commit messages.
+
+You also answer:
+
+- **`POST hosts/{host}/events`:** the same webhooks, passed on by a forwarder such as Argo Events. Needs `scm.event.create`.
+- **`GET events`:** the last day's events.
+- **Pull requests and branches:** for people with `scm.pullrequest.read`, read with your own read-only credential.
+- **Commit statuses:** for callers with `scm.status.create`.
+
+Never create webhooks on a host.
+
+## Registries
+
+[`registry.v1`](../../spec/capabilities/registry.v1/openapi.yml) connects artifact registries. One plugin provides it, usually `registry`. It works as [git hosts](#git-hosts) do, with these differences:
+
+- Webhooks arrive at `POST registries/{registry}/hooks`. The sender's secret is in `X-Kigumi-Webhook-Authorization`.
+- Forwarded ones arrive at `POST registries/{registry}/events`, and need `registry.event.create`.
+- An image matches a Repository of type `oci`.
+- You publish `registry.push.v1` with the tag and digest.
+
+## Delivery events
+
+[`cdevents.v1`](../../spec/capabilities/cdevents.v1/openapi.yml) takes events from CI, deploy, test and incident tools. One plugin provides it, usually `event-intake`.
+
+- **`POST events`:** CDEvents, in any CloudEvents mode, from a service account or a plugin.
+- **`POST hooks/{namespace}/{name}`:** a team's incoming webhook. Check the signature, token or address that webhook asks for.
+
+For each event:
+
+1. Match it to an entity.
+2. Ask `permission.v1` for `cdevents.event.create` on it, as the sender.
+3. Drop it if you had the same id from the same source.
+4. Keep it, then publish the matching `cdevents.*` type with the entity as subject.
+
+`GET events` answers the last day's.
+
+## Diagrams
+
+[`diagram.v1`](../../spec/capabilities/diagram.v1/openapi.yml) draws diagrams from text, such as D2 or PlantUML. The docs plugin then draws every fenced block in your languages.
+
+- **`GET languages`:** `{"items": [{"name": "d2", "label": "D2"}]}`.
+- **`POST render`:** takes `language`, `source` and `theme` (`light` or `dark`), and answers SVG.
+
+The SVG must have no scripts and load nothing from outside. Always draw the same request the same way, since callers keep the result. For a source you can't draw, answer `400 bad_source` with a message for the reader.
+
+## Checking entities
+
+[`entity-validator.v1`](../../spec/capabilities/entity-validator.v1/openapi.yml) checks entities of the kinds your plugin owns, beyond their schema.
+
+- **`GET kinds`:** the kinds you check.
+- **`POST validate`:** each entity's problems.
+
+Use `error` when you won't use the entity as written. Use `warning` when you will, but likely not as its author meant. Run the same code you apply the entities with, so that the check and the result agree.
+
+The catalog shows `field`, `rule` and your plugin's name beside the message. So the message only needs to say what is wrong and how to fix it. A problem never stops an entity from loading.
+
+## Filling in entities
+
+[`entity-defaults.v1`](../../spec/capabilities/entity-defaults.v1/openapi.yml) fills in fields an author left out, such as an `env` label from the namespace.
+
+- **`GET inputs`:** the kinds you work from, such as your rule kind. The catalog sends you all entities of these kinds with every request.
+- **`POST defaults`:** the fields to fill, each with its `path`, `value` and the `rule` it comes from.
+
+The catalog asks you while it loads, before it checks entities. It protects what authors wrote:
+
+- It never replaces a field that has a value.
+- Fields that decide access, such as `spec.owner`, are filled only from rules in its global namespaces or from your own configuration.
+- It never sends configuration kinds, whose groups end in `.kigumi`.
+
+Answer from the request alone. The catalog keeps your answer until the entity or the rules change, and uses it when you are away.
+
+## Entity status
+
+Use [`entity-status.v1`](../../spec/capabilities/entity-status.v1/openapi.yml) to show on an entity's page how your plugin is doing with it. The catalog provides it, so put it in `optional`.
+
+```http
+PUT {KIGUMI_CORE}/_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}
+
+{"conditions": [{"type": "Delivering", "status": "False", "reason": "EndpointFailing",
+                 "message": "The endpoint answered HTTP 503; it is tried again"}]}
+```
+
+- **Report `Ready`:** `True` when you do what the entity says, `False` with why when you can't. Every plugin's `Ready` then means the same.
+- **Send every condition each time.** A report replaces all you reported before. `DELETE` removes it.
+- **Say how bad `False` is** with `severity`: `Error` (the default), `Warning` or `Info`. Use `Info` for what is no problem, such as a schedule that is off now.
+- **Repeat it.** Statuses live in the catalog's memory. Report when something changes, and again every few minutes.
+- **No secrets.** Everyone who can read the entity sees the message. That rules out secrets, their paths, and addresses the entity doesn't show.
+
+In Go, use `StatusReporter` from the SDK's `catalog` package. It keeps your conditions, sends only changes, and retries.
+
+## Notifications
+
+To send some, put `notify.v1` in `optional`, declare your topics and post to the [contract](../../spec/capabilities/notify.v1/openapi.yml):
+
+```yaml
+optional: [notify.v1]
+notifications:
+  - id: report-ready
+    title: Report ready
+    description: A report you asked for is ready
+```
+
+```http
+POST {KIGUMI_CORE}/_kigumi/cap/notify.v1/notifications
+
+{"to": ["user:default/alice"], "topic": "report-ready", "title": "Your report is ready",
+ "link": "/reports/42", "severity": "info", "dedupeKey": "report-42"}
+```
+
+- A group goes to its members.
+- The same `dedupeKey` replaces the earlier notification.
+- Text is plain, and `link` is a path on kigumi.
+- `required: true` on a topic means people can't turn it off. Keep it for things like a leaked credential.
+- Send nothing when `notify.v1` is not installed.
+
+### Provide the inbox
+
+A `notify.v1` provider takes a notification only on the sender's own topics. `X-Kigumi-Caller` names the sender, and `GET /_kigumi/notification-topics` lists every plugin's topics. Provide [`inbox.v1`](../../spec/capabilities/inbox.v1/openapi.yml) too: the shell's bell reads it.
+
+### A notification channel
+
+[`notify-channel.v1`](../../spec/capabilities/notify-channel.v1/openapi.yml) sends notifications somewhere, such as email or webhooks. The inbox hands you one delivery for each recipient, with the address filled in.
+
+| Operation | Answer |
+|---|---|
+| `GET channel` | What you send to: email addresses, or named destinations. |
+| `POST deliveries` | `202` once sent, also for an id you already sent. |
+| `POST preview` | Optional: the message as you would send it, sending nothing. |
+
+When a delivery fails, a `4xx` means never try again. `429` and `5xx` mean try later.
+
+## Command-line sign-in
+
+[`cli-login.v1`](../../spec/capabilities/cli-login.v1/openapi.yml) lets tools such as `kigumi auth login` sign a person in. One plugin provides it, usually the one that keeps API tokens. The result is an ordinary API token.
+
+The tool calls `start`, `token` and `logout` [without a credential](capabilities.md#calls-without-sign-in). The page where the person approves is your own.
+
+This gives out credentials, so follow all of these rules.
+
+**Check the tool:**
+
+- Take only PKCE `S256`, and compare `codeVerifier` in constant time.
+- Take only `http` redirect addresses on a loopback host.
+- Limit the logins waiting, from each address and in all (`429 rate_limited`).
+- Answer `slow_down` to a tool that asks more often than `interval`.
+
+**Protect the token:**
+
+- Give it once, to the tool that proves the login is its own. Then forget the login.
+- Also forget a login that was denied, expired, or ended by a wrong code (`invalid_grant`).
+- On `logout`, end the token you were given and nothing else.
+
+**Let the person decide:**
+
+- Show where the login came from: `client.host`, the address, and the tool's `User-Agent`. Show the scopes it wants. People can then spot a login someone else sent them.
+- Let them approve less than was asked, never more. No scopes at all means full access, so never answer that in place of some.
+- Answer what they approved.
+- Make nothing until they approve, with a `POST` from their own session and a CSRF check. Never a `GET`.
+
+## Sign-ins
+
+[`signin-observer.v1`](../../spec/capabilities/signin-observer.v1/openapi.yml) tells you each time someone signs in, and each time their session is confirmed. `catalog-source-signins` uses it to list the people who have signed in.
+
+Core posts to `signins`; answer `204`.
+
+- Only core calls it. Answer `403` when `X-Kigumi-Caller` is not `kigumi`.
+- Core doesn't wait or try again. Treat what you learn as a cache that the next sign-in refreshes.
+- Ignore an event older than one you have.
+
+If you turn sign-ins into catalog `User` entities, annotate them `kigumi/managed-by: signin`. Core then doesn't count them as known users, so listing someone never lets them in.

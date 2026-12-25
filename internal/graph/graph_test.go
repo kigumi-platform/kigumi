@@ -355,7 +355,7 @@ func TestDocsListManyProviders(t *testing.T) {
 	if len(want) == 0 {
 		t.Fatal("no contract is marked x-kigumi-providers: many")
 	}
-	for _, doc := range []string{"../../docs/plugin-development.md", "../../docs/architecture.md"} {
+	for _, doc := range []string{"../../docs/plugins/capabilities.md", "../../docs/architecture.md"} {
 		b, err := os.ReadFile(doc)
 		if err != nil {
 			t.Fatal(err)

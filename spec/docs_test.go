@@ -30,6 +30,8 @@ func TestManyProviderLists(t *testing.T) {
 	}
 	sort.Strings(want)
 	docs, _ := filepath.Glob("../docs/*.md")
+	plugins, _ := filepath.Glob("../docs/plugins/*.md")
+	docs = append(docs, plugins...)
 	if len(docs) == 0 {
 		t.Fatal("no docs")
 	}
@@ -66,6 +68,8 @@ func TestManyProviderLists(t *testing.T) {
 // own, so such a link leads nowhere there.
 func TestNoLinksIntoPluginsCheckout(t *testing.T) {
 	docs, _ := filepath.Glob("../docs/*.md")
+	plugins, _ := filepath.Glob("../docs/plugins/*.md")
+	docs = append(docs, plugins...)
 	docs = append(docs, "../README.md", "../AGENTS.md")
 	link := regexp.MustCompile(`\]\((\.\./)+kigumi-plugins/`)
 	for _, d := range docs {

@@ -53,7 +53,7 @@ func TestPrefix(t *testing.T) {
 // guide name every shared and reserved family, as plugins not written in
 // Go read them there.
 func TestInProtocol(t *testing.T) {
-	for _, file := range []string{"../plugin/openapi.yml", "../../docs/plugin-development.md"} {
+	for _, file := range []string{"../plugin/openapi.yml", "../../docs/plugins/telemetry.md"} {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

@@ -446,7 +446,7 @@ components:
               maxItems: 32
               description: >
                 The plugin's own audit types, held to the rules of the
-                contracts' (see docs/plugin-development.md, Audit events): a
+                contracts' (see docs/plugins/audit.md): a
                 name starting with the plugin's, a closed data schema of
                 strings, integers, booleans and lists of them, no field named
                 like a secret.

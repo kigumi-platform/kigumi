@@ -1,0 +1,75 @@
+# Health
+
+Core asks every plugin for `GET /_kigumi/health` every 2 seconds, as Kubernetes probes a container. Your answer decides whether you get traffic, and tells admins what is wrong.
+
+## Ready or not
+
+| Your answer | What core does |
+|---|---|
+| `200` | Sends you traffic. |
+| Anything else, such as `503` | Stops sending traffic and answers `503 plugin_unavailable` for you. Sends your config again. Doesn't restart you. |
+| No answer at all | Restarts you: you are stuck. |
+
+Core waits for three missed answers in a row before a restart, or 30 (a minute) while you are still starting. It never restarts an external plugin; it only logs the problem.
+
+So answer health quickly, and never let it wait on a lock your other work holds.
+
+**Answer `503` only for what you can't serve without,** such as the policies of a permission plugin. If a service is down but you can still serve, stay ready and report a condition.
+
+A plugin that serves a list, such as a catalog source, is ready once its first load has ended, even with problems. Before that, others would take it as empty.
+
+## Say what is wrong
+
+Add conditions to the answer. Admins see them on the Status page:
+
+```json
+{"status": "ok", "conditions": [
+  {"type": "RepositorySynced", "status": "False", "reason": "FetchFailed",
+   "message": "git.example.com refused the connection", "lastTransitionTime": "2026-01-02T15:04:05Z"}]}
+```
+
+- **`type`:** what should be well, such as `Synced`. Never the problem, such as `SyncFailed`: `True` must be the good answer.
+- **`status`:** `True`, `False` or `Unknown`.
+- **`reason`:** one word in CamelCase, as `type` is.
+- **`message`:** what an admin needs to fix it. Never a secret.
+- **`severity`:** how bad `False` is: `Error` (the default), `Warning` or `Info`.
+
+Core keeps at most 16 and drops malformed ones.
+
+Each condition is also a metric, `kigumi_plugin_condition`. The alert `KigumiPluginConditionFalse` fires after 15 minutes of `False`. Alerts and [health notifications](../operations.md#health-notifications) leave out `Info`, so use it for what is no problem, such as an optional provider that is away.
+
+### Which conditions to report
+
+- **`Configured`, always:** `True` once you have your config, else `False` with the reason `WaitingForConfig`.
+- **One for each thing outside your plugin** that you fetch, load or call. Examples are `RepositorySynced`, `PoliciesLoaded` and `MailServerReachable`. Set it from the latest try, and use `Unknown` before the first.
+- **None for other plugins.** They report their own health. Report what you made of their answers, such as whether all of them answered.
+
+In Go, the SDK's `health` package sets these for you.
+
+## When a plugin fails
+
+Core keeps one bad plugin from slowing the others:
+
+- **Circuit breaker:** after 5 failed requests in a row, core answers `503 plugin_unavailable` at once. After 5 seconds it lets one request through. If that works, traffic resumes. If not, it waits twice as long, up to a minute.
+- **Limit on open requests:** 256 at once, plus 2,000 event streams. Past that, core answers `503 plugin_busy`.
+- **Timeout:** a request you don't answer in time gets `504 plugin_timeout`.
+
+A failed request is one that got no answer, or `502` or `504`. Your own `503` never counts. Both `503` answers carry `Retry-After`.
+
+## See it
+
+`kigumi plugins status` shows each plugin's status:
+
+| Status | Meaning |
+|---|---|
+| `starting` | Not ready yet. |
+| `ready` | Gets traffic. |
+| `degraded` | Healthy, but something it requires is not ready. |
+| `unhealthy` | Its health answer is not `200`. |
+| `stopped` | Not running. |
+
+With a plugin's name, it also shows the conditions, restarts and circuit breaker. The same is at `GET /_kigumi/status`, where `livenessRestarts` counts the restarts core made because the plugin was stuck.
+
+When a status changes, core publishes `kigumi.plugin.status.changed.v1`, with the subject `plugin:<name>` and the data `{plugin, from, to}`.
+
+Core counts breaker trips and refused requests in `kigumi_plugin_breaker_trips_total` and `kigumi_plugin_requests_refused_total`. [Operations](../operations.md) covers what each failure looks like, and the alerts to set.

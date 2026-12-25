@@ -1,11 +1,11 @@
-.PHONY: build test vet fmt agents demo smoke image image-push
+.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
 
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies.
-test: fmt agents
+test: fmt agents docs-lint
 	go test ./...
 	cd spec && go test ./...
 	cd monitoring && go test ./...
@@ -25,6 +25,17 @@ agents:
 fmt:
 	@out=$$(gofmt -l $$(git ls-files '*.go')); \
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+
+# docs-lint fails on a link that leads nowhere, and on text harder to read
+# than docs/STYLE.md allows. docs/lint-floors.txt holds what older pages
+# still have: it only goes down, with docs-lint-update.
+DOCS = $$(git ls-files -co --exclude-standard '*.md')
+
+docs-lint:
+	@go run ./tools/docslint $(DOCS)
+
+docs-lint-update:
+	@go run ./tools/docslint -update $(DOCS)
 
 vet:
 	go vet ./...
