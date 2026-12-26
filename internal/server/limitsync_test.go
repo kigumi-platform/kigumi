@@ -29,7 +29,7 @@ func (f *fakeLimits) SpendLimits(kind string, r, b float64, spent map[string]flo
 func TestLimitSync(t *testing.T) {
 	raw := storetest.URL(t)
 	var logs strings.Builder
-	copyOf := func() (*limiter, *LimitSync, *fakeLimits) {
+	replicaOf := func() (*limiter, *LimitSync, *fakeLimits) {
 		d := storetest.New(t, raw)
 		storetest.Run(t, d)
 		f := &fakeLimits{LimitStore: d}
@@ -38,8 +38,8 @@ func TestLimitSync(t *testing.T) {
 		y.share("user", l)
 		return l, y, f
 	}
-	a, ya, fa := copyOf()
-	b, yb, _ := copyOf()
+	a, ya, fa := replicaOf()
+	b, yb, _ := replicaOf()
 	take := func(l *limiter, key string, n int, ok bool) {
 		t.Helper()
 		if retry, _ := l.takeN(key, n); (retry == 0) != ok {
@@ -103,7 +103,7 @@ func TestLimitSync(t *testing.T) {
 	}
 }
 
-// TestLimitSyncMany has two copies tell of the same many callers at once.
+// TestLimitSyncMany has two replicas tell of the same many callers at once.
 func TestLimitSyncMany(t *testing.T) {
 	raw := storetest.URL(t)
 	d1, d2 := storetest.New(t, raw), storetest.New(t, raw)

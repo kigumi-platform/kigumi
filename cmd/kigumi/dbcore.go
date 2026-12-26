@@ -22,7 +22,7 @@ import (
 
 // Core keeps records too: who signed in and what they chose, in
 // sessions.json or, with a database setting, in a schema of its own. The
-// sign-ins themselves and what copies share are not moved: they end.
+// sign-ins themselves and what replicas share are not moved: they end.
 //
 // Its part of an export is a coreHead, a line for each person, and a
 // coreEnd.
@@ -212,12 +212,12 @@ func putPeople(ctx context.Context, cfg *config.Config, file bool, us []session.
 			return err
 		}
 		var alive, some bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM copies WHERE stopped IS NULL AND seen > now() - $1::interval), EXISTS (SELECT FROM people)`, store.AliveFor).Scan(&alive, &some); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM replicas WHERE stopped IS NULL AND seen > now() - $1::interval), EXISTS (SELECT FROM people)`, store.AliveFor).Scan(&alive, &some); err != nil {
 			return err
 		}
 		switch {
 		case alive:
-			return fmt.Errorf("kigumi is running, or was until %v ago: stop every copy first", store.AliveFor)
+			return fmt.Errorf("kigumi is running, or was until %v ago: stop every replica first", store.AliveFor)
 		case some && !replace:
 			return errCoreHasRecords
 		}

@@ -1,4 +1,4 @@
--- What each caller can still spend of its rate limit, over all copies.
+-- What each caller can still spend of its rate limit, over all replicas.
 -- key is a hash of who it is. Unlogged: after a crash of the server
 -- everyone starts with a full bucket.
 CREATE UNLOGGED TABLE rate_limits (

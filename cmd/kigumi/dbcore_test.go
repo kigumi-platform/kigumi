@@ -78,12 +78,12 @@ func TestDBCore(t *testing.T) {
 	m.do(0, "import", zip, "kigumi", "--replace")
 	want(false)
 
-	// While a copy runs, its records stay as they are.
-	storetest.Exec(t, admin, `SET ROLE `+prefix+`kigumi`, `INSERT INTO `+prefix+`kigumi.copies (id, name, version, config_hash, key_id, public_key) VALUES ('x', 'x', '', '', '', '')`)
-	if out := m.do(1, "import", zip, "kigumi", "--replace"); !strings.Contains(out, "stop every copy") {
+	// While a replica runs, its records stay as they are.
+	storetest.Exec(t, admin, `SET ROLE `+prefix+`kigumi`, `INSERT INTO `+prefix+`kigumi.replicas (id, name, version, config_hash, key_id, public_key) VALUES ('x', 'x', '', '', '', '')`)
+	if out := m.do(1, "import", zip, "kigumi", "--replace"); !strings.Contains(out, "stop every replica") {
 		t.Error(out)
 	}
-	storetest.Exec(t, admin, `SET ROLE `+prefix+`kigumi`, `DELETE FROM `+prefix+`kigumi.copies`)
+	storetest.Exec(t, admin, `SET ROLE `+prefix+`kigumi`, `DELETE FROM `+prefix+`kigumi.replicas`)
 
 	unlock, err := core.LockDataDir(filepath.Join(m.dir, "data"), 0)
 	if err != nil {

@@ -155,8 +155,8 @@ func (c *Core) beginEveryReplica(ctx context.Context, kind store.CommandKind, pl
 }
 
 // otherReplicas are those to ask.
-func (c *Core) otherReplicas(every *server.EveryReplica) []store.Copy {
-	others, err := c.copies.Others()
+func (c *Core) otherReplicas(every *server.EveryReplica) []store.Replica {
+	others, err := c.replicas.Others()
 	if err != nil {
 		c.logger.Error("the other replicas of core are not asked", "error", err)
 		every.ReplicasError = othersNotAsked
@@ -166,8 +166,8 @@ func (c *Core) otherReplicas(every *server.EveryReplica) []store.Copy {
 
 // askOthers has each of others do what t is for, one after the other, and
 // adds how this replica and they did to every.
-func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.CommandKind, others []store.Copy, self did) {
-	self.Name, self.Self = c.copies.Name(), true
+func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.CommandKind, others []store.Replica, self did) {
+	self.Name, self.Self = c.replicas.Name(), true
 	every.Replicas = append(every.Replicas, self.ReplicaResult)
 	c.mu.Lock()
 	mon := c.mon // whoever asked may be gone: only core stopping ends it
@@ -195,9 +195,9 @@ func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.C
 
 func haltedBy(d did) string { return "not asked, because of " + d.Name + ": " + d.Message }
 
-func (c *Core) askReplica(ctx context.Context, t *store.Turn, o store.Copy) did {
+func (c *Core) askReplica(ctx context.Context, t *store.Turn, o store.Replica) did {
 	if ctx.Err() != nil {
-		return did{ReplicaResult: server.ReplicaResult{State: server.ReplicaSkipped, Message: "not asked, because " + c.copies.Name() + " is stopping"}}
+		return did{ReplicaResult: server.ReplicaResult{State: server.ReplicaSkipped, Message: "not asked, because " + c.replicas.Name() + " is stopping"}}
 	}
 	raw, err := t.Ask(ctx, o.ID)
 	late := func(message string) did {
@@ -207,7 +207,7 @@ func (c *Core) askReplica(ctx context.Context, t *store.Turn, o store.Copy) did 
 	}
 	switch {
 	case ctx.Err() != nil:
-		return late(c.copies.Name() + " stopped before the answer came")
+		return late(c.replicas.Name() + " stopped before the answer came")
 	case errors.Is(err, store.ErrGone):
 		return late("it stopped")
 	case errors.Is(err, store.ErrNotTaken):

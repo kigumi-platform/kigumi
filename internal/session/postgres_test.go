@@ -20,8 +20,8 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/store/storetest"
 )
 
-// copies are two copies of core on one database.
-type copies struct {
+// replicas are two replicas of core on one database.
+type replicas struct {
 	t      *testing.T
 	url    string
 	a, b   *Postgres
@@ -46,8 +46,8 @@ func (e *endings) count(id, why string) int {
 	return e.by[id+"/"+why]
 }
 
-func twoCopies(t *testing.T, file string) *copies {
-	c := &copies{t: t, url: storetest.URL(t), ended: &endings{by: map[string]int{}}}
+func twoReplicas(t *testing.T, file string) *replicas {
+	c := &replicas{t: t, url: storetest.URL(t), ended: &endings{by: map[string]int{}}}
 	p := policy
 	p.Ended = c.ended.add
 	da, db := storetest.New(t, c.url), storetest.New(t, c.url)
@@ -59,7 +59,7 @@ func twoCopies(t *testing.T, file string) *copies {
 }
 
 // pass lets d go by: every time the database keeps moves back.
-func (c *copies) pass(d time.Duration) {
+func (c *replicas) pass(d time.Duration) {
 	c.t.Helper()
 	by := fmt.Sprintf("- interval '%d milliseconds'", d.Milliseconds())
 	storetest.Exec(c.t, c.url,
@@ -104,14 +104,14 @@ func alive(t *testing.T, s Store, tok string) bool {
 }
 
 func TestPostgresSessions(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	tok, x := signIn(t, c.a, alice(), "")
 	if got := x.Expires.Sub(x.Created); got < 24*time.Hour-time.Second || got > 24*time.Hour+time.Second {
 		t.Errorf("lasts %v", got)
 	}
 	got, ok, err := c.b.Lookup(tok)
 	if err != nil || !ok || got.ID != x.ID || got.ExternalID != "ext-1" || got.IP != "10.0.0.1" || !slices.Equal(got.Identity.Groups, alice().Groups) {
-		t.Fatalf("the other copy has %+v %v %v", got, ok, err)
+		t.Fatalf("the other replica has %+v %v %v", got, ok, err)
 	}
 	if n, err := c.b.Active(); n != 1 || err != nil {
 		t.Error(n, err)
@@ -123,7 +123,7 @@ func TestPostgresSessions(t *testing.T) {
 		t.Error(l, err)
 	}
 
-	// Signed out at one copy, it ends at the other at once: well before
+	// Signed out at one replica, it ends at the other at once: well before
 	// that would read it again.
 	if !alive(t, c.a, tok) || !alive(t, c.b, tok) {
 		t.Fatal("not signed in")
@@ -134,10 +134,10 @@ func TestPostgresSessions(t *testing.T) {
 	if alive(t, c.a, tok) {
 		t.Error("signed in after signing out")
 	}
-	eventually(t, "signed out at the other copy", rememberFor/2, func() bool { return !alive(t, c.b, tok) })
+	eventually(t, "signed out at the other replica", rememberFor/2, func() bool { return !alive(t, c.b, tok) })
 
 	// A sign-in replaces the browser's older session, and MaxPerUser (2)
-	// ends the oldest, whichever copies they were made at.
+	// ends the oldest, whichever replicas they were made at.
 	first, fx := signIn(t, c.a, alice(), "")
 	second, _ := signIn(t, c.b, alice(), "")
 	replaced, _ := signIn(t, c.a, alice(), second)
@@ -162,9 +162,9 @@ func TestPostgresSessions(t *testing.T) {
 }
 
 func TestPostgresTimes(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	tok, x := signIn(t, c.a, alice(), "")
-	for range 3 { // use keeps it alive, at any copy
+	for range 3 { // use keeps it alive, at any replica
 		c.pass(50 * time.Minute)
 		if !alive(t, c.b, tok) {
 			t.Fatal("ended while in use")
@@ -196,7 +196,7 @@ func TestPostgresTimes(t *testing.T) {
 }
 
 func TestPostgresChecks(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	tok, _ := signIn(t, c.a, alice(), "")
 	if c.a.StartCheck(tok, time.Minute) {
 		t.Error("checked right after signing in")
@@ -227,18 +227,18 @@ func TestPostgresChecks(t *testing.T) {
 	if err := c.b.EndCheck(tok, true, &ops); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the other copy knows the new groups", rememberFor/2, func() bool {
+	eventually(t, "the other replica knows the new groups", rememberFor/2, func() bool {
 		x, _, _ := c.a.Lookup(tok)
 		return x != nil && slices.Equal(x.Identity.Groups, ops.Groups) && time.Since(x.Checked) < time.Minute
 	})
-	// A copy that died in a check does not hold the session up for long.
+	// A replica that died in a check does not hold the session up for long.
 	c.pass(2 * time.Minute)
 	if !c.a.StartCheck(tok, time.Minute) || c.b.StartCheck(tok, time.Minute) {
 		t.Fatal("want one check")
 	}
 	c.pass(checkFor + time.Second)
 	if !c.b.StartCheck(tok, time.Minute) {
-		t.Error("the check of a dead copy is never taken over")
+		t.Error("the check of a dead replica is never taken over")
 	}
 	if err := c.b.EndCheck(tok, true, nil); err != nil || alive(t, c.b, tok) {
 		t.Error("alive though the provider ended it", err)
@@ -246,7 +246,7 @@ func TestPostgresChecks(t *testing.T) {
 }
 
 func TestPostgresPeople(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	sub := alice().Subject
 	if ok, err := c.a.SetPreferences(sub, "Asia/Tokyo", ""); ok || err != nil {
 		t.Error("set for someone unknown", ok, err)
@@ -260,13 +260,13 @@ func TestPostgresPeople(t *testing.T) {
 	if ok, err := c.a.SetPreferences(sub, "Asia/Tokyo", "dark"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	eventually(t, "the other copy knows the preferences", rememberFor/2, func() bool { u, _, _ := c.b.User(sub); return u.Theme == "dark" })
+	eventually(t, "the other replica knows the preferences", rememberFor/2, func() bool { u, _, _ := c.b.User(sub); return u.Theme == "dark" })
 	ops := alice()
 	ops.Groups = []string{"group:default/ops"}
 	if err := c.b.SeenUser("oidc", ops, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the other copy knows the new identity, and what they chose stays", rememberFor/2, func() bool {
+	eventually(t, "the other replica knows the new identity, and what they chose stays", rememberFor/2, func() bool {
 		u, _, _ := c.a.User(sub)
 		return u.Provider == "oidc" && slices.Equal(u.Identity.Groups, ops.Groups) && u.Timezone == "Asia/Tokyo"
 	})
@@ -284,11 +284,11 @@ func TestPostgresPeople(t *testing.T) {
 	if err := c.b.ForgetUser(sub); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "forgotten at the other copy", rememberFor/2, func() bool { _, ok, _ := c.a.User(sub); return !ok })
+	eventually(t, "forgotten at the other replica", rememberFor/2, func() bool { _, ok, _ := c.a.User(sub); return !ok })
 }
 
 func TestPostgresLogins(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	id, secret, err := c.la.Start("sso", "/next", true)
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestPostgresLogins(t *testing.T) {
 	if _, err := c.la.Ticket(id, "sso", alice(), "", time.Time{}, time.Time{}); !errors.Is(err, ErrNoLogin) {
 		t.Error("a second ticket:", err)
 	}
-	var won atomic.Int32 // brought to both copies at once, it is good once
+	var won atomic.Int32 // brought to both replicas at once, it is good once
 	var wg sync.WaitGroup
 	for i := range 6 {
 		wg.Go(func() {
@@ -343,11 +343,11 @@ func TestPostgresLogins(t *testing.T) {
 
 // TestPostgresKeepsNoSecrets looks for what a browser holds in every table.
 func TestPostgresKeepsNoSecrets(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	tok, _ := signIn(t, c.a, alice(), "")
 	id, secret, _ := c.la.Start("sso", "/", false)
 	ticket, _ := c.la.Ticket(id, "sso", alice(), "", time.Time{}, time.Time{})
-	for _, table := range []string{"sessions", "people", "logins", "imports", "copies"} {
+	for _, table := range []string{"sessions", "people", "logins", "imports", "replicas"} {
 		storetest.Exec(t, c.url, fmt.Sprintf(`DO $$ BEGIN IF EXISTS (SELECT FROM %s x WHERE x::text ~ '%s') THEN RAISE 'a secret is in %s'; END IF; END $$`,
 			table, strings.Join([]string{tok, id, secret, ticket}, "|"), table))
 	}
@@ -367,7 +367,7 @@ func TestPostgresImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	c := twoCopies(t, path)
+	c := twoReplicas(t, path)
 	if !alive(t, c.b, tok) {
 		t.Error("signed out by the move to a database")
 	}
@@ -466,7 +466,7 @@ func TestPostgresOutage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Its own notes reach this copy too. They come in order, so after a later
+	// Its own notes reach this replica too. They come in order, so after a later
 	// one none is under way.
 	eventually(t, "notes arrive", 5*time.Second, func() bool {
 		if err := d.Do(func(ctx context.Context, q store.Conn) error { return store.Note(ctx, q, "test", "x") }); err != nil {
@@ -543,7 +543,7 @@ func TestPostgresOutage(t *testing.T) {
 }
 
 func TestPostgresNeedsNoNotes(t *testing.T) {
-	c := twoCopies(t, "")
+	c := twoReplicas(t, "")
 	tok, _ := signIn(t, c.a, alice(), "")
 	alive(t, c.b, tok)
 	// Ended with no note at all, as one that got lost.

@@ -266,13 +266,13 @@ func TestEveryReplicaNotAnswering(t *testing.T) {
 		}
 	}
 	// Killed a moment ago: it still counts as running.
-	exec(`INSERT INTO copies (id, name, version, config_hash, key_id, public_key, started) VALUES ('ghost', 'ghost', '', '', '', '', now() - interval '1 hour')`)
+	exec(`INSERT INTO replicas (id, name, version, config_hash, key_id, public_key, started) VALUES ('ghost', 'ghost', '', '', '', '', now() - interval '1 hour')`)
 	start := time.Now()
 	res, err := a.ReloadEveryReplica(context.Background(), alice)
 	if err != nil || states(res.Replicas) != "a done, ghost timeout, b done, c done" || time.Since(start) > 8*time.Second {
 		t.Errorf("%+v %v after %v", res, err, time.Since(start))
 	}
-	exec(`UPDATE copies SET stopped = now() WHERE id = 'ghost'`)
+	exec(`UPDATE replicas SET stopped = now() WHERE id = 'ghost'`)
 
 	// One hangs as it does it. Nobody knows its state, so the next is not
 	// touched.

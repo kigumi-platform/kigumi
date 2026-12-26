@@ -75,16 +75,16 @@ type CommandOptions struct {
 
 // Commands passes commands between the replicas.
 type Commands struct {
-	db     *DB
-	copies *Copies
-	o      CommandOptions
+	db       *DB
+	replicas *Replicas
+	o        CommandOptions
 
 	mu   sync.Mutex
 	news chan struct{} // closed at the next note
 }
 
 // NewCommands is the commands between replicas. Call it before db.Run.
-func NewCommands(db *DB, copies *Copies, o CommandOptions) *Commands {
+func NewCommands(db *DB, replicas *Replicas, o CommandOptions) *Commands {
 	if o.Poll == 0 {
 		o.Poll = time.Second
 	}
@@ -94,7 +94,7 @@ func NewCommands(db *DB, copies *Copies, o CommandOptions) *Commands {
 	if o.DoWithin == 0 {
 		o.DoWithin = 3 * time.Minute
 	}
-	c := &Commands{db: db, copies: copies, o: o, news: make(chan struct{})}
+	c := &Commands{db: db, replicas: replicas, o: o, news: make(chan struct{})}
 	if !o.Deaf {
 		db.OnNote(commandsNote, func(string) {
 			c.mu.Lock()
@@ -148,7 +148,7 @@ func (c *Commands) Begin(kind CommandKind, plugin, by string) (*Turn, error) {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO commands (id, kind, plugin, asked_by, asked_on, expires) VALUES ($1, $2, $3, $4, $5, clock_timestamp() + $6::interval)`,
-			id, kind, plugin, by, c.copies.self.Name, commandLease)
+			id, kind, plugin, by, c.replicas.self.Name, commandLease)
 		return err
 	})
 	if err != nil {
@@ -228,7 +228,7 @@ func (t *Turn) Ask(ctx context.Context, id string) (json.RawMessage, error) {
 		_ = c.renew(t.ID) // Ask fails when the turn is lost, for the next replica
 		err := c.db.Do(func(ctx context.Context, q Conn) error {
 			return q.QueryRow(ctx, `SELECT a.state, coalesce(a.answer, 'null'), coalesce(c.stopped IS NULL AND c.seen > now() - $3::interval, false)
-				FROM command_replicas a LEFT JOIN copies c ON c.id = a.replica WHERE a.command = $1 AND a.replica = $2`, t.ID, id, AliveFor).Scan(&state, &answer, &alive)
+				FROM command_replicas a LEFT JOIN replicas c ON c.id = a.replica WHERE a.command = $1 AND a.replica = $2`, t.ID, id, AliveFor).Scan(&state, &answer, &alive)
 		})
 		waited := time.Since(asked)
 		switch {
@@ -324,7 +324,7 @@ func (c *Commands) take() (*Command, error) {
 		return q.QueryRow(ctx, `UPDATE command_replicas a SET state = 'taken' FROM commands c
 			WHERE a.command = c.id AND a.replica = $1 AND a.state = 'asked' AND c.id = (SELECT c.id FROM commands c JOIN command_replicas a ON a.command = c.id
 				WHERE a.replica = $1 AND a.state = 'asked' AND c.finished IS NULL AND c.expires > clock_timestamp() LIMIT 1)
-			RETURNING c.id, c.kind, c.plugin, c.asked_by, c.asked_on`, c.copies.ID()).Scan(&x.ID, &x.Kind, &x.Plugin, &x.AskedBy, &x.AskedOn)
+			RETURNING c.id, c.kind, c.plugin, c.asked_by, c.asked_on`, c.replicas.ID()).Scan(&x.ID, &x.Kind, &x.Plugin, &x.AskedBy, &x.AskedOn)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -351,7 +351,7 @@ func (c *Commands) answer(ctx context.Context, id string, v any) {
 	}
 	for end := time.Now().Add(c.o.DoWithin); ; {
 		err := c.db.Do(func(ctx context.Context, q Conn) error {
-			if _, err := q.Exec(ctx, `UPDATE command_replicas SET state = 'answered', answer = $3 WHERE command = $1 AND replica = $2 AND state = 'taken'`, id, c.copies.ID(), b); err != nil {
+			if _, err := q.Exec(ctx, `UPDATE command_replicas SET state = 'answered', answer = $3 WHERE command = $1 AND replica = $2 AND state = 'taken'`, id, c.replicas.ID(), b); err != nil {
 				return err
 			}
 			return Note(ctx, q, commandsNote, "")
@@ -366,7 +366,7 @@ func (c *Commands) answer(ctx context.Context, id string, v any) {
 // went away. It has no answer: the replica that asked is told so at once.
 func (c *Commands) disown() error {
 	return c.db.Do(func(ctx context.Context, q Conn) error {
-		_, err := q.Exec(ctx, `UPDATE command_replicas SET state = 'answered' WHERE replica = $1 AND state = 'taken'`, c.copies.ID())
+		_, err := q.Exec(ctx, `UPDATE command_replicas SET state = 'answered' WHERE replica = $1 AND state = 'taken'`, c.replicas.ID())
 		return err
 	})
 }

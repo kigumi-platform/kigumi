@@ -1,6 +1,6 @@
 # Database options
 
-Plugins keep records, such as API tokens and inboxes. Core keeps who is signed in. By default these are files in the [data directory](server.md), SQLite for plugins, and there is nothing to set up. Use PostgreSQL to have everything in one database, with your usual backups, or to run several copies of a plugin:
+Plugins keep records, such as API tokens and inboxes. Core keeps who is signed in. By default these are files in the [data directory](server.md), SQLite for plugins, and there is nothing to set up. Use PostgreSQL to have everything in one database, with your usual backups, or to run several replicas of a plugin:
 
 ```yaml
 database:
@@ -21,16 +21,16 @@ You need PostgreSQL 15 or later, and an empty database.
 | `database.adminUrlFile` | none | A file with the URL of a user that [makes schemas and logins](#make-the-schemas-and-logins). |
 | `database.rolePrefix` | `kigumi_` | Starts the name of each schema and role. Change it when several kigumis share a server. |
 | `database.migrate` | `auto` | When core and plugins [change their schemas](#change-schemas-yourself): `auto` or `manual`. |
-| `database.maxConnections` | `10` | The most connections core opens, and each copy of a plugin. Core opens one more to hear of changes. |
+| `database.maxConnections` | `10` | The most connections core opens, and each replica of a plugin. Core opens one more to hear of changes. |
 
 Core keeps these in the database:
 
 - sessions, and sign-ins in progress. A browser's cookie isn't there, only its hash.
 - what it knows of each person: their groups when they last signed in, and the time zone and theme they chose.
 - how much each caller has left of its [rate limit](server.md#rate-limits).
-- the latest [events](server.md#events), so that every copy hands out the same ones.
+- the latest [events](server.md#events), so that every replica hands out the same ones.
 - reloads and plugin restarts on their way to the other [replicas](../configuration.md#with-several-replicas), with who asked. They go after a day.
-- which copies of core run, and the public keys they sign with. Private keys stay in memory.
+- which replicas of core run, and the public keys they sign with. Private keys stay in memory.
 
 Its [audit trail](audit.md) stays in files, so it can record and be checked while the database is down.
 
@@ -80,7 +80,7 @@ It makes only what is missing, so you can run it any time.
 
 ## Change schemas yourself
 
-A new version of core or a plugin can need a change to its schema. With `auto` it makes the change as it starts. If several copies start at once, one does it and the others wait.
+A new version of core or a plugin can need a change to its schema. With `auto` it makes the change as it starts. If several replicas start at once, one does it and the others wait.
 
 With `manual` it waits, answers `503` and says so on the Status page. Look first, then make the change:
 

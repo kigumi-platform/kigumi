@@ -131,15 +131,15 @@ type Signer struct {
 	peers Peers
 }
 
-// Peers are the public keys of the other copies of core.
+// Peers are the public keys of the other replicas of core.
 type Peers interface {
-	// Key is the key kid, nil when no copy has it.
+	// Key is the key kid, nil when no replica has it.
 	Key(kid string) ed25519.PublicKey
-	// Keys are the keys of all copies by kid.
+	// Keys are the keys of all replicas by kid.
 	Keys() map[string]ed25519.PublicKey
 }
 
-// SetPeers has the Signer accept and publish what other copies of core sign
+// SetPeers has the Signer accept and publish what other replicas of core sign
 // with. Call it before the Signer is used.
 func (s *Signer) SetPeers(p Peers) { s.peers = p }
 
@@ -260,7 +260,7 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	return id, nil
 }
 
-// JWKSHandler serves the public keys, its own and those of the other copies,
+// JWKSHandler serves the public keys, its own and those of the other replicas,
 // as a JWK Set.
 func (s *Signer) JWKSHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

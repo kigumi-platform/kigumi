@@ -72,7 +72,7 @@ With [`database`](../configuration/database.md), core keeps sessions there. Plug
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `kigumi_database_up` | gauge | | 1 while core can use its database, else 0 |
-| `kigumi_database_listening` | gauge | | 1 while core hears of other copies' changes at once. At 0 it finds them within 5 seconds |
+| `kigumi_database_listening` | gauge | | 1 while core hears of other replicas' changes at once. At 0 it finds them within 5 seconds |
 | `kigumi_database_call_duration_seconds` | histogram | | How long core's calls take |
 | `kigumi_database_failures_total` | counter | `reason` | Calls that failed: `unavailable` while the database is away, else `error` |
 | `kigumi_replica_commands_total` | counter | `kind`, `state` | What this core had the other replicas do: `reload` or `restart`, and how each did, such as `done` or `timeout` |
@@ -86,7 +86,7 @@ With [`database`](../configuration/database.md), core keeps sessions there. Plug
 | `kigumi_auth_signins_total` | counter | `provider`, `result` | Sign-ins through auth plugins with `auth.sessions: core` |
 | `kigumi_sessions_active` | gauge | | Sessions core keeps. Absent when no auth plugin keeps its sessions with core |
 
-With [`database`](../configuration/database.md), every copy of core reports the same `kigumi_sessions_active`: use `max`, not `sum`.
+With [`database`](../configuration/database.md), every replica of core reports the same `kigumi_sessions_active`: use `max`, not `sum`.
 
 Core logs each withheld and undeclared check. Both name the plugin that asked:
 
@@ -126,7 +126,7 @@ Plugins that keep their own sessions count their own sign-ins.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `kigumi_events_published_total` | counter | `source`, `type` | Events this copy of core accepted |
+| `kigumi_events_published_total` | counter | `source`, `type` | Events this replica of core accepted |
 | `kigumi_events_refused_total` | counter | `source`, `reason` | Publishes core refused |
 | `kigumi_events_watchers` | gauge | `kind` | Open watch streams, by `plugin`, `user` or `admin` |
 | `kigumi_events_window` | gauge | | Events core keeps for watchers to resume from |

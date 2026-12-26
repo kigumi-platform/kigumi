@@ -128,7 +128,7 @@ func version(ctx context.Context, c Conn) (int, error) {
 }
 
 // Migrate runs the steps the database lacks and answers how many it ran,
-// each in a transaction that waits for other copies'. With run false, steps
+// each in a transaction that waits for other replicas'. With run false, steps
 // that are missing are a PendingError.
 func Migrate(ctx context.Context, pool *pgxpool.Pool, run bool) (int, error) {
 	for ran := 0; ; {
@@ -174,7 +174,7 @@ func step(ctx context.Context, pool *pgxpool.Pool, m migration) (did bool, err e
 			return err
 		}
 		if last != m.version-1 {
-			return nil // another copy ran it while this one waited
+			return nil // another replica ran it while this one waited
 		}
 		if _, err := tx.Exec(ctx, m.sql); err != nil { // no arguments: several statements in one go
 			return err

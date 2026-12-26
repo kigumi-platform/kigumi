@@ -79,7 +79,7 @@ type Database struct {
 	RolePrefix string `yaml:"rolePrefix"`
 	// Migrate is DatabaseMigrateAuto or DatabaseMigrateManual.
 	Migrate string `yaml:"migrate"`
-	// MaxConnections is the most connections each copy of a plugin opens.
+	// MaxConnections is the most connections each replica of a plugin opens.
 	MaxConnections int `yaml:"maxConnections"`
 }
 

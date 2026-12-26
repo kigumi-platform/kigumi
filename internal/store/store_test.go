@@ -43,7 +43,7 @@ func TestMigrate(t *testing.T) {
 	if _, err := store.Migrate(ctx, pool, false); !errors.As(err, &pending) || pending.Pending != latest || !errors.Is(err, store.ErrUnavailable) {
 		t.Fatal(err)
 	}
-	var wg sync.WaitGroup // copies that start together: each step runs once
+	var wg sync.WaitGroup // replicas that start together: each step runs once
 	var mu sync.Mutex
 	ran := 0
 	for range 5 {
@@ -122,11 +122,11 @@ func TestURLStaysSecret(t *testing.T) {
 	}
 }
 
-func join(t *testing.T, raw, name string) (*store.DB, *store.Copies, ed25519.PublicKey, context.CancelFunc) {
+func join(t *testing.T, raw, name string) (*store.DB, *store.Replicas, ed25519.PublicKey, context.CancelFunc) {
 	t.Helper()
 	pub, _, _ := ed25519.GenerateKey(nil)
 	d := storetest.New(t, raw)
-	c := store.Join(d, store.Copy{Name: name, Version: "1.0.0", KeyID: "key-" + name, PublicKey: pub}, func() string { return "hash" })
+	c := store.Join(d, store.Replica{Name: name, Version: "1.0.0", KeyID: "key-" + name, PublicKey: pub}, func() string { return "hash" })
 	storetest.Run(t, d)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -136,7 +136,7 @@ func join(t *testing.T, raw, name string) (*store.DB, *store.Copies, ed25519.Pub
 	return d, c, pub, stop
 }
 
-func TestCopies(t *testing.T) {
+func TestReplicas(t *testing.T) {
 	raw := storetest.URL(t)
 	_, a, pubA, stopA := join(t, raw, "a")
 	if k := a.Key("key-b"); k != nil {
@@ -145,7 +145,7 @@ func TestCopies(t *testing.T) {
 	_, b, pubB, _ := join(t, raw, "b")
 	// Known at once, though a asked for it a moment before it was there.
 	if !a.Key("key-b").Equal(pubB) || !b.Key("key-a").Equal(pubA) || len(a.Keys()) != 2 {
-		t.Error("a copy does not know the other's key")
+		t.Error("a replica does not know the other's key")
 	}
 	l, err := b.List()
 	if err != nil || len(l) != 2 || l[0].Name != "a" || !l[0].Alive || l[0].ConfigHash != "hash" || l[0].ID != a.ID() {
@@ -158,17 +158,17 @@ func TestCopies(t *testing.T) {
 		t.Error(l)
 	}
 	if _, ok := b.Keys()["key-a"]; !ok {
-		t.Error("the key went with its copy")
+		t.Error("the key went with its replica")
 	}
-	storetest.Exec(t, raw, `UPDATE copies SET seen = now() - interval '61 minutes' WHERE name = 'a'`, `UPDATE copies SET seen = now() - interval '1 minute' WHERE name = 'b'`)
+	storetest.Exec(t, raw, `UPDATE replicas SET seen = now() - interval '61 minutes' WHERE name = 'a'`, `UPDATE replicas SET seen = now() - interval '1 minute' WHERE name = 'b'`)
 	if _, ok := b.Keys()["key-a"]; ok {
-		t.Error("the key of a copy long gone is still good")
+		t.Error("the key of a replica long gone is still good")
 	}
 	if l, _ := b.List(); len(l) != 1 || l[0].Alive {
 		t.Error("one not seen for a while counts as running", l)
 	}
 	// A row that went missing comes back.
-	storetest.Exec(t, raw, `DELETE FROM copies`)
+	storetest.Exec(t, raw, `DELETE FROM replicas`)
 	eventually(t, "b joins again", store.SeenEvery+2*time.Second, func() bool { _, ok := b.Keys()["key-b"]; return ok })
 }
 

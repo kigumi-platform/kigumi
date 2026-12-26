@@ -148,7 +148,7 @@ func (c *Core) setUpDatabase(ctx context.Context, name string) error {
 // openStore is core's own place in the database, nil without a database
 // setting. It connects in the background: core starts without it, and takes
 // traffic once it was there.
-func (c *Core) openStore() (*store.DB, *store.Copies, error) {
+func (c *Core) openStore() (*store.DB, *store.Replicas, error) {
 	d := c.conf().Database
 	if d == nil {
 		return nil, nil, nil
@@ -169,23 +169,23 @@ func (c *Core) openStore() (*store.DB, *store.Copies, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	self := store.Copy{Name: name, Version: c.version, KeyID: c.signer.KeyID(), PublicKey: c.signer.PublicKey()}
-	copies := store.Join(db, self, func() string { return c.conf().Hash })
-	c.signer.SetPeers(copies)
-	return db, copies, nil
+	self := store.Replica{Name: name, Version: c.version, KeyID: c.signer.KeyID(), PublicKey: c.signer.PublicKey()}
+	replicas := store.Join(db, self, func() string { return c.conf().Hash })
+	c.signer.SetPeers(replicas)
+	return db, replicas, nil
 }
 
 // storeWait is how long core waits for its database before it starts the
 // plugins without it.
 const storeWait = 5 * time.Second
 
-// runStore keeps db, copies, limits and events until the function it answers
+// runStore keeps db, replicas, limits and events until the function it answers
 // is called.
-func runStore(db *store.DB, copies *store.Copies, limits *server.LimitSync, events *server.EventHub) (stop func()) {
+func runStore(db *store.DB, replicas *store.Replicas, limits *server.LimitSync, events *server.EventHub) (stop func()) {
 	said, stopSaying := context.WithCancel(context.Background())
 	run, stopRun := context.WithCancel(context.Background())
 	var saying, running sync.WaitGroup
-	saying.Go(func() { copies.Run(said) })
+	saying.Go(func() { replicas.Run(said) })
 	saying.Go(func() { limits.Run(said) })
 	saying.Go(func() { events.Run(said) })
 	running.Go(func() { db.Run(run) })

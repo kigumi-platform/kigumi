@@ -1,5 +1,5 @@
 // Package store is core's own place in the PostgreSQL database of
-// kigumi.yml's database setting: what several copies of core share, such as
+// kigumi.yml's database setting: what several replicas of core share, such as
 // sessions and the public keys they sign with. Plugins cannot read it.
 //
 // The database may be away, when core starts or at any time later. Calls
@@ -25,7 +25,7 @@ const (
 	connectTimeout = 5 * time.Second
 	// callTimeout bounds one call: requests wait for it.
 	callTimeout     = 3 * time.Second
-	prepareTimeout  = 10 * time.Minute // another copy may be changing the schema
+	prepareTimeout  = 10 * time.Minute // another replica may be changing the schema
 	retryEvery      = time.Second
 	pingEvery       = 5 * time.Second
 	defaultMaxConns = 10

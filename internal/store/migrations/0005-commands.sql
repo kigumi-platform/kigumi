@@ -15,7 +15,7 @@ CREATE TABLE commands (
 -- dropped, when the replica that asked no longer waits.
 CREATE TABLE command_replicas (
 	command text NOT NULL REFERENCES commands ON DELETE CASCADE,
-	replica    text NOT NULL,
+	replica text NOT NULL,
 	state   text NOT NULL,
 	answer  jsonb,
 	PRIMARY KEY (command, replica)

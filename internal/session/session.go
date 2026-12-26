@@ -92,7 +92,7 @@ type Session struct {
 var ErrUnavailable = store.ErrUnavailable
 
 // Store keeps the sessions and what core knows of the people who had one:
-// File for one copy of core, Postgres for any number.
+// File for one replica of core, Postgres for any number.
 type Store interface {
 	// Create starts a session for id, signed in through provider, and
 	// returns the token the browser holds. notAfter, when not zero, ends it

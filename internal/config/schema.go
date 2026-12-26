@@ -46,7 +46,7 @@ func Schema() map[string]any {
 		"tokenFile": str("External plugins only, in place of token: a file holding the bearer token core sends to the plugin, such as a mounted secret; relative to this file, read when core starts"),
 		"database": object("Where this plugin keeps its records, when not as the database setting says", map[string]any{
 			"urlFile":        str("A file holding a PostgreSQL URL for this plugin alone, user and password included, such as on a server apart. Managed plugins only: an external one gets KIGUMI_DATABASE_URL_FILE where it runs. Relative to this file"),
-			"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "The most connections each copy of this plugin opens; default database.maxConnections"},
+			"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "The most connections each replica of this plugin opens; default database.maxConnections"},
 		}),
 		"trustRoot": map[string]any{"type": "boolean", "default": false,
 			"description": "Confirms the plugin is in the trust root: it provides auth.v1, permission.v1 or catalog.v1, so its calls are not scoped by policy. Required on every such plugin and refused on any other"},
@@ -159,7 +159,7 @@ func Schema() map[string]any {
 				"adminUrlFile":   str("A file holding the URL of a user with CREATEROLE, and CREATE on the database: core then makes each schema and login as it starts. Without it, run kigumi db setup. Relative to this file"),
 				"rolePrefix":     map[string]any{"type": "string", "pattern": DatabaseRolePrefix.String(), "default": "kigumi_", "description": "Starts the name of every schema and role, for several kigumis on one server"},
 				"migrate":        enum("When plugins change their schema for a new version: auto, as they start, or manual, when kigumi db migrate is run", DatabaseMigrateAuto, DatabaseMigrateAuto, DatabaseMigrateManual),
-				"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "The most connections each copy of a plugin opens"},
+				"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "The most connections each replica of a plugin opens"},
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),

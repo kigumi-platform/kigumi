@@ -60,7 +60,7 @@ database:                               # PostgreSQL for plugins' records; witho
   adminUrlFile: secrets/database-admin-url  # lets core make plugins' schemas and logins itself. Unset, run kigumi db setup
   rolePrefix: kigumi_                   # starts each schema's and role's name. Default kigumi_
   migrate: auto                         # auto (default): plugins change their schemas as they start; manual: kigumi db migrate does
-  maxConnections: 10                    # the most each copy of a plugin opens. Default 10
+  maxConnections: 10                    # the most each replica of a plugin opens. Default 10
 
 audit:                                  # core's audit trail; see docs/audit-events.md
   enabled: true                         # default true

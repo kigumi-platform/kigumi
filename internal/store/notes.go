@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Notes tell the other copies that something changed, so they drop what
+// Notes tell the other replicas that something changed, so they drop what
 // they remember of it. Any login of the database can send and hear them, so
 // a note holds nothing secret, and hearing a false one is harmless. One can
 // be missed: whoever remembers something also forgets it after a while.
@@ -22,7 +22,7 @@ type notes struct {
 	on map[string][]func(string)
 }
 
-// OnNote has f told of each note on topic, those of this copy too. f("")
+// OnNote has f told of each note on topic, those of this replica too. f("")
 // means that some may have been missed. f must be quick.
 func (d *DB) OnNote(topic string, f func(value string)) {
 	d.notes.mu.Lock()
@@ -54,7 +54,7 @@ func (n *notes) missed() {
 	}
 }
 
-// Note tells every copy value on topic, once c's transaction is committed.
+// Note tells every replica value on topic, once c's transaction is committed.
 func Note(ctx context.Context, c Conn, topic, value string) error {
 	_, err := c.Exec(ctx, `SELECT pg_notify(`+channel+`, $1)`, topic+":"+value)
 	return err
@@ -72,7 +72,7 @@ func (d *DB) listen(ctx context.Context) {
 			return
 		}
 		d.stats.listening.Set(0)
-		d.log.Debug("not hearing of other copies' changes for now", "error", wrap(err))
+		d.log.Debug("not hearing of other replicas' changes for now", "error", wrap(err))
 		select {
 		case <-ctx.Done():
 		case <-time.After(retryEvery):

@@ -90,7 +90,7 @@ Core limits how often users and browsers may call it. Over a limit, it answers `
 - **Anonymous callers** are sign-in pages, guests, and public calls such as revoking a leaked API token. Guests behind one NAT share a limit, so raise it if you have many.
 - **Behind a proxy you didn't list**, core can't tell anonymous callers apart. It then doesn't limit them, and logs a warning once.
 - **Webhooks:** a git host sends many from few addresses, each one signed. Some hosts don't send a webhook again after `429`, so raise the limit rather than lose changes.
-- **Several copies of core** count together when they share a [`database`](database.md). They compare about once a second, so a caller can go over by what they let through in that second, and then waits longer. While the database is down, each copy counts alone.
+- **Several replicas of core** count together when they share a [`database`](database.md). They compare about once a second, so a caller can go over by what they let through in that second, and then waits longer. While the database is down, each replica counts alone.
 
 Core logs once when a caller goes over, and counts refusals in `kigumi_rate_limited_total`.
 
@@ -101,14 +101,14 @@ Plugins publish [events](../plugins/events.md) through core, and plugins and bro
 | Key | Default | Meaning |
 |---|---|---|
 | `server.events.retention` | `15m` | How long an event is kept, `1m` to `24h`. A watcher can be away this long and still resume. |
-| `server.events.maxEvents` | `50000` | The most events kept, 1000 to 10000000. An event's data can be 16 KiB, and each copy of core keeps them all in memory. |
+| `server.events.maxEvents` | `50000` | The most events kept, 1000 to 10000000. An event's data can be 16 KiB, and each replica of core keeps them all in memory. |
 | `server.events.publishRate` | | How fast each plugin may publish. |
 | `server.events.publishRate.perMinute` | `60000` | Events a minute on average, up to 1000000. `0` is no limit. |
 | `server.events.publishRate.burst` | `10000` | Events at once, 500 to 100000. A single publish can hold 500. |
 
 A watcher that was away for longer reads the full list again from its owner.
 
-**With a [`database`](database.md),** all copies of core share the events. A watcher can go on at another copy, or after a restart. While the database is down, publishing answers `503` and plugins try again. Without a database, every watcher lists again after core restarts.
+**With a [`database`](database.md),** all replicas of core share the events. A watcher can go on at another replica, or after a restart. While the database is down, publishing answers `503` and plugins try again. Without a database, every watcher lists again after core restarts.
 
 A plugin over the publish rate gets `429 rate_limited` with `Retry-After`. Core counts these in `kigumi_events_refused_total`.
 

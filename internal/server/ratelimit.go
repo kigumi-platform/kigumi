@@ -54,7 +54,7 @@ type limiter struct {
 	mu        sync.Mutex
 	buckets   map[string]*bucket
 	lastSweep time.Time
-	shared    bool               // with core's other copies (LimitSync)
+	shared    bool               // with core's other replicas (LimitSync)
 	unsent    map[string]float64 // what callers spent that the others do not know yet
 }
 

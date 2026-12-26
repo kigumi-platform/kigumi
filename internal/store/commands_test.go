@@ -16,11 +16,11 @@ import (
 
 // commander is a replica that takes commands with do, nil for one that takes
 // none.
-func commander(t *testing.T, raw, name string, o store.CommandOptions, do func(context.Context, store.Command) any) (*store.Commands, *store.Copies) {
+func commander(t *testing.T, raw, name string, o store.CommandOptions, do func(context.Context, store.Command) any) (*store.Commands, *store.Replicas) {
 	t.Helper()
 	d := storetest.New(t, raw)
-	copies := store.Join(d, store.Copy{Name: name, KeyID: "key-" + name, PublicKey: ed25519.PublicKey{1}}, func() string { return "" })
-	c := store.NewCommands(d, copies, o)
+	replicas := store.Join(d, store.Replica{Name: name, KeyID: "key-" + name, PublicKey: ed25519.PublicKey{1}}, func() string { return "" })
+	c := store.NewCommands(d, replicas, o)
 	storetest.Run(t, d)
 	if do != nil {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -28,7 +28,7 @@ func commander(t *testing.T, raw, name string, o store.CommandOptions, do func(c
 		go func() { defer close(done); c.Run(ctx, do) }()
 		t.Cleanup(func() { cancel(); <-done })
 	}
-	return c, copies
+	return c, replicas
 }
 
 func begin(t *testing.T, c *store.Commands) *store.Turn {
@@ -123,7 +123,7 @@ func TestCommandsNotDone(t *testing.T) {
 		t.Error(err)
 	}
 	storetest.Exec(t, raw, `DO $$ BEGIN IF EXISTS (SELECT FROM command_replicas WHERE state <> 'dropped') THEN RAISE 'it may still be taken'; END IF; END $$`)
-	storetest.Exec(t, raw, `UPDATE copies SET stopped = now() WHERE name = 'silent'`)
+	storetest.Exec(t, raw, `UPDATE replicas SET stopped = now() WHERE name = 'silent'`)
 	start := time.Now()
 	turn.End()
 	turn = begin(t, a)
@@ -182,7 +182,7 @@ func TestOthersAfterOutage(t *testing.T) {
 	raw := storetest.URL(t)
 	_, a, _, _ := join(t, raw, "a")
 	join(t, raw, "b")
-	storetest.Exec(t, raw, `UPDATE copies SET seen = now() - interval '1 minute'`,
+	storetest.Exec(t, raw, `UPDATE replicas SET seen = now() - interval '1 minute'`,
 		`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE '%_notes%'`)
 	if l, err := a.Others(); err != nil || len(l) != 1 || l[0].Name != "b" {
 		t.Error(l, err)

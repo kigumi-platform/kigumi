@@ -20,9 +20,9 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/store/storetest"
 )
 
-// TestTwoCopies has a person sign in and out over two copies of core that
+// TestTwoReplicas has a person sign in and out over two replicas of core that
 // share a database, then one of them stop.
-func TestTwoCopies(t *testing.T) {
+func TestTwoReplicas(t *testing.T) {
 	plain, admin, prefix := storetest.Database(t)
 	sso := newFake(t, manifestYAML("sso", []string{"auth.v1"}, nil, "events: {publishes: [{type: sso.thing.changed.v1, description: A thing changed}], subscribes: [sso.*]}\nauth:\n  label: SSO\n  sessions: core\nui:\n  entry: /start\n"), nil)
 	dir := t.TempDir()
@@ -64,7 +64,7 @@ func TestTwoCopies(t *testing.T) {
 			return resp.StatusCode == http.StatusOK
 		})
 		if _, body := do("GET", s.URL+"/_kigumi/jwks", "", ""); strings.Count(body, `"kid"`) != 2 {
-			t.Errorf("not both copies' keys: %s", body)
+			t.Errorf("not both replicas' keys: %s", body)
 		}
 	}
 	// What one signs, the other takes.
@@ -76,7 +76,7 @@ func TestTwoCopies(t *testing.T) {
 		t.Error(err)
 	}
 
-	// Each step of a sign-in at another copy.
+	// Each step of a sign-in at another replica.
 	resp, _ := do("GET", sa.URL+"/_kigumi/login?provider=sso&next=/", "", "")
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 	login := resp.Cookies()[0]
@@ -101,10 +101,10 @@ func TestTwoCopies(t *testing.T) {
 		return resp.StatusCode == http.StatusOK && strings.Contains(body, "alice")
 	}
 	if !me(sa) || !me(sb) {
-		t.Error("signed in at one copy only")
+		t.Error("signed in at one replica only")
 	}
 
-	// What a caller spent at one copy, it can't spend again at the other.
+	// What a caller spent at one replica, it can't spend again at the other.
 	limited := func(s *httptest.Server) bool {
 		resp, _ := do("GET", s.URL+"/_kigumi/me", "", "")
 		return resp.StatusCode == http.StatusTooManyRequests
@@ -115,16 +115,16 @@ func TestTwoCopies(t *testing.T) {
 		}
 	}
 	calls := 0
-	eventually(t, "the other copy limits too", func() bool {
+	eventually(t, "the other replica limits too", func() bool {
 		calls++
 		time.Sleep(200 * time.Millisecond)
 		return limited(sb)
 	})
 	if calls > 25 {
-		t.Errorf("the other copy counted alone: %d calls", calls)
+		t.Errorf("the other replica counted alone: %d calls", calls)
 	}
 
-	// What a plugin publishes at one copy, watchers hear at each, in one
+	// What a plugin publishes at one replica, watchers hear at each, in one
 	// order and with one version.
 	resp, body = do("POST", sa.URL+"/_kigumi/events", "", `{"events":[{"type":"sso.thing.changed.v1","subject":"one"},{"type":"sso.thing.changed.v1","subject":"two"}]}`)
 	var published struct {
@@ -142,7 +142,7 @@ func TestTwoCopies(t *testing.T) {
 	defer stream.Body.Close()
 	for lines := bufio.NewScanner(stream.Body); ; {
 		if !lines.Scan() {
-			t.Fatal("the other copy's stream ended", stream.StatusCode, lines.Err())
+			t.Fatal("the other replica's stream ended", stream.StatusCode, lines.Err())
 		}
 		if strings.Contains(lines.Text(), `"subject":"one"`) {
 			t.Error("heard again")
@@ -167,12 +167,12 @@ func TestTwoCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !me(sb) {
-		t.Error("signed out as a copy stopped")
+		t.Error("signed out as a replica stopped")
 	}
 	if _, err := b.signer.VerifyFor(tok, "sso", time.Now()); err != nil {
-		t.Error("what a stopped copy signed is refused at once:", err)
+		t.Error("what a stopped replica signed is refused at once:", err)
 	}
-	if l, err := b.copies.List(); err != nil || len(l) != 1 || l[0].Name != "b" {
+	if l, err := b.replicas.List(); err != nil || len(l) != 1 || l[0].Name != "b" {
 		t.Error(l, err)
 	}
 	if resp, body := do("POST", sb.URL+"/_kigumi/logout", session, ""); resp.StatusCode >= 400 {

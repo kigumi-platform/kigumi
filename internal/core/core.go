@@ -81,7 +81,7 @@ type Core struct {
 	sessions  session.Store
 	logins    session.Logins
 	store     *store.DB // core's place in the database, nil without one
-	copies    *store.Copies
+	replicas  *store.Replicas
 	limitSync *server.LimitSync
 	// commands has the other replicas do what this one was asked, and the
 	// other way round; commandResults counts how they did.
@@ -446,7 +446,7 @@ func (c *Core) boot(ctx context.Context) error {
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartEveryReplica, Managed: c.managedPlugin,
 		Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
 	if c.store != nil {
-		joined := c.copies.Joined()
+		joined := c.replicas.Joined()
 		opts.Joined = func() bool {
 			select {
 			case <-joined:
@@ -970,7 +970,7 @@ func (c *Core) openSessions() error {
 	c.unlock = unlock
 	c.mu.Unlock()
 	policy := session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.conf().Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded}
-	db, copies, err := c.openStore()
+	db, replicas, err := c.openStore()
 	if err != nil {
 		return err
 	}
@@ -991,8 +991,8 @@ func (c *Core) openSessions() error {
 	if db != nil {
 		c.limitSync = server.NewLimitSync(db, c.logger)
 		hub.Share(db, c.logger)
-		c.commands, c.commandResults = store.NewCommands(db, copies, c.commandOptions), newCommandResults()
-		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies, c.limitSync, hub)
+		c.commands, c.commandResults = store.NewCommands(db, replicas, c.commandOptions), newCommandResults()
+		c.store, c.replicas, c.stopStore = db, replicas, runStore(db, replicas, c.limitSync, hub)
 	}
 	go func() {
 		defer close(c.sessionsDone)

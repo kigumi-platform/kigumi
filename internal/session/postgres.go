@@ -19,13 +19,13 @@ import (
 )
 
 const (
-	// rememberFor is how long a copy goes on by what it last read. Notes
+	// rememberFor is how long a replica goes on by what it last read. Notes
 	// tell it of changes sooner; this is for one that was missed.
 	rememberFor = 5 * time.Second
 	// outageFor is how long after it was last read a session, or what core
 	// knows of a person, still counts while the database is away.
 	outageFor = 5 * time.Minute
-	// checkFor bounds a revalidation or a lookup, of a copy that died in the
+	// checkFor bounds a revalidation or a lookup, of a replica that died in the
 	// middle of one.
 	checkFor = 30 * time.Second
 
@@ -36,18 +36,18 @@ const (
 	peopleTopic   = "person"
 )
 
-// Postgres keeps sessions in core's database, for any number of copies.
+// Postgres keeps sessions in core's database, for any number of replicas.
 // The database's clock decides when they end.
 type Postgres struct {
 	db     *store.DB
 	policy Policy
-	now    func() time.Time // this copy's clock: only for what it remembers
+	now    func() time.Time // this replica's clock: only for what it remembers
 
 	sessions remembered[Session]
 	people   remembered[User]
 }
 
-// remembered is what a copy last read, by key.
+// remembered is what a replica last read, by key.
 type remembered[T any] struct {
 	mu   sync.Mutex
 	by   map[string]memory[T] // by digest of the key, as notes name it
@@ -203,7 +203,7 @@ func (s *Postgres) tell(es ended) {
 }
 
 // expire ends the sessions past their time, of subject or, with "", of
-// anyone. The copy whose statement removes one is the one that reports it.
+// anyone. The replica whose statement removes one is the one that reports it.
 func (s *Postgres) expire(ctx context.Context, q store.Conn, subject string) (ended, error) {
 	rows, err := q.Query(ctx, `DELETE FROM sessions WHERE ($1 = '' OR subject = $1) AND (expires <= now() OR last_seen <= now() - $2::interval)
 		RETURNING `+sessionColumns+`, expires <= now(), hash`, subject, s.policy.IdleTimeout)
@@ -231,7 +231,7 @@ func (s *Postgres) expire(ctx context.Context, q store.Conn, subject string) (en
 	return out, s.forgetAll(ctx, q, hashes)
 }
 
-// forgetAll has every copy forget the sessions of hashes.
+// forgetAll has every replica forget the sessions of hashes.
 func (s *Postgres) forgetAll(ctx context.Context, q store.Conn, hashes []string) error {
 	for _, h := range hashes {
 		s.sessions.forget(h)
@@ -287,7 +287,7 @@ func (s *Postgres) Create(provider string, id Identity, externalID string, notAf
 	return token, x, nil
 }
 
-// end removes the sessions of where and has every copy forget them.
+// end removes the sessions of where and has every replica forget them.
 func (s *Postgres) end(ctx context.Context, q store.Conn, where string, args ...any) ([]*Session, error) {
 	rows, err := q.Query(ctx, `DELETE FROM sessions WHERE `+where+` RETURNING `+sessionColumns+`, hash`, args...)
 	if err != nil {
@@ -448,7 +448,7 @@ func (s *Postgres) EndExternal(provider, externalID string) ([]*Session, error) 
 	return s.endOnly(`provider = $1 AND external_id = $2`, provider, externalID)
 }
 
-// StartCheck implements Store: one copy at a time checks a session. It is
+// StartCheck implements Store: one replica at a time checks a session. It is
 // false while the database is away.
 func (s *Postgres) StartCheck(token string, every time.Duration) bool {
 	h, now := Hash(token), s.now()
@@ -485,7 +485,7 @@ func (s *Postgres) EndCheck(token string, answered bool, id *Identity) error {
 }
 
 // Run ends the sessions and sign-ins past their time, every minute until
-// stop is closed. Each copy does: what one removed, the others do not find.
+// stop is closed. Each replica does: what one removed, the others do not find.
 func (s *Postgres) Run(stop <-chan struct{}, logErr func(error)) {
 	t := time.NewTicker(touchEvery)
 	defer t.Stop()
@@ -552,7 +552,7 @@ func scanUser(r pgx.Row, more ...any) (*User, error) {
 	return u, json.Unmarshal(id, &u.Identity)
 }
 
-// changePerson runs an update of sub's row and has every copy forget it.
+// changePerson runs an update of sub's row and has every replica forget it.
 func (s *Postgres) changePerson(sub, sql string, args ...any) (n int64, err error) {
 	err = s.db.Tx(func(ctx context.Context, tx pgx.Tx) error {
 		t, err := tx.Exec(ctx, sql, append([]any{sub}, args...)...)
@@ -609,7 +609,7 @@ func (s *Postgres) ForgetUser(sub string) error {
 	return err
 }
 
-// StartUserLookup implements Store: one copy at a time asks. It is false
+// StartUserLookup implements Store: one replica at a time asks. It is false
 // while the database is away.
 func (s *Postgres) StartUserLookup(sub string) bool {
 	var n int64
@@ -630,7 +630,7 @@ func (s *Postgres) EndUserLookup(sub string) {
 }
 
 // PostgresLogins keeps sign-ins in progress in core's database, so a browser
-// can start at one copy and come back to another. The Postgres of the same
+// can start at one replica and come back to another. The Postgres of the same
 // database removes those past their time.
 type PostgresLogins struct{ db *store.DB }
 

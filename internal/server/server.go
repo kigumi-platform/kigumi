@@ -65,7 +65,7 @@ type Options struct {
 	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
 	// the same store as Auth's. Nil turns core's sign-in endpoints off.
 	Sessions session.Store
-	// Joined, when set, is false until the other copies of core can check
+	// Joined, when set, is false until the other replicas of core can check
 	// what this one signs: it takes no traffic before.
 	Joined func() bool
 	// Logins keeps the sign-ins in progress. Nil keeps them in memory.
@@ -87,7 +87,7 @@ type Options struct {
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
 	RateLimits RateLimits
-	// LimitSync has this copy of core count its limits, those of plugins
+	// LimitSync has this replica of core count its limits, those of plugins
 	// too, together with the others. nil = it counts alone.
 	LimitSync *LimitSync
 

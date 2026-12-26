@@ -51,7 +51,7 @@ func (d *DB) AppendEvents(records []string) (epoch string, last int64, err error
 	return epoch, last, err
 }
 
-// newEpoch starts the log afresh, unless another copy just did.
+// newEpoch starts the log afresh, unless another replica just did.
 func newEpoch(ctx context.Context, tx pgx.Tx) error {
 	var b [6]byte
 	_, _ = rand.Read(b[:])

@@ -12,7 +12,7 @@ const limitsBatch = 1000
 
 // SpendLimits takes what callers spent of the token buckets of kind, which
 // refill perSecond up to burst, and answers what each has left over all
-// copies. That is below zero, by at most burst, when copies together let
+// replicas. That is below zero, by at most burst, when replicas together let
 // through more than there was.
 func (d *DB) SpendLimits(kind string, perSecond, burst float64, spent map[string]float64) (left map[string]float64, err error) {
 	left = make(map[string]float64, len(spent))
@@ -24,7 +24,7 @@ func (d *DB) SpendLimits(kind string, perSecond, burst float64, spent map[string
 		names[string(h)] = k
 		keys = append(keys, h)
 	}
-	// In one order, so copies that update the same callers do not deadlock.
+	// In one order, so replicas that update the same callers do not deadlock.
 	slices.SortFunc(keys, func(a, b []byte) int { return strings.Compare(string(a), string(b)) })
 	for batch := range slices.Chunk(keys, limitsBatch) {
 		n := make([]float64, len(batch))

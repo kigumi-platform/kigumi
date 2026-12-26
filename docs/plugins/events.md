@@ -79,7 +79,7 @@ What to expect:
 
 - Core ends every stream after about 10 minutes. Reconnect.
 - Every 25 seconds a bookmark moves your position on, even when nothing happens.
-- Handle each event so that doing it twice changes nothing. Several copies of core can each report the same change of a plugin's status.
+- Handle each event so that doing it twice changes nothing. Several replicas of core can each report the same change of a plugin's status.
 - List again from time to time anyway. Whatever you missed then fixes itself.
 
 In Go, the SDK does this in two parts. `events.Informer` lists, watches, reconnects and lists again. `controller` handles each changed thing by its key, and tries again when that fails.

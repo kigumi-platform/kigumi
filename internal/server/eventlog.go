@@ -11,7 +11,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/store"
 )
 
-// EventLog keeps the window of events for every copy of core, in one order
+// EventLog keeps the window of events for every replica of core, in one order
 // without gaps.
 type EventLog interface {
 	AppendEvents(records []string) (epoch string, last int64, err error)
@@ -21,7 +21,7 @@ type EventLog interface {
 }
 
 const (
-	// logPoll is how often a copy reads the log unasked: notes don't pass
+	// logPoll is how often a replica reads the log unasked: notes don't pass
 	// every connection pooler, and one can be lost.
 	logPoll = time.Second
 	logTrim = 10 * time.Second
@@ -44,8 +44,8 @@ type logged struct {
 	Export  bool       `json:"export,omitempty"`
 }
 
-// sharedLog has a hub hand out the events of a log that every copy adds to.
-// The hub hears its own events from the log too, so all copies have the
+// sharedLog has a hub hand out the events of a log that every replica adds to.
+// The hub hears its own events from the log too, so all replicas have the
 // same order.
 type sharedLog struct {
 	h    *hub
@@ -70,7 +70,7 @@ type adding struct {
 	done    chan error
 }
 
-// Share has the hub hand out the events of l, with every other copy that
+// Share has the hub hand out the events of l, with every other replica that
 // does, once Run runs. Call it before the hub is used.
 func (e *EventHub) Share(l EventLog, log *slog.Logger) {
 	s := &sharedLog{h: e.h, log: l, slog: log, kick: make(chan struct{}, 1)}
@@ -78,7 +78,7 @@ func (e *EventHub) Share(l EventLog, log *slog.Logger) {
 	e.h.shared, e.h.epoch, e.h.loaded = s, "", false
 }
 
-// Run reads what other copies add to the shared log, until ctx ends. A hub
+// Run reads what other replicas add to the shared log, until ctx ends. A hub
 // that is not shared needs none.
 func (e *EventHub) Run(ctx context.Context) {
 	if e == nil || e.h.shared == nil {
@@ -129,7 +129,7 @@ func record(e *hubEvent) (string, error) {
 }
 
 // add puts evs in the log and gives them their versions. Once it answers,
-// this copy has them in its window.
+// this replica has them in its window.
 func (s *sharedLog) add(evs []*hubEvent) error {
 	a := &adding{done: make(chan error, 1)}
 	for _, e := range evs {

@@ -1,6 +1,6 @@
--- The copies of core that run, and the public half of the key each signs
--- identities with. The private half never leaves the copy's memory.
-CREATE TABLE copies (
+-- The replicas of core that run, and the public half of the key each signs
+-- identities with. The private half never leaves the replica's memory.
+CREATE TABLE replicas (
 	id          text PRIMARY KEY,
 	name        text NOT NULL,
 	version     text NOT NULL,

@@ -17,7 +17,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/store/storetest"
 )
 
-// logOf is a copy's way to the log: it can be away, and hear no notes.
+// logOf is a replica's way to the log: it can be away, and hear no notes.
 type logOf struct {
 	*store.DB
 	away atomic.Bool
@@ -44,9 +44,9 @@ func (l *logOf) OnNote(topic string, f func(string)) {
 	}
 }
 
-// copyHub is the hub of a copy of core on the database raw. more changes
+// replicaHub is the hub of a replica of core on the database raw. more changes
 // it before it runs.
-func copyHub(t *testing.T, raw string, opts EventsOptions, more ...func(*logOf)) (*EventHub, *logOf) {
+func replicaHub(t *testing.T, raw string, opts EventsOptions, more ...func(*logOf)) (*EventHub, *logOf) {
 	t.Helper()
 	d := storetest.New(t, raw)
 	storetest.Run(t, d)
@@ -96,13 +96,13 @@ func heard(t *testing.T, w *watcher) *hubEvent {
 	}
 }
 
-// Every copy hands out all events, whoever published them, in one order;
+// Every replica hands out all events, whoever published them, in one order;
 // notes or not.
 func TestSharedEventOrder(t *testing.T) {
 	raw := storetest.URL(t)
 	var hubs []*EventHub
 	for i := range 3 {
-		h, _ := copyHub(t, raw, EventsOptions{}, func(l *logOf) { l.deaf = i == 2 })
+		h, _ := replicaHub(t, raw, EventsOptions{}, func(l *logOf) { l.deaf = i == 2 })
 		hubs = append(hubs, h)
 	}
 	const each, by = 20, 4
@@ -141,7 +141,7 @@ func TestSharedEventOrder(t *testing.T) {
 		for range len(hubs) * by * each {
 			e := heard(t, w)
 			if last != 0 && e.rv != last+1 {
-				t.Fatalf("copy %d: %d after %d", i, e.rv, last)
+				t.Fatalf("replica %d: %d after %d", i, e.rv, last)
 			}
 			last = e.rv
 			got = append(got, e.ev.ID)
@@ -152,21 +152,21 @@ func TestSharedEventOrder(t *testing.T) {
 		if first == nil {
 			first = got
 		} else if !slices.Equal(first, got) {
-			t.Errorf("copy %d has another order", i)
+			t.Errorf("replica %d has another order", i)
 		}
 	}
 }
 
-// A watcher goes on at another copy where it was, also at one that started
+// A watcher goes on at another replica where it was, also at one that started
 // later or has not heard of its version yet.
 func TestSharedEventResume(t *testing.T) {
 	raw := storetest.URL(t)
-	a, _ := copyHub(t, raw, EventsOptions{})
+	a, _ := replicaHub(t, raw, EventsOptions{})
 	evs := testEvents("1", "2", "3")
 	if err := a.h.publish(evs); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := copyHub(t, raw, EventsOptions{}, func(l *logOf) { l.deaf = true })
+	b, _ := replicaHub(t, raw, EventsOptions{}, func(l *logOf) { l.deaf = true })
 	backlog, err := b.h.watchFrom(subscriber(), evs[0].ev.ResourceVersion)
 	if err != nil || len(backlog) != 2 || backlog[0].ev.ID != "2" {
 		t.Fatal(backlog, err)
@@ -189,12 +189,12 @@ func TestSharedEventResume(t *testing.T) {
 	}
 }
 
-// Past the window, a version is gone at every copy. A copy that missed
+// Past the window, a version is gone at every replica. A replica that missed
 // events ends its watchers rather than skip some.
 func TestSharedEventWindow(t *testing.T) {
 	raw := storetest.URL(t)
-	a, la := copyHub(t, raw, EventsOptions{MaxEvents: 5})
-	b, lb := copyHub(t, raw, EventsOptions{MaxEvents: 5})
+	a, la := replicaHub(t, raw, EventsOptions{MaxEvents: 5})
+	b, lb := replicaHub(t, raw, EventsOptions{MaxEvents: 5})
 	one := testEvents("0")
 	if err := a.h.publish(one); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestSharedEventWindow(t *testing.T) {
 }
 
 // After the server lost the unlogged tables, or a backup was restored,
-// every copy starts a new epoch, so nobody goes on from a wrong place.
+// every replica starts a new epoch, so nobody goes on from a wrong place.
 func TestSharedEventEpoch(t *testing.T) {
 	for what, sql := range map[string]string{
 		"crash":    `TRUNCATE event_log, event_head`,
@@ -246,8 +246,8 @@ func TestSharedEventEpoch(t *testing.T) {
 	} {
 		t.Run(what, func(t *testing.T) {
 			raw := storetest.URL(t)
-			a, _ := copyHub(t, raw, EventsOptions{})
-			b, _ := copyHub(t, raw, EventsOptions{})
+			a, _ := replicaHub(t, raw, EventsOptions{})
+			b, _ := replicaHub(t, raw, EventsOptions{})
 			evs := testEvents("1", "2", "3")
 			if err := a.h.publish(evs); err != nil {
 				t.Fatal(err)
@@ -284,7 +284,7 @@ func TestSharedEventEpoch(t *testing.T) {
 // core's own events come after.
 func TestSharedEventsAway(t *testing.T) {
 	raw := storetest.URL(t)
-	hub, l := copyHub(t, raw, EventsOptions{})
+	hub, l := replicaHub(t, raw, EventsOptions{})
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) { o.Events = hub })
 	w := &watcher{caller: "x", kind: watcherAdmin}
 	from, err := hub.h.watchHead(w)
@@ -315,7 +315,7 @@ func TestSharedEventsAway(t *testing.T) {
 		t.Errorf("publish: %d %s", rec.Code, rec.Body)
 	}
 
-	none, _ := copyHub(t, raw, EventsOptions{}, func(l *logOf) { l.away.Store(true) })
+	none, _ := replicaHub(t, raw, EventsOptions{}, func(l *logOf) { l.away.Store(true) })
 	e = eventsSetup(t, EventsOptions{}, func(o *Options) { o.Events = none })
 	for _, q := range []string{"?limit=0", "?watch=true"} {
 		if rec := do(e.h, "GET", eventsPath+q, sub); rec.Code != http.StatusServiceUnavailable {

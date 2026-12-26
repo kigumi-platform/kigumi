@@ -45,7 +45,7 @@ import (
 // re-checks its caller every beat and ends after streamFor anyway, so a
 // signed-out caller stops hearing and a reconnecting one is checked
 // afresh. The window lives in core's memory: a restart starts a new epoch,
-// and versions of the old one are gone. With a database, every copy of core
+// and versions of the old one are gone. With a database, every replica of core
 // has the same window (eventlog.go), and versions outlive a restart.
 
 const (
@@ -145,8 +145,8 @@ type hub struct {
 	epoch string
 	now   func() time.Time
 
-	// shared is the log every copy of core adds to; nil is a hub of one
-	// copy, whose window is all there is.
+	// shared is the log every replica of core adds to; nil is a hub of one
+	// replica, whose window is all there is.
 	shared *sharedLog
 
 	mu     sync.Mutex
@@ -449,7 +449,7 @@ func (h *hub) watchFrom(w *watcher, v string) ([]*hubEvent, error) {
 	}
 	backlog, ahead, err := try()
 	if ahead && h.shared != nil {
-		// Another copy gave it, maybe a moment ago.
+		// Another replica gave it, maybe a moment ago.
 		if h.shared.catchUp() != nil {
 			return nil, errLogAway
 		}

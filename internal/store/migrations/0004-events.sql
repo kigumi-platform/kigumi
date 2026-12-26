@@ -1,5 +1,5 @@
--- The window of events every copy hands out, in one order: rv has no gaps,
--- so a copy sees when it missed some. Unlogged: after a crash of the server
+-- The window of events every replica hands out, in one order: rv has no gaps,
+-- so a replica sees when it missed some. Unlogged: after a crash of the server
 -- both tables are empty, a new epoch starts and watchers list again.
 CREATE UNLOGGED TABLE event_log (
 	rv     bigint PRIMARY KEY,

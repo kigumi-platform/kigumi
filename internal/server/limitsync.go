@@ -12,17 +12,17 @@ const (
 	limitForgetEvery = time.Minute
 )
 
-// LimitStore is what copies of core share of their rate limits (store.DB).
+// LimitStore is what replicas of core share of their rate limits (store.DB).
 type LimitStore interface {
 	SpendLimits(kind string, perSecond, burst float64, spent map[string]float64) (left map[string]float64, err error)
 	ForgetLimits(kind string, perSecond, burst float64) error
 }
 
-// LimitSync has core's copies count rate limits together. Each decides by
+// LimitSync has core's replicas count rate limits together. Each decides by
 // itself, so no request waits for the database, and about once a second
 // tells the others what its callers spent and learns what they have left.
-// Callers can so go over by what the copies let through in a second, and
-// pay it back after. While the store is away each copy counts alone.
+// Callers can so go over by what the replicas let through in a second, and
+// pay it back after. While the store is away each replica counts alone.
 type LimitSync struct {
 	store LimitStore
 	log   *slog.Logger
@@ -37,7 +37,7 @@ func NewLimitSync(store LimitStore, log *slog.Logger) *LimitSync {
 	return &LimitSync{store: store, log: log, shared: map[string]*limiter{}}
 }
 
-// share has l, which may be nil, count over all copies as kind.
+// share has l, which may be nil, count over all replicas as kind.
 func (y *LimitSync) share(kind string, l *limiter) {
 	if y == nil || l == nil {
 		return
@@ -93,15 +93,15 @@ func (y *LimitSync) sync(forget bool) {
 	switch {
 	case failed != nil && !y.alone:
 		y.alone = true
-		y.log.Warn("rate limits can't be shared with other copies right now; this one counts alone", "error", failed)
+		y.log.Warn("rate limits can't be shared with other replicas right now; this one counts alone", "error", failed)
 	case failed == nil && did && y.alone:
 		y.alone = false
-		y.log.Info("rate limits are shared with other copies again")
+		y.log.Info("rate limits are shared with other replicas again")
 	}
 }
 
 // spent is what the callers seen since it was last asked spent, zero for one
-// that was only refused: another copy may have used up what it had.
+// that was only refused: another replica may have used up what it had.
 func (l *limiter) spent() map[string]float64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
