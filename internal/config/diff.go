@@ -11,7 +11,7 @@ import (
 // each is in one of the two.
 var (
 	Live         = []string{"plugins", "pickers", "permissions"}
-	NeedsRestart = []string{"apiVersion", "server", "auth", "audit", "telemetry", "timezone"}
+	NeedsRestart = []string{"apiVersion", "server", "auth", "audit", "telemetry", "timezone", "database"}
 )
 
 // WithLive is c with next's live settings: what a running core uses after a

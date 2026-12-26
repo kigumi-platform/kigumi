@@ -32,9 +32,12 @@ type Config struct {
 	Auth        Auth        `yaml:"auth"`
 	Permissions Permissions `yaml:"permissions"`
 	// Audit is core's audit trail.
-	Audit     Audit       `yaml:"audit"`
-	Telemetry Telemetry   `yaml:"telemetry"`
-	Plugins   []PluginRef `yaml:"plugins"`
+	Audit     Audit     `yaml:"audit"`
+	Telemetry Telemetry `yaml:"telemetry"`
+	// Database is where plugins keep their records, nil for a SQLite file
+	// each.
+	Database *Database   `yaml:"database"`
+	Plugins  []PluginRef `yaml:"plugins"`
 	// Pickers are the named pickers pages ask for by role, such as user,
 	// instead of naming the plugin that answers.
 	Pickers map[string]Picker `yaml:"pickers"`
@@ -58,6 +61,45 @@ type Config struct {
 	noFile bool
 
 	lines map[string]int // YAML path -> line of its key
+}
+
+// Database is the PostgreSQL database plugins keep their records in, each
+// in a schema and with a login of its own.
+type Database struct {
+	// URL is the server and database, with no user or password.
+	URL string `yaml:"url"`
+	// KeyFile holds the key the plugins' passwords are derived from, the
+	// same for every replica of core.
+	KeyFile string `yaml:"keyFile"`
+	// AdminURLFile holds the URL of a user that may make roles and
+	// schemas, for core to make them itself; "" leaves it to kigumi db
+	// setup.
+	AdminURLFile string `yaml:"adminUrlFile"`
+	// RolePrefix starts the name of every role and schema.
+	RolePrefix string `yaml:"rolePrefix"`
+	// Migrate is DatabaseMigrateAuto or DatabaseMigrateManual.
+	Migrate string `yaml:"migrate"`
+	// MaxConnections is the most connections each copy of a plugin opens.
+	MaxConnections int `yaml:"maxConnections"`
+}
+
+// When plugins bring their schema up to date: as they start, or when
+// kigumi db migrate is run.
+const (
+	DatabaseMigrateAuto   = "auto"
+	DatabaseMigrateManual = "manual"
+)
+
+// DatabaseRolePrefix is what a role prefix may be.
+var DatabaseRolePrefix = regexp.MustCompile(`^[a-z][a-z0-9_]{0,19}$`)
+
+// PluginDatabase puts one plugin's records elsewhere.
+type PluginDatabase struct {
+	// URLFile holds the plugin's own PostgreSQL URL, user and password
+	// included, such as on a server apart.
+	URLFile string `yaml:"urlFile"`
+	// MaxConnections is Database.MaxConnections for this plugin.
+	MaxConnections int `yaml:"maxConnections"`
 }
 
 // Server holds core server settings.
@@ -820,6 +862,9 @@ type PluginRef struct {
 	// contract permissions the plugin takes for a person when it calls the
 	// capability for them. Core withholds the contract's others.
 	Delegation map[string][]string `yaml:"delegation"`
+	// Database puts the plugin's records elsewhere than the database
+	// setting says, nil for as it says.
+	Database *PluginDatabase `yaml:"database"`
 	// Env is a managed plugin's environment variables, set over what core
 	// sets from telemetry.tracing and Telemetry.Tracing; KIGUMI_* are
 	// core's and refused. Values are never logged.
@@ -1025,7 +1070,7 @@ var (
 	// pluginObjects are the keys of each object under a plugins[] item, by
 	// its dotted path there.
 	pluginObjects = map[string][]string{
-		"nav": navKeys, "identity": identKeys,
+		"nav": navKeys, "identity": identKeys, "database": keysOf[PluginDatabase](),
 		"telemetry": keysOf[PluginTelemetry](), "telemetry.log": pluginLog, "telemetry.metrics": keysOf[PluginMetrics](), "telemetry.tracing": keysOf[PluginTracing](),
 	}
 	pickerKeys = keysOf[Picker]()
@@ -1042,7 +1087,7 @@ var (
 		{"telemetry.log.otlp", keysOf[LogOTLP]()}, {"telemetry.metrics", metricKeys}, {"telemetry.metrics.otlp", keysOf[MetricsOTLP]()}, {"telemetry.tracing", traceKeys},
 		{"telemetry.browser", browserKeys}, {"telemetry.browser.rate", limitKeys},
 		{"auth", authKeys}, {"auth.sessions", sessKeys}, {"auth.credentials", credKeys}, {"permissions", permKeys},
-		{"audit", auditKeys}, {"audit.checkpoint", keysOf[AuditCheckpoint]()}, {"audit.sinks[]", keysOf[AuditSink]()},
+		{"database", keysOf[Database]()}, {"audit", auditKeys}, {"audit.checkpoint", keysOf[AuditCheckpoint]()}, {"audit.sinks[]", keysOf[AuditSink]()},
 	}
 	// movedKeys are keys that moved, and where to: an old config is told,
 	// not read as before.
@@ -1403,8 +1448,21 @@ func (c *Config) applyDefaults() {
 	if f := c.Telemetry.Metrics.TokenFile; f != "" && !filepath.IsAbs(f) {
 		c.Telemetry.Metrics.TokenFile = filepath.Join(c.Dir, f)
 	}
+	if d := c.Database; d != nil {
+		d.RolePrefix = cmp.Or(d.RolePrefix, "kigumi_")
+		d.Migrate = cmp.Or(d.Migrate, DatabaseMigrateAuto)
+		d.MaxConnections = cmp.Or(d.MaxConnections, 10)
+		for _, f := range []*string{&d.KeyFile, &d.AdminURLFile} {
+			if *f != "" && !filepath.IsAbs(*f) {
+				*f = filepath.Join(c.Dir, *f)
+			}
+		}
+	}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]
+		if d := p.Database; d != nil && d.URLFile != "" && !filepath.IsAbs(d.URLFile) {
+			d.URLFile = filepath.Join(c.Dir, d.URLFile)
+		}
 		if p.TokenFile != "" && !filepath.IsAbs(p.TokenFile) {
 			p.TokenFile = filepath.Join(c.Dir, p.TokenFile)
 		}

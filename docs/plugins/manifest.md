@@ -41,6 +41,7 @@ Every field and limit is in the [protocol](../../spec/plugin/openapi.yml). This 
 | `events` | Events it publishes and watches. See [Events](events.md). |
 | `badges` | Counts it shows. See [Badges](badges.md). |
 | `audit` | Its own audit types. See [Audit events](audit.md). |
+| `database` | `true` when it keeps records in a database. See [Keep records](running.md#keep-records). |
 | `telemetry` | That it serves metrics. See [Metrics](telemetry.md#metrics). |
 | `auth` | Only for sign-in plugins, which must have it. See [Sign-in plugins](sign-in.md). |
 | `runtime.localFs` | `true` when it needs core's filesystem. It can then run as an external plugin only with `sharedFs: true`. |

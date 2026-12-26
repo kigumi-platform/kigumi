@@ -73,7 +73,7 @@ paths:
         (the manifest's telemetry.metrics.prefix, else the name it is
         configured as, with - as _) and _,
         and the shared families every plugin may serve: controller_,
-        http_client_, informer_, notify_channel_, tracing_, workflow_run_,
+        http_client_, informer_, notify_channel_, store_, tracing_, workflow_run_,
         workflow_runs_ and workqueue_. Core drops any other name, those of
         the reserved families kigumi_, go_, process_, promhttp_ and scrape_
         among them, and everything past 2000 series; answer quickly and
@@ -510,6 +510,18 @@ components:
                       properties:
                         description: { type: string, minLength: 1, maxLength: 200 }
                         sensitive: { type: boolean }
+        database:
+          type: boolean
+          default: false
+          description: >
+            The plugin keeps records in a database: a SQLite file in
+            KIGUMI_DATA_DIR, or PostgreSQL when it is given one. Core gives
+            a managed one its own schema's connection in
+            KIGUMI_DATABASE_URL, with KIGUMI_DATABASE_MIGRATE (auto or
+            manual) and KIGUMI_DATABASE_MAX_CONNECTIONS, when kigumi.yml
+            has the database setting; one that runs elsewhere asks core for
+            them (GET /_kigumi/database). The plugin answers the command
+            line db status, db migrate and db check, which kigumi db runs.
         telemetry:
           type: object
           description: What the plugin tells core of itself.

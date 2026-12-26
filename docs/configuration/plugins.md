@@ -27,6 +27,9 @@ You need at least one plugin, and one of them must be a sign-in plugin.
 | `plugins[].token` | none | With `url`: the token core sends to the plugin. |
 | `plugins[].tokenFile` | none | With `url`, in place of `token`: a file that holds it. |
 | `plugins[].config` | `{}` | The plugin's own options. See its README. |
+| `plugins[].database` | as `database` says | Where it [keeps its records](database.md). |
+| `plugins[].database.urlFile` | none | With `run`: a file with a [PostgreSQL URL of its own](database.md#another-server-for-one-plugin). |
+| `plugins[].database.maxConnections` | `database.maxConnections` | The most database connections each copy of it opens. |
 | `plugins[].mount` | the manifest's, else `/<name>` | [The path](#the-path) its pages are at. |
 | `plugins[].requires` | none | Capabilities it needs, on top of its manifest's, such as `permission.v1`. |
 | `plugins[].manifest` | `plugin.yml` next to `run` | [A copy of its manifest](#keep-a-copy-of-the-manifest). |

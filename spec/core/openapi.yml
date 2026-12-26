@@ -1491,6 +1491,43 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /_kigumi/database:
+    get:
+      operationId: getPluginDatabase
+      summary: Where the calling plugin keeps its records
+      description: >
+        The calling plugin's own connection to the PostgreSQL database of
+        kigumi.yml's database setting (plugin token), for a plugin that
+        runs elsewhere: a managed one gets the same in its environment. It
+        holds the plugin's password, so it is never logged or cached; ask
+        again when signing in with it fails, as after the key changed.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The connection.
+          headers:
+            Cache-Control: { schema: { type: string, examples: [no-store] }, description: Never kept. }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, migrate]
+                properties:
+                  url: { type: string, description: "A postgres:// URL with the plugin's own user and password." }
+                  migrate: { type: string, enum: [auto, manual], description: "Whether the plugin changes its schema for a new version itself, or waits for kigumi db migrate." }
+                  maxConnections: { type: integer, minimum: 1, description: The most connections each copy of the plugin opens. }
+        "401": { $ref: "#/components/responses/Error" }
+        "404":
+          description: kigumi.yml has no database setting (no_database); the plugin keeps a SQLite file.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Core cannot use its database settings now (database_unavailable), such as a key file that is gone.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /_kigumi/service-identities:
     post:
       operationId: getServiceIdentity

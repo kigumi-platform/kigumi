@@ -65,10 +65,10 @@ This has the running kigumi read the file again. It needs the permission `core.c
 |---|---|
 | Added a plugin | It starts. |
 | Removed a plugin | It gets no new requests, finishes the open ones and stops. Its data stays on disk. |
-| A plugin's `run`, `url`, `token`, `env` or `config` | It starts again with the change. A plugin with `url` gets a new `config` while it runs. |
+| A plugin's `run`, `url`, `token`, `env`, `database` or `config` | It starts again with the change. A plugin with `url` gets a new `config` while it runs. |
 | Anything else about a plugin | It applies while the plugin runs. |
 | `pickers` or `permissions` | It applies at once. |
-| `server`, `auth`, `audit`, `telemetry` or `timezone` | Restart core. The command and `kigumi plugins status core` list what is waiting. |
+| `server`, `auth`, `database`, `audit`, `telemetry` or `timezone` | Restart core. The command and `kigumi plugins status core` list what is waiting. |
 
 Plugins you didn't change keep running. If a plugin restarts, its pages answer `503` for a moment.
 
@@ -128,6 +128,7 @@ Then start `kigumi.yml` with this line. The YAML extensions of VS Code and JetBr
 | [Server](configuration/server.md) | `apiVersion`, `timezone`, `server` | Addresses, proxies, rate limits, events, the time zone. |
 | [Sign-in](configuration/sign-in.md) | `auth` | Where groups come from, sessions, API tokens. |
 | [Permissions](configuration/permissions.md) | `permissions` | Who can open a plugin, and what plugins can do for people. |
+| [Database](configuration/database.md) | `database` | PostgreSQL for the plugins' records, in place of a file each. |
 | [Audit](configuration/audit.md) | `audit` | The signed record of who did what. |
 | [Telemetry](configuration/telemetry.md) | `telemetry` | Logs, metrics, traces and browser monitoring. |
 | [Plugins](configuration/plugins.md) | `plugins` | Running plugins, their sidebar entries, accounts and trust. |

@@ -71,6 +71,9 @@ type Manifest struct {
 	// refuse them: read silently as unknown keys, they would turn off
 	// what they asked for.
 	Replaced replaced `yaml:",inline" json:"-"`
+	// Database says the plugin keeps records in a database: core then gives
+	// it a place in the PostgreSQL one, when kigumi.yml has it.
+	Database bool `yaml:"database" json:"database,omitempty"`
 	// Telemetry is what the plugin tells core of itself.
 	Telemetry    *Telemetry     `yaml:"telemetry" json:"telemetry,omitempty"`
 	ConfigSchema map[string]any `yaml:"configSchema" json:"configSchema,omitempty"`

@@ -19,6 +19,7 @@ import (
 // not, or the other way round, fails TestCommandsFindServer.
 var cliCommands = map[string]string{
 	"run": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "audit verify": "local",
+	"db status": "local", "db setup": "local", "db migrate": "local", "db check": "local",
 	"audit query": "server", "audit tail": "server", "audit export": "server",
 	"catalog validate": "live", "catalog schema": "live",
 	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",

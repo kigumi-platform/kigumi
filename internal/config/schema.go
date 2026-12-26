@@ -44,6 +44,10 @@ func Schema() map[string]any {
 		"url":       map[string]any{"type": "string", "pattern": "^https?://", "description": "External plugin: its http(s) URL. Exactly one of run and url"},
 		"token":     str("External plugins only, required with url unless tokenFile is set: the bearer token core sends to the plugin, such as ${PLUGIN_TOKEN}"),
 		"tokenFile": str("External plugins only, in place of token: a file holding the bearer token core sends to the plugin, such as a mounted secret; relative to this file, read when core starts"),
+		"database": object("Where this plugin keeps its records, when not as the database setting says", map[string]any{
+			"urlFile":        str("A file holding a PostgreSQL URL for this plugin alone, user and password included, such as on a server apart. Managed plugins only: an external one gets KIGUMI_DATABASE_URL_FILE where it runs. Relative to this file"),
+			"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "The most connections each copy of this plugin opens; default database.maxConnections"},
+		}),
 		"trustRoot": map[string]any{"type": "boolean", "default": false,
 			"description": "Confirms the plugin is in the trust root: it provides auth.v1, permission.v1 or catalog.v1, so its calls are not scoped by policy. Required on every such plugin and refused on any other"},
 		"delegation": map[string]any{"type": "object",
@@ -148,6 +152,14 @@ func Schema() map[string]any {
 					"maxEvents":   map[string]any{"type": "integer", "minimum": 1000, "maximum": 10000000, "default": 50000, "description": "The most events the window holds, in core's memory"},
 					"publishRate": limit("How fast each plugin may publish events; over it core answers 429 rate_limited with Retry-After. Burst at least 500, a whole publish", 60000),
 				}),
+			}),
+			"database": object("The PostgreSQL database plugins keep their records in, each in a schema and with a login of its own. Without it each plugin has a SQLite file in its data directory", map[string]any{
+				"url":            str("The server and database, such as postgres://db.example.com:5432/kigumi, with no user or password. A remote server's certificate is checked unless sslmode says otherwise; sslrootcert names its CA"),
+				"keyFile":        str("A file holding the key plugins' passwords are derived from, at least 32 characters, the same for every replica of core; relative to this file"),
+				"adminUrlFile":   str("A file holding the URL of a user with CREATEROLE, and CREATE on the database: core then makes each plugin's schema and login as it starts. Without it, run kigumi db setup. Relative to this file"),
+				"rolePrefix":     map[string]any{"type": "string", "pattern": DatabaseRolePrefix.String(), "default": "kigumi_", "description": "Starts the name of every schema and role, for several kigumis on one server"},
+				"migrate":        enum("When plugins change their schema for a new version: auto, as they start, or manual, when kigumi db migrate is run", DatabaseMigrateAuto, DatabaseMigrateAuto, DatabaseMigrateManual),
+				"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "The most connections each copy of a plugin opens"},
 			}),
 			"auth": object("Authentication settings", map[string]any{
 				"users":        enum("auth: the identity as the auth plugin returns it; catalog: groups and profile from the catalog User entity", "auth", "auth", "catalog"),

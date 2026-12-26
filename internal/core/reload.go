@@ -105,7 +105,7 @@ func changeOf(old, next config.PluginRef, token string) change {
 		switch top {
 		case "run", "url", "token", "tokenFile":
 			return replace
-		case "env", "config", "telemetry":
+		case "env", "config", "telemetry", "database":
 			// A process has its environment and config from its start. An
 			// external plugin is sent its config again.
 			if next.Run != "" {

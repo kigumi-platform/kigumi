@@ -30,6 +30,9 @@ A `ui.v1` provider also answers `/_kigumi/cap/ui.v1/<file>` with the shell's sta
 | `KIGUMI_BASE_URL` | kigumi's public address (`server.baseUrl`), for links and redirects. |
 | `KIGUMI_CONFIG` | Your config as JSON, defaults filled in. `{}` until core has read your manifest. |
 | `KIGUMI_DATA_DIR` | A directory of your own. Keep anything that must survive a restart here. |
+| `KIGUMI_DATABASE_URL` | Your own PostgreSQL schema, when your manifest says `database: true` and kigumi.yml has a database. See [Keep records](#keep-records). |
+| `KIGUMI_DATABASE_MIGRATE` | With it: `auto`, or `manual` to wait for `kigumi db migrate`. |
+| `KIGUMI_DATABASE_MAX_CONNECTIONS` | With it: the most connections to open. |
 | `KIGUMI_LOG_LEVEL` | `debug`, `info`, `warn` or `error`, from `telemetry.log.level` in kigumi.yml. |
 | `KIGUMI_TIMEZONE` | The zone for times you write as text for people, when no person's or group's zone applies. See [Time zones](../time-zones.md). |
 
@@ -49,6 +52,23 @@ A fixed port in your code can clash with another plugin's. Listen where `KIGUMI_
 - **External:** whoever deploys the plugin sets the address, with `KIGUMI_LISTEN` or a `-listen` flag. `-listen 127.0.0.1:0` takes any free port, and the plugin logs which.
 
 With no address at all, exit with code 2 and an error. The Go SDK's `listener` package does all of this.
+
+## Keep records
+
+Say `database: true` in the manifest. Your records are then in one of two places:
+
+- **SQLite,** a file in `KIGUMI_DATA_DIR`, when `KIGUMI_DATABASE_URL` is empty
+- **PostgreSQL,** in a schema only you can use, when it is set
+
+A plugin that runs elsewhere gets the same with `KIGUMI_DATABASE=core`: it asks core, with `GET /_kigumi/database` and its token. Ask again when signing in fails, since the password can change.
+
+Also:
+
+- **Start while the database is away.** Answer `503` with the code `store_unavailable` until it is back.
+- **Answer `db status`, `db migrate` and `db check`** on your command line, with `--json`. `kigumi db` runs them.
+- **Keep older versions working** when you change the schema. During an upgrade, both versions run.
+
+The Go SDK's `store` package does all of this, for both databases.
 
 ## Change and restart
 

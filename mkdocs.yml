@@ -18,6 +18,7 @@ nav:
       - Permissions: docs/configuration/permissions.md
       - Plugins: docs/configuration/plugins.md
       - Pickers: docs/configuration/pickers.md
+      - Database: docs/configuration/database.md
       - Audit: docs/configuration/audit.md
       - Telemetry: docs/configuration/telemetry.md
       - Environment variables: docs/configuration/environment.md

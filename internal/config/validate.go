@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"kigumi.sadman.xyz/kigumi/internal/database"
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 	"kigumi.sadman.xyz/kigumi/spec"
 )
@@ -212,6 +213,24 @@ func (c *Config) validate() Errors {
 	case idleErr == nil && maxIdle != 0 && refresh > maxIdle:
 		add("auth.credentials.ownerRefresh", c.line("auth", 1), "must not be longer than ownerMaxIdle")
 	}
+	if d := c.Database; d != nil {
+		at := c.line("database", 1)
+		if p := database.CheckURL(d.URL); p != "" {
+			add("database.url", at, "%s", p)
+		}
+		if d.KeyFile == "" {
+			add("database.keyFile", at, "is required: a file with the key plugins' passwords are derived from, such as from openssl rand -base64 48")
+		}
+		if !DatabaseRolePrefix.MatchString(d.RolePrefix) {
+			add("database.rolePrefix", at, "must match %s", DatabaseRolePrefix)
+		}
+		if d.Migrate != DatabaseMigrateAuto && d.Migrate != DatabaseMigrateManual {
+			add("database.migrate", at, "must be %s or %s, got %q", DatabaseMigrateAuto, DatabaseMigrateManual, d.Migrate)
+		}
+		if d.MaxConnections < 1 || d.MaxConnections > 1000 {
+			add("database.maxConnections", at, "must be 1 to 1000, got %d", d.MaxConnections)
+		}
+	}
 	if len(c.Plugins) == 0 {
 		add("plugins", 1, "at least one plugin is required")
 	}
@@ -262,6 +281,14 @@ func (c *Config) validate() Errors {
 				if !naming.DeclaredPermission.MatchString(perm) {
 					add(field("delegation."+c), p.Line, "%q is not a permission, such as catalog.entity.read", perm)
 				}
+			}
+		}
+		if d := p.Database; d != nil {
+			if d.URLFile != "" && p.Run == "" {
+				add(field("database.urlFile"), p.Line, "is for managed plugins (run): give an external plugin KIGUMI_DATABASE_URL_FILE where it runs")
+			}
+			if d.MaxConnections < 0 || d.MaxConnections > 1000 {
+				add(field("database.maxConnections"), p.Line, "must be 1 to 1000, got %d", d.MaxConnections)
 			}
 		}
 		if p.Mount != "" {

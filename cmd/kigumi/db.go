@@ -1,0 +1,300 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	"kigumi.sadman.xyz/kigumi/internal/config"
+	"kigumi.sadman.xyz/kigumi/internal/core"
+	"kigumi.sadman.xyz/kigumi/internal/database"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
+)
+
+const dbUsage = `usage: kigumi db <command> [-c kigumi.yml] [flags] [plugin...]
+
+Plugins' records: a SQLite file each, or the PostgreSQL database of the
+database setting. Each command takes every plugin that keeps records, or
+those named.
+
+  status    where each plugin's records are, and its schema's version
+  setup     make each plugin's schema and login in PostgreSQL. Not needed
+            when database.adminUrlFile is set: core then does it
+  migrate   bring schemas up to date, for database.migrate: manual
+  check     check that records can be read and schemas are as expected
+
+setup signs in as a user with CREATEROLE, and CREATE on the database, from
+--admin-url-file, KIGUMI_DATABASE_ADMIN_URL or database.adminUrlFile. It
+makes only what is missing, so it is safe to run again.
+
+The commands read kigumi.yml and run on core's machine. For a plugin that
+runs elsewhere, run the same there: <plugin> db status.
+`
+
+// dbCmd runs kigumi db.
+func dbCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "setup":
+			return dbSetup(ctx, args[1:], stdout, stderr)
+		case "status", "migrate", "check":
+			return dbPlugins(ctx, args[0], args[1:], stdout, stderr)
+		case "-h", "-help", "--help", "help":
+			fmt.Fprint(stdout, dbUsage)
+			return 0
+		}
+	}
+	fmt.Fprint(stderr, dbUsage)
+	return 2
+}
+
+// dbPlugin is a plugin that keeps records.
+type dbPlugin struct {
+	ref     config.PluginRef
+	unknown bool // it has no manifest file to tell by
+}
+
+// dbTargets are the plugins that keep records, or those of names.
+func dbTargets(cfg *config.Config, names []string) ([]dbPlugin, error) {
+	var out []dbPlugin
+	for _, ref := range cfg.Plugins {
+		named := slices.Contains(names, ref.Name)
+		if len(names) > 0 && !named {
+			continue
+		}
+		var m *manifest.Manifest
+		if f := ref.ManifestFile(); f != "" {
+			m, _ = manifest.LoadFile(f)
+		}
+		switch {
+		case m == nil:
+			out = append(out, dbPlugin{ref: ref, unknown: true})
+		case m.Database:
+			out = append(out, dbPlugin{ref: ref})
+		case named:
+			return nil, fmt.Errorf("plugin %s keeps no records in a database", ref.Name)
+		}
+	}
+	for _, n := range names {
+		if !slices.ContainsFunc(cfg.Plugins, func(p config.PluginRef) bool { return p.Name == n }) {
+			return nil, fmt.Errorf("kigumi.yml has no plugin %s", n)
+		}
+	}
+	return out, nil
+}
+
+func dbSetup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("db setup", flag.ContinueOnError)
+	path := configFlag(flags, defaultConfig, "config file")
+	adminFile := flags.String("admin-url-file", "", "a file with the URL of the database user that makes schemas and logins")
+	old := flags.Bool("remove-old-logins", false, "also remove the logins of keys used before, once every plugin restarted with the new one")
+	dry := flags.Bool("dry-run", false, "say what would be made, and make nothing")
+	asJSON := flags.Bool("json", false, "print JSON")
+	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
+		return code
+	}
+	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
+	cfg, err := loadConfig(*path)
+	if err != nil {
+		return fail(err)
+	}
+	d := cfg.Database
+	if d == nil {
+		return fail(errors.New("kigumi.yml has no database setting: each plugin keeps a SQLite file, which needs no setup"))
+	}
+	admin := os.Getenv("KIGUMI_DATABASE_ADMIN_URL")
+	file := *adminFile
+	if file == "" && admin == "" {
+		file = d.AdminURLFile
+	}
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return fail(err)
+		}
+		admin = strings.TrimSpace(string(b))
+	}
+	if admin == "" {
+		return fail(errors.New("who makes the schemas? Give --admin-url-file, KIGUMI_DATABASE_ADMIN_URL or database.adminUrlFile"))
+	}
+	targets, err := dbTargets(cfg, flags.Args())
+	if err != nil {
+		return fail(err)
+	}
+	var names []string
+	for _, t := range targets {
+		if t.ref.Database != nil && t.ref.Database.URLFile != "" {
+			fmt.Fprintf(stderr, "note: %s has a database of its own (plugins[].database.urlFile), which is yours to set up\n", t.ref.Name)
+			continue
+		}
+		if t.unknown && len(flags.Args()) == 0 {
+			fmt.Fprintf(stderr, "note: %s has no manifest file, so it is left out; name it to set it up\n", t.ref.Name)
+			continue
+		}
+		names = append(names, t.ref.Name)
+	}
+	a, err := database.New(d.URL, d.RolePrefix, d.KeyFile)
+	if err != nil {
+		return fail(err)
+	}
+	if database.Unverified(d.URL) {
+		fmt.Fprintln(stderr, "warning: database.url does not check the server's certificate; use sslmode=verify-full in production")
+	}
+	changes, err := a.Setup(ctx, admin, names, database.SetupOptions{RemoveOldLogins: *old, DryRun: *dry})
+	if err != nil {
+		return fail(err)
+	}
+	if *asJSON {
+		return writeIndented(stdout, stderr, map[string]any{"dryRun": *dry, "plugins": changes})
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PLUGIN\tSCHEMA\tMADE\tREMOVED")
+	for _, c := range changes {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.Plugin, c.Schema, dash(strings.Join(c.Created, ", ")), dash(strings.Join(c.Removed, ", ")))
+	}
+	tw.Flush()
+	if *dry {
+		fmt.Fprintln(stdout, "\nNothing was changed (--dry-run).")
+	}
+	return 0
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func writeIndented(stdout, stderr io.Writer, v any) int {
+	e := json.NewEncoder(stdout)
+	e.SetIndent("", "  ")
+	if err := e.Encode(v); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+// dbAnswer is what a plugin's db command prints with --json.
+type dbAnswer struct {
+	Plugin  string `json:"plugin"`
+	Engine  string `json:"engine,omitempty"` // sqlite or postgres
+	Version int    `json:"version"`
+	Latest  int    `json:"latest"`
+	State   string `json:"state"` // current, pending, newer, empty, elsewhere or failed
+	Message string `json:"message,omitempty"`
+}
+
+// dbPlugins runs verb on each plugin with the plugin's own program, which
+// alone knows its schema.
+func dbPlugins(ctx context.Context, verb string, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("db "+verb, flag.ContinueOnError)
+	path := configFlag(flags, defaultConfig, "config file")
+	asJSON := flags.Bool("json", false, "print JSON")
+	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
+		return code
+	}
+	cfg, err := loadConfig(*path)
+	if err == nil {
+		var targets []dbPlugin
+		if targets, err = dbTargets(cfg, flags.Args()); err == nil {
+			return dbReport(verb, dbRun(ctx, cfg, verb, targets), *asJSON, stdout, stderr)
+		}
+	}
+	fmt.Fprintln(stderr, "error:", err)
+	return 1
+}
+
+func dbRun(ctx context.Context, cfg *config.Config, verb string, targets []dbPlugin) []dbAnswer {
+	out := []dbAnswer{}
+	for _, t := range targets {
+		a := dbAnswer{Plugin: t.ref.Name, State: "failed"}
+		switch {
+		case t.ref.Run == "":
+			a.State, a.Message = "elsewhere", "run its program's db "+verb+" where it runs"
+		case t.unknown:
+			a.Message = "no plugin.yml next to its program: build it, or set plugins[].manifest"
+		default:
+			got, err := dbExec(ctx, cfg, verb, t.ref)
+			if err != nil {
+				a.Message = err.Error()
+			} else {
+				a = got
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func dbExec(ctx context.Context, cfg *config.Config, verb string, ref config.PluginRef) (dbAnswer, error) {
+	a := dbAnswer{}
+	d, err := core.PluginDatabase(cfg, ref)
+	if err != nil {
+		return a, err
+	}
+	cmd := exec.CommandContext(ctx, ref.Run, "db", verb, "--json")
+	cmd.Env = append(os.Environ(), "KIGUMI_PLUGIN_NAME="+ref.Name, "KIGUMI_DATA_DIR="+filepath.Join(cfg.Server.DataDir, ref.Name))
+	for k, v := range core.DatabaseEnv(d) {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err = cmd.Run()
+	if json.Unmarshal(out.Bytes(), &a) != nil || a.State == "" {
+		if err == nil {
+			err = errors.New("it answered no JSON")
+		}
+		last := strings.TrimSpace(errs.String())
+		if i := strings.LastIndexByte(last, '\n'); i >= 0 {
+			last = last[i+1:]
+		}
+		if last != "" {
+			return a, fmt.Errorf("%s db %s: %s", filepath.Base(ref.Run), verb, last)
+		}
+		return a, fmt.Errorf("%s db %s: %w", filepath.Base(ref.Run), verb, err)
+	}
+	a.Plugin = ref.Name
+	return a, nil
+}
+
+// dbReport prints the answers. It is 1 when one failed, and for check
+// when a schema is not current.
+func dbReport(verb string, as []dbAnswer, asJSON bool, stdout, stderr io.Writer) int {
+	code := 0
+	for _, a := range as {
+		if a.State == "failed" || verb == "check" && a.State == "pending" {
+			code = 1
+		}
+	}
+	if asJSON {
+		return max(code, writeIndented(stdout, stderr, map[string]any{"plugins": as}))
+	}
+	if len(as) == 0 {
+		fmt.Fprintln(stdout, "No plugin keeps records in a database.")
+		return 0
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PLUGIN\tDATABASE\tSCHEMA\tSTATE\tNOTE")
+	engines := map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL"}
+	for _, a := range as {
+		schema := "-"
+		if a.Latest > 0 {
+			schema = fmt.Sprintf("%d of %d", a.Version, a.Latest)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Plugin, dash(engines[a.Engine]), schema, a.State, a.Message)
+	}
+	tw.Flush()
+	return code
+}

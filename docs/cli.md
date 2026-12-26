@@ -126,6 +126,19 @@ Without `--github-env` or `--json`, it prints only the token, for `export KIGUMI
 
 The first four take `-c <file>`. The default is `kigumi.yml`.
 
+## Plugins' records
+
+These read `kigumi.yml` and run on core's machine. Name plugins to leave out the others.
+
+| Command | What it does |
+|---|---|
+| `kigumi db status` | Shows where each plugin's records are, and the version of its schema. |
+| `kigumi db setup` | Makes each plugin's [schema and login](configuration/database.md#make-the-schemas-and-logins) in PostgreSQL. `--dry-run` only shows what it would make. |
+| `kigumi db migrate` | Brings schemas up to date, for [`database.migrate: manual`](configuration/database.md#change-schemas-yourself). |
+| `kigumi db check` | Reads every record and compares the schemas. It exits with 1 when something is wrong or waits. |
+
+For a plugin in its own container, run its program there: `<plugin> db status`.
+
 ## Look at a running kigumi
 
 | Command | What it does | Needs |

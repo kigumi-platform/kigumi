@@ -54,6 +54,14 @@ permissions:
   required: true                        # refuse to start without a permission.v1 provider. Default false
   delegation: declared                  # a plugin acting for a person takes only the contract permissions it declares (manifest or plugins[].delegation). Default all
 
+database:                               # PostgreSQL for plugins' records; without it, a SQLite file each. See docs/configuration/database.md
+  url: postgres://db.example.com:5432/kigumi  # no user or password: each plugin gets a login of its own
+  keyFile: secrets/database.key         # plugins' passwords are derived from it; at least 32 characters, the same for every replica of core
+  adminUrlFile: secrets/database-admin-url  # lets core make plugins' schemas and logins itself. Unset, run kigumi db setup
+  rolePrefix: kigumi_                   # starts each schema's and role's name. Default kigumi_
+  migrate: auto                         # auto (default): plugins change their schemas as they start; manual: kigumi db migrate does
+  maxConnections: 10                    # the most each copy of a plugin opens. Default 10
+
 audit:                                  # core's audit trail; see docs/audit-events.md
   enabled: true                         # default true
   dir: /var/lib/kigumi/audit            # a volume of its own; one directory per instance. Default <dataDir>/audit
@@ -148,6 +156,9 @@ plugins:                                # at least one auth plugin (auth.v1)
 
   - name: deployment-source-workflows
     run: ./kigumi-plugins/deployment-source-workflows/bin/deployment-source-workflows
+    database:                           # where this plugin keeps its records, when not as the database setting says
+      urlFile: secrets/deployments-database-url  # a PostgreSQL URL of its own, user and password included
+      maxConnections: 5                 # default database.maxConnections
     serviceAccount: deployment-source-workflows  # the one service account it may act as, to read deploy runs from the engines
     delegation:                         # narrows its manifest's delegation: what it may make a capability's provider do for a person
       catalog.v1: [catalog.entity.read] # the rest of catalog.v1's permissions are withheld on its calls for people

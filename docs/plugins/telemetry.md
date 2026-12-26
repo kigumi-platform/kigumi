@@ -24,7 +24,7 @@ Use `<prefix>_<what>_<unit>`, such as `workflows_gate_answers_total`. The prefix
 
 Some names are taken:
 
-- **Shared,** the same in every plugin: `controller_`, `http_client_`, `informer_`, `notify_channel_`, `tracing_`, `workflow_run_`, `workflow_runs_` and `workqueue_`. They come from the Go SDK and the contracts. Serve them only as those describe.
+- **Shared,** the same in every plugin: `controller_`, `http_client_`, `informer_`, `notify_channel_`, `store_`, `tracing_`, `workflow_run_`, `workflow_runs_` and `workqueue_`. They come from the Go SDK and the contracts. Serve them only as those describe.
 - **Reserved:** `kigumi_`, `go_`, `process_`, `promhttp_` and `scrape_`.
 
 Core refuses a prefix that could be one of these, such as `workflow`.

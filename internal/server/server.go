@@ -73,6 +73,9 @@ type Options struct {
 	// PermissionsOn says whether Permissions applies now: plugins come and
 	// go. Nil is always.
 	PermissionsOn func() bool
+	// Database answers where a plugin that runs elsewhere keeps its
+	// records; nil is nowhere but its own file.
+	Database DatabaseFunc
 	// Conditions are core's own conditions beside its audit log's.
 	Conditions func() []plugin.Condition
 
@@ -177,6 +180,7 @@ type server struct {
 	jwksH    http.Handler
 	mux      *http.ServeMux
 
+	database     DatabaseFunc
 	restart      func(name string) error
 	managed      func(name string) bool
 	version      string // core's, see Options.Version
@@ -204,9 +208,10 @@ type server struct {
 // New returns the core HTTP handler.
 func New(opts Options) http.Handler {
 	s := &server{
-		restart: opts.Restart,
-		managed: opts.Managed,
-		version: opts.Version,
+		database: opts.Database,
+		restart:  opts.Restart,
+		managed:  opts.Managed,
+		version:  opts.Version,
 		// hideVersion keeps it from users, not from admins.
 		hideVersion: opts.HideVersion,
 		timezone:    opts.Timezone,
@@ -376,6 +381,7 @@ func (s *server) routes() []route {
 		{pattern: "POST " + browserTelemetryPath + "/{signal}", handler: s.handleBrowserTelemetry},
 		{pattern: "GET " + loginPath, handler: s.handleLogin},
 		{pattern: "POST /_kigumi/login/tickets", handler: s.handleTicket},
+		{pattern: "GET " + databasePath, handler: s.handleDatabase},
 		{pattern: "POST " + serviceIdentitiesPath, handler: s.handleServiceIdentity},
 		{pattern: "GET " + loginCompletePath, handler: s.handleLoginComplete},
 		{pattern: "GET " + reauthPath, handler: s.handleReauth},

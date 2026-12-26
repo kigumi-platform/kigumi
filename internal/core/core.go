@@ -62,6 +62,7 @@ type Core struct {
 	startupTimeout  time.Duration
 	pollInterval    time.Duration
 	monitorInterval time.Duration
+	database        databaseSetup
 	extraEnv        map[string]map[string]string // per-plugin env added to managed processes; set by tests
 	internalURL     string                       // KIGUMI_CORE for managed plugins; derived from server.listen when empty
 
@@ -441,7 +442,10 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	opts.PermissionsOn = func() bool { return c.conf().Permissions.PluginAccessOn(reg.HasProvider("permission.v1")) }
-	opts.Conditions = func() []plugin.Condition { return []plugin.Condition{c.configCondition(reg), c.reloadCondition()} }
+	opts.Conditions = func() []plugin.Condition {
+		return append([]plugin.Condition{c.configCondition(reg), c.reloadCondition()}, c.databaseCondition()...)
+	}
+	opts.Database = c.externalDatabase
 	if c.load != nil {
 		opts.Reload = c.Reload
 	}
@@ -548,6 +552,13 @@ func (c *Core) startManaged(ctx context.Context, u *unit, token string) (*plugin
 	}
 	level := c.conf().PluginLogLevel(ref)
 	env := c.managedEnv(ref, dataDir, level, os.Getenv)
+	if keepsRecords(ref) {
+		db, err := c.databaseFor(ctx, ref)
+		if err != nil {
+			return nil, fmt.Errorf("plugin %s: %w", ref.Name, err)
+		}
+		maps.Copy(env, DatabaseEnv(db))
+	}
 	c.mu.Lock()
 	sock := filepath.Join(c.runtimeDir, ref.Name+".sock")
 	c.mu.Unlock()

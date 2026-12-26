@@ -24,6 +24,7 @@ var Shared = []Family{
 	{"http_client_", "the Go SDK's HTTP client: calls the plugin makes (OpenTelemetry's http.client)"},
 	{"informer_", "the Go SDK's informer: lists and watches of core's events"},
 	{"notify_channel_", "notify-channel.v1: deliveries of a notification channel"},
+	{"store_", "the Go SDK's store: the plugin's database"},
 	{"tracing_", "the Go SDK's tracing: spans exported"},
 	{"workflow_run_", "workflow.v1: how long runs take"},
 	{"workflow_runs_", "workflow.v1: runs started, finished and active"},

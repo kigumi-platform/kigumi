@@ -883,3 +883,43 @@ func TestManagedEnv(t *testing.T) {
 		t.Errorf("defaults: %v", env)
 	}
 }
+
+// A plugin that keeps records gets its own login, and one that says it
+// keeps none gets nothing.
+func TestDatabaseEnv(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "key"), []byte(strings.Repeat("k", 40)), 0o600)
+	os.WriteFile(filepath.Join(dir, "own"), []byte("postgres://me:pw@other/db\n"), 0o600)
+	cfg, err := config.Parse([]byte(`apiVersion: kigumi/v1
+database: {url: "postgres://127.0.0.1/kigumi", keyFile: key, migrate: manual}
+plugins:
+  - {name: auth-token, run: ./a, database: {maxConnections: 3}}
+  - {name: catalog, run: ./b, database: {urlFile: own}}
+`), dir, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := PluginDatabase(cfg, cfg.Plugins[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := DatabaseEnv(d)
+	if !strings.HasPrefix(env["KIGUMI_DATABASE_URL"], "postgres://kigumi_auth_token_") || env["KIGUMI_DATABASE_MIGRATE"] != "manual" || env["KIGUMI_DATABASE_MAX_CONNECTIONS"] != "3" {
+		t.Errorf("%v", env)
+	}
+	if d, err := PluginDatabase(cfg, cfg.Plugins[1]); err != nil || d.URL != "postgres://me:pw@other/db" || d.MaxConnections != 10 {
+		t.Errorf("%+v %v", d, err)
+	}
+	os.Remove(filepath.Join(dir, "key"))
+	if _, err := PluginDatabase(cfg, cfg.Plugins[0]); err == nil || !strings.Contains(err.Error(), "database.keyFile") {
+		t.Error(err)
+	}
+	cfg.Database = nil
+	if d, err := PluginDatabase(cfg, cfg.Plugins[0]); err != nil || d != nil {
+		t.Errorf("%+v %v", d, err)
+	}
+	os.WriteFile(filepath.Join(dir, "plugin.yml"), []byte("name: a\nversion: 1.0.0\n"), 0o644)
+	if keepsRecords(cfg.Plugins[0]) {
+		t.Error("a plugin without database: true gets a login")
+	}
+}

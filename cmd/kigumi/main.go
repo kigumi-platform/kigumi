@@ -48,6 +48,10 @@ commands:
   audit query       search the audit trail the audit plugin keeps (kigumi audit --help)
   audit tail        follow the audit trail as events are stored
   audit export      export audit events, or a signed bundle for auditors
+  db status         plugins' records: where they are, their schemas' versions (kigumi db --help)
+  db setup          make each plugin's schema and login in PostgreSQL
+  db migrate        bring plugins' schemas up to date
+  db check          check that plugins' records can be read
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   reload            apply a changed kigumi.yml to a running kigumi
@@ -110,6 +114,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return auditCmd(ctx, args[1:], stdout, stderr)
+	case "db":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return dbCmd(ctx, args[1:], stdout, stderr)
 	case "reload":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
