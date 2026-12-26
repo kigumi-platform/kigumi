@@ -360,7 +360,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/branches:
     parameters:
@@ -386,7 +385,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/scm.v1/repositories/{namespace}/{name}/statuses:
     parameters:
@@ -431,7 +429,6 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -448,8 +445,9 @@ components:
         configured for, not_found for a Repository that is not there or the
         caller may not read; 409 no_status_credential; 410 gone for a
         cursor past the kept window; 413 too_large; 422 not_confirmed for a
-        forwarded change the host does not confirm; 429 rate_limited; 502
-        host_unavailable when the git host cannot be reached; 503 while the
+        forwarded change the host does not confirm; 429 rate_limited; 503
+        host_unavailable when the git host cannot be reached, host_error
+        when it answered what it should not have, and other codes while the
         provider cannot take or answer it, with Retry-After.
       content:
         application/json:

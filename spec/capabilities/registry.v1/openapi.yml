@@ -258,7 +258,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -272,11 +271,11 @@ components:
         missing; 403 forbidden without the permission, or bad_address for a
         webhook from an address the registry's allowedAddresses leave out;
         404 no_registry for a registry the provider is not configured for,
-        or for a Repository on none; 502 registry_error when its registry
-        refused or failed the read;
+        or for a Repository on none;
         410 gone for a cursor past the kept window; 413 too_large; 429
-        rate_limited; 503 while the provider cannot take or answer it, with
-        Retry-After.
+        rate_limited; 503 registry_error when the registry refused or failed
+        the read, registry_unavailable when it cannot be reached, and other
+        codes while the provider cannot take or answer it, with Retry-After.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

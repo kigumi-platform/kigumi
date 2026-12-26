@@ -274,6 +274,10 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 	if c := pathpkg.Clean(path); c != path && c+"/" != path {
 		return // a traversal probe: net/http redirects it before a plugin sees it
 	}
+	if code == http.StatusBadGateway || code == http.StatusGatewayTimeout {
+		s.fail(fmt.Sprintf("%s %s: the plugin answered %d, which core counts as the plugin failing: after a few in a row it stops calling it. Answer 503 when what the plugin depends on is down", r.Method, path, code))
+		return
+	}
 	if r.Method == http.MethodGet && path == "/_kigumi/manifest" && code == http.StatusOK {
 		s.mu.Lock()
 		s.manifest = bytes.Clone(body)

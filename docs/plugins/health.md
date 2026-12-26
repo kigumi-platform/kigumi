@@ -54,7 +54,9 @@ Core keeps one bad plugin from slowing the others:
 - **Limit on open requests:** 256 at once, plus 2,000 event streams. Past that, core answers `503 plugin_busy`.
 - **Timeout:** a request you don't answer in time gets `504 plugin_timeout`.
 
-A failed request is one that got no answer, or `502` or `504`. Your own `503` never counts. Both `503` answers carry `Retry-After`.
+A failed request is one that got no answer, or `502` or `504`. Your own `503` never counts. Core's two `503` answers carry `Retry-After`.
+
+**Never answer `502` or `504` yourself.** When a tool, the catalog or another plugin is down, answer `503` with a code that says what. This also goes for an answer you pass on from another plugin. Otherwise core takes the outage for yours, and stops calling you for things that still work. The [contract tests](testing.md) fail on both.
 
 ## See it
 

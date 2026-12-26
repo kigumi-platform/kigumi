@@ -289,18 +289,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "502":
-          description: >
-            What the answer depends on cannot be read, such as the catalog or
-            the plugin's backend. The catalog shows the extensions.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "503":
           description: >
-            The plugin cannot answer yet: not configured, or permissions cannot
-            be checked. The catalog shows the extensions.
+            The plugin cannot answer: it is not configured yet, permissions
+            cannot be checked, or what the answer depends on cannot be read,
+            such as the catalog or the plugin's backend. The catalog shows
+            the extensions.
           content:
             application/json:
               schema:

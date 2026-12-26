@@ -83,11 +83,8 @@ paths:
         "404":
           description: The source's folder does not exist (source_not_found).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "502":
-          description: The source's origin cannot be reached and nothing is cached (source_unreachable).
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
-          description: The source is not configured yet (source_unavailable).
+          description: The source is not configured yet (source_unavailable), or its origin cannot be reached and nothing is cached (source_unreachable).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /_kigumi/cap/docs-source.v1/file:
     parameters:
@@ -130,11 +127,8 @@ paths:
         "404":
           description: No such file, or one the source does not serve (not_found), or no such source folder (source_not_found).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "502":
-          description: The source's origin cannot be reached and nothing is cached (source_unreachable).
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
-          description: The source is not configured yet (source_unavailable).
+          description: The source is not configured yet (source_unavailable), or its origin cannot be reached and nothing is cached (source_unreachable).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 components:
   securitySchemes:

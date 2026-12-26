@@ -81,7 +81,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -92,9 +91,9 @@ components:
         An error: 400 bad_entity for an entity that is not a ref, bad_limit
         or bad_cursor; 401 without X-Kigumi-Identity; 403 forbidden without
         deployment-source.history.read on the entity; 404 not_found for an
-        entity that is not there or the user may not read; 502
-        source_unavailable when the deploy tool cannot be reached; 503
-        while the provider cannot answer at all.
+        entity that is not there or the user may not read; 503
+        source_unavailable when the deploy tool cannot be reached, and
+        other codes while the provider cannot answer at all.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

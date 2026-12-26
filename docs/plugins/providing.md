@@ -171,7 +171,7 @@ If a problem depends on what a person can see, add `"needsCaller": true` to `GET
 
 - **Administrators set the limits.** Your configuration names the connections, and the owners, paths and parameters each allows. Refuse everything else before you ask the backend.
 - **Read the `SecretStore` yourself.** You get its ref. Take its owner and path from the catalog, not from the caller.
-- **Down is not missing.** When the backend fails, answer `unavailable`, or `503` with the code `store_unavailable`. Core counts a `502` as your plugin failing, and could stop calling it for every store.
+- **Down is not missing.** When the backend fails, answer `unavailable`, or `503` with the code `store_unavailable`, [never `502`](health.md#when-a-plugin-fails).
 - **Refuse calls with an identity.** Only the `secrets.v1` provider calls you. It checks what each person can see.
 
 ## Filling in entities

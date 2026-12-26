@@ -47,6 +47,8 @@ func TestChecksProtocolAndContracts(t *testing.T) {
 		{"protocol ok", json(200, `{"status":"ok"}`), "GET", "/_kigumi/health", nil, ""},
 		{"protocol bad body", json(200, `{}`), "GET", "/_kigumi/health", nil, "plugin protocol: GET /_kigumi/health: status 200: body does not match"},
 		{"undocumented status", json(418, `{}`), "GET", "/_kigumi/health", nil, "status 418 not documented"},
+		{"502 of its own", json(502, `{"error":{"code":"down","message":"down"}}`), "GET", "/api/mine/things", nil, "the plugin answered 502"},
+		{"504 of its own", json(504, `{"error":{"code":"slow","message":"slow"}}`), "GET", "/_kigumi/cap/catalog.v1/entities", nil, "the plugin answered 504"},
 		{"undocumented path", json(200, `{}`), "GET", "/_kigumi/other", nil, "plugin protocol: GET /_kigumi/other answered 200 but is not documented"},
 		{"404 elsewhere is fine", json(404, `{}`), "GET", "/_kigumi/other", nil, ""},
 		{"contract error shape", json(400, `{"error":"no"}`), "GET", "/_kigumi/cap/catalog.v1/entities", nil, "catalog.v1: GET /_kigumi/cap/catalog.v1/entities: status 400: body does not match"},
