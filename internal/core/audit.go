@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/config"
@@ -82,6 +83,46 @@ func configValues(cfg *config.Config) map[string]any {
 		"server.contractCheck":          cfg.Server.ContractCheck,
 		"plugins.assumeServiceAccounts": orEmpty(slices.Sorted(maps.Keys(cfg.AssumeServiceAccounts()))),
 		"plugins.exportEvents":          orEmpty(slices.Sorted(maps.Keys(cfg.ExportEvents()))),
+	}
+}
+
+// AuditInstance is the name of this core's log.
+func AuditInstance(a config.Audit) (string, error) {
+	if a.Instance != "" {
+		return a.Instance, nil
+	}
+	h, err := os.Hostname()
+	if err != nil {
+		return "", fmt.Errorf("audit: audit.instance is not set and the host has no name: %w", err)
+	}
+	return h, nil
+}
+
+// commandsEvery is how often core looks for commands that ran beside it.
+const commandsEvery = 5 * time.Second
+
+// auditCommands records the commands that ran on this machine, such as
+// kigumi db export, also while core was stopped.
+func (c *Core) auditCommands(l *audit.Log, dir, instance string) {
+	defer close(c.commandsDone)
+	t := time.NewTicker(commandsEvery)
+	defer t.Stop()
+	last := ""
+	for {
+		err := audit.TakeCommands(dir, instance, func(r audit.Record) error { return l.Write(context.Background(), r) })
+		now := ""
+		if err != nil {
+			now = err.Error()
+		}
+		if now != "" && now != last { // not every few seconds
+			c.logger.Error("a command's audit event is not recorded yet", "error", err)
+		}
+		last = now
+		select {
+		case <-c.stopCommands:
+			return
+		case <-t.C:
+		}
 	}
 }
 

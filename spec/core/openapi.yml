@@ -201,6 +201,83 @@ x-kigumi-audit-types:
         files: { type: integer, description: "How many files were deleted." }
         bytes: { type: integer, description: "How many bytes they held." }
         retentionDays: { type: integer, description: "audit.retentionDays as it was set." }
+  - type: core.database.export
+    description: "Someone wrote a plugin's records to a file, password hashes and keys included."
+    class: api_activity
+    severity: high
+    activity: read
+    resource: plugin
+    when: "After kigumi db export, one for each plugin. Core records it within seconds, or when it next starts."
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        records: { type: integer, description: "How many records." }
+        engine: { type: string, description: "The database they are in: sqlite or postgres." }
+        osUser: { type: string, description: "The operating system user who ran the command." }
+        at: { type: string, format: date-time, description: "When the command ended." }
+  - type: core.database.import
+    description: "Someone put a plugin's records in its database from an export."
+    class: api_activity
+    severity: high
+    activity: update
+    resource: plugin
+    when: "After kigumi db import, one for each plugin. Core records it when it next starts."
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        records: { type: integer, description: "How many records." }
+        engine: { type: string, description: "The database they went to: sqlite or postgres." }
+        replaced: { type: boolean, description: "Whether --replace allowed deleting the records that were there." }
+        osUser: { type: string, description: "The operating system user who ran the command." }
+        at: { type: string, format: date-time, description: "When the command ended." }
+  - type: core.database.copy
+    description: "Someone copied a plugin's records between its SQLite file and PostgreSQL."
+    class: api_activity
+    severity: high
+    activity: create
+    resource: plugin
+    when: "After kigumi db copy, one for each plugin. Core records it when it next starts."
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        records: { type: integer, description: "How many records." }
+        engine: { type: string, description: "The database they went to: sqlite or postgres." }
+        replaced: { type: boolean, description: "Whether --replace allowed deleting the records that were there." }
+        osUser: { type: string, description: "The operating system user who ran the command." }
+        at: { type: string, format: date-time, description: "When the command ended." }
+  - type: core.database.migrate
+    description: "Someone brought the schema of a plugin's database up to date."
+    class: config_change
+    severity: medium
+    activity: update
+    resource: plugin
+    when: "After kigumi db migrate changed a schema, or failed to. Core records it within seconds, or when it next starts. A plugin that changes its schema as it starts writes none."
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        applied: { type: integer, description: "How many schema changes ran." }
+        engine: { type: string, description: "The database: sqlite or postgres." }
+        osUser: { type: string, description: "The operating system user who ran the command." }
+        at: { type: string, format: date-time, description: "When the command ended." }
+  - type: core.database.setup
+    description: "Someone made or removed a plugin's schema or logins in PostgreSQL."
+    class: config_change
+    severity: medium
+    activity: update
+    resource: plugin
+    when: "After kigumi db setup changed something. Core records it within seconds, or when it next starts. What core sets up itself, with database.adminUrlFile, writes none."
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        created: { type: array, items: { type: string }, description: "What was made." }
+        removed: { type: array, items: { type: string }, description: "What was removed." }
+        osUser: { type: string, description: "The operating system user who ran the command." }
+        at: { type: string, format: date-time, description: "When the command ended." }
   - type: core.config.load
     description: >-
       Core read kigumi.yml, at start or on a reload, and what it changed: its

@@ -66,6 +66,7 @@ Also:
 
 - **Start while the database is away.** Answer `503` with the code `store_unavailable` until it is back.
 - **Answer `db status`, `db migrate` and `db check`** on your command line, with `--json`. `kigumi db` runs them.
+- **Take part in backups and moves.** `db export --json` writes your records to stdout, in any format, and its JSON answer to stderr. `db import --json` reads them from stdin. Refuse to import over records unless `--replace` is given, and import all or nothing.
 - **Keep older versions working** when you change the schema. During an upgrade, both versions run.
 
 The Go SDK's `store` package does all of this, for both databases.

@@ -23,6 +23,7 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
+	"kigumi.sadman.xyz/kigumi/internal/database"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
@@ -52,6 +53,9 @@ commands:
   db setup          make each plugin's schema and login in PostgreSQL
   db migrate        bring plugins' schemas up to date
   db check          check that plugins' records can be read
+  db export         write plugins' records to a file, for a backup or a move
+  db import         read such a file in
+  db copy           copy plugins' records from SQLite to PostgreSQL, or back
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   reload            apply a changed kigumi.yml to a running kigumi
@@ -447,6 +451,9 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		for _, msg := range core.UndeclaredDelegation(cfg.Plugins, manifests) {
 			fmt.Fprintln(stdout, "note:", msg)
 		}
+	}
+	if len(problems) == 0 && cfg.Database != nil && database.Unverified(cfg.Database.URL) {
+		fmt.Fprintln(stdout, "note: database.url does not check the server's certificate; use sslmode=verify-full in production")
 	}
 	if len(problems) > 0 {
 		for _, p := range problems {

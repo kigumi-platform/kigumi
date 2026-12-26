@@ -9,6 +9,11 @@ core.audit.hold.release config_change update
 core.audit.prune api_activity delete
 core.config.load config_change update
 core.config.reload config_change update
+core.database.copy api_activity create
+core.database.export api_activity read
+core.database.import api_activity update
+core.database.migrate config_change update
+core.database.setup config_change update
 core.permission.check authorization other
 core.plugin.access authorization other
 core.plugin.restart api_activity execute

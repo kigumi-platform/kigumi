@@ -368,6 +368,78 @@ Someone had core read kigumi.yml again.
 - Class `config_change`, activity `update`, severity `medium`.
 - Written by core for `POST /_kigumi/config/reload`.
 
+#### `core.database.copy`
+
+Someone copied a plugin's records between its SQLite file and PostgreSQL.
+
+- Class `api_activity`, activity `create`, severity `high`, resource `plugin`.
+- Written: After kigumi db copy, one for each plugin. Core records it when it next starts.
+
+| Data | Type | What it is |
+|---|---|---|
+| `at` | string | When the command ended. |
+| `engine` | string | The database they went to: sqlite or postgres. |
+| `osUser` | string | The operating system user who ran the command. |
+| `records` | integer | How many records. |
+| `replaced` | boolean | Whether --replace allowed deleting the records that were there. |
+
+#### `core.database.export`
+
+Someone wrote a plugin's records to a file, password hashes and keys included.
+
+- Class `api_activity`, activity `read`, severity `high`, resource `plugin`.
+- Written: After kigumi db export, one for each plugin. Core records it within seconds, or when it next starts.
+
+| Data | Type | What it is |
+|---|---|---|
+| `at` | string | When the command ended. |
+| `engine` | string | The database they are in: sqlite or postgres. |
+| `osUser` | string | The operating system user who ran the command. |
+| `records` | integer | How many records. |
+
+#### `core.database.import`
+
+Someone put a plugin's records in its database from an export.
+
+- Class `api_activity`, activity `update`, severity `high`, resource `plugin`.
+- Written: After kigumi db import, one for each plugin. Core records it when it next starts.
+
+| Data | Type | What it is |
+|---|---|---|
+| `at` | string | When the command ended. |
+| `engine` | string | The database they went to: sqlite or postgres. |
+| `osUser` | string | The operating system user who ran the command. |
+| `records` | integer | How many records. |
+| `replaced` | boolean | Whether --replace allowed deleting the records that were there. |
+
+#### `core.database.migrate`
+
+Someone brought the schema of a plugin's database up to date.
+
+- Class `config_change`, activity `update`, severity `medium`, resource `plugin`.
+- Written: After kigumi db migrate changed a schema, or failed to. Core records it within seconds, or when it next starts. A plugin that changes its schema as it starts writes none.
+
+| Data | Type | What it is |
+|---|---|---|
+| `applied` | integer | How many schema changes ran. |
+| `at` | string | When the command ended. |
+| `engine` | string | The database: sqlite or postgres. |
+| `osUser` | string | The operating system user who ran the command. |
+
+#### `core.database.setup`
+
+Someone made or removed a plugin's schema or logins in PostgreSQL.
+
+- Class `config_change`, activity `update`, severity `medium`, resource `plugin`.
+- Written: After kigumi db setup changed something. Core records it within seconds, or when it next starts. What core sets up itself, with database.adminUrlFile, writes none.
+
+| Data | Type | What it is |
+|---|---|---|
+| `at` | string | When the command ended. |
+| `created` | array of string | What was made. |
+| `osUser` | string | The operating system user who ran the command. |
+| `removed` | array of string | What was removed. |
+
 #### `core.permission.check`
 
 A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer.

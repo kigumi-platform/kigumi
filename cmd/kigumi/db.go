@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -30,12 +30,22 @@ those named.
             when database.adminUrlFile is set: core then does it
   migrate   bring schemas up to date, for database.migrate: manual
   check     check that records can be read and schemas are as expected
+  export    write records to one file (-o FILE), while kigumi runs or not
+  import    kigumi db import FILE [plugin...] reads such a file in, with
+            kigumi stopped; from SQLite or PostgreSQL, to either
+  copy      copy the SQLite files to the PostgreSQL database of kigumi.yml,
+            with kigumi stopped; --to sqlite copies back
 
 setup signs in as a user with CREATEROLE, and CREATE on the database, from
 --admin-url-file, KIGUMI_DATABASE_ADMIN_URL or database.adminUrlFile. It
 makes only what is missing, so it is safe to run again.
 
-The commands read kigumi.yml and run on core's machine. For a plugin that
+export takes each plugin's records as they are at one moment, and
+the file has password hashes and keys: keep it as a secret. import and copy
+take a plugin's records whole or not at all, and only where there are none;
+--replace deletes those first. They leave the source as it is.
+
+The commands read kigumi.yml and run on core's machine, as its user. For a plugin that
 runs elsewhere, run the same there: <plugin> db status.
 `
 
@@ -47,6 +57,12 @@ func dbCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return dbSetup(ctx, args[1:], stdout, stderr)
 		case "status", "migrate", "check":
 			return dbPlugins(ctx, args[0], args[1:], stdout, stderr)
+		case "export":
+			return dbExport(ctx, args[1:], stdout, stderr)
+		case "import":
+			return dbImport(ctx, args[1:], stdout, stderr)
+		case "copy":
+			return dbCopy(ctx, args[1:], stdout, stderr)
 		case "-h", "-help", "--help", "help":
 			fmt.Fprint(stdout, dbUsage)
 			return 0
@@ -148,7 +164,23 @@ func dbSetup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if database.Unverified(d.URL) {
 		fmt.Fprintln(stderr, "warning: database.url does not check the server's certificate; use sslmode=verify-full in production")
 	}
+	notes := &dbNotes{}
+	if !*dry {
+		if err := sameUser(cfg.Server.DataDir); err != nil {
+			return fail(err)
+		}
+		if notes, err = newNotes(cfg, stderr); err != nil {
+			return fail(err)
+		}
+	}
 	changes, err := a.Setup(ctx, admin, names, database.SetupOptions{RemoveOldLogins: *old, DryRun: *dry})
+	if !*dry {
+		for _, c := range changes {
+			if len(c.Created)+len(c.Removed) > 0 {
+				notes.note("setup", c.Plugin, false, map[string]any{"created": append([]string{}, c.Created...), "removed": append([]string{}, c.Removed...)})
+			}
+		}
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -190,7 +222,11 @@ type dbAnswer struct {
 	Engine  string `json:"engine,omitempty"` // sqlite or postgres
 	Version int    `json:"version"`
 	Latest  int    `json:"latest"`
-	State   string `json:"state"` // current, pending, newer, empty, elsewhere or failed
+	// State is current, pending, newer, empty, elsewhere or failed; or
+	// exported, imported, copied or skipped.
+	State   string `json:"state"`
+	Applied int    `json:"applied,omitempty"` // schema changes made
+	Records int64  `json:"records,omitempty"` // moved
 	Message string `json:"message,omitempty"`
 }
 
@@ -203,63 +239,28 @@ func dbPlugins(ctx context.Context, verb string, args []string, stdout, stderr i
 	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
-	cfg, err := loadConfig(*path)
-	if err == nil {
-		var targets []dbPlugin
-		if targets, err = dbTargets(cfg, flags.Args()); err == nil {
-			return dbReport(verb, dbRun(ctx, cfg, verb, targets), *asJSON, stdout, stderr)
-		}
-	}
-	fmt.Fprintln(stderr, "error:", err)
-	return 1
-}
-
-func dbRun(ctx context.Context, cfg *config.Config, verb string, targets []dbPlugin) []dbAnswer {
-	out := []dbAnswer{}
-	for _, t := range targets {
-		a := dbAnswer{Plugin: t.ref.Name, State: "failed"}
-		switch {
-		case t.ref.Run == "":
-			a.State, a.Message = "elsewhere", "run its program's db "+verb+" where it runs"
-		case t.unknown:
-			a.Message = "no plugin.yml next to its program: build it, or set plugins[].manifest"
-		default:
-			got, err := dbExec(ctx, cfg, verb, t.ref)
-			if err != nil {
-				a.Message = err.Error()
-			} else {
-				a = got
-			}
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
-func dbExec(ctx context.Context, cfg *config.Config, verb string, ref config.PluginRef) (dbAnswer, error) {
-	a := dbAnswer{}
-	cmd, err := commandOf(ctx, cfg, ref, []string{"db", verb, "--json"})
+	cfg, targets, notes, err := dbOpen(*path, flags.Args(), verb == "migrate", stderr)
 	if err != nil {
-		return a, err
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
 	}
-	var out, errs bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errs
-	err = cmd.Run()
-	if json.Unmarshal(out.Bytes(), &a) != nil || a.State == "" {
-		if err == nil {
-			err = errors.New("it answered no JSON")
+	as := dbEach(targets, "run its program's db "+verb+" where it runs", func(ref config.PluginRef) dbAnswer {
+		cmd, err := commandOf(ctx, cfg, ref, "", []string{"db", verb, "--json"})
+		if err != nil {
+			return dbFailed(ref, err)
 		}
-		last := strings.TrimSpace(errs.String())
-		if i := strings.LastIndexByte(last, '\n'); i >= 0 {
-			last = last[i+1:]
+		var out, errs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		a, err := dbSaid(ref, verb, cmd.Run(), &out, &errs)
+		if err != nil {
+			return dbFailed(ref, err)
 		}
-		if last != "" {
-			return a, fmt.Errorf("%s db %s: %s", filepath.Base(ref.Run), verb, last)
-		}
-		return a, fmt.Errorf("%s db %s: %w", filepath.Base(ref.Run), verb, err)
+		return a
+	})
+	if verb == "migrate" {
+		notes.add(verb, as, func(a dbAnswer) map[string]any { return map[string]any{"applied": a.Applied, "engine": a.Engine} })
 	}
-	a.Plugin = ref.Name
-	return a, nil
+	return dbReport(verb, as, *asJSON, stdout, stderr)
 }
 
 // dbReport prints the answers. It is 1 when one failed, and for check
@@ -279,12 +280,20 @@ func dbReport(verb string, as []dbAnswer, asJSON bool, stdout, stderr io.Writer)
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PLUGIN\tDATABASE\tSCHEMA\tSTATE\tNOTE")
+	moved := verb == "export" || verb == "import" || verb == "copy"
+	head := "SCHEMA"
+	if moved {
+		head = "RECORDS"
+	}
+	fmt.Fprintf(tw, "PLUGIN\tDATABASE\t%s\tSTATE\tNOTE\n", head)
 	engines := map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL"}
 	for _, a := range as {
 		schema := "-"
 		if a.Latest > 0 {
 			schema = fmt.Sprintf("%d of %d", a.Version, a.Latest)
+		}
+		if moved {
+			schema = strconv.FormatInt(a.Records, 10)
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Plugin, dash(engines[a.Engine]), schema, a.State, a.Message)
 	}

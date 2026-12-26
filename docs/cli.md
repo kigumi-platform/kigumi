@@ -136,8 +136,11 @@ These read `kigumi.yml` and run on core's machine. Name plugins to leave out the
 | `kigumi db setup` | Makes each plugin's [schema and login](configuration/database.md#make-the-schemas-and-logins) in PostgreSQL. `--dry-run` only shows what it would make. |
 | `kigumi db migrate` | Brings schemas up to date, for [`database.migrate: manual`](configuration/database.md#change-schemas-yourself). |
 | `kigumi db check` | Reads every record and compares the schemas. It exits with 1 when something is wrong or waits. |
+| `kigumi db export -o <file>` | Writes the records to one file, for a [backup or a move](configuration/database.md#export-and-import). kigumi can be running. |
+| `kigumi db import <file>` | Reads such a file in. Stop kigumi first. |
+| `kigumi db copy` | Copies the SQLite files [to PostgreSQL](configuration/database.md#move-to-postgresql), or back with `--to sqlite`. Stop kigumi first. |
 
-For a plugin in its own container, run its program there: `<plugin> db status`.
+Run them as the user kigumi runs as. For a plugin in its own container, run its program there: `<plugin> db status`.
 
 ## Run a plugin's own command
 

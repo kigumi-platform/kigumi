@@ -82,6 +82,50 @@ kigumi db migrate
 
 The version before keeps working on the new schema, unless the plugin's release notes say otherwise. To go back past such a change, restore a backup.
 
+## Move to PostgreSQL
+
+1. Stop kigumi.
+2. Add the `database` setting to `kigumi.yml`.
+3. Make the schemas, copy the records, and check them:
+
+    ```sh
+    kigumi db setup
+    kigumi db copy
+    kigumi db check
+    ```
+
+4. Start kigumi.
+
+The copy reads back what it wrote and compares it. Each plugin's records are copied whole or not at all. If a plugin fails, fix the cause and run `kigumi db copy <plugin>` for that one.
+
+The SQLite files stay as they were. Delete them once you are happy with the move, as they hold password hashes too. To go back instead, run `kigumi db copy --to sqlite --replace` with kigumi stopped, then remove the `database` setting.
+
+Keys in files, such as `token.key` of auth-token, stay in the data directory. The records need them, so keep both.
+
+## Export and import
+
+An export is one file with the records of every plugin, or of those you name:
+
+```sh
+kigumi db export -o records.zip
+```
+
+You can export from SQLite and import to PostgreSQL, or the other way round. A newer version of a plugin can import what an older one exported.
+
+To put the records back, stop kigumi and run:
+
+```sh
+kigumi db import records.zip
+```
+
+The import checks the whole file before it changes anything. It refuses a plugin that has records already. Add `--replace` to delete those first.
+
+**Keep the file as you keep secrets.** It holds password hashes, sign-ins and the keys that sessions are signed with. Only its owner can read it, but it is not encrypted.
+
+For a plugin that runs elsewhere, use its own program there: `<plugin> db export > records.jsonl` and `<plugin> db import < records.jsonl`.
+
+The [audit log](../operations/audit.md) records each export, import, copy, setup and migration, with the operating system user who ran it. If kigumi is stopped, it records them when it starts.
+
 ## Another server for one plugin
 
 Give the plugin a URL of its own, user and password included:

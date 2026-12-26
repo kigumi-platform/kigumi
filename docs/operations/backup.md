@@ -6,6 +6,8 @@ Copy the whole data directory (`server.dataDir`) while core runs. It holds core'
 
 You don't need to stop core. It only adds to the audit log, and writes every other file to a temporary one first. At worst, the copy's last event is cut short, and the next start drops it.
 
+Plugins' records are in the data directory only while they use SQLite, and a plain copy of a SQLite file in use can miss the latest changes. Take them with [`kigumi db export`](../configuration/database.md#export-and-import), or back up the PostgreSQL database.
+
 Then check the copy:
 
 ```sh

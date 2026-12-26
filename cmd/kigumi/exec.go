@@ -79,21 +79,29 @@ func pluginCommand(ctx context.Context, path, name string, args []string) (*exec
 	if ref.Run == "" {
 		return nil, fmt.Errorf("%s runs elsewhere: run its program there", name)
 	}
-	return commandOf(ctx, cfg, ref, args)
+	return commandOf(ctx, cfg, ref, "", args)
 }
 
-// commandOf is ref's program with args, told where its records are.
-func commandOf(ctx context.Context, cfg *config.Config, ref config.PluginRef, args []string) (*exec.Cmd, error) {
+// commandOf is ref's program with args, told where its records are: where
+// kigumi.yml says, or for engine sqlite or postgres, in that one.
+func commandOf(ctx context.Context, cfg *config.Config, ref config.PluginRef, engine string, args []string) (*exec.Cmd, error) {
 	d, err := core.PluginDatabase(cfg, ref)
 	if err != nil {
 		return nil, err
+	}
+	if engine == "postgres" && d == nil {
+		return nil, errors.New("kigumi.yml has no database setting: add it first")
 	}
 	env := maps.Clone(ref.Env)
 	if env == nil {
 		env = map[string]string{}
 	}
 	maps.Copy(env, map[string]string{"KIGUMI_PLUGIN_NAME": ref.Name, "KIGUMI_DATA_DIR": filepath.Join(cfg.Server.DataDir, ref.Name)})
-	maps.Copy(env, core.DatabaseEnv(d))
+	if engine == "sqlite" {
+		maps.Copy(env, map[string]string{"KIGUMI_DATABASE": "", "KIGUMI_DATABASE_URL": "", "KIGUMI_DATABASE_URL_FILE": ""})
+	} else {
+		maps.Copy(env, core.DatabaseEnv(d))
+	}
 	cmd := exec.CommandContext(ctx, ref.Run, args...)
 	cmd.Env = os.Environ()
 	for k, v := range env {

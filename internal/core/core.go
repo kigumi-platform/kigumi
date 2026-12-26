@@ -77,6 +77,10 @@ type Core struct {
 	stopSessions chan struct{}
 	sessionsDone chan struct{}
 
+	// auditCommands runs until stopCommands is closed.
+	stopCommands chan struct{}
+	commandsDone chan struct{}
+
 	// contracts checks plugins' answers (server.contractCheck); nil when off.
 	contracts   *contractcheck.Checker
 	contractReg atomic.Pointer[registry.Registry] // what contracts looks plugins up in
@@ -794,6 +798,7 @@ func (c *Core) teardown(ctx context.Context) error {
 	}
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
 	stopSessions, sessionsDone := c.stopSessions, c.sessionsDone
+	stopCommands, commandsDone := c.stopCommands, c.commandsDone
 	runtimeDir := c.runtimeDir
 	c.mu.Unlock()
 
@@ -848,6 +853,10 @@ func (c *Core) teardown(ctx context.Context) error {
 		close(stopSessions)
 		<-sessionsDone
 	}
+	if stopCommands != nil {
+		close(stopCommands)
+		<-commandsDone
+	}
 	if al != nil {
 		if err := al.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("close the audit log: %w", err))
@@ -870,13 +879,9 @@ func (c *Core) openAudit() error {
 		c.logger.Warn("audit is off (audit.enabled: false): nothing core does is recorded")
 		return nil
 	}
-	instance := a.Instance
-	if instance == "" {
-		h, err := os.Hostname()
-		if err != nil {
-			return fmt.Errorf("audit: audit.instance is not set and the host has no name: %w", err)
-		}
-		instance = h
+	instance, err := AuditInstance(a)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
 		return fmt.Errorf("audit: %w", err)
@@ -897,7 +902,9 @@ func (c *Core) openAudit() error {
 	}
 	c.mu.Lock()
 	c.audit, c.holds = l, holds
+	c.stopCommands, c.commandsDone = make(chan struct{}), make(chan struct{})
 	c.mu.Unlock()
+	go c.auditCommands(l, a.Dir, instance)
 	return nil
 }
 
