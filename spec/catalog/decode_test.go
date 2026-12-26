@@ -746,3 +746,19 @@ func TestDecodeProfileTimezone(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckSecretPath is what a SecretStore's path, a key or a folder may
+// be: always inside the one it is added to, and read by every backend as
+// written.
+func TestCheckSecretPath(t *testing.T) {
+	for _, ok := range []string{"teams/payments", "a", "a b/c", "a.b/..c", "odd?#%/é"} {
+		if msg := catalog.CheckSecretPath(ok); msg != "" {
+			t.Errorf("%q: %s", ok, msg)
+		}
+	}
+	for _, bad := range []any{nil, "", " ", "/a", "a/", "a//b", "a/../b", "a/ .. /b", ".", `a\b`, "a\nb", "a /b", "a/ b", "a "} {
+		if catalog.CheckSecretPath(bad) == "" {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+}

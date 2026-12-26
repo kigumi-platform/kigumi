@@ -62,8 +62,10 @@ paths:
       description: >
         Whether the store can be used: its settings are within the
         connection's limits, the backend takes the provider's sign-in for
-        it, and that sign-in cannot read values. A store that is not ready
-        is a 200 that says why.
+        it, and nothing shows that the sign-in could read or change values.
+        A backend answers that for the paths asked about only, so a store
+        can turn out not to be ready later, when a folder or secret of it is
+        asked for. A store that is not ready is a 200 that says why.
       security:
         - pluginToken: []
       parameters:
@@ -301,11 +303,12 @@ components:
             backend cannot be reached, which passes by itself.
         reason:
           type: string
-          enum: [badPath, badParameter, notAllowed, signInRefused, canReadValues, unsupported, unreachable]
+          enum: [badPath, badParameter, notAllowed, signInRefused, noAccess, canReadValues, unsupported, unreachable]
           description: >
             Why it is not ready. notAllowed when it is outside the
-            connection's limits; canReadValues when the provider's sign-in
-            could read values, which it never uses; unsupported for a
+            connection's limits; noAccess when the backend's policy keeps
+            the provider's sign-in from names and dates; canReadValues when it
+            could read or change values, which it never does; unsupported for a
             backend version it cannot work with.
         message: { type: string, maxLength: 500, description: "What is wrong and who can fix it, for people. Never the backend's raw answer." }
         location: { type: array, maxItems: 40, items: { type: string, maxLength: 512 }, description: "Where the store starts, part by part, as people read it: `[secret, teams, payments, prod]`." }

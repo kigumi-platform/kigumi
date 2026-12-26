@@ -157,6 +157,10 @@ func CheckSecretPath(v any) string {
 			return "an empty folder name (//)"
 		case ".", "..":
 			return "no . or .. in it"
+		case seg:
+		default:
+			// Backends trim it, and would then answer for another name.
+			return "no space at the start or end of a name"
 		}
 	}
 	return ""
