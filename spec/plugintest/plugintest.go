@@ -382,6 +382,7 @@ func (s *Suite) Main(m *testing.M) int {
 		}
 	}
 	bad = append(bad, s.permissionVerbs()...)
+	bad = append(bad, s.whenDownDeclared()...)
 	s.mu.Lock()
 	for c := range s.unseen {
 		bad = append(bad, c+": its operations say which permissions a provider checks (x-kigumi-requires): wrap the fake core the tests run against with Core, so the suite sees what the plugin asks")
@@ -408,6 +409,29 @@ func (s *Suite) Main(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "  "+e)
 	}
 	return 1
+}
+
+// whenDownDeclared reports the capabilities the last manifest a test fetched
+// requires or uses without saying, in whenDown, what the plugin does while
+// they are down.
+func (s *Suite) whenDownDeclared() []string {
+	s.mu.Lock()
+	manifest := s.manifest
+	s.mu.Unlock()
+	var m struct {
+		Requires, Optional []string
+		WhenDown           map[string]string
+	}
+	if manifest == nil || json.Unmarshal(manifest, &m) != nil {
+		return nil
+	}
+	var bad []string
+	for _, c := range append(m.Requires, m.Optional...) {
+		if m.WhenDown[c] == "" {
+			bad = append(bad, "whenDown: "+c+": say what the plugin does while it is down: refuse, stale or hide")
+		}
+	}
+	return bad
 }
 
 // permissionVerbs reports the permissions of the last manifest a test

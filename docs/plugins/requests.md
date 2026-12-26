@@ -32,7 +32,7 @@ You have 60 seconds to start your answer. After that, core answers `504 plugin_t
 What you call while answering is part of that time. If you call the catalog after 20 seconds, the catalog gets the 40 seconds that are left, less one second. That second is yours: you hear that the call failed while you can still answer something useful.
 
 - `X-Kigumi-Timeout-Ms` is your own limit. Stop work that would take longer.
-- Pass on the identity you received. Without it, core can't tell which request a call belongs to, and gives it the full 60 seconds.
+- Pass on the identity you received. Without it, core can't tell which request a call belongs to, and gives it the full 60 seconds. In Go, the SDK keeps such calls within your limit too.
 - Once your answer has started, there is no limit on the rest of it.
 - Event streams have no limit.
 

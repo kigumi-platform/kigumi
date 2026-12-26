@@ -849,10 +849,10 @@ func TestDependenciesSeverity(t *testing.T) {
 	}
 	r := New(g)
 	r.Add(&Entry{Name: "a"})
-	r.Add(&Entry{Name: "b", Requires: []string{"catalog.v1"}})
+	r.Add(&Entry{Name: "b", Requires: []string{"catalog.v1"}, Manifest: &manifest.Manifest{WhenDown: map[string]string{"catalog.v1": "stale"}}})
 	r.SetHealth("b", true, nil)
 	r.SetHealth("a", false, nil)
-	if c := dep(r); c.Reason != "ProviderUnavailable" || c.Severity != plugin.SeverityInfo || !strings.Contains(c.Message, "a is ") {
+	if c := dep(r); c.Reason != "ProviderUnavailable" || c.Severity != plugin.SeverityInfo || !strings.Contains(c.Message, "a is ") || !strings.HasSuffix(c.Message, "The plugin goes on with the data it last read") {
 		t.Errorf("provider down: %+v", c)
 	}
 	g, err = graph.Resolve([]graph.Node{{Name: "b"}})

@@ -30,6 +30,35 @@ Each capability's operations are in its [contract](../../spec/capabilities).
 
 `auth.v1` is only for core: plugins can't call it.
 
+## When a provider is down
+
+Any plugin can stop, start again or be removed while yours runs. Decide what your plugin then does for people, and say so in the manifest:
+
+```yaml
+whenDown:
+  catalog.v1: refuse
+  docs-source.v1: stale
+  notify.v1: hide
+```
+
+| Value | What you do | Use it when |
+|---|---|---|
+| `refuse` | Answer an error that says what is down. | A wrong or old answer would do harm. |
+| `stale` | Go on with what you last read. | Older data is still useful. |
+| `hide` | Leave out what comes from it. | The page works without it. |
+
+`permission.v1` is always `refuse`. What can't be checked is not allowed.
+
+Admins see your choice on the Status page while the provider is down. The contract tests (`plugintest`) fail when a capability has none.
+
+Whatever you choose:
+
+- **Don't confuse "down" with "empty".** Never store a failed answer as "there is none".
+- **Don't wait in line.** Give each provider its own time limit, and ask several at once.
+- **Try again** only what is safe to repeat. A `GET` is. A `POST` that starts something is not.
+
+In Go, the SDK's `core` package does the calls and tells these cases apart.
+
 ## Who you call as
 
 **For a person:** forward the `X-Kigumi-Identity` you received. The provider then answers with that person's rights. Say in your manifest what you do for people: see [Delegation](permissions.md#delegation).

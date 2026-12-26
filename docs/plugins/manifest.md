@@ -30,6 +30,7 @@ Every field and limit is in the [protocol](../../spec/plugin/openapi.yml). This 
 | `provides` | Capabilities it implements. See [Providing capabilities](providing.md). |
 | `requires` | Capabilities it cannot work without. It is `degraded` while no provider is ready, so handle a `503` from them, also at start. |
 | `optional` | Capabilities it uses when installed. They never affect its status. |
+| `whenDown` | What it does while a capability it calls is down. See [When a provider is down](capabilities.md#when-a-provider-is-down). |
 | `permissions` | Its own permissions. See [Permissions](permissions.md). |
 | `delegation` | What it may do for a person in other plugins. See [Delegation](permissions.md#delegation). |
 | `configSchema` | JSON Schema of its `config:` in kigumi.yml. |

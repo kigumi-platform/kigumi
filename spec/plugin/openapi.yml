@@ -280,6 +280,19 @@ components:
                 type: array
                 description: Others of the plugin's permissions, on the same resource, that holding this one grants too, such as read under manage. No circles.
                 items: { type: string }
+        whenDown:
+          type: object
+          description: >
+            By capability the plugin requires or uses, what it does for
+            people while the capability's providers are down. refuse: what
+            needs it answers an error. stale: it goes on with what it last
+            read. hide: it leaves out what comes from it, and the rest works.
+            permission.v1 is always refuse. Core shows it to admins with the
+            plugin's Dependencies condition.
+          additionalProperties:
+            type: string
+            enum: [refuse, stale, hide]
+          examples: [{"catalog.v1": refuse, "notify.v1": hide}]
         delegation:
           type: object
           description: >

@@ -880,3 +880,26 @@ func TestBearerPrefixes(t *testing.T) {
 		t.Errorf("an empty list is lost: %s %v", raw, err)
 	}
 }
+
+func TestWhenDown(t *testing.T) {
+	for _, tt := range []struct {
+		capability, value, want string
+	}{
+		{"catalog.v1", "refuse", ""},
+		{"catalog.v1", "stale", ""},
+		{"notify.v1", "hide", ""},
+		{"permission.v1", "refuse", ""},
+		{"permission.v1", "hide", "whenDown.permission.v1: must be refuse"},
+		{"catalog.v1", "ignore", "whenDown.catalog.v1: must be refuse, stale or hide"},
+		{"picker.v1", "hide", "whenDown.picker.v1: not a capability"},
+	} {
+		m := &Manifest{Name: "a", Version: "1.0.0", Requires: []string{"catalog.v1"}, Optional: []string{"permission.v1", "notify.v1"}, WhenDown: map[string]string{tt.capability: tt.value}}
+		got := ""
+		if err := m.Validate(); err != nil {
+			got = err.Error()
+		}
+		if tt.want == "" && strings.Contains(got, "whenDown") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: %s: %q, want %q", tt.capability, tt.value, got, tt.want)
+		}
+	}
+}

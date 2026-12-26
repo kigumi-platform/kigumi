@@ -31,11 +31,15 @@ type Manifest struct {
 	Provides []string `yaml:"provides" json:"provides,omitempty"`
 	Requires []string `yaml:"requires" json:"requires,omitempty"`
 	Optional []string `yaml:"optional" json:"optional,omitempty"`
-	Mount    string   `yaml:"mount" json:"mount,omitempty"`
-	Runtime  Runtime  `yaml:"runtime" json:"runtime"`
-	UI       *UI      `yaml:"ui" json:"ui,omitempty"`
-	Auth     *Auth    `yaml:"auth" json:"auth,omitempty"`
-	API      *API     `yaml:"api" json:"api,omitempty"`
+	// WhenDown is, by capability the plugin requires or uses, what it does
+	// for people while the capability's providers are down: one of the
+	// WhenDown constants. Core shows it to admins; the plugin does it.
+	WhenDown map[string]string `yaml:"whenDown" json:"whenDown,omitempty"`
+	Mount    string            `yaml:"mount" json:"mount,omitempty"`
+	Runtime  Runtime           `yaml:"runtime" json:"runtime"`
+	UI       *UI               `yaml:"ui" json:"ui,omitempty"`
+	Auth     *Auth             `yaml:"auth" json:"auth,omitempty"`
+	API      *API              `yaml:"api" json:"api,omitempty"`
 	// Public paths under the mount are served to anyone, without a user and
 	// with only a few headers passed either way, like the ui.v1 assets. One
 	// ending in / covers everything below it. They are for static files that
@@ -367,6 +371,13 @@ func (m *Manifest) IsPublic(rel string) bool {
 // have an auth section.
 const AuthCapability = "auth.v1"
 
+// What a plugin does while a capability it calls is down (Manifest.WhenDown).
+const (
+	WhenDownRefuse = "refuse" // what needs it answers an error
+	WhenDownStale  = "stale"  // it goes on with what it last read
+	WhenDownHide   = "hide"   // what comes from it is left out, the rest works
+)
+
 // Auth describes how an auth.v1 provider takes part in login and in routing
 // authentication.
 type Auth struct {
@@ -566,6 +577,18 @@ func (m *Manifest) Validate() error {
 		}
 		if provided[c] && !apispec.ManyProviders(c) {
 			add("optional[%d]: %q is in both provides and optional: only a many-provider capability may be both", i, c)
+		}
+	}
+
+	for _, c := range slices.Sorted(maps.Keys(m.WhenDown)) {
+		v := m.WhenDown[c]
+		switch {
+		case !slices.Contains(m.Requires, c) && !optional[c]:
+			add("whenDown.%s: not a capability the plugin requires or uses", c)
+		case !slices.Contains([]string{WhenDownRefuse, WhenDownStale, WhenDownHide}, v):
+			add("whenDown.%s: must be %s, %s or %s, got %q", c, WhenDownRefuse, WhenDownStale, WhenDownHide, v)
+		case c == "permission.v1" && v != WhenDownRefuse:
+			add("whenDown.%s: must be %s: what can't be checked is not allowed", c, WhenDownRefuse)
 		}
 	}
 

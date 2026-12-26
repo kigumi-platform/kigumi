@@ -674,6 +674,13 @@ func (r *Registry) missingLocked(name string) []missing {
 	return out
 }
 
+// whenDown is what a manifest's whenDown means, for admins.
+var whenDown = map[string]string{
+	manifest.WhenDownRefuse: "What needs it fails until it is back",
+	manifest.WhenDownStale:  "The plugin goes on with the data it last read",
+	manifest.WhenDownHide:   "The plugin leaves out what comes from it",
+}
+
 // coreConditionsLocked are the conditions core adds to those a plugin
 // reports: why it cannot run it (Started), and what it is waiting for
 // (Dependencies).
@@ -703,7 +710,13 @@ func (r *Registry) coreConditionsLocked(name string) []plugin.Condition {
 				}
 				down = append(down, p+" is "+why)
 			}
-			parts = append(parts, m.capability+" is unavailable: "+strings.Join(down, ", "))
+			part := m.capability + " is unavailable: " + strings.Join(down, ", ")
+			if e := r.entries[name]; e != nil && e.Manifest != nil {
+				if t := whenDown[e.Manifest.WhenDown[m.capability]]; t != "" {
+					part += ". " + t
+				}
+			}
+			parts = append(parts, part)
 		}
 		out = append(out, plugin.Condition{Type: ConditionDependencies, Status: "False", Reason: reason, Message: strings.Join(parts, "; "), Severity: severity})
 	}

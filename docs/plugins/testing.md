@@ -23,6 +23,7 @@ The tests now fail when:
 - an answer has a field its document doesn't name
 - an answer under `/api` has no document at all
 - no test calls a documented operation
+- the manifest has no [`whenDown`](capabilities.md#when-a-provider-is-down) for a capability it uses
 
 An operation marked `x-kigumi-optional: true` needs a test only if you serve it.
 
