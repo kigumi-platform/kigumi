@@ -361,6 +361,13 @@ Core read kigumi.yml, at start or on a reload, and what it changed: its security
 | `server.contractCheck` | kept | How core holds plugins to the contracts: off, warn or enforce. |
 | `server.trustedProxies` | kept | The proxies whose X-Forwarded-For core believes. |
 
+#### `core.config.reload`
+
+Someone had core read kigumi.yml again.
+
+- Class `config_change`, activity `update`, severity `medium`.
+- Written by core for `POST /_kigumi/config/reload`.
+
 #### `core.permission.check`
 
 A permission was checked for an actor: every denial, and the grants of audit.sensitivePermissions. Checks asked together are one event per permission and answer.

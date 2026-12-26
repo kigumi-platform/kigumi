@@ -112,7 +112,7 @@ func (c *Core) auditConfigLoad() error {
 	if l == nil {
 		return nil
 	}
-	path := filepath.Join(c.cfg.Audit.Dir, configStateFile)
+	path := filepath.Join(c.conf().Audit.Dir, configStateFile)
 	var last configState
 	b, err := os.ReadFile(path)
 	switch {
@@ -126,13 +126,13 @@ func (c *Core) auditConfigLoad() error {
 		}
 	}
 	changed := []any{}
-	for _, k := range slices.Sorted(maps.Keys(c.cfg.Sections)) {
-		if last.Sections[k] != c.cfg.Sections[k] {
+	for _, k := range slices.Sorted(maps.Keys(c.conf().Sections)) {
+		if last.Sections[k] != c.conf().Sections[k] {
 			changed = append(changed, k)
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(last.Sections)) {
-		if _, ok := c.cfg.Sections[k]; !ok {
+		if _, ok := c.conf().Sections[k]; !ok {
 			changed = append(changed, k)
 		}
 	}
@@ -141,7 +141,7 @@ func (c *Core) auditConfigLoad() error {
 	if reg != nil {
 		names = server.TrustRoot(reg)
 	}
-	for _, ref := range c.cfg.Plugins {
+	for _, ref := range c.conf().Plugins {
 		if ref.TrustRoot {
 			names = append(names, ref.Name)
 		}
@@ -151,14 +151,14 @@ func (c *Core) auditConfigLoad() error {
 	for _, p := range slices.Compact(names) {
 		trust = append(trust, p)
 	}
-	data := map[string]any{"configHash": c.cfg.Hash, "changed": changed}
+	data := map[string]any{"configHash": c.conf().Hash, "changed": changed}
 	if len(trust) > 0 {
 		data["trustRoot"] = trust
 	}
 	rec := audit.Record{Type: "core.config.load", Outcome: "success", Actor: specaudit.Actor{Type: "system", Sub: "core"}, Data: data}
 	// The sections' values may hold secrets: the event says which changed,
 	// as data.changed does, in the shape every type's changes take.
-	values := configValues(c.cfg)
+	values := configValues(c.conf())
 	for _, k := range slices.Sorted(maps.Keys(values)) {
 		// A state from before values were kept has none: the first load
 		// after says what they are, as if they were added.
@@ -176,7 +176,7 @@ func (c *Core) auditConfigLoad() error {
 	if err := l.Write(context.Background(), rec); err != nil {
 		return err
 	}
-	b, err = json.Marshal(configState{Hash: c.cfg.Hash, Sections: c.cfg.Sections, Values: values})
+	b, err = json.Marshal(configState{Hash: c.conf().Hash, Sections: c.conf().Sections, Values: values})
 	if err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func (c *Core) shipAudit(reg *registry.Registry) error {
 	l := c.audit
 	c.mu.Unlock()
 	var sinks []audit.Sink
-	for _, s := range c.cfg.Audit.Sinks {
+	for _, s := range c.conf().Audit.Sinks {
 		maxDelay, batchWait := s.Durations()
 		sinks = append(sinks, audit.Sink{Name: s.Plugin, Send: c.sendAudit(reg, s.Plugin), MaxDelay: maxDelay, BatchWait: batchWait})
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
@@ -49,10 +50,17 @@ const (
 
 // unit is one plugin of kigumi.yml as its loop runs it.
 type unit struct {
-	ref  config.PluginRef
+	name string
 	kick chan struct{} // holds one: try again now
+	// next is what a reload changed; the loop takes it. stale says to read
+	// the manifest and admit the plugin again.
+	next  atomic.Pointer[refUpdate]
+	stale atomic.Bool
+	stop  context.CancelFunc
+	done  chan struct{} // closed once the loop ended
 
-	// Only the loop uses these.
+	// Only the loop uses these, once it runs.
+	ref        config.PluginRef
 	client     *plugin.Client
 	token      string
 	configured bool
@@ -61,6 +69,68 @@ type unit struct {
 	// Under Core.wireMu.
 	node *graph.Node // its place in the graph: its manifest file's guess, then its manifest's
 	m    *manifest.Manifest
+}
+
+// refUpdate is a plugin's changed settings; tried is called once the loop
+// worked on them.
+type refUpdate struct {
+	ref   config.PluginRef
+	tried func()
+}
+
+// newUnit is ref's, holding the place in the graph its manifest file says it
+// takes, so a later plugin that conflicts with it does not get in while it
+// starts.
+func newUnit(ref config.PluginRef) *unit {
+	u := &unit{name: ref.Name, ref: ref, kick: make(chan struct{}, 1), done: make(chan struct{}), stop: func() {}}
+	if m := fileManifest(ref); m != nil {
+		u.node = nodeOf(ref, m)
+	}
+	return u
+}
+
+// fileManifest is what ref's manifest file says of it, nil without one.
+func fileManifest(ref config.PluginRef) *manifest.Manifest {
+	f := ref.ManifestFile()
+	if f == "" {
+		return nil
+	}
+	m, err := manifest.LoadFile(f)
+	if err != nil {
+		return nil
+	}
+	m.Name = ref.Name // the file has its default name
+	return m
+}
+
+// nodeOf is ref's place in the graph with manifest m.
+func nodeOf(ref config.PluginRef, m *manifest.Manifest) *graph.Node {
+	mount := ref.Mount
+	if mount == "" {
+		mount = m.DefaultMount()
+	}
+	reqs := slices.Concat(m.Requires, ref.Requires)
+	slices.Sort(reqs)
+	return &graph.Node{Name: ref.Name, Provides: m.Provides, Requires: slices.Compact(reqs), Optional: m.Optional, Mount: mount}
+}
+
+// launch starts u's loop, unless core is stopping.
+func (c *Core) launch(ctx context.Context, reg *registry.Registry, u *unit, tried func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped {
+		cancel()
+		close(u.done)
+		tried()
+		return
+	}
+	u.stop = cancel
+	c.loops.Go(func() {
+		defer close(u.done)
+		defer cancel()
+		c.run(ctx, reg, u, tried)
+	})
 }
 
 // again has u's loop try now rather than after its wait.
@@ -81,10 +151,25 @@ type problem struct {
 func (c *Core) run(ctx context.Context, reg *registry.Registry, u *unit, tried func()) {
 	tried = sync.OnceFunc(tried)
 	defer tried()
+	defer func() {
+		if n := u.next.Swap(nil); n != nil {
+			n.tried()
+		}
+	}()
 	backoff := bringUpBackoffMin
 	for {
+		n := u.next.Swap(nil)
+		if n != nil {
+			u.ref, u.configured = n.ref, false
+		}
+		if u.stale.Swap(false) {
+			u.configured = false
+		}
 		p := c.bringUp(ctx, reg, u)
 		if ctx.Err() != nil {
+			if n != nil {
+				n.tried()
+			}
 			return
 		}
 		var wait <-chan time.Time
@@ -100,6 +185,9 @@ func (c *Core) run(ctx context.Context, reg *registry.Registry, u *unit, tried f
 			backoff = min(backoff*2, bringUpBackoffMax)
 		}
 		tried()
+		if n != nil {
+			n.tried()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -150,20 +238,15 @@ func (c *Core) bringUp(ctx context.Context, reg *registry.Registry, u *unit) *pr
 		return &problem{problemSilent, "it does not answer; core keeps trying", fmt.Errorf("fetch manifest: %w", err)}
 	}
 	u.silent = 0
-	mount := u.ref.Mount
-	if mount == "" {
-		mount = m.DefaultMount()
-	}
+	node := nodeOf(u.ref, m)
+	mount, reqs := node.Mount, node.Requires
 	reg.SetKnown(name, mount, m.Provides)
 	c.manifestCopyDrift(u.ref, m)
 	if err := c.admissible(u.ref, m); err != nil {
 		c.wire(reg, u, nil, nil)
 		return &problem{problemRefused, strings.ReplaceAll(err.Error(), "\n", "; "), err}
 	}
-	reqs := slices.Concat(m.Requires, u.ref.Requires)
-	slices.Sort(reqs)
-	reqs = slices.Compact(reqs)
-	if err := c.wire(reg, u, m, &graph.Node{Name: name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount}); err != nil {
+	if err := c.wire(reg, u, m, node); err != nil {
 		return &problem{problemConflict, strings.ReplaceAll(err.Error(), "\n", "; "), err}
 	}
 
@@ -309,7 +392,7 @@ func (c *Core) wire(reg *registry.Registry, u *unit, m *manifest.Manifest, node 
 			}
 		}
 	}
-	return refused[u.ref.Name]
+	return refused[u.name]
 }
 
 // rebuild swaps in the graph of every unit with a place; c.wireMu is held.
@@ -368,30 +451,29 @@ func (c *Core) manifestCopyDrift(ref config.PluginRef, m *manifest.Manifest) {
 
 // expect declares every plugin of kigumi.yml to reg, with what its manifest
 // file says of it, so that a plugin that never starts is still known by its
-// path and capabilities. It holds its place in the graph with them, so a
-// later plugin that conflicts with it does not get in while it starts.
+// path and capabilities.
 func (c *Core) expect(reg *registry.Registry) {
-	for _, u := range c.units {
-		mount, provides := u.ref.Mount, []string(nil)
-		if f := u.ref.ManifestFile(); f != "" {
-			if m, err := manifest.LoadFile(f); err == nil {
-				m.Name = u.ref.Name // the file has its default name
-				provides = m.Provides
-				if mount == "" {
-					mount = m.DefaultMount()
-				}
-				u.node = &graph.Node{Name: u.ref.Name, Provides: m.Provides, Optional: m.Optional, Mount: mount,
-					Requires: slices.Compact(slices.Sorted(slices.Values(slices.Concat(m.Requires, u.ref.Requires))))}
-			}
-		}
-		reg.Expect(u.ref.Name, mount, u.ref.TrustRoot, provides)
-	}
 	c.wireMu.Lock()
-	c.rebuild(reg)
-	c.wireMu.Unlock()
-	if p := c.cfg.Permissions; p.Required || p.PluginAccess != nil && *p.PluginAccess {
-		reg.Require("permission.v1")
+	defer c.wireMu.Unlock()
+	var xs []registry.Expected
+	for _, u := range c.units {
+		x := registry.Expected{Name: u.name, Mount: u.ref.Mount, TrustRoot: u.ref.TrustRoot}
+		if u.node != nil {
+			x.Mount, x.Provides = u.node.Mount, u.node.Provides
+		}
+		xs = append(xs, x)
 	}
+	reg.SetExpected(xs, requiredCapabilities(c.conf()))
+	c.rebuild(reg)
+}
+
+// requiredCapabilities are those cfg says must be there, so they count as
+// unavailable, never as not installed.
+func requiredCapabilities(cfg *config.Config) []string {
+	if p := cfg.Permissions; p.Required || p.PluginAccess != nil && *p.PluginAccess {
+		return []string{"permission.v1"}
+	}
+	return nil
 }
 
 // configCondition is core's own condition about kigumi.yml as a whole: what
@@ -406,19 +488,20 @@ func (c *Core) configCondition(reg *registry.Registry) plugin.Condition {
 	if len(reg.Providers("auth.v1")) == 0 {
 		missing = append(missing, config.NoAuthProvider)
 	}
-	if c.cfg.Auth.Users == "catalog" && len(reg.Providers("catalog.v1")) == 0 {
+	if c.conf().Auth.Users == "catalog" && len(reg.Providers("catalog.v1")) == 0 {
 		missing = append(missing, "auth.users is catalog but no plugin provides catalog.v1")
 	}
-	if msg := c.cfg.Permissions.ProviderProblem(len(reg.Providers("permission.v1")) > 0); msg != "" {
+	if msg := c.conf().Permissions.ProviderProblem(len(reg.Providers("permission.v1")) > 0); msg != "" {
 		missing = append(missing, msg)
 	}
-	for _, s := range c.cfg.Audit.Sinks {
+	for _, s := range c.conf().Audit.Sinks {
 		if !reg.Provides(s.Plugin, auditSinkCapability) && !reg.MayProvide(s.Plugin, auditSinkCapability) {
 			missing = append(missing, fmt.Sprintf("audit.sinks: %s does not provide %s, so it gets no audit events", s.Plugin, auditSinkCapability))
 		}
 	}
 	if len(missing) > 0 {
-		cond.Status, cond.Reason, cond.Message = "False", "ProviderMissing", strings.Join(missing, "; ")
+		cond.Status, cond.Reason, cond.Severity = "False", "ProviderMissing", plugin.SeverityError
+		cond.Message = strings.Join(missing, "; ")
 	}
 	return cond
 }
@@ -430,15 +513,15 @@ func (c *Core) warnConfig(reg *registry.Registry) {
 	manifests := map[string]*manifest.Manifest{}
 	for _, u := range c.units {
 		if u.m != nil {
-			manifests[u.ref.Name] = u.m
+			manifests[u.name] = u.m
 		}
 	}
 	c.wireMu.Unlock()
-	for _, err := range slices.Concat(pickerProblems(c.cfg.Pickers, manifests), navProblems(c.cfg.Plugins, manifests)) {
+	for _, err := range slices.Concat(pickerProblems(c.conf().Pickers, manifests), navProblems(c.conf().Plugins, manifests)) {
 		c.logger.Warn("kigumi.yml: " + err.Error())
 	}
 	named := map[string]bool{}
-	for _, s := range c.cfg.Audit.Sinks {
+	for _, s := range c.conf().Audit.Sinks {
 		named[s.Plugin] = true
 	}
 	for _, p := range reg.Providers(auditSinkCapability) {
@@ -446,8 +529,8 @@ func (c *Core) warnConfig(reg *registry.Registry) {
 			c.logger.Warn("plugin provides audit-sink.v1 but audit.sinks does not name it: core sends it no audit events", "plugin", p)
 		}
 	}
-	if c.cfg.Permissions.Delegation == config.DelegationDeclared {
-		for _, msg := range UndeclaredDelegation(c.cfg.Plugins, manifests) {
+	if c.conf().Permissions.Delegation == config.DelegationDeclared {
+		for _, msg := range UndeclaredDelegation(c.conf().Plugins, manifests) {
 			c.logger.Warn(msg)
 		}
 	}

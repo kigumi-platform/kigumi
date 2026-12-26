@@ -101,9 +101,9 @@ beta_up{__bad="x"} 1
 		reg.SetHealth(p.name, p.ready, nil)
 	}
 	signer, _ := identity.GenerateSigner()
-	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), PluginMetrics: map[string]*config.PluginMetrics{
+	h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(nil, true), Settings: FixedSettings(PluginSettings{Metrics: map[string]*config.PluginMetrics{
 		"capped": {MaxSeries: 2}, "off": {Enabled: &off},
-	}})
+	}})})
 
 	start := time.Now()
 	rec := do(h, "GET", "/_kigumi/metrics", nil)

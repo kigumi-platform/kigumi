@@ -211,7 +211,7 @@ func TestServiceAccountSource(t *testing.T) {
 	t.Run("a prefixed plugin", func(t *testing.T) {
 		env := accountSetup(t, accountsOn)
 		a := env.auth()
-		a.IdentityPrefixes = IdentityPrefixes{"tokens": "bots"}
+		a.Settings = withSettings(a.Settings, func(s *PluginSettings) { s.IdentityPrefixes = IdentityPrefixes{"tokens": "bots"} })
 		if id, err := a.Authenticate(withToken(httptest.NewRequest("GET", "/app/x", nil))); id != nil || err == nil {
 			t.Errorf("%+v %v", id, err)
 		}
@@ -286,7 +286,9 @@ func TestServiceIdentityBound(t *testing.T) {
 	env := accountSetup(t, accountsOn)
 	env.entities["serviceaccount/default/other-bot"] = deployBot
 	auth := env.auth()
-	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	auth.Settings = withSettings(auth.Settings, func(s *PluginSettings) {
+		s.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	})
 	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
 	ask := func(token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", serviceIdentitiesPath, strings.NewReader(body))
@@ -332,7 +334,7 @@ func TestServiceIdentityAssume(t *testing.T) {
   "relations":[{"type":"ownedBy","targetRef":"group:default/dev"}]}`
 	env.entities["serviceaccount/default/private-bot"] = deployBot // names no plugin
 	auth := env.auth()
-	auth.AssumeAccounts = map[string]bool{"app": true}
+	auth.Settings = withSettings(auth.Settings, func(s *PluginSettings) { s.AssumeAccounts = map[string]bool{"app": true} })
 	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
 	ask := func(token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", serviceIdentitiesPath, strings.NewReader(body))
@@ -411,7 +413,9 @@ func TestBoundAccountCalls(t *testing.T) {
 	app, _ := env.reg.Get("app")
 	app.Requires = []string{"catalog.v1"}
 	auth := env.auth()
-	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	auth.Settings = withSettings(auth.Settings, func(s *PluginSettings) {
+		s.BoundAccounts = map[string]string{"app": "serviceaccount:default/deploy-bot"}
+	})
 	h := New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
 	call := func() *httptest.ResponseRecorder {
 		return do(h, "GET", "/_kigumi/cap/catalog.v1/entities/group/default/dev", bearer("app"))
@@ -426,9 +430,16 @@ func TestBoundAccountCalls(t *testing.T) {
 	if err != nil || id.Subject != "serviceaccount:default/deploy-bot" || !slices.Equal(id.Groups, []string{"group:default/deployers", "group:default/dev"}) {
 		t.Errorf("%+v %v", id, err)
 	}
-	auth.BoundAccounts = map[string]string{"app": "serviceaccount:default/nobody"}
+	auth.Settings = withSettings(auth.Settings, func(s *PluginSettings) { s.BoundAccounts = map[string]string{"app": "serviceaccount:default/nobody"} })
 	h = New(Options{Registry: env.reg, Signer: env.signer, Auth: auth})
 	if rec := call(); rec.Code != 403 || errCode(t, rec) != "account_not_found" {
 		t.Errorf("gone: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// withSettings is live with change made to a copy of it.
+func withSettings(live func() *PluginSettings, change func(*PluginSettings)) func() *PluginSettings {
+	s := *settingsOf(live)
+	change(&s)
+	return FixedSettings(s)
 }

@@ -49,9 +49,15 @@ var errShuttingDown = errors.New("core is shutting down")
 
 // Core owns the plugin processes, the registry and the HTTP handler.
 type Core struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	signer *identity.Signer
+	// cfg is kigumi.yml as used now (see conf), settings the server's view
+	// of it. load reads the file again; reloadMu lets one Reload run.
+	cfg      atomic.Pointer[config.Config]
+	settings atomic.Pointer[server.PluginSettings]
+	load     func() (*config.Config, error)
+	reloadMu sync.Mutex
+	reloads  [2]atomic.Int64 // by result
+	logger   *slog.Logger
+	signer   *identity.Signer
 
 	startupTimeout  time.Duration
 	pollInterval    time.Duration
@@ -111,7 +117,13 @@ type Core struct {
 	startOrder  []string // managed plugins in the order they were started
 	reg         *registry.Registry
 	stopMonitor context.CancelFunc
-	monitorDone chan struct{}
+	mon         context.Context // ends with stopMonitor
+	loops       sync.WaitGroup  // the plugins'; added to under mu, while not stopped
+	// rejected says the last reload was refused; needsRestart, what waits
+	// for a restart.
+	rejected     bool
+	needsRestart []string
+	monitorDone  chan struct{}
 }
 
 // New returns a Core for cfg. Nothing is started until Start.
@@ -125,7 +137,6 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 	}
 	c := &Core{
 		created:         time.Now(),
-		cfg:             cfg,
 		logger:          logger,
 		signer:          signer,
 		startupTimeout:  defaultStartupTimeout,
@@ -133,6 +144,7 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 		monitorInterval: defaultMonitorInterval,
 		procs:           map[string]*plugin.Process{},
 	}
+	c.useConfig(cfg)
 	if mode := cfg.Server.ContractCheck; mode != "" && mode != config.ContractOff {
 		c.contracts = contractcheck.New(mode == config.ContractEnforce, c.contractPlugin, logger)
 	}
@@ -185,7 +197,7 @@ func (c *Core) MetricsHandler() http.Handler {
 
 // metricsToken reads telemetry.metrics.tokenFile; "" when none is set.
 func (c *Core) metricsToken() (string, error) {
-	f := c.cfg.Telemetry.Metrics.TokenFile
+	f := c.conf().Telemetry.Metrics.TokenFile
 	if f == "" {
 		return "", nil
 	}
@@ -234,14 +246,14 @@ func (c *Core) Start(ctx context.Context) error {
 	}
 	c.started = true
 	if c.internalURL == "" {
-		c.internalURL = c.cfg.Server.InternalURL()
+		c.internalURL = c.conf().Server.InternalURL()
 	}
 	ctx, c.cancelBoot = context.WithCancel(ctx)
 	defer c.cancelBoot()
 	stopped := c.stopped
 	c.mu.Unlock()
 
-	t, err := tracing.New(ctx, c.cfg.Telemetry.TracingConfig(), tracing.Options{Version: c.version, Logger: c.logger})
+	t, err := tracing.New(ctx, c.conf().Telemetry.TracingConfig(), tracing.Options{Version: c.version, Logger: c.logger})
 	if err != nil {
 		return err
 	}
@@ -323,11 +335,11 @@ func (c *Core) Shutdown(ctx context.Context) error {
 // OTEL_EXPORTER_OTLP_ENDPOINT, with OTEL_EXPORTER_OTLP_HEADERS; with none,
 // core only counts them.
 func (c *Core) browserTelemetry() *server.BrowserTelemetry {
-	b := c.cfg.Telemetry.Browser
+	b := c.conf().Telemetry.Browser
 	if !b.On() {
 		return nil
 	}
-	url := cmp.Or(b.Endpoint, c.cfg.Telemetry.Endpoint, os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	url := cmp.Or(b.Endpoint, c.conf().Telemetry.Endpoint, os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	if url == "" {
 		c.logger.Info("telemetry.browser has no collector to send to; core counts the pages' telemetry as metrics only")
 	}
@@ -344,7 +356,7 @@ func (c *Core) events() *server.EventHub {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.hub == nil {
-		ev := c.cfg.Server.Events
+		ev := c.conf().Server.Events
 		n, burst := ev.PublishRate.Rate()
 		c.hub = server.NewEventHub(server.EventsOptions{Retention: ev.RetentionDuration(), MaxEvents: ev.MaxEvents, PublishRate: &server.Rate{PerMinute: n, Burst: burst}})
 	}
@@ -367,10 +379,9 @@ func (c *Core) boot(ctx context.Context) error {
 	c.mu.Unlock()
 
 	c.units = nil
-	for _, ref := range c.cfg.Plugins {
-		c.units = append(c.units, &unit{ref: ref, kick: make(chan struct{}, 1)})
+	for _, ref := range c.conf().Plugins {
+		c.units = append(c.units, newUnit(ref))
 	}
-	prefixes := c.cfg.IdentityPrefixes()
 	g, _ := graph.Build(nil)
 	reg := registry.New(g)
 	c.expect(reg)
@@ -391,12 +402,12 @@ func (c *Core) boot(ctx context.Context) error {
 	if err := c.openSessions(); err != nil {
 		return err
 	}
-	maxIdle, refresh := c.cfg.Auth.Credentials.Durations()
-	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, IdentityPrefixes: prefixes, BoundAccounts: c.cfg.ServiceAccounts(), AssumeAccounts: c.cfg.AssumeServiceAccounts(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), Log: c.logger}
+	maxIdle, refresh := c.conf().Auth.Credentials.Durations()
+	auth := server.PluginAuth{Registry: reg, Sessions: c.sessions, OwnerMaxIdle: maxIdle, OwnerRefresh: refresh, Settings: c.settings.Load, RecentSignIn: c.conf().Auth.Sessions.Recent(), Log: c.logger}
 	resolver := server.NewCatalogResolver(reg)
-	if c.cfg.Auth.Users == "catalog" {
+	if c.conf().Auth.Users == "catalog" {
 		auth.Catalog = resolver
-		auth.UnknownUsersFromClaims = c.cfg.Auth.UnknownUsers == "claims"
+		auth.UnknownUsersFromClaims = c.conf().Auth.UnknownUsers == "claims"
 	}
 	auth.GroupMap = server.NewGroupMap(reg, c.logger)
 	auth.Accounts = resolver // service accounts are ServiceAccount entities
@@ -408,41 +419,40 @@ func (c *Core) boot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pluginMetrics := map[string]*config.PluginMetrics{}
-	for _, ref := range c.cfg.Plugins {
-		pluginMetrics[ref.Name] = ref.TelemetryMetrics()
-	}
-	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: func() map[string]config.Picker { return namedPickers(c.cfg.Pickers, reg) },
-		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
-		Observers: auth.Observers, Events: c.events(), ExportEvents: c.cfg.ExportEvents(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
-		Version: c.version, HideVersion: c.cfg.Server.HideVersion, Timezone: c.cfg.Timezone, Delegation: c.cfg.Delegation(), DelegationDeclared: c.cfg.Permissions.Delegation == config.DelegationDeclared}
+	opts := server.Options{Settings: c.settings.Load, MetricsToken: metricsToken, MetricsElsewhere: c.conf().Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: func() map[string]config.Picker { return namedPickers(c.conf().Pickers, reg) },
+		RateLimits: rateLimits(c.conf().Server.RateLimit), TrustedProxies: c.conf().Server.Proxies(), RecentSignIn: c.conf().Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, GroupMap: auth.GroupMap,
+		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
+		Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
 	opts.Browser = c.browserTelemetry()
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
 	opts.Collectors = append(opts.Collectors, c.logExport.Collectors()...)
-	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, proc: "/proc"})
+	opts.Collectors = append(opts.Collectors, &coreCollector{version: c.version, started: c.created, pids: c.pluginPIDs, reloads: &c.reloads, proc: "/proc"})
 	if c.contracts != nil {
 		opts.Collectors = append(opts.Collectors, c.contracts.Collector())
 	}
 	if c.audit != nil {
 		opts.Collectors = append(opts.Collectors, c.audit.Collector())
 	}
-	opts.AccessMode = c.cfg.Telemetry.Log.Access.Mode
+	opts.AccessMode = c.conf().Telemetry.Log.Access.Mode
 	if c.logs != nil {
 		opts.AccessLog = c.logs.Access
 		opts.Collectors = append(opts.Collectors, c.logs.Collector())
 	}
 	opts.Permissions = server.NewPermissionChecker(reg, c.signer)
-	opts.PermissionsOn = func() bool { return c.cfg.Permissions.PluginAccessOn(reg.HasProvider("permission.v1")) }
-	opts.Conditions = func() []plugin.Condition { return []plugin.Condition{c.configCondition(reg)} }
+	opts.PermissionsOn = func() bool { return c.conf().Permissions.PluginAccessOn(reg.HasProvider("permission.v1")) }
+	opts.Conditions = func() []plugin.Condition { return []plugin.Condition{c.configCondition(reg), c.reloadCondition()} }
+	if c.load != nil {
+		opts.Reload = c.Reload
+	}
 	if c.audit != nil {
-		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.cfg.Audit.OnFailure == config.AuditRefuse, Source: c.cfg.Audit.SourceIP, Sensitive: c.cfg.Audit.SensitivePermissions, Holds: c.holds}
+		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.conf().Audit.OnFailure == config.AuditRefuse, Source: c.conf().Audit.SourceIP, Sensitive: c.conf().Audit.SensitivePermissions, Holds: c.holds}
 	}
 	h := server.New(opts)
 	c.handler.Store(&h)
 	mh := server.Metrics(h)
 	c.metrics.Store(&mh)
-	if c.cfg.Telemetry.Metrics.Listen == "" && metricsToken == "" {
+	if c.conf().Telemetry.Metrics.Listen == "" && metricsToken == "" {
 		c.logger.Warn("metrics are open to anyone who reaches core: set telemetry.metrics.listen or telemetry.metrics.tokenFile", "path", "/_kigumi/metrics")
 	}
 
@@ -455,16 +465,16 @@ func (c *Core) boot(ctx context.Context) error {
 		stop()
 		return errShuttingDown
 	}
-	c.stopMonitor, c.monitorDone = stop, done
+	c.stopMonitor, c.monitorDone, c.mon = stop, done, mon
 	c.mu.Unlock()
-	var loops, tried sync.WaitGroup
+	var tried sync.WaitGroup
 	for _, u := range c.units {
 		tried.Add(1)
-		loops.Go(func() { c.run(mon, reg, u, tried.Done) })
+		c.launch(mon, reg, u, tried.Done)
 	}
 	go func() {
 		defer close(done)
-		defer loops.Wait()
+		defer c.loops.Wait()
 		reg.Monitor(mon, c.monitorInterval, registry.Hooks{
 			Resync:  func(name string) { c.repush(mon, reg, name) },
 			Kill:    c.killUnresponsive,
@@ -472,8 +482,8 @@ func (c *Core) boot(ctx context.Context) error {
 		})
 	}()
 
-	if mo := c.cfg.Telemetry.Metrics.OTLP; mo.On() {
-		url := config.OTLPURL(mo.Endpoint, c.cfg.Telemetry.Endpoint, "/v1/metrics")
+	if mo := c.conf().Telemetry.Metrics.OTLP; mo.On() {
+		url := config.OTLPURL(mo.Endpoint, c.conf().Telemetry.Endpoint, "/v1/metrics")
 		// Not the boot's context: the sends go on until Shutdown.
 		if err := metricsExport.Start(context.WithoutCancel(ctx), server.Gatherer(h), otlpexport.MetricsOptions{URL: url, Interval: mo.Every(), Version: c.version, Logger: c.logger}); err != nil {
 			return err
@@ -509,14 +519,14 @@ func (c *Core) managedEnv(ref config.PluginRef, dataDir, level string, getenv fu
 	// Its own spans go where core's do, as plugins[].telemetry.tracing says;
 	// plugins[].env has the last word.
 	if pt := ref.TelemetryTracing(); pt.On() {
-		tr := c.cfg.Telemetry.TracingConfig()
+		tr := c.conf().Telemetry.TracingConfig()
 		if pt != nil && pt.SampleRatio != nil {
 			tr.SampleRatio = pt.SampleRatio
 		}
 		maps.Copy(env, tracing.PluginEnv(tr, getenv, ref.Name))
 	}
 	maps.Copy(env, ref.Env)
-	maps.Copy(env, map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.cfg.Server.BaseURL, "KIGUMI_TIMEZONE": c.cfg.Timezone, "KIGUMI_LOG_LEVEL": level})
+	maps.Copy(env, map[string]string{"KIGUMI_CONFIG": "{}", "KIGUMI_DATA_DIR": dataDir, "KIGUMI_BASE_URL": c.conf().Server.BaseURL, "KIGUMI_TIMEZONE": c.conf().Timezone, "KIGUMI_LOG_LEVEL": level})
 	maps.Copy(env, c.extraEnv[ref.Name])
 	return env
 }
@@ -526,14 +536,14 @@ func (c *Core) startManaged(ctx context.Context, u *unit, token string) (*plugin
 	if c.isStopped() {
 		return nil, errShuttingDown
 	}
-	dataDir := filepath.Join(c.cfg.Server.DataDir, ref.Name)
+	dataDir := filepath.Join(c.conf().Server.DataDir, ref.Name)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("plugin %s: create data dir: %w", ref.Name, err)
 	}
 	if err := os.Chmod(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("plugin %s: set data dir mode: %w", ref.Name, err)
 	}
-	level := c.cfg.PluginLogLevel(ref)
+	level := c.conf().PluginLogLevel(ref)
 	env := c.managedEnv(ref, dataDir, level, os.Getenv)
 	c.mu.Lock()
 	sock := filepath.Join(c.runtimeDir, ref.Name+".sock")
@@ -691,6 +701,10 @@ func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) 
 	defer cancel()
 	cfg := e.Config
 	if m, err := e.Client.Manifest(pctx); err == nil {
+		if rewired(e.Manifest, m) {
+			c.refresh(name)
+			return
+		}
 		if cfg, err = c.reresolve(reg, e, m); err != nil {
 			c.logger.Warn("re-push config failed", "plugin", name, "error", err)
 			return
@@ -704,10 +718,8 @@ func (c *Core) repush(ctx context.Context, reg *registry.Registry, name string) 
 }
 
 // reresolve resolves e's config against m, a restarted plugin's manifest, and
-// records the result. Only the config schema, version, description, ui and api are
-// taken from m: what the plugin provides, requires, mounts, needs from the
-// host or declares for authentication routing was fixed at start, so a change
-// there is logged and waits for a core restart.
+// records the result. What changes the plugin's place among the others (see
+// rewired) is its loop's to take.
 func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.Manifest) (map[string]any, error) {
 	if m.Name != e.Name {
 		return nil, fmt.Errorf("manifest name is %q, must equal the configured name", m.Name)
@@ -720,10 +732,6 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	next := *old
 	next.Version, next.Description, next.UI, next.API, next.Public, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.Public, m.ConfigSchema
 	next.Auth = withDisplay(old.Auth, m.Auth)
-	if !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
-		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(next.Auth, m.Auth) {
-		c.logger.Warn("plugin manifest changed in ways that need a core restart", "plugin", e.Name)
-	}
 	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, *old) {
 		return cfg, nil
 	}
@@ -739,6 +747,25 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 		}
 	}
 	return cfg, nil
+}
+
+// rewired reports whether an upgraded plugin's manifest m changes its place
+// among the others, or what core lets it do, so it has to be admitted anew.
+func rewired(old, m *manifest.Manifest) bool {
+	return !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
+		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(withDisplay(old.Auth, m.Auth), m.Auth) || !reflect.DeepEqual(old.Delegation, m.Delegation)
+}
+
+// refresh has name's loop read its manifest and admit it again.
+func (c *Core) refresh(name string) {
+	c.wireMu.Lock()
+	defer c.wireMu.Unlock()
+	for _, u := range c.units {
+		if u.name == name {
+			u.stale.Store(true)
+			u.again()
+		}
+	}
 }
 
 func (c *Core) teardown(ctx context.Context) error {
@@ -780,7 +807,7 @@ func (c *Core) teardown(ctx context.Context) error {
 	// left, what stopping the other plugins recorded included.
 	sinks := map[string]bool{}
 	if al != nil {
-		for _, s := range c.cfg.Audit.Sinks {
+		for _, s := range c.conf().Audit.Sinks {
 			sinks[s.Plugin] = true
 		}
 	}
@@ -824,7 +851,7 @@ func (c *Core) teardown(ctx context.Context) error {
 // openAudit opens the audit log when audit is on. A log that cannot be
 // opened stops core from starting: it would run unrecorded.
 func (c *Core) openAudit() error {
-	a := c.cfg.Audit
+	a := c.conf().Audit
 	if !a.On() {
 		c.logger.Warn("audit is off (audit.enabled: false): nothing core does is recorded")
 		return nil
@@ -864,12 +891,12 @@ func (c *Core) openAudit() error {
 // the data directory (named after the plugin name core reserves), and
 // flushes it until teardown.
 func (c *Core) openSessions() error {
-	idle, maxAge := c.cfg.Auth.Sessions.Durations()
-	path := filepath.Join(c.cfg.Server.DataDir, naming.ReservedPluginName, "sessions.json")
+	idle, maxAge := c.conf().Auth.Sessions.Durations()
+	path := filepath.Join(c.conf().Server.DataDir, naming.ReservedPluginName, "sessions.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
-	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.cfg.Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded})
+	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.conf().Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded})
 	if err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}

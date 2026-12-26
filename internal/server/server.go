@@ -43,11 +43,11 @@ type Options struct {
 	// MetricsElsewhere serves the metrics only through Metrics, on an
 	// address of their own: core's own listener answers 404 for them.
 	MetricsElsewhere bool
-	// PluginMetrics is plugins[].telemetry.metrics by plugin name: whose metrics core
-	// reads, and how many series of each.
-	PluginMetrics map[string]*config.PluginMetrics
 
 	Registry *registry.Registry
+	// Settings is what kigumi.yml says of the plugins now; nil is nothing.
+	// The same as Auth's.
+	Settings func() *PluginSettings
 	Signer   *identity.Signer
 	Auth     Authenticator // nil means AnonymousAuth
 	Logger   *slog.Logger  // nil discards logs
@@ -76,15 +76,6 @@ type Options struct {
 	// Conditions are core's own conditions beside its audit log's.
 	Conditions func() []plugin.Condition
 
-	// Delegation is kigumi.yml's plugins[].delegation by plugin name: what
-	// each takes of a capability's contract permissions for people, within
-	// its manifest's delegation (see delegation.go).
-	Delegation map[string]map[string][]string
-	// DelegationDeclared is permissions.delegation: declared: a capability
-	// neither the manifest nor Delegation names takes none of its
-	// contract's permissions, rather than all.
-	DelegationDeclared bool
-
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
 	RateLimits RateLimits
@@ -92,9 +83,6 @@ type Options struct {
 	// OwnerMaxIdle is Auth's, for GET /_kigumi/users/activity: how long
 	// after their owner was last active delegated credentials stop.
 	OwnerMaxIdle time.Duration
-	// IdentityPrefixes are the auth plugins' identity prefixes, as
-	// PluginAuth's, for the sign-ins they hand over.
-	IdentityPrefixes IdentityPrefixes
 	// GroupMap is Auth's, for the sign-ins plugins hand over.
 	GroupMap *GroupMap
 	// Observers is Auth's, told of each sign-in to a session core keeps.
@@ -107,13 +95,14 @@ type Options struct {
 	RecentSignIn time.Duration
 	// Events is the event hub; nil makes one with the defaults.
 	Events *EventHub
-	// ExportEvents is the set of plugins that may hear every event of a
-	// type that may leave kigumi (plugins[].exportEvents).
-	ExportEvents map[string]bool
 	// Restart restarts a managed plugin's process (POST
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
 	// not run. Nil answers that core restarts none.
 	Restart func(name string) error
+	// Reload reads kigumi.yml again and applies it (POST
+	// /_kigumi/config/reload): a *RejectedConfig for one it cannot take.
+	// Nil answers that core reloads nothing.
+	Reload func(ctx context.Context) (*Reload, error)
 	// Managed reports whether core runs the plugin's process, which
 	// Restart can restart; nil is none.
 	Managed func(name string) bool
@@ -131,6 +120,9 @@ type Options struct {
 	Audit *Audit
 }
 
+// settings is what kigumi.yml says of the plugins now.
+func (s *server) settings() *PluginSettings { return settingsOf(s.live) }
+
 // perms is the permission checker, or nil while permissions are off.
 func (s *server) perms() *PermissionChecker {
 	if s.checker == nil || s.permissionsOn != nil && !s.permissionsOn() {
@@ -142,11 +134,6 @@ func (s *server) perms() *PermissionChecker {
 type server struct {
 	accessLog  *slog.Logger
 	accessMode string
-
-	// delegation is Options.Delegation; delegationDeclared is
-	// Options.DelegationDeclared.
-	delegation         map[string]map[string][]string
-	delegationDeclared bool
 
 	// routeLabels are the plugin routes the metrics count apart.
 	routeLabels      routeLabels
@@ -174,6 +161,8 @@ type server struct {
 	recentSignIn   time.Duration
 	log            *slog.Logger
 	conditions     func() []plugin.Condition
+	live           func() *PluginSettings
+	reload         func(ctx context.Context) (*Reload, error)
 	checker        *PermissionChecker // see perms
 	permissionsOn  func() bool
 	// sessions and pending are core's sessions and the sign-ins in progress.
@@ -184,21 +173,19 @@ type server struct {
 	jwksH    http.Handler
 	mux      *http.ServeMux
 
-	restart          func(name string) error
-	managed          func(name string) bool
-	version          string // core's, see Options.Version
-	hideVersion      bool
-	timezone         string // kigumi.yml's, see Options.Timezone
-	pickers          func() map[string]config.Picker
-	pickerChecks     *pickerChecks
-	ownerMaxIdle     time.Duration
-	identityPrefixes IdentityPrefixes
-	groupMap         *GroupMap
-	observers        *SigninObservers
-	hub              *hub
-	exportEvents     map[string]bool
-	breakers         *breakers
-	tracing          *tracing.Tracing
+	restart      func(name string) error
+	managed      func(name string) bool
+	version      string // core's, see Options.Version
+	hideVersion  bool
+	timezone     string // kigumi.yml's, see Options.Timezone
+	pickers      func() map[string]config.Picker
+	pickerChecks *pickerChecks
+	ownerMaxIdle time.Duration
+	groupMap     *GroupMap
+	observers    *SigninObservers
+	hub          *hub
+	breakers     *breakers
+	tracing      *tracing.Tracing
 	// audit is Options.Audit; decisions are the permission decisions
 	// recorded lately, and refusals the plugins refused, so neither is
 	// recorded again and again.
@@ -217,16 +204,15 @@ func New(opts Options) http.Handler {
 		managed: opts.Managed,
 		version: opts.Version,
 		// hideVersion keeps it from users, not from admins.
-		hideVersion:  opts.HideVersion,
-		timezone:     opts.Timezone,
-		reg:          opts.Registry,
-		signer:       opts.Signer,
-		chains:       newCallChains(),
-		breakers:     newBreakers(nil),
-		exportEvents: opts.ExportEvents,
-		auth:         opts.Auth,
-		limits:       newRateLimiter(opts.RateLimits, nil),
-		browser:      opts.Browser,
+		hideVersion: opts.HideVersion,
+		timezone:    opts.Timezone,
+		reg:         opts.Registry,
+		signer:      opts.Signer,
+		chains:      newCallChains(),
+		breakers:    newBreakers(nil),
+		auth:        opts.Auth,
+		limits:      newRateLimiter(opts.RateLimits, nil),
+		browser:     opts.Browser,
 
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,
@@ -234,6 +220,7 @@ func New(opts Options) http.Handler {
 		checker:        opts.Permissions,
 		permissionsOn:  opts.PermissionsOn,
 		conditions:     opts.Conditions,
+		reload:         opts.Reload,
 
 		sessions: opts.Sessions,
 		pending:  session.NewLogins(),
@@ -242,17 +229,15 @@ func New(opts Options) http.Handler {
 		pickerChecks: newPickerChecks(),
 		ownerMaxIdle: opts.OwnerMaxIdle,
 
-		identityPrefixes:   opts.IdentityPrefixes,
-		delegation:         opts.Delegation,
-		delegationDeclared: opts.DelegationDeclared,
-		groupMap:           opts.GroupMap,
-		observers:          opts.Observers,
-		tracing:            opts.Tracing,
-		audit:              opts.Audit,
-		holds:              auditHolds(opts.Audit),
-		decisions:          newRepeats(),
-		refusals:           newRepeats(),
-		auditReports:       newLimiter(auditReportRate, time.Now),
+		live:         opts.Settings,
+		groupMap:     opts.GroupMap,
+		observers:    opts.Observers,
+		tracing:      opts.Tracing,
+		audit:        opts.Audit,
+		holds:        auditHolds(opts.Audit),
+		decisions:    newRepeats(),
+		refusals:     newRepeats(),
+		auditReports: newLimiter(auditReportRate, time.Now),
 	}
 	s.breakers.refuse = s.gatewayError
 	if s.checker != nil && s.audit != nil {
@@ -276,7 +261,7 @@ func New(opts Options) http.Handler {
 		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(breakerCollector{s.breakers, s.reg}, signinCollector{s})
-	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.PluginMetrics))
+	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.Settings))
 	promReg.MustRegister(opts.Collectors...)
 	if b := opts.Browser; b != nil {
 		promReg.MustRegister(b.Sink.Collectors()...)
@@ -373,6 +358,7 @@ func (s *server) routes() []route {
 		{pattern: "GET " + eventTypesPath, handler: s.handleEventTypes},
 		{pattern: "GET " + statusPath, handler: s.handleStatus},
 		{pattern: "POST /_kigumi/plugins/{name}/restart", handler: s.handleRestart},
+		{pattern: "POST /_kigumi/config/reload", handler: s.handleReload},
 		{pattern: "GET " + holdsPath, handler: s.handleHolds},
 		{pattern: "POST " + holdsPath, handler: s.handlePlaceHold},
 		{pattern: "POST " + holdsPath + "/{id}/release", handler: s.handleReleaseHold},

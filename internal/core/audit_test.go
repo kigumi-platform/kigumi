@@ -41,7 +41,8 @@ func TestAuditConfigLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := &Core{cfg: cfg, audit: l, logger: slog.New(slog.DiscardHandler)}
+		c := &Core{audit: l, logger: slog.New(slog.DiscardHandler)}
+		c.useConfig(cfg)
 		if err := c.auditConfigLoad(); err != nil {
 			t.Fatal(err)
 		}

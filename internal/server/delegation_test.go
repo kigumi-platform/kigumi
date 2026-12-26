@@ -51,7 +51,7 @@ func TestDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// kigumi.yml narrows app's catalog.v1, which its manifest leaves whole.
-	h := New(Options{Registry: reg, Signer: signer, Delegation: map[string]map[string][]string{"app": {"catalog.v1": {"catalog.entity.read", "catalog.entity.discover"}}}})
+	h := New(Options{Registry: reg, Signer: signer, Settings: FixedSettings(PluginSettings{Delegation: map[string]map[string][]string{"app": {"catalog.v1": {"catalog.entity.read", "catalog.entity.discover"}}}})})
 	call := func(caller, path string, id *identity.Identity) *identity.Identity {
 		t.Helper()
 		hdr := bearer(caller)
@@ -93,7 +93,7 @@ func TestDelegation(t *testing.T) {
 	if got := call("app", "/_kigumi/cap/catalog.v1/entities", nil); got == nil || got.Subject != "plugin:default/app" || len(got.Withheld) != 0 {
 		t.Errorf("for no user: %+v", got)
 	}
-	s := &server{reg: reg, delegation: map[string]map[string][]string{"app": {"catalog.v1": {"catalog.entity.read", "catalog.entity.discover"}}}}
+	s := &server{reg: reg, live: FixedSettings(PluginSettings{Delegation: map[string]map[string][]string{"app": {"catalog.v1": {"catalog.entity.read", "catalog.entity.discover"}}}})}
 	if got := s.pluginWithheld("app"); !slices.Equal(got["catalog.v1"], []string{"catalog.problems.read"}) || len(got["workflow.v1"]) != 4 {
 		t.Errorf("status: %v", got)
 	}
@@ -101,7 +101,7 @@ func TestDelegation(t *testing.T) {
 		t.Errorf("catalog takes all: %v", got)
 	}
 	// permissions.delegation: declared: what neither names takes none.
-	s.delegationDeclared = true
+	s.live = withSettings(s.live, func(p *PluginSettings) { p.DelegationDeclared = true })
 	if got := s.withheldFrom("engine", "catalog.v1"); len(got) != 2 {
 		t.Errorf("engine's declared catalog.v1: %v", got)
 	}

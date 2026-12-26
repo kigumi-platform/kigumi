@@ -69,6 +69,9 @@ Core reports conditions of its own, as plugins do. They are on the Status page a
 
 | Condition | Reason when `False` | Meaning | Severity |
 |---|---|---|---|
+| `PluginsComplete` | `ProviderMissing` | kigumi.yml counts on something no plugin provides, such as sign-in | Error |
+| `ConfigCurrent` | `Rejected` | The last `kigumi reload` found a problem, so core goes on with the settings it had | Warning |
+| | `RestartNeeded` | Some changed settings wait for a restart of core | Info |
 | `AuditRecording` | `WriteFailed` | The audit log can't write | Error |
 | | `Full` | The log has reached `audit.maxSize` | Error |
 | | `NearlyFull` | The log is at 80% of `audit.maxSize` or more | Warning |

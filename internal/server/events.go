@@ -594,7 +594,7 @@ func (s *server) eventFilter(w http.ResponseWriter, r *http.Request, c *eventsCa
 	}
 	switch {
 	case c.plugin != nil && q.Get("exportable") == "true":
-		if !s.exportEvents[c.plugin.Name] {
+		if !s.settings().ExportEvents[c.plugin.Name] {
 			writeError(w, http.StatusForbidden, "forbidden", "plugin "+c.plugin.Name+" may not export events: kigumi.yml has to let it (plugins[].exportEvents)")
 			return nil, false
 		}
@@ -742,6 +742,9 @@ func (s *server) watchEvents(w http.ResponseWriter, r *http.Request, c *eventsCa
 		return
 	}
 	emit := func(e *hubEvent) bool {
+		if f.export && !s.settings().ExportEvents[f.who] {
+			return false // a reload took plugins[].exportEvents away
+		}
 		if !send("id: %s\ndata: %s\n\n", e.ev.ResourceVersion, f.body(e)) {
 			return false
 		}

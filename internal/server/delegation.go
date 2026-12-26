@@ -38,13 +38,17 @@ func (s *server) delegated(plugin, capability string) ([]string, bool) {
 		}
 		taken = slices.DeleteFunc(taken, func(p string) bool { return !slices.Contains(perms, p) })
 	}
-	if e, ok := s.reg.Get(plugin); ok && e.Manifest != nil {
+	e, ok := s.reg.Caller(plugin)
+	if !ok {
+		return nil, true // gone meanwhile: none
+	}
+	if e.Manifest != nil {
 		perms, ok := e.Manifest.Delegation[capability]
 		narrow(perms, ok)
 	}
-	perms, ok := s.delegation[plugin][capability]
+	perms, ok := s.settings().Delegation[plugin][capability]
 	narrow(perms, ok)
-	if !limited && s.delegationDeclared {
+	if !limited && s.settings().DelegationDeclared {
 		return nil, true // undeclared: none
 	}
 	return taken, limited

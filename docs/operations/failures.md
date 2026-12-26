@@ -16,8 +16,16 @@ Find what you see, then read its section.
 | `503 plugin_busy` or `504 plugin_timeout` | [A plugin is slow or flooded](#a-plugin-is-slow-or-flooded) |
 | Status `degraded` | [A provider it requires is down](#a-required-provider-is-down) |
 | `plugin restart requested` in the log | Someone [restarted a plugin](#restart-a-plugin) |
+| `kigumi reload` fails, or the `ConfigCurrent` condition is `False` | [A change in kigumi.yml didn't apply](#a-change-in-kigumiyml-didnt-apply) |
 | An entity's Status panel may be out of date | [An entity status looks old](#an-entity-status-looks-old) |
 | `503 audit_unavailable` | [The audit log can't record](audit.md#when-the-log-cannot-write) |
+
+### A change in kigumi.yml didn't apply
+
+Run `kigumi plugins status core` and look at `ConfigCurrent`:
+
+- **`Rejected`:** the last reload found a problem in the file. Core goes on with the settings it had. `kigumi reload` lists the problems again, and so does `kigumi validate`. Fix them and reload. Do it before core restarts, because core doesn't start with a file it can't read.
+- **`RestartNeeded`:** core took the rest of the file. The settings in the message wait until you restart core.
 
 ### A plugin can't start
 
@@ -34,7 +42,7 @@ Core starts without it and runs the others. Its status is `unhealthy`, and its `
 | `ConfigInvalid` | Its `config:` doesn't match its schema. `kigumi validate` shows where. |
 | `ConfigNotTaken` | It refused its config, or stopped while it got it. Read its log. |
 
-Core tries again by itself, at first after half a second and then up to every 30 seconds. When you fix the plugin, it joins without a restart of core. A change in kigumi.yml needs a restart.
+Core tries again by itself, at first after half a second and then up to every 30 seconds. When you fix the plugin, it joins without a restart of core. After a change in kigumi.yml, run `kigumi reload`.
 
 **While a sign-in, permission or catalog plugin can't start,** core answers `503` for what it does. It never acts as if permissions were off.
 

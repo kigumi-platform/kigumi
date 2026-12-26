@@ -77,16 +77,9 @@ type PluginAuth struct {
 	// knows of each user. A zero OwnerMaxIdle is never.
 	OwnerMaxIdle time.Duration
 	OwnerRefresh time.Duration
-	// IdentityPrefixes are the auth plugins' identity prefixes (see
-	// identityLane).
-	IdentityPrefixes IdentityPrefixes
-	// BoundAccounts maps a plugin to the service account it may act as
-	// (plugins[].serviceAccount), a full ref; see handleServiceIdentity.
-	BoundAccounts map[string]string
-	// AssumeAccounts is the set of plugins that may also assume each
-	// service account whose entity names them in spec.assumableBy
-	// (plugins[].assumeServiceAccounts).
-	AssumeAccounts map[string]bool
+	// Settings is what kigumi.yml says of the plugins now, such as the
+	// identity prefixes (see identityLane); nil is nothing.
+	Settings func() *PluginSettings
 	// GroupMap, when set, maps the group ids providers hand over
 	// (idpGroups) to groups; nil drops them.
 	GroupMap *GroupMap
@@ -131,6 +124,8 @@ func (a PluginAuth) Authenticate(r *http.Request) (*identity.Identity, error) {
 	}
 	return id, nil
 }
+
+func (a PluginAuth) settings() *PluginSettings { return settingsOf(a.Settings) }
 
 // find is the caller as the providers say.
 func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
@@ -307,7 +302,7 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if err := json.Unmarshal(rawID, &pid); err != nil {
 		return fail("bad identity: %v", err)
 	}
-	sub, groups, err := checkIdentity(pid, a.IdentityPrefixes.lane(e.Name))
+	sub, groups, err := checkIdentity(pid, a.settings().IdentityPrefixes.lane(e.Name))
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -472,7 +467,7 @@ func (a PluginAuth) revalidate(r *http.Request, e *registry.Entry, x *session.Se
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), a.timeoutOrDefault())
 	defer cancel()
-	lane := a.IdentityPrefixes.lane(e.Name)
+	lane := a.settings().IdentityPrefixes.lane(e.Name)
 	theirs, err := lane.toPlugin(x.Identity.Subject)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: provider %s: session check: %w", ErrAuthUnavailable, e.Name, err)

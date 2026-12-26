@@ -23,7 +23,6 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
-	"kigumi.sadman.xyz/kigumi/internal/graph"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
@@ -51,6 +50,7 @@ commands:
   audit export      export audit events, or a signed bundle for auditors
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
+  reload            apply a changed kigumi.yml to a running kigumi
   plugins list      list plugins
   plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
   plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
@@ -110,6 +110,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return auditCmd(ctx, args[1:], stdout, stderr)
+	case "reload":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return reloadCmd(ctx, args[1:], stdout, stderr)
 	case "status":
 		return overviewCmd(context.Background(), args[1:], stdout, stderr)
 	case "workflow":
@@ -221,13 +225,17 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", *logLevel)
 		return 2
 	}
-	cfg, err := loadConfig(*path)
+	load := func() (*config.Config, error) {
+		cfg, err := loadConfig(*path)
+		if err == nil && *logLevel != "" {
+			cfg.Telemetry.Log.Level = *logLevel
+		}
+		return cfg, err
+	}
+	cfg, err := load()
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
-	}
-	if *logLevel != "" {
-		cfg.Telemetry.Log.Level = *logLevel
 	}
 	level := config.LogLevel(cfg.Telemetry.Log.Level)
 	floor := level
@@ -304,6 +312,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	c.SetLogs(logs)
+	c.SetLoader(load)
 	c.SetLogExport(logExport)
 	// Listen before Start so a busy port fails fast and plugins can reach
 	// core while they are configured; the handler answers 503 until ready.
@@ -386,7 +395,6 @@ func validate(args []string, stdout, stderr io.Writer) int {
 
 	var problems []string
 	var missing []string
-	var nodes []graph.Node
 	manifests := map[string]*manifest.Manifest{}
 	for _, ref := range cfg.Plugins {
 		file := ref.ManifestFile()
@@ -405,50 +413,18 @@ func validate(args []string, stdout, stderr io.Writer) int {
 			m.Name = ref.Name
 			err = m.Validate()
 		}
-		if err == nil {
-			_, err = m.ResolveConfig(ref.Config)
-		}
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("plugin %s: %v", ref.Name, err))
 			continue
 		}
-		mount := ref.Mount
-		if mount == "" {
-			mount = m.DefaultMount()
-		}
-		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
-		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount})
 		manifests[ref.Name] = m
 	}
-	for _, err := range core.ConfigProblems(cfg, manifests) {
-		problems = append(problems, err.Error())
-	}
-
+	problems = append(problems, core.Check(cfg, manifests)...)
 	switch {
 	case len(missing) > 0 && *strict:
 		problems = append(problems, fmt.Sprintf("manifest unavailable for: %s (build managed plugins so plugin.yml is next to the binary; give external ones plugins[].manifest)", strings.Join(missing, ", ")))
-	case len(missing) > 0:
-		if len(problems) == 0 {
-			fmt.Fprintf(stdout, "note: graph not checked, manifest unavailable for: %s\n", strings.Join(missing, ", "))
-		}
-	case len(problems) == 0:
-		g, err := graph.Resolve(nodes)
-		if err != nil {
-			problems = append(problems, err.Error())
-		} else if len(g.AllProviders["auth.v1"]) == 0 {
-			problems = append(problems, config.NoAuthProvider)
-		} else if _, ok := g.Providers["catalog.v1"]; !ok && cfg.Auth.Users == "catalog" {
-			problems = append(problems, "auth.users is catalog but no plugin provides catalog.v1")
-		} else if _, ok := g.Providers["permission.v1"]; cfg.Permissions.ProviderProblem(ok) != "" {
-			problems = append(problems, cfg.Permissions.ProviderProblem(ok))
-		} else if msg := cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
-			problems = append(problems, msg)
-		} else if err := core.CheckTrustRoot(cfg.Plugins, g); err != nil {
-			problems = append(problems, strings.Split(err.Error(), "\n")...)
-		}
-	}
-	if err := core.CheckDelegation(cfg.Plugins, manifests); err != nil {
-		problems = append(problems, strings.Split(err.Error(), "\n")...)
+	case len(missing) > 0 && len(problems) == 0:
+		fmt.Fprintf(stdout, "note: graph not checked, manifest unavailable for: %s\n", strings.Join(missing, ", "))
 	}
 	if len(problems) == 0 && cfg.Permissions.Delegation == config.DelegationDeclared {
 		for _, msg := range core.UndeclaredDelegation(cfg.Plugins, manifests) {

@@ -193,6 +193,7 @@ These need [browser telemetry](telemetry.md#browser-telemetry). `plugin` is the 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
 | `kigumi_build_info` | gauge | `version`, `goversion` | Always 1. Join on it to see which version answered |
+| `kigumi_config_reloads_total` | counter | `result` | Reloads of kigumi.yml while core ran: `applied` or `rejected` |
 | `kigumi_start_time_seconds` | gauge | | When core started, in Unix seconds. `time() - kigumi_start_time_seconds` is its uptime |
 
 Core also serves the usual metrics of a Go service, so dashboards made for those work:

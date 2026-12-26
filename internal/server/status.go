@@ -74,8 +74,8 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		ps := pluginStatus{PluginDetail: d, Breaker: s.breakers.view(d.Name), Managed: s.managed != nil && s.managed(d.Name), TrustRoot: s.trustRoot(d.Name)}
 		if !ps.TrustRoot {
 			ps.ActsAs = identity.Plugin(d.Name).Subject
-			if a, ok := s.auth.(PluginAuth); ok && a.BoundAccounts[d.Name] != "" {
-				ps.ActsAs = a.BoundAccounts[d.Name]
+			if a, ok := s.auth.(PluginAuth); ok && a.settings().BoundAccounts[d.Name] != "" {
+				ps.ActsAs = a.settings().BoundAccounts[d.Name]
 			}
 		}
 		ps.Withheld = s.pluginWithheld(d.Name)

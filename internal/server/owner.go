@@ -136,7 +136,7 @@ const (
 func (a PluginAuth) lookup(parent context.Context, e *registry.Entry, sub string) (who *session.Identity, answer lookupAnswer, err error) {
 	ctx, cancel := context.WithTimeout(parent, a.timeoutOrDefault())
 	defer cancel()
-	lane := a.IdentityPrefixes.lane(e.Name)
+	lane := a.settings().IdentityPrefixes.lane(e.Name)
 	theirs, err := lane.toPlugin(sub)
 	if err != nil {
 		return nil, lookupFailed, err

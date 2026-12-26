@@ -47,6 +47,7 @@ func (s *server) declaredPermissions() []declaredPermission {
 	core(statusRead, "See every plugin's status in detail: conditions, errors, restarts and circuit breakers")
 	if s.restart != nil {
 		core(pluginsRestart, "Restart a plugin core runs")
+		core(manifest.CoreConfigReload, "Apply a changed kigumi.yml")
 	}
 	if s.holds != nil {
 		core(holdRead, "See the legal holds on the audit trail, and why each was placed")

@@ -138,7 +138,7 @@ func (s *server) loginHint(r *http.Request, e *registry.Entry) string {
 	if !ok || x.Provider != e.Name {
 		return ""
 	}
-	theirs, err := s.identityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
+	theirs, err := s.settings().IdentityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
 	if err != nil {
 		return ""
 	}
@@ -178,7 +178,7 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "malformed body: "+err.Error())
 		return
 	}
-	id, err := sessionIdentity(r.Context(), in.Identity, s.identityPrefixes.lane(caller.Name), s.groupMap, caller.Name)
+	id, err := sessionIdentity(r.Context(), in.Identity, s.settings().IdentityPrefixes.lane(caller.Name), s.groupMap, caller.Name)
 	switch {
 	case errors.Is(err, ErrAuthUnavailable):
 		s.signin(caller.Name, signinError)
@@ -382,7 +382,7 @@ func (s *server) tellLogout(r *http.Request, x *session.Session) string {
 	var out struct {
 		Redirect *string `json:"redirect"`
 	}
-	theirs, err := s.identityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
+	theirs, err := s.settings().IdentityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
 	if err != nil {
 		s.log.Warn("sign-out not passed on", "provider", e.Name, "session", x.ID, "error", err)
 		return ""

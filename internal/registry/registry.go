@@ -151,6 +151,9 @@ type Registry struct {
 	// as not installed.
 	expected []*expected
 	required map[string]bool
+	// draining are plugins on their way out: they get no new calls, and may
+	// make those their open requests need until Forget.
+	draining map[string]*Entry
 	// settled says every expected plugin had its first try (see Settle).
 	settled bool
 	entries map[string]*Entry
@@ -183,6 +186,7 @@ func New(g *graph.Graph) *Registry {
 		health:  map[string]*health{},
 
 		required: map[string]bool{},
+		draining: map[string]*Entry{},
 	}
 }
 
@@ -229,6 +233,73 @@ func (r *Registry) expectedLocked(name string) *expected {
 		}
 	}
 	return nil
+}
+
+// Drain takes name out of what core calls and serves; its own calls still
+// work until Forget.
+func (r *Registry) Drain(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.entries[name]; e != nil {
+		r.draining[name] = e
+		delete(r.entries, name)
+	}
+}
+
+// Forget ends what is left of a plugin: its token, and, unless it is still
+// expected, all that is known of it.
+func (r *Registry) Forget(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.draining, name)
+	delete(r.health, name)
+	if r.expectedLocked(name) != nil {
+		r.health[name] = &health{}
+	}
+}
+
+// Caller is the entry of a plugin that may call core: a running one, or one
+// on its way out.
+func (r *Registry) Caller(name string) (*Entry, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e := r.entries[name]
+	if e == nil {
+		e = r.draining[name]
+	}
+	return e, e != nil
+}
+
+// Expected is one of kigumi.yml's plugins, for SetExpected; see Expect.
+type Expected struct {
+	Name, Mount string
+	TrustRoot   bool
+	Provides    []string
+	// Keep keeps what is known of the plugin: it goes on as it is.
+	Keep bool
+}
+
+// SetExpected replaces the plugins of kigumi.yml, and the capabilities it
+// requires (see Require), at once.
+func (r *Registry) SetExpected(plugins []Expected, required []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var next []*expected
+	for _, p := range plugins {
+		x := &expected{name: p.Name, mount: p.Mount, trustRoot: p.TrustRoot, provides: p.Provides}
+		if old := r.expectedLocked(p.Name); p.Keep && old != nil && old.known {
+			x.known, x.provides = true, old.provides
+		}
+		next = append(next, x)
+		if r.health[p.Name] == nil {
+			r.health[p.Name] = &health{}
+		}
+	}
+	r.expected = next
+	r.required = map[string]bool{}
+	for _, c := range required {
+		r.required[c] = true
+	}
 }
 
 // Require makes capability count as installed though no plugin provides it,
@@ -450,12 +521,14 @@ func (r *Registry) ByToken(token string) (*Entry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var found *Entry
-	for _, e := range r.entries {
-		if e.Token == "" {
-			continue
-		}
-		if subtle.ConstantTimeCompare([]byte(token), []byte(e.Token)) == 1 {
-			found = e
+	for _, es := range []map[string]*Entry{r.entries, r.draining} {
+		for _, e := range es {
+			if e.Token == "" {
+				continue
+			}
+			if subtle.ConstantTimeCompare([]byte(token), []byte(e.Token)) == 1 {
+				found = e
+			}
 		}
 	}
 	return found, found != nil

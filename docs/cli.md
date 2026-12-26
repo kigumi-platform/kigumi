@@ -134,6 +134,7 @@ The first four take `-c <file>`. The default is `kigumi.yml`.
 | `kigumi plugins list` | The plugins, with their status. | Nothing |
 | `kigumi plugins health` | The same for probes. Exits 1 while kigumi can't take traffic: sign-in, permissions or the catalog is down. | Nothing |
 | `kigumi plugins status` | Every plugin in detail. With a name, that one in full: conditions, restarts and circuit breaker. | `core.status.read` |
+| `kigumi reload` | Applies a [changed kigumi.yml](configuration.md#applying-a-change). Exits 1 if the file has a problem or a changed plugin can't run. | `core.config.reload` |
 | `kigumi plugins restart PLUGIN` | Restarts a plugin core runs, and waits until it is ready. | `core.plugins.restart` |
 | `kigumi events watch` | Events for you, as they happen. `--all` shows every event with its data. | `core.events.watch` for `--all` |
 | `kigumi events types` | The event types plugins publish, and who subscribes. | A sign-in |

@@ -110,6 +110,11 @@ x-kigumi-audit-types:
     severity: medium
     activity: execute
     resource: plugin
+  - type: core.config.reload
+    description: Someone had core read kigumi.yml again.
+    class: config_change
+    severity: medium
+    activity: update
   - type: core.serviceaccount.assume
     description: A plugin took a service account's identity, to call capabilities as it or to check what it may do.
     class: authorization
@@ -304,9 +309,9 @@ paths:
         Sec-Fetch-Site same-origin, or no browser), never for a plugin.
         Core ends the managed plugin's process gracefully, as on shutdown,
         and starts it again at once from its executable as it is now, so a
-        rebuilt binary runs; once it answers, core pushes its config again.
-        Its restart counts with reason Requested. A change to what it
-        provides, requires or mounts waits for a core restart. Each restart
+        rebuilt binary runs; once it answers, core reads its manifest and
+        pushes its config again. What it provides, requires and mounts may
+        have changed. Its restart counts with reason Requested. Each restart
         is logged as an audit line with who asked.
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
@@ -332,6 +337,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/config/reload:
+    post:
+      operationId: reloadConfig
+      x-kigumi-audit:
+        type: core.config.reload
+        emitter: core
+      summary: Apply a changed kigumi.yml
+      description: >
+        For users holding core.config.reload, from this site (a browser's
+        Sec-Fetch-Site same-origin, or no browser), never for a plugin. Core
+        reads kigumi.yml again and checks it. A file with a problem changes
+        nothing. Otherwise it stops the plugins that are gone, once their
+        open requests ended, starts new ones, and restarts or updates those
+        that changed; the others keep running. It answers once each plugin
+        that changed had a first try. No answer has a setting's value.
+        core.config.load records what changed.
+      responses:
+        "200":
+          description: Applied, but for needsRestart.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added, removed, restarted, updated, needsRestart, warnings]
+                properties:
+                  added: { type: array, items: { type: string }, description: Plugins that started. }
+                  removed: { type: array, items: { type: string }, description: "Plugins that stopped. Their data stays." }
+                  restarted: { type: array, items: { type: string }, description: Plugins core runs that got a new process. }
+                  updated: { type: array, items: { type: string }, description: Plugins that took their change while running. }
+                  needsRestart: { type: array, items: { type: string }, description: "Settings that wait for a restart of core, such as server.listen." }
+                  warnings: { type: array, items: { type: string }, description: "What the change leaves wrong, such as a plugin that cannot run." }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "not_reloadable: core cannot read its config again."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "invalid_config: the file has problems, and nothing changed."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Error" }
+                  - type: object
+                    required: [problems]
+                    properties:
+                      problems: { type: array, items: { type: string } }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/me:
     get:

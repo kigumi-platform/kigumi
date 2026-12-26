@@ -55,7 +55,24 @@ A plugin without a manifest is noted and left unchecked. In CI, use `kigumi vali
 
 ## Applying a change
 
-Restart core. It doesn't watch the file.
+```sh
+kigumi reload
+```
+
+This has the running kigumi read the file again. It needs the permission `core.config.reload`. A file with a problem changes nothing, and the command tells you what is wrong.
+
+| You changed | What happens |
+|---|---|
+| Added a plugin | It starts. |
+| Removed a plugin | It gets no new requests, finishes the open ones and stops. Its data stays on disk. |
+| A plugin's `run`, `url`, `token`, `env` or `config` | It starts again with the change. A plugin with `url` gets a new `config` while it runs. |
+| Anything else about a plugin | It applies while the plugin runs. |
+| `pickers` or `permissions` | It applies at once. |
+| `server`, `auth`, `audit`, `telemetry` or `timezone` | Restart core. The command and `kigumi plugins status core` list what is waiting. |
+
+Plugins you didn't change keep running. If a plugin restarts, its pages answer `503` for a moment.
+
+Core doesn't watch the file. `kill -HUP` doesn't reload it either: that opens the log files again.
 
 ## Secrets
 

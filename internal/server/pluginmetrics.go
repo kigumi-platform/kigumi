@@ -21,7 +21,6 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
@@ -48,7 +47,7 @@ const (
 type pluginMetrics struct {
 	reg      *registry.Registry
 	log      *slog.Logger
-	cfg      map[string]*config.PluginMetrics // plugins[].telemetry.metrics; a histogram or summary counts once to maxSeries
+	live     func() *PluginSettings // plugins[].telemetry.metrics; a histogram or summary counts once to maxSeries
 	errors   *prometheus.CounterVec
 	duration *prometheus.HistogramVec
 	dropped  *prometheus.CounterVec
@@ -70,11 +69,11 @@ type pluginRead struct {
 	fams   []map[string]*dto.MetricFamily
 }
 
-func newPluginMetrics(reg *registry.Registry, log *slog.Logger, cfg map[string]*config.PluginMetrics) *pluginMetrics {
+func newPluginMetrics(reg *registry.Registry, log *slog.Logger, live func() *PluginSettings) *pluginMetrics {
 	return &pluginMetrics{
-		reg: reg,
-		log: log,
-		cfg: cfg,
+		reg:  reg,
+		log:  log,
+		live: live,
 		errors: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "kigumi_plugin_scrape_errors_total",
 			Help: "Reads of a plugin's metrics that failed or timed out, by plugin.",
@@ -136,7 +135,7 @@ func (p *pluginMetrics) read() *pluginRead {
 	for _, st := range p.reg.States() {
 		// Degraded plugins answer, and their metrics may say why.
 		up := st.Status == registry.StatusReady || st.Status == registry.StatusDegraded
-		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.ServesMetrics() && p.cfg[st.Name].On() {
+		if e, ok := p.reg.Get(st.Name); ok && up && e.Manifest != nil && e.Manifest.ServesMetrics() && settingsOf(p.live).Metrics[st.Name].On() {
 			own[st.Name] = e.Manifest.OwnMetrics(st.Name)
 		}
 	}
@@ -232,7 +231,7 @@ func (p *pluginMetrics) send(ch chan<- prometheus.Metric, plugin, own string, fa
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	series, limit := 0, p.cfg[plugin].Limit()
+	series, limit := 0, settingsOf(p.live).Metrics[plugin].Limit()
 	for _, n := range names {
 		f := fams[n]
 		allowed, why := specmetrics.Allowed(own, n)

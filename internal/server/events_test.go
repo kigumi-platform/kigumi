@@ -113,7 +113,7 @@ func eventsSetupWith(t *testing.T, opts EventsOptions, extra extraPlugins, more 
 		json.NewDecoder(r.Body).Decode(&in)
 		var res []map[string]bool
 		for _, c := range in.Checks {
-			res = append(res, map[string]bool{"allow": err == nil && (id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead || c.Permission == pluginsRestart || c.Permission == holdManage) ||
+			res = append(res, map[string]bool{"allow": err == nil && (id.Subject == "user:default/admin" && (c.Permission == eventsWatch || c.Permission == statusRead || c.Permission == pluginsRestart || c.Permission == manifest.CoreConfigReload || c.Permission == holdManage) ||
 				id.Subject == "user:default/auditor" && c.Permission == holdRead)})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": res})
@@ -446,11 +446,33 @@ func TestPublishExportable(t *testing.T) {
 	}
 }
 
+// An open stream ends, with no further event, once a reload takes the right
+// to export away.
+func TestWatchExportableEndsWithTheRight(t *testing.T) {
+	var may atomic.Pointer[PluginSettings]
+	may.Store(&PluginSettings{ExportEvents: map[string]bool{"out": true}})
+	e := eventsSetupWith(t, EventsOptions{}, exportPlugins, func(o *Options) { o.Settings = may.Load })
+	s, _ := e.watch(t, bearer("out"), "&exportable=true")
+	s.ready()
+	may.Store(&PluginSettings{})
+	e.publish(t, "exp", `{"events":[{"type":"exp.thing.changed.v1","subject":"component:default/receipts","data":{}}]}`)
+	select {
+	case ev, ok := <-s.events:
+		if ok {
+			t.Errorf("heard %+v", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the stream goes on")
+	}
+}
+
 // A plugin kigumi.yml lets export events hears every event of a type that
 // may leave kigumi, with data, subscribing to none; no other plugin, and
 // no person, hears them that way.
 func TestWatchExportable(t *testing.T) {
-	e := eventsSetupWith(t, EventsOptions{}, exportPlugins, func(o *Options) { o.ExportEvents = map[string]bool{"out": true} })
+	e := eventsSetupWith(t, EventsOptions{}, exportPlugins, func(o *Options) {
+		o.Settings = FixedSettings(PluginSettings{ExportEvents: map[string]bool{"out": true}})
+	})
 	for name, hdr := range map[string]map[string]string{"plugin not let": bearer("sub"), "admin": as("admin")} {
 		if _, resp := e.watch(t, hdr, "&exportable=true"); resp.StatusCode != 403 {
 			t.Errorf("%s: %d", name, resp.StatusCode)

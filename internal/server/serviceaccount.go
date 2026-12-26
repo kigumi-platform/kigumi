@@ -146,7 +146,7 @@ func (a PluginAuth) accountSource(e *registry.Entry) error {
 	switch {
 	case !e.Manifest.ServiceAccounts():
 		return errors.New("its manifest does not say auth.serviceAccounts")
-	case a.IdentityPrefixes[e.Name] != "":
+	case a.settings().IdentityPrefixes[e.Name] != "":
 		return errors.New("an auth plugin with an identity prefix cannot hand over service accounts")
 	}
 	for _, name := range a.Registry.Providers(authCapability) {
@@ -210,8 +210,8 @@ func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sourceErr := a.accountSource(caller)
-	bound := a.BoundAccounts[caller.Name]
-	assume := a.AssumeAccounts[caller.Name]
+	bound := a.settings().BoundAccounts[caller.Name]
+	assume := a.settings().AssumeAccounts[caller.Name]
 	if sourceErr != nil && bound == "" && !assume {
 		writeError(w, http.StatusForbidden, "forbidden", "only the auth plugin that hands over service accounts, a plugin kigumi.yml binds an account to (plugins[].serviceAccount), or one it lets assume accounts (plugins[].assumeServiceAccounts) may ask")
 		return

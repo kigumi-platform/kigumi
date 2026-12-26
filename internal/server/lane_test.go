@@ -87,7 +87,7 @@ func TestPluginAuthPrefixed(t *testing.T) {
 			if tt.prefix != "" {
 				prefixes = IdentityPrefixes{"idp": tt.prefix}
 			}
-			id, err := PluginAuth{Registry: reg, IdentityPrefixes: prefixes}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
+			id, err := PluginAuth{Registry: reg, Settings: FixedSettings(PluginSettings{IdentityPrefixes: prefixes})}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
 			if tt.wantSub == "" {
 				if !errors.Is(err, ErrAuthUnavailable) || id != nil {
 					t.Fatalf("%+v %v, want refused", id, err)
@@ -112,7 +112,7 @@ func TestLookupPrefixed(t *testing.T) {
 		io.WriteString(w, `{"identity":{"sub":"carol","groups":["dev"]}}`)
 	})
 	e, _ := reg.Get("idp")
-	who, answer, err := PluginAuth{Registry: reg, IdentityPrefixes: IdentityPrefixes{"idp": "partner"}}.lookup(t.Context(), e, "user:default/partner.carol")
+	who, answer, err := PluginAuth{Registry: reg, Settings: FixedSettings(PluginSettings{IdentityPrefixes: IdentityPrefixes{"idp": "partner"}})}.lookup(t.Context(), e, "user:default/partner.carol")
 	if err != nil || answer != lookupFound || asked != "user:default/carol" || who.Subject != "user:default/partner.carol" || strings.Join(who.Groups, ",") != "group:default/partner.dev" {
 		t.Fatalf("asked %q: %+v %v %v", asked, who, answer, err)
 	}
@@ -123,7 +123,7 @@ func TestLookupPrefixed(t *testing.T) {
 func TestSignInPrefixed(t *testing.T) {
 	e := sessionSetup(t)
 	prefixes := IdentityPrefixes{"sso": "partner"}
-	e.h = New(Options{Registry: e.reg, Signer: e.signer, Auth: PluginAuth{Registry: e.reg, Sessions: e.store, IdentityPrefixes: prefixes}, Sessions: e.store, IdentityPrefixes: prefixes})
+	e.h = New(Options{Registry: e.reg, Signer: e.signer, Auth: PluginAuth{Registry: e.reg, Sessions: e.store, Settings: FixedSettings(PluginSettings{IdentityPrefixes: prefixes})}, Sessions: e.store, Settings: FixedSettings(PluginSettings{IdentityPrefixes: prefixes})})
 	c := e.signIn(t, "carol", nil)
 	rec := do(e.h, "GET", "/_kigumi/me", map[string]string{"Cookie": c.Name + "=" + c.Value})
 	var me struct {
@@ -138,7 +138,7 @@ func TestSignInPrefixed(t *testing.T) {
 
 	e = sessionSetup(t)
 	prefixes = IdentityPrefixes{"other": "partner"}
-	e.h = New(Options{Registry: e.reg, Signer: e.signer, Auth: PluginAuth{Registry: e.reg, Sessions: e.store, IdentityPrefixes: prefixes}, Sessions: e.store, IdentityPrefixes: prefixes})
+	e.h = New(Options{Registry: e.reg, Signer: e.signer, Auth: PluginAuth{Registry: e.reg, Sessions: e.store, Settings: FixedSettings(PluginSettings{IdentityPrefixes: prefixes})}, Sessions: e.store, Settings: FixedSettings(PluginSettings{IdentityPrefixes: prefixes})})
 	loc, _ := url.Parse(do(e.h, "GET", "/_kigumi/login?provider=sso", nil).Header().Get("Location"))
 	if rec := e.ticket("tok-sso", `{"login":"`+loc.Query().Get("login")+`","identity":{"sub":"partner.carol"}}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("unprefixed plugin signed in a prefixed user: %d %s", rec.Code, rec.Body)

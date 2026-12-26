@@ -62,7 +62,7 @@ plugins:
     sharedFs: true
 ```
 
-- **Give `token` or `tokenFile`, not both.** With a file, such as a mounted Kubernetes secret, the token is never in `kigumi.yml` or core's environment. Core reads the file when it starts, and drops spaces and line ends around it. An empty file is an error.
+- **Give `token` or `tokenFile`, not both.** With a file, such as a mounted Kubernetes secret, the token is never in `kigumi.yml` or core's environment. Core reads the file when it starts and on `kigumi reload`, and drops spaces and line ends around it. An empty file is an error.
 - **Some plugins need files core shares with them** (`runtime.localFs` in the manifest). Core refuses those with `url`, unless you set `sharedFs: true`.
 - **`env`, `telemetry.log` and `telemetry.tracing` aren't allowed.** Set those where the plugin runs.
 
@@ -136,7 +136,7 @@ plugins:
 - A plugin with pages but no entry gets one when you set `label`.
 - The badge can be another plugin's, such as unread notifications beside Home. It must be one that a configured plugin declares, and not one about an entity.
 
-Core doesn't start with a wrong badge, or with `nav` on a plugin without pages.
+`kigumi validate` and `kigumi reload` refuse a wrong badge, and `nav` on a plugin without pages. A core that starts with one leaves it out and logs a warning.
 
 ## Environment variables
 
@@ -230,7 +230,7 @@ When this plugin calls the catalog for a person, it can only read entities, what
 
 - The values are the capability's own permissions (`x-kigumi-permissions` in its contract). A permission includes those it implies.
 - Core denies a check of any other, with the reason `withheld`. It counts them in `kigumi_permission_withheld_total`.
-- You can only narrow what the plugin's manifest declares. More than that is an error when core starts.
+- You can only narrow what the plugin's manifest declares. With more than that, core doesn't run the plugin.
 - For a capability that neither names, [`permissions.delegation`](permissions.md#what-a-plugin-can-do-for-a-person) decides.
 
 The Status page shows what each plugin doesn't take.

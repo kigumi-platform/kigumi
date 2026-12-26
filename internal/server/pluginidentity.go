@@ -70,7 +70,7 @@ func (s *server) unaskedIdentity(w http.ResponseWriter, r *http.Request, caller 
 		return nil, true
 	}
 	a, _ := s.auth.(PluginAuth)
-	bound := a.BoundAccounts[caller.Name]
+	bound := a.settings().BoundAccounts[caller.Name]
 	if bound == "" {
 		id := identity.Plugin(caller.Name)
 		return &id, true

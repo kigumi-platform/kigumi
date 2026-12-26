@@ -81,6 +81,7 @@ A menu link's `section` decides where it shows:
 - `core.events.watch`
 - `core.status.read`
 - `core.plugins.restart`
+- `core.config.reload`
 - `core.audit.hold.read`
 - `core.audit.hold.manage`
 

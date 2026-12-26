@@ -66,10 +66,9 @@ To do it on every save, use any file watcher:
 watchexec -e go -- 'go build -o bin/hello ./hello && kigumi plugins restart hello'
 ```
 
-Some manifest changes need a restart of core:
+Core reads the manifest again after the restart, so changes to it apply too. If the new manifest conflicts with another plugin, such as by using its path, the plugin stays out and its status tells you why.
 
-- **Taken at once:** the config schema, version, pages and API.
-- **Need a core restart:** what the plugin provides, requires or mounts, and its sign-in settings. Core logs that they changed.
+To add or remove a plugin, or to change its settings, edit kigumi.yml and run [`kigumi reload`](../configuration.md#applying-a-change).
 
 A restart you ask for never counts as a crash. `kigumi plugins status hello` shows the plugin's status, its conditions and why it last restarted. Over HTTP, a restart is `POST /_kigumi/plugins/<name>/restart`.
 

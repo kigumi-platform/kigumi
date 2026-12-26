@@ -24,7 +24,7 @@ var cliCommands = map[string]string{
 	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",
 	"events watch": "server", "events types": "server", "status": "server",
 	"workflow gate": "server", "plugins list": "server", "plugins health": "server",
-	"plugins status": "server", "plugins restart": "server",
+	"plugins status": "server", "plugins restart": "server", "reload": "server",
 }
 
 // TestCommandsFindServer: every command that calls a kigumi finds it the
