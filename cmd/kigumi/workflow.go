@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -33,6 +35,11 @@ the Workflow's spec.suspend holds or a change freeze denies
 workflow.run.start, and 1 when kigumi cannot answer and --on-error is deny.
 --on-error has no default: say whether a run goes on (allow) or not (deny)
 while kigumi is down. Why is printed either way, for the run's log.
+
+With --secrets-file, it writes where the Workflow's secrets (spec.secrets)
+are kept to that file, as one JSON object by name, for the run's steps to
+read them with their own access. The file never holds a value. A run that
+can't be told doesn't go on, whatever --on-error says: it exits 1.
 
 The token is usually a service account's, which needs workflows.gate.use
 on the Workflow and, with --run, workflow.run.read.
@@ -78,6 +85,8 @@ type gateAnswer struct {
 	Allowed *bool  `json:"allowed"`
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
+	// Secrets is where the Workflow's secrets are, for --secrets-file.
+	Secrets json.RawMessage `json:"secrets"`
 }
 
 func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -85,6 +94,7 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	onError := fs.String("on-error", "", "what a run does when kigumi cannot answer: `allow` (go on) or deny (exit 1); required")
 	run := fs.String("run", "", "the run's `id` in its engine, as workflow.v1 has it, so its trigger and labels are read from there")
 	trigger := fs.String("trigger", "", "what started the run, for an engine that cannot tell of it: schedule, api, manual, retry, rerun or other")
+	secretsFile := fs.String("secrets-file", "", "write where the Workflow's secrets are kept, never their values, to this `file`")
 	var entities, labels multiFlag
 	fs.Var(&entities, "entity", "an entity the run touches, as kind:namespace/name, for the policy; repeatable")
 	fs.Var(&labels, "label", "a `key=value` label of the run, for the policy, with --trigger; repeatable")
@@ -121,6 +131,10 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	// cannot is kigumi not answering: --on-error decides.
 	cannot := func(err error) int {
+		if *secretsFile != "" {
+			fmt.Fprintf(stderr, "kigumi gate: kigumi cannot answer, and the run needs its secrets: %v\n", err)
+			return 1
+		}
 		if *onError == "allow" {
 			fmt.Fprintf(stderr, "kigumi gate: run: kigumi cannot answer, and --on-error is allow: %v\n", err)
 			return 0
@@ -140,6 +154,9 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 	}
 	q["entity"], q["label"] = []string(entities), []string(labels)
+	if *secretsFile != "" {
+		q.Set("secrets", "true")
+	}
 	u := base + "/api" + strings.TrimRight(*mount, "/") + "/workflows/" + url.PathEscape(ns) + "/" + url.PathEscape(name) + "/gate?" + q.Encode()
 	var ans gateAnswer
 	for try := 1; ; try++ {
@@ -158,6 +175,14 @@ func workflowGate(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return cannot(err)
 	}
 	if *ans.Allowed {
+		if *secretsFile != "" {
+			if len(ans.Secrets) == 0 {
+				return cannot(errors.New("the gate answered without where the secrets are: the workflows plugin is older than this command"))
+			}
+			if err := os.WriteFile(*secretsFile, append(ans.Secrets, '\n'), 0o600); err != nil {
+				return cannot(err)
+			}
+		}
 		fmt.Fprintf(stdout, "kigumi gate: run: %s\n", ans.Message)
 		return 0
 	}

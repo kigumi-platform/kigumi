@@ -230,7 +230,19 @@ paths:
         the user's ref; KIGUMI_WORKFLOW, the Workflow's ref; KIGUMI_ENTITY,
         the ref of the entity it is started for, else ""; KIGUMI_VALUES, every field's value as one JSON object, with
         the defaults of fields left out; KIGUMI_TRIGGER, triggerData as
-        one JSON object, {} for a run no trigger started.
+        one JSON object, {} for a run no trigger started; KIGUMI_SECRETS,
+        where each secret of the Workflow's spec.secrets is kept, by name, as
+        one JSON object of secrets.v1's Locations, {} for none. It never
+        holds a value: a step reads the secret with its own access.
+
+        The engine asks secrets.v1 for the locations as itself, once the user
+        may start the run. A secret the Workflow's owner cannot use is 422
+        secrets_unusable, and no answer is 503 secrets_unavailable: a run
+        that needs its secrets does not start without them. That a secret is
+        missing from its store does not stop it. getRun leaves KIGUMI_SECRETS
+        out of params. A run retried or run again with the params it had is
+        409 secrets_changed when the locations are others by now, and 409
+        secrets_unchecked when the engine cannot tell the run's Workflow.
 
         A run a repository change, another run's end or a delivery event
         starts (the Workflow's spec.triggers) is
@@ -291,7 +303,8 @@ paths:
             Values that do not fit the fields or the entity's prefill
             (invalid_values, with what is wrong with each field), an entity
             the user may not read (bad_entity), a trigger the caller is not
-            the serviceAccount of (bad_trigger), or values the engine cannot
+            the serviceAccount of (bad_trigger), a secret the Workflow's
+            owner cannot use (secrets_unusable), or values the engine cannot
             take for another reason, such as a label it refuses.
           content:
             application/json:

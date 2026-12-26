@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -81,6 +82,31 @@ func TestWorkflowGate(t *testing.T) {
 	answer.Store(`{"reason": "Allowed"}`)
 	if code, _, _ := gate(append(base, "--trigger", "schedule", "--on-error", "deny")...); code != 1 {
 		t.Errorf("no allowed: %d", code)
+	}
+	// Where the secrets are goes to a file, for the run alone to read. A run
+	// that can't be told doesn't go on, whatever --on-error says.
+	file := filepath.Join(t.TempDir(), "secrets.json")
+	withFile := append(base, "--trigger", "schedule", "--on-error", "allow", "--secrets-file", file)
+	for _, bad := range []string{`503 {"error": {"code": "secrets_unavailable", "message": "try again"}}`, `{"allowed": true, "reason": "Allowed", "message": "ok"}`} {
+		answer.Store(bad)
+		if code, _, errs := gate(withFile...); code != 1 || !strings.Contains(errs, "needs its secrets") {
+			t.Errorf("no locations: %d %s", code, errs)
+		}
+	}
+	answer.Store(`{"allowed": false, "reason": "Denied", "message": "no"}`)
+	if code, _, _ := gate(withFile...); code != gateSkipped {
+		t.Errorf("denied: %d", code)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Error("a file for a run that doesn't go on")
+	}
+	answer.Store(`{"allowed": true, "reason": "Allowed", "message": "ok", "secrets": {"git": {"type": "vault", "path": "teams/a"}}}`)
+	if code, _, errs := gate(withFile...); code != 0 || !strings.Contains(query.Load().(string), "secrets=true") {
+		t.Errorf("%d %s %v", code, errs, query.Load())
+	}
+	b, _ := os.ReadFile(file)
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 || string(b) != `{"git": {"type": "vault", "path": "teams/a"}}`+"\n" {
+		t.Errorf("%v %s", err, b)
 	}
 	// KIGUMI_SERVER when there is no --server.
 	t.Setenv("KIGUMI_SERVER", srv.URL)

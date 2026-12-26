@@ -196,7 +196,7 @@ It goes by the folders in the entities' `spec.repositories`. The deepest folder 
 | `kigumi workflow run approve`, `kigumi workflow run reject` | Decides on such a run. |
 | `kigumi workflow triggers` | Shows what a workflow's triggers did with changes and events, and pull requests from forks that wait for approval. |
 | `kigumi workflow approve`, `kigumi workflow refuse` | Decides on such a pull request. |
-| `kigumi workflow gate` | Asks, from a run's first step, whether the run may go on. |
+| `kigumi workflow gate` | Asks, from a run's first step, whether the run may go on. `--secrets-file` also tells it where its secrets are. |
 
 `--help` shows what each needs.
 
