@@ -37,7 +37,7 @@ When core keeps sessions, it has one more file, `<dataDir>/kigumi/sessions.json`
 - API tokens wait until their owners sign in
 - people choose their time zone again
 
-Rate limits and events live in memory only.
+Rate limits and events need no backup.
 
 ## Restore
 

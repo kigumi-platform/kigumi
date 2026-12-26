@@ -179,12 +179,14 @@ func (c *Core) openStore() (*store.DB, *store.Copies, error) {
 // plugins without it.
 const storeWait = 5 * time.Second
 
-// runStore keeps db and copies until the function it answers is called.
-func runStore(db *store.DB, copies *store.Copies) (stop func()) {
+// runStore keeps db, copies and limits until the function it answers is
+// called.
+func runStore(db *store.DB, copies *store.Copies, limits *server.LimitSync) (stop func()) {
 	said, stopSaying := context.WithCancel(context.Background())
 	run, stopRun := context.WithCancel(context.Background())
 	var saying, running sync.WaitGroup
 	saying.Go(func() { copies.Run(said) })
+	saying.Go(func() { limits.Run(said) })
 	running.Go(func() { db.Run(run) })
 	return func() {
 		stopSaying() // says that it stopped, with the database still open

@@ -54,6 +54,8 @@ type limiter struct {
 	mu        sync.Mutex
 	buckets   map[string]*bucket
 	lastSweep time.Time
+	shared    bool               // with core's other copies (LimitSync)
+	unsent    map[string]float64 // what callers spent that the others do not know yet
 }
 
 type bucket struct {
@@ -99,10 +101,12 @@ func (l *limiter) takeN(key string, n int) (retry time.Duration, started bool) {
 	if need := float64(n); b.tokens >= need {
 		b.tokens -= need
 		b.limited = false
+		l.noteLocked(key, need)
 		return 0, false
 	}
 	started = !b.limited
 	b.limited = true
+	l.noteLocked(key, 0)
 	return time.Duration((float64(n) - b.tokens) / l.perSecond * float64(time.Second)), started
 }
 

@@ -28,7 +28,7 @@ func TestTwoCopies(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "key"), []byte(strings.Repeat("k", 40)), 0o600)
 	os.WriteFile(filepath.Join(dir, "admin"), []byte(admin), 0o600)
 	start := func(name string) (*Core, *httptest.Server) {
-		c := newCore(t, parseConfig(t, dir, fmt.Sprintf("server: {dataDir: ./%s}\naudit: {instance: %[1]s}\ndatabase: {url: %q, keyFile: key, adminUrlFile: admin, rolePrefix: %s}\nplugins:\n  - {name: sso, url: %q, token: tok, trustRoot: true}\n", name, plain, prefix, sso.URL)))
+		c := newCore(t, parseConfig(t, dir, fmt.Sprintf("server: {dataDir: ./%s, rateLimit: {anonymous: {perMinute: 1, burst: 30}}}\naudit: {instance: %[1]s}\ndatabase: {url: %q, keyFile: key, adminUrlFile: admin, rolePrefix: %s}\nplugins:\n  - {name: sso, url: %q, token: tok, trustRoot: true}\n", name, plain, prefix, sso.URL)))
 		if err := c.Start(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -101,6 +101,26 @@ func TestTwoCopies(t *testing.T) {
 	}
 	if !me(sa) || !me(sb) {
 		t.Error("signed in at one copy only")
+	}
+
+	// What a caller spent at one copy, it can't spend again at the other.
+	limited := func(s *httptest.Server) bool {
+		resp, _ := do("GET", s.URL+"/_kigumi/me", "", "")
+		return resp.StatusCode == http.StatusTooManyRequests
+	}
+	for n := 0; !limited(sa); n++ {
+		if n > 30 {
+			t.Fatal("no limit")
+		}
+	}
+	calls := 0
+	eventually(t, "the other copy limits too", func() bool {
+		calls++
+		time.Sleep(200 * time.Millisecond)
+		return limited(sb)
+	})
+	if calls > 25 {
+		t.Errorf("the other copy counted alone: %d calls", calls)
 	}
 
 	// A second core with a's data directory is refused.

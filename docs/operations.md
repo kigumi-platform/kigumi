@@ -73,6 +73,6 @@ This doesn't let them restart plugins. That needs a [permission of its own](oper
 
 Without a [`database`](configuration/database.md), all shared state lives in core's memory or on its disk: sessions, rate limits, the event window, and entity status in the catalog. That is right for one host. When core restarts, plugins come back, watchers list everything again, and plugins report their status again.
 
-**You can't run several cores for high availability yet.** With a database, they share sessions, sign-ins and the keys they sign with. Rate limits, events and entity status are still each core's own.
+**You can't run several cores for high availability yet.** With a database, they share sessions, sign-ins, rate limits and the keys they sign with. Events and entity status are still each core's own.
 
 Two cores never share a data directory. The second one refuses to start.

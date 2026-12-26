@@ -87,6 +87,9 @@ type Options struct {
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
 	RateLimits RateLimits
+	// LimitSync has this copy of core count its limits, those of plugins
+	// too, together with the others. nil = it counts alone.
+	LimitSync *LimitSync
 
 	// OwnerMaxIdle is Auth's, for GET /_kigumi/users/activity: how long
 	// after their owner was last active delegated credentials stop.
@@ -286,11 +289,18 @@ func New(opts Options) http.Handler {
 	if b := opts.Browser; b != nil {
 		promReg.MustRegister(b.Sink.Collectors()...)
 		s.browserLimit = newLimiter(b.Rate, time.Now)
+		opts.LimitSync.share("browser", s.browserLimit)
 	}
 	s.promH = promhttp.HandlerFor(promReg, promhttp.HandlerOpts{EnableOpenMetrics: true}) // exemplars need OpenMetrics
 	s.gatherer = promReg
 	s.metricsToken, s.metricsElsewhere = opts.MetricsToken, opts.MetricsElsewhere
 	s.scrapes, s.scrapeFails = make(chan struct{}, maxScrapes), newLimiter(scrapeTokenFailures, time.Now)
+	opts.LimitSync.share("user", s.limits.user)
+	opts.LimitSync.share("anonymous", s.limits.anonymous)
+	opts.LimitSync.share("webhook", s.limits.webhook)
+	opts.LimitSync.share("metrics-token", s.scrapeFails)
+	opts.LimitSync.share("audit-reports", s.auditReports)
+	opts.LimitSync.share("publish", s.hub.limit)
 	s.accessLog, s.accessMode = cmp.Or(opts.AccessLog, s.log), cmp.Or(opts.AccessMode, accessAll)
 	s.jwksH = s.signer.JWKSHandler()
 	s.mux = http.NewServeMux()

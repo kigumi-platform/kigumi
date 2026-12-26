@@ -78,6 +78,7 @@ type Core struct {
 	logins       session.Logins
 	store        *store.DB // core's place in the database, nil without one
 	copies       *store.Copies
+	limitSync    *server.LimitSync
 	stopStore    func()
 	unlock       func() // lets go of the data directory
 	stopSessions chan struct{}
@@ -445,6 +446,7 @@ func (c *Core) boot(ctx context.Context) error {
 			}
 		}
 		opts.Collectors = append(opts.Collectors, c.store.Collectors()...)
+		opts.LimitSync = c.limitSync
 		select { // the plugins ask core who calls: better with its database
 		case <-joined:
 		case <-ctx.Done():
@@ -974,7 +976,8 @@ func (c *Core) openSessions() error {
 	defer c.mu.Unlock()
 	c.sessions, c.logins, c.stopSessions, c.sessionsDone = sessions, logins, make(chan struct{}), make(chan struct{})
 	if db != nil {
-		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies)
+		c.limitSync = server.NewLimitSync(db, c.logger)
+		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies, c.limitSync)
 	}
 	go func() {
 		defer close(c.sessionsDone)

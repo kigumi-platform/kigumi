@@ -90,7 +90,7 @@ Core limits how often users and browsers may call it. Over a limit, it answers `
 - **Anonymous callers** are sign-in pages, guests, and public calls such as revoking a leaked API token. Guests behind one NAT share a limit, so raise it if you have many.
 - **Behind a proxy you didn't list**, core can't tell anonymous callers apart. It then doesn't limit them, and logs a warning once.
 - **Webhooks:** a git host sends many from few addresses, each one signed. Some hosts don't send a webhook again after `429`, so raise the limit rather than lose changes.
-- **Several cores:** each process counts on its own.
+- **Several copies of core** count together when they share a [`database`](database.md). They compare about once a second, so a caller can go over by what they let through in that second, and then waits longer. While the database is down, each copy counts alone.
 
 Core logs once when a caller goes over, and counts refusals in `kigumi_rate_limited_total`.
 
