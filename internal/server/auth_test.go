@@ -340,6 +340,7 @@ func TestAuthorizationRouting(t *testing.T) {
 	type idp struct {
 		name     string
 		prefixes *[]string
+		basic    bool
 		cookies  []string
 		down     bool
 		answer   string
@@ -365,7 +366,7 @@ func TestAuthorizationRouting(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			c, _ := plugin.NewURLClient(p.name, srv.URL, "tok")
-			reg.Add(&registry.Entry{Name: p.name, Client: c, Token: "tok-" + p.name, Manifest: &manifest.Manifest{Auth: &manifest.Auth{Label: "x", Cookies: p.cookies, BearerPrefixes: p.prefixes, Anonymous: p.answer == `{"guest":true}`}}})
+			reg.Add(&registry.Entry{Name: p.name, Client: c, Token: "tok-" + p.name, Manifest: &manifest.Manifest{Auth: &manifest.Auth{Label: "x", Cookies: p.cookies, BearerPrefixes: p.prefixes, Basic: p.basic, Anonymous: p.answer == `{"guest":true}`}}})
 			reg.SetHealth(p.name, !p.down, nil)
 		}
 		r := httptest.NewRequest("GET", "/", nil)
@@ -392,6 +393,15 @@ func TestAuthorizationRouting(t *testing.T) {
 	}
 	if id, err, saw = run(t, other, idp{name: "tokens", prefixes: tokens, down: true}, idp{name: "form", prefixes: none, down: true}, idp{name: "old", answer: alice}); err != nil || id == nil || len(saw) != 1 {
 		t.Errorf("claimed by none: %v %v %v", id, err, saw)
+	}
+	// A password goes only to the one that takes them, whatever it says of
+	// bearer tokens.
+	password := map[string]string{"Authorization": "Basic YWxpY2U6eA=="}
+	if id, err, saw = run(t, password, idp{name: "tokens", prefixes: tokens, answer: nobody}, idp{name: "old", answer: nobody}, idp{name: "form", prefixes: none, basic: true, answer: alice}); err != nil || id == nil || len(saw) != 1 {
+		t.Errorf("password: %v %v %v", id, err, saw)
+	}
+	if id, err, saw = run(t, password, idp{name: "tokens", prefixes: tokens, answer: nobody}, idp{name: "form", prefixes: none, answer: nobody}); id != nil || err != nil || len(saw) != 0 {
+		t.Errorf("a password nobody takes: %v %v %v", id, err, saw)
 	}
 	// A cookie's provider never sees a token that is another's.
 	both := map[string]string{"Authorization": "Bearer kgm_abc", "Cookie": "s=1"}

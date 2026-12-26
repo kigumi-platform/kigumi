@@ -6,7 +6,8 @@ build:
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies.
 test: fmt agents docs-lint
-	go test ./...
+	go test $$(go list ./... | grep -v /e2e$$)
+	go test -count=1 ./e2e # never cached: go does not see that the plugins it builds changed
 	cd spec && go test ./...
 	cd monitoring && go test ./...
 

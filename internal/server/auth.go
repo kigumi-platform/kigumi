@@ -205,8 +205,9 @@ func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 }
 
 // authorizationFor tells which of providers are asked about r's Authorization
-// header: those that claim its token by how it starts, else those that did
-// not say what they take. claimed is whether one claims it.
+// header: those that claim it, a bearer token by how it starts or a password
+// (Basic), else those that did not say what they take. claimed is whether
+// one claims it.
 func authorizationFor(r *http.Request, providers []*registry.Entry) (claimed bool, takes func(*registry.Entry) bool) {
 	values := r.Header.Values("Authorization")
 	if len(values) == 0 {
@@ -214,10 +215,13 @@ func authorizationFor(r *http.Request, providers []*registry.Entry) (claimed boo
 	}
 	claims := func(e *registry.Entry) bool {
 		ps := bearerPrefixes(e)
-		return ps != nil && slices.ContainsFunc(values, func(v string) bool {
+		return slices.ContainsFunc(values, func(v string) bool {
 			scheme, token, ok := strings.Cut(v, " ")
 			token = strings.TrimSpace(token)
-			return ok && strings.EqualFold(scheme, "Bearer") && slices.ContainsFunc(*ps, func(p string) bool { return strings.HasPrefix(token, p) })
+			if ok && strings.EqualFold(scheme, "Basic") {
+				return e.Manifest != nil && e.Manifest.Auth != nil && e.Manifest.Auth.Basic
+			}
+			return ok && ps != nil && strings.EqualFold(scheme, "Bearer") && slices.ContainsFunc(*ps, func(p string) bool { return strings.HasPrefix(token, p) })
 		})
 	}
 	if slices.ContainsFunc(providers, claims) {

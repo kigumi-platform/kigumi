@@ -310,8 +310,15 @@ components:
               description: >
                 How the bearer tokens the plugin makes start, such as kgm_:
                 core asks only it about one of them. Empty, the plugin takes
-                no Authorization header. Left out, it is asked about any that
-                no plugin claims.
+                no bearer tokens. Left out, it is asked about any
+                Authorization header that no plugin claims.
+            basic:
+              type: boolean
+              default: false
+              description: >
+                true: the plugin takes a user name and password
+                (Authorization: Basic). Core asks only the plugins that say
+                so about one, so no other sees the password.
             anonymous: { type: boolean }
             login:
               type: boolean

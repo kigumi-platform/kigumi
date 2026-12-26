@@ -27,6 +27,7 @@ auth:
 | `lookup` | `true`: you can answer [who a user is now](#who-is-this-user-now). |
 | `cookies` | Session cookies you set yourself, at most 8. Core asks you about requests that carry them. |
 | `bearerPrefixes` | How your bearer tokens start, such as `[kgt_]`. See [below](#say-which-tokens-are-yours). |
+| `basic` | `true`: you take a user name and password in an `Authorization: Basic` header. |
 | `anonymous` | `true`: core also asks you about requests no other plugin recognised. |
 | `login` | `false`: `ui.entry` is not a sign-in page, only pages for people already signed in. |
 | `serviceAccounts` | `true`: you hand over [service accounts](#service-accounts). |
@@ -137,8 +138,10 @@ Core then asks only you about a token that starts with `acme_`. The token works 
 | `bearerPrefixes` | You are asked about |
 |---|---|
 | `[acme_]` | Tokens that start with it |
-| `[]` | No `Authorization` header. Use it when people only sign in on your page. |
+| `[]` | No tokens. Use it when people only sign in on your page. |
 | Left out | Any `Authorization` header that no plugin claims |
+
+Do you check user names and passwords, as in `curl -u alice`? Set `basic: true`. Core then asks only you about them, and no other plugin sees the password.
 
 ## What an identity can hold
 

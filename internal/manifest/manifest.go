@@ -380,9 +380,12 @@ type Auth struct {
 	Cookies []string `yaml:"cookies" json:"cookies,omitempty"`
 	// BearerPrefixes are how the bearer tokens the provider makes start,
 	// such as kgm_. Core asks only it about one of them, so another provider
-	// that is down does not matter. Empty, it takes no Authorization header
-	// at all; nil, it is asked about any no provider claims.
+	// that is down does not matter. Empty, it takes no bearer tokens; nil,
+	// it is asked about any Authorization header no provider claims.
 	BearerPrefixes *[]string `yaml:"bearerPrefixes" json:"bearerPrefixes,omitempty"`
+	// Basic is set when the provider takes a user name and password
+	// (Authorization: Basic): core asks only such providers about one.
+	Basic bool `yaml:"basic" json:"basic,omitempty"`
 	// Anonymous providers are also asked about requests no other provider
 	// recognised.
 	Anonymous bool `yaml:"anonymous" json:"anonymous,omitempty"`
