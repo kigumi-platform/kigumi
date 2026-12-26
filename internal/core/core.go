@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/browser"
 	"kigumi.sadman.xyz/kigumi/internal/config"
@@ -43,6 +45,7 @@ const (
 	defaultStartupTimeout  = 10 * time.Second
 	defaultPollInterval    = 100 * time.Millisecond
 	defaultMonitorInterval = 2 * time.Second
+	defaultReadyTimeout    = time.Minute
 	failedStartStopTimeout = 30 * time.Second // bounds stopping plugins after a failed Start
 )
 
@@ -63,6 +66,7 @@ type Core struct {
 	startupTimeout  time.Duration
 	pollInterval    time.Duration
 	monitorInterval time.Duration
+	readyTimeout    time.Duration // of a restarted plugin, before the next replica's turn
 	database        databaseSetup
 	extraEnv        map[string]map[string]string // per-plugin env added to managed processes; set by tests
 	internalURL     string                       // KIGUMI_CORE for managed plugins; derived from server.listen when empty
@@ -74,15 +78,20 @@ type Core struct {
 
 	// sessions keeps the sign-ins of auth plugins with auth.sessions: core,
 	// flushed until stopSessions is closed.
-	sessions     session.Store
-	logins       session.Logins
-	store        *store.DB // core's place in the database, nil without one
-	copies       *store.Copies
-	limitSync    *server.LimitSync
-	stopStore    func()
-	unlock       func() // lets go of the data directory
-	stopSessions chan struct{}
-	sessionsDone chan struct{}
+	sessions  session.Store
+	logins    session.Logins
+	store     *store.DB // core's place in the database, nil without one
+	copies    *store.Copies
+	limitSync *server.LimitSync
+	// commands has the other replicas do what this one was asked, and the
+	// other way round; commandResults counts how they did.
+	commands       *store.Commands
+	commandOptions store.CommandOptions // set by tests
+	commandResults *prometheus.CounterVec
+	stopStore      func()
+	unlock         func() // lets go of the data directory
+	stopSessions   chan struct{}
+	sessionsDone   chan struct{}
 
 	// auditCommands runs until stopCommands is closed.
 	stopCommands chan struct{}
@@ -154,6 +163,7 @@ func New(cfg *config.Config, logger *slog.Logger) (*Core, error) {
 		startupTimeout:  defaultStartupTimeout,
 		pollInterval:    defaultPollInterval,
 		monitorInterval: defaultMonitorInterval,
+		readyTimeout:    defaultReadyTimeout,
 		procs:           map[string]*plugin.Process{},
 	}
 	c.useConfig(cfg)
@@ -433,7 +443,7 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts := server.Options{Settings: c.settings.Load, MetricsToken: metricsToken, MetricsElsewhere: c.conf().Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Logins: c.logins, Pickers: func() map[string]config.Picker { return namedPickers(c.conf().Pickers, reg) },
 		RateLimits: rateLimits(c.conf().Server.RateLimit), TrustedProxies: c.conf().Server.Proxies(), RecentSignIn: c.conf().Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, GroupMap: auth.GroupMap,
-		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
+		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartEveryReplica, Managed: c.managedPlugin,
 		Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
 	if c.store != nil {
 		joined := c.copies.Joined()
@@ -447,6 +457,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		opts.Collectors = append(opts.Collectors, c.store.Collectors()...)
 		opts.LimitSync = c.limitSync
+		opts.Collectors = append(opts.Collectors, c.commandResults)
 		select { // the plugins ask core who calls: better with its database
 		case <-joined:
 		case <-ctx.Done():
@@ -477,7 +488,7 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	opts.Database = c.externalDatabase
 	if c.load != nil {
-		opts.Reload = c.Reload
+		opts.Reload = c.ReloadEveryReplica
 	}
 	if c.audit != nil {
 		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.conf().Audit.OnFailure == config.AuditRefuse, Source: c.conf().Audit.SourceIP, Sensitive: c.conf().Audit.SensitivePermissions, Holds: c.holds}
@@ -546,6 +557,7 @@ func (c *Core) boot(ctx context.Context) error {
 	reg.Settle()
 	c.warnConfig(reg)
 	c.ready.Store(true)
+	c.takeCommands(mon)
 	return nil
 }
 
@@ -972,12 +984,15 @@ func (c *Core) openSessions() error {
 		}
 		logins = session.NewLogins()
 	}
+	hub := c.events()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sessions, c.logins, c.stopSessions, c.sessionsDone = sessions, logins, make(chan struct{}), make(chan struct{})
 	if db != nil {
 		c.limitSync = server.NewLimitSync(db, c.logger)
-		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies, c.limitSync)
+		hub.Share(db, c.logger)
+		c.commands, c.commandResults = store.NewCommands(db, copies, c.commandOptions), newCommandResults()
+		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies, c.limitSync, hub)
 	}
 	go func() {
 		defer close(c.sessionsDone)

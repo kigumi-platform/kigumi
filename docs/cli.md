@@ -162,7 +162,7 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 | `kigumi plugins list` | The plugins, with their status. | Nothing |
 | `kigumi plugins health` | The same for probes. Exits 1 while kigumi can't take traffic: sign-in, permissions or the catalog is down. | Nothing |
 | `kigumi plugins status` | Every plugin in detail. With a name, that one in full: conditions, restarts and circuit breaker. | `core.status.read` |
-| `kigumi reload` | Applies a [changed kigumi.yml](configuration.md#applying-a-change). Exits 1 if the file has a problem or a changed plugin can't run. | `core.config.reload` |
+| `kigumi reload` | Applies a [changed kigumi.yml](configuration.md#applying-a-change). Exits 1 if the file has a problem, a changed plugin can't run or a [replica](configuration.md#with-several-replicas) didn't reload. | `core.config.reload` |
 | `kigumi plugins restart PLUGIN` | Restarts a plugin core runs, and waits until it is ready. | `core.plugins.restart` |
 | `kigumi events watch` | Events for you, as they happen. `--all` shows every event with its data. | `core.events.watch` for `--all` |
 | `kigumi events types` | The event types plugins publish, and who subscribes. | A sign-in |
@@ -170,6 +170,7 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 - **`kigumi status`** exits 1 when kigumi isn't healthy. With no kigumi to call, it prints its own version and how to name one.
 - **`kigumi plugins status`** exits 1 when a plugin isn't ready. [Health](plugins/health.md) explains what it shows.
 - **`kigumi plugins restart`** starts the program as it is on disk now, so it also loads a [plugin you just rebuilt](plugins/running.md#change-and-restart). Waiting needs `core.status.read` too. `--wait=false` doesn't wait.
+- **With several [replicas](configuration.md#with-several-replicas) of core,** each restarts the plugin in turn. The command lists how each one did and exits 1 when one failed. It always waits then, for up to a minute per replica.
 - **`kigumi events watch`** connects again by itself, and tells you if it missed events. See [Events](plugins/events.md).
 
 ## Work with the catalog

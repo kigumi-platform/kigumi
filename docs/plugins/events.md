@@ -73,13 +73,13 @@ To miss nothing, follow this order:
 2. **List** the owner's state.
 3. **Watch from that position:** `GET /_kigumi/events?watch=true&resourceVersion=<v>`. You get Server-Sent Events, with data. `types=` narrows them.
 4. **After a disconnect,** watch again from the last version you had.
-5. **On `410 gone`,** start again from step 1. Your position is too old, or core restarted.
+5. **On `410 gone`,** start again from step 1. Your position is too old, or core restarted without a database.
 
 What to expect:
 
 - Core ends every stream after about 10 minutes. Reconnect.
 - Every 25 seconds a bookmark moves your position on, even when nothing happens.
-- Handle each event so that doing it twice changes nothing.
+- Handle each event so that doing it twice changes nothing. Several copies of core can each report the same change of a plugin's status.
 - List again from time to time anyway. Whatever you missed then fixes itself.
 
 In Go, the SDK does this in two parts. `events.Informer` lists, watches, reconnects and lists again. `controller` handles each changed thing by its key, and tries again when that fails.
@@ -134,4 +134,4 @@ An exporting plugin watches with `exportable=true`. It gets every event of these
 
 People need `core.events.watch` for the types, the watchers and every event (`all=true`).
 
-Core keeps recent events in memory (`server.events`), so they are not a record of what happened. Use [audit events](audit.md) for that.
+Core keeps only recent events (`server.events`), so they are not a record of what happened. Use [audit events](audit.md) for that.

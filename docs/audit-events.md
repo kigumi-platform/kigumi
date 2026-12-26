@@ -363,10 +363,17 @@ Core read kigumi.yml, at start or on a reload, and what it changed: its security
 
 #### `core.config.reload`
 
-Someone had core read kigumi.yml again.
+Someone had core read kigumi.yml again. Other replicas of core that do it too record it as the system.
 
 - Class `config_change`, activity `update`, severity `medium`.
 - Written by core for `POST /_kigumi/config/reload`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `askedBy` | string | On a replica of core that another replica asked, who asked for it there. |
+| `askedOn` | string | The replica of core that was asked first. Its event has the same correlationId. |
+| `notDone` | array of string | The replicas of core that did not do it. |
+| `othersAsked` | boolean | False when the database was unavailable, so the other replicas were not asked. |
 
 #### `core.database.copy`
 
@@ -466,10 +473,17 @@ Core refused a plugin a call its manifest or kigumi.yml does not allow it.
 
 #### `core.plugin.restart`
 
-Someone restarted a plugin.
+Someone restarted a plugin. Other replicas of core that restart it too record it as the system.
 
 - Class `api_activity`, activity `execute`, severity `medium`, resource `plugin`.
 - Written by core for `POST /_kigumi/plugins/{name}/restart`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `askedBy` | string | On a replica of core that another replica asked, who asked for it there. |
+| `askedOn` | string | The replica of core that was asked first. Its event has the same correlationId. |
+| `notDone` | array of string | The replicas of core that did not do it. |
+| `othersAsked` | boolean | False when the database was unavailable, so the other replicas were not asked. |
 
 #### `core.preference.update`
 

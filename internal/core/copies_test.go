@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,7 +24,7 @@ import (
 // share a database, then one of them stop.
 func TestTwoCopies(t *testing.T) {
 	plain, admin, prefix := storetest.Database(t)
-	sso := newFake(t, manifestYAML("sso", []string{"auth.v1"}, nil, "auth:\n  label: SSO\n  sessions: core\nui:\n  entry: /start\n"), nil)
+	sso := newFake(t, manifestYAML("sso", []string{"auth.v1"}, nil, "events: {publishes: [{type: sso.thing.changed.v1, description: A thing changed}], subscribes: [sso.*]}\nauth:\n  label: SSO\n  sessions: core\nui:\n  entry: /start\n"), nil)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "key"), []byte(strings.Repeat("k", 40)), 0o600)
 	os.WriteFile(filepath.Join(dir, "admin"), []byte(admin), 0o600)
@@ -121,6 +122,37 @@ func TestTwoCopies(t *testing.T) {
 	})
 	if calls > 25 {
 		t.Errorf("the other copy counted alone: %d calls", calls)
+	}
+
+	// What a plugin publishes at one copy, watchers hear at each, in one
+	// order and with one version.
+	resp, body = do("POST", sa.URL+"/_kigumi/events", "", `{"events":[{"type":"sso.thing.changed.v1","subject":"one"},{"type":"sso.thing.changed.v1","subject":"two"}]}`)
+	var published struct {
+		Items []struct{ ResourceVersion string }
+	}
+	if json.Unmarshal([]byte(body), &published); resp.StatusCode != http.StatusAccepted || len(published.Items) != 2 {
+		t.Fatal(resp.StatusCode, body)
+	}
+	req, _ := http.NewRequest("GET", sb.URL+"/_kigumi/events?watch=true&resourceVersion="+published.Items[0].ResourceVersion, nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	stream, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	for lines := bufio.NewScanner(stream.Body); ; {
+		if !lines.Scan() {
+			t.Fatal("the other copy's stream ended", stream.StatusCode, lines.Err())
+		}
+		if strings.Contains(lines.Text(), `"subject":"one"`) {
+			t.Error("heard again")
+		}
+		if strings.Contains(lines.Text(), `"subject":"two"`) {
+			if !strings.Contains(lines.Text(), published.Items[1].ResourceVersion) {
+				t.Error("another version:", lines.Text())
+			}
+			break
+		}
 	}
 
 	// A second core with a's data directory is refused.

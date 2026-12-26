@@ -23,6 +23,12 @@ func TestReloadCmd(t *testing.T) {
 		{"nothing", 200, `{"added":[],"removed":[],"restarted":[],"updated":[],"needsRestart":[],"warnings":[]}`, 0, "reloaded: no plugin changed\n", ""},
 		{"a plugin cannot run", 200, `{"added":["docs"],"warnings":["plugin docs cannot run: it does not answer"]}`, 1, "added: docs\n", "cannot run"},
 		{"rejected", 422, `{"error":{"code":"invalid_config","message":"nothing was changed"},"problems":["line 3: unknown key"]}`, 1, "", "  line 3: unknown key"},
+		{"every replica", 200, `{"added":["docs"],"replicas":[{"name":"a","self":true,"state":"done","added":["docs"]},{"name":"b","state":"done"}]}`, 0, "a: added: docs\nb: reloaded: no plugin changed\n", ""},
+		{"a replica rejected its file", 200, `{"added":["docs"],"replicas":[{"name":"a","self":true,"state":"done","added":["docs"]},{"name":"b","state":"rejected","message":"its kigumi.yml has problems","problems":["line 3: unknown key"]}]}`,
+			1, "a: added: docs\n", "error: b rejected: its kigumi.yml has problems\n  line 3: unknown key"},
+		{"a plugin cannot run on a replica", 200, `{"replicas":[{"name":"a","state":"done"},{"name":"b","state":"done","warnings":["plugin docs cannot run: it exits"]}]}`,
+			1, "a: reloaded: no plugin changed\nb: reloaded: no plugin changed\n", "warning: b: plugin docs cannot run"},
+		{"others not asked", 200, `{"added":["docs"],"replicasError":"the database is unavailable"}`, 1, "added: docs\n", "error: the database is unavailable"},
 		{"read-only token", 403, `{"error":{"code":"insufficient_scope","message":"no"}}`, 1, "", "--scope core:write"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

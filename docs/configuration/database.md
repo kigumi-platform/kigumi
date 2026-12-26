@@ -28,6 +28,8 @@ Core keeps these in the database:
 - sessions, and sign-ins in progress. A browser's cookie isn't there, only its hash.
 - what it knows of each person: their groups when they last signed in, and the time zone and theme they chose.
 - how much each caller has left of its [rate limit](server.md#rate-limits).
+- the latest [events](server.md#events), so that every copy hands out the same ones.
+- reloads and plugin restarts on their way to the other [replicas](../configuration.md#with-several-replicas), with who asked. They go after a day.
 - which copies of core run, and the public keys they sign with. Private keys stay in memory.
 
 Its [audit trail](audit.md) stays in files, so it can record and be checked while the database is down.

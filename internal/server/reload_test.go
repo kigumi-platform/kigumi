@@ -12,9 +12,11 @@ func TestReload(t *testing.T) {
 	calls := 0
 	var fail error
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
-		o.Reload = func(context.Context) (*Reload, error) {
+		o.Reload = func(context.Context, string) (*Reload, error) {
 			calls++
-			return &Reload{Added: []string{"docs"}, Removed: []string{}, Restarted: []string{}, Updated: []string{}, NeedsRestart: []string{}, Warnings: []string{}}, fail
+			ch := NoChanges()
+			ch.Added = []string{"docs"}
+			return &Reload{Changes: ch}, fail
 		}
 	})
 	const path = "/_kigumi/config/reload"

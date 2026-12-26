@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
@@ -35,11 +36,11 @@ func auditSetup(t *testing.T, logOpts audit.Options, more ...func(*Audit)) (*eve
 		f(a)
 	}
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
-		o.Restart = func(name string) error {
+		o.Restart = func(_ context.Context, name, _ string) (EveryReplica, error) {
 			if name == "quiet" {
-				return ErrNotManaged
+				return EveryReplica{}, ErrNotManaged
 			}
-			return nil
+			return EveryReplica{}, nil
 		}
 		o.Audit = a
 	})

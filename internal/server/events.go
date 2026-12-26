@@ -45,7 +45,8 @@ import (
 // re-checks its caller every beat and ends after streamFor anyway, so a
 // signed-out caller stops hearing and a reconnecting one is checked
 // afresh. The window lives in core's memory: a restart starts a new epoch,
-// and versions of the old one are gone. Several cores need a shared log.
+// and versions of the old one are gone. With a database, every copy of core
+// has the same window (eventlog.go), and versions outlive a restart.
 
 const (
 	eventsPath        = "/_kigumi/events"
@@ -144,7 +145,12 @@ type hub struct {
 	epoch string
 	now   func() time.Time
 
+	// shared is the log every copy of core adds to; nil is a hub of one
+	// copy, whose window is all there is.
+	shared *sharedLog
+
 	mu     sync.Mutex
+	loaded bool        // the window is there; at first only a shared log's is not
 	head   uint64      // the latest version given
 	gone   uint64      // the latest version dropped from the window
 	events []*hubEvent // oldest first
@@ -242,10 +248,16 @@ func (e *EventHub) PublishCore(typ, subject string, data any) {
 	}
 	var b [16]byte
 	_, _ = rand.Read(b[:])
-	e.h.publish([]*hubEvent{{ev: cloudEvent{
+	ev := &hubEvent{ev: cloudEvent{
 		SpecVersion: eventsSpecVersion, ID: hex.EncodeToString(b[:]), Source: coreSource, Type: typ,
 		Time: e.h.now().UTC(), Subject: subject, DataContentType: "application/json", Data: raw,
-	}}})
+	}}
+	if e.h.shared != nil {
+		e.h.published.WithLabelValues(coreSource, typ).Inc()
+		e.h.shared.addOwn(ev)
+		return
+	}
+	_ = e.h.publish([]*hubEvent{ev})
 }
 
 func newHub(opts EventsOptions, now func() time.Time) *hub {
@@ -266,6 +278,7 @@ func newHub(opts EventsOptions, now func() time.Time) *hub {
 	h := &hub{
 		opts:     opts,
 		epoch:    hex.EncodeToString(b[:]),
+		loaded:   true,
 		now:      now,
 		watchers: map[*watcher]struct{}{},
 		callers:  map[string]int{},
@@ -300,74 +313,102 @@ func (h *hub) collectors() []prometheus.Collector {
 // wait for them; watchers reconnect to the next core and relist.
 func (h *hub) close() { h.once.Do(func() { close(h.closed) }) }
 
-// version is the resource version n of this epoch.
-func (h *hub) version(n uint64) string { return h.epoch + "." + strconv.FormatUint(n, 10) }
+// version is the resource version n of the hub's epoch. Callers hold h.mu,
+// or the hub is not shared.
+func (h *hub) version(n uint64) string { return version(h.epoch, n) }
+
+func version(epoch string, n uint64) string { return epoch + "." + strconv.FormatUint(n, 10) }
 
 // errGone is a resource version older than the window or of another epoch.
 var errGone = errors.New("the resource version is gone: relist and watch from the version the list answers")
 
-// parseVersion reads a resource version of this epoch.
-func (h *hub) parseVersion(v string) (uint64, error) {
-	epoch, n, ok := strings.Cut(v, ".")
-	if !ok {
-		return 0, fmt.Errorf("resource version %q is not one core gave", v)
+// badVersion is a resource version core never gave.
+type badVersion string
+
+func (v badVersion) Error() string {
+	return fmt.Sprintf("resource version %q is not one core gave", string(v))
+}
+
+func parseVersion(v string) (epoch string, n uint64, err error) {
+	epoch, num, ok := strings.Cut(v, ".")
+	if n, err = strconv.ParseUint(num, 10, 64); !ok || err != nil {
+		return "", 0, badVersion(v)
 	}
-	num, err := strconv.ParseUint(n, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("resource version %q is not one core gave", v)
-	}
-	if epoch != h.epoch {
-		return 0, errGone
-	}
-	return num, nil
+	return epoch, n, nil
 }
 
 // publish adds evs to the window, numbered in order, and hands each to the
-// watchers that hear it. A watcher too far behind to take one is ended.
-func (h *hub) publish(evs []*hubEvent) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+// watchers that hear it. An error is a shared log that is away: they may
+// or may not be in it.
+func (h *hub) publish(evs []*hubEvent) error {
+	if h.shared != nil {
+		if err := h.shared.add(evs); err != nil {
+			return err
+		}
+	} else {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, e := range evs {
+			e.rv, e.at = h.head+1, h.now()
+			h.addLocked(e)
+		}
+		h.trim()
+	}
 	for _, e := range evs {
-		h.head++
-		e.rv, e.at = h.head, h.now()
-		e.ev.ResourceVersion = h.version(e.rv)
-		e.full, _ = json.Marshal(e.ev)
-		bare := e.ev
-		bare.Data, bare.DataContentType, bare.TraceParent = nil, "", ""
-		e.bare, _ = json.Marshal(bare)
-		h.events = append(h.events, e)
 		h.published.WithLabelValues(e.ev.Source, e.ev.Type).Inc()
-		for w := range h.watchers {
-			if !w.hears(e) {
-				continue
-			}
-			select {
-			case w.ch <- e:
-			default:
-				h.drop(w)
-			}
+	}
+	return nil
+}
+
+// addLocked puts e, the next event, in the window. A watcher too far behind
+// to take one is ended. Callers hold h.mu.
+func (h *hub) addLocked(e *hubEvent) {
+	h.head = e.rv
+	e.ev.ResourceVersion = h.version(e.rv)
+	e.full, _ = json.Marshal(e.ev)
+	bare := e.ev
+	bare.Data, bare.DataContentType, bare.TraceParent = nil, "", ""
+	e.bare, _ = json.Marshal(bare)
+	h.events = append(h.events, e)
+	for w := range h.watchers {
+		if !w.hears(e) {
+			continue
+		}
+		select {
+		case w.ch <- e:
+		default:
+			h.drop(w)
 		}
 	}
-	h.trim()
 }
 
 // trim drops events past the window: beyond MaxEvents, and older than
-// Retention. Callers hold h.mu.
+// Retention. A shared log says itself what is too old. Callers hold h.mu.
 func (h *hub) trim() {
-	cut := 0
+	h.trimCount()
+	old, n := h.now().Add(-h.opts.Retention), 0
+	for n < len(h.events) && h.events[n].at.Before(old) {
+		n++
+	}
+	if n > 0 {
+		h.cut(h.events[n-1].rv)
+	}
+}
+
+func (h *hub) trimCount() {
 	if over := len(h.events) - h.opts.MaxEvents; over > 0 {
-		cut = over
+		h.cut(h.events[over-1].rv)
 	}
-	old := h.now().Add(-h.opts.Retention)
-	for cut < len(h.events) && h.events[cut].at.Before(old) {
-		cut++
-	}
-	if cut == 0 {
+}
+
+// cut drops the events up to version gone. Callers hold h.mu.
+func (h *hub) cut(gone uint64) {
+	if gone <= h.gone {
 		return
 	}
-	h.gone = h.events[cut-1].rv
-	clear(h.events[:cut])
-	h.events = h.events[cut:]
+	n := sort.Search(len(h.events), func(i int) bool { return h.events[i].rv > gone })
+	clear(h.events[:n])
+	h.events, h.gone = h.events[n:], gone
 }
 
 // drop ends w, too far behind. Callers hold h.mu.
@@ -378,13 +419,47 @@ func (h *hub) drop(w *watcher) {
 	})
 }
 
-// watch adds w from version from, and answers the events after from that w
-// hears, which it must send before any on w.ch. It answers errGone when
-// events after from have left the window, and errTooManyWatchers over the
-// caps.
-func (h *hub) watch(w *watcher, from uint64) ([]*hubEvent, error) {
+// watchHead adds w from the latest version, which it answers.
+func (h *hub) watchHead(w *watcher) (from string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if !h.loaded {
+		return "", errLogAway
+	}
+	_, err = h.watch(w, h.head)
+	return h.version(h.head), err
+}
+
+// watchFrom adds w from version v, and answers the events after it that w
+// hears, which it must send before any on w.ch. It answers errGone when
+// events after v have left the window, and errTooManyWatchers over the caps.
+func (h *hub) watchFrom(w *watcher, v string) ([]*hubEvent, error) {
+	epoch, n, err := parseVersion(v)
+	if err != nil {
+		return nil, err
+	}
+	try := func() ([]*hubEvent, bool, error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !h.loaded || epoch != h.epoch || n > h.head {
+			return nil, true, errGone
+		}
+		b, err := h.watch(w, n)
+		return b, false, err
+	}
+	backlog, ahead, err := try()
+	if ahead && h.shared != nil {
+		// Another copy gave it, maybe a moment ago.
+		if h.shared.catchUp() != nil {
+			return nil, errLogAway
+		}
+		backlog, _, err = try()
+	}
+	return backlog, err
+}
+
+// watch adds w from version from of this epoch. Callers hold h.mu.
+func (h *hub) watch(w *watcher, from uint64) ([]*hubEvent, error) {
 	if from < h.gone || from > h.head {
 		return nil, errGone
 	}
@@ -431,25 +506,33 @@ func (h *hub) sent(w *watcher, rv uint64) {
 	h.mu.Unlock()
 }
 
-// headVersion is the latest version given.
-func (h *hub) headVersion() uint64 {
+// bookmark answers the latest version, which w then has, unless events
+// before it still wait for w.
+func (h *hub) bookmark(w *watcher) (v string, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.head
+	if len(w.ch) > 0 || !h.loaded {
+		return "", false
+	}
+	w.at = h.head
+	return h.version(h.head), true
 }
 
-// list answers the latest events of the window that f hears, newest
-// first, at most limit, and the head version.
-func (h *hub) list(f *watcher, limit int) ([]*hubEvent, uint64) {
+// list answers the latest events of the window that f hears, newest first,
+// at most limit, and the head version; errLogAway before there is one.
+func (h *hub) list(f *watcher, limit int) ([]*hubEvent, string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if !h.loaded {
+		return nil, "", errLogAway
+	}
 	var out []*hubEvent
 	for i := len(h.events) - 1; i >= 0 && len(out) < limit; i-- {
 		if f.hears(h.events[i]) {
 			out = append(out, h.events[i])
 		}
 	}
-	return out, h.head
+	return out, h.version(h.head), nil
 }
 
 // hears reports whether w gets e.
@@ -491,7 +574,8 @@ type watcherView struct {
 	Lag             uint64 `json:"lag"`
 }
 
-func (h *hub) watcherViews() []watcherView {
+// watcherViews are the open streams, and the latest version.
+func (h *hub) watcherViews() ([]watcherView, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]watcherView, 0, len(h.watchers))
@@ -504,7 +588,7 @@ func (h *hub) watcherViews() []watcherView {
 		}
 		return out[i].Since.Before(out[j].Since)
 	})
-	return out
+	return out, h.version(h.head)
 }
 
 // hubCollector reports the hub's state at scrape time.
@@ -514,7 +598,7 @@ var (
 	hubWatchersDesc = prometheus.NewDesc("kigumi_events_watchers", "Open watch streams, by kind of watcher.", []string{"kind"}, nil)
 	hubWindowDesc   = prometheus.NewDesc("kigumi_events_window", "Events in the hub's window.", nil, nil)
 	hubLagDesc      = prometheus.NewDesc("kigumi_events_watcher_lag_max", "The most versions any watcher is behind the head.", nil, nil)
-	hubHeadDesc     = prometheus.NewDesc("kigumi_events_resource_version", "The latest resource version given in this epoch.", nil, nil)
+	hubHeadDesc     = prometheus.NewDesc("kigumi_events_resource_version", "The latest resource version given.", nil, nil)
 )
 
 func (c *hubCollector) Describe(ch chan<- *prometheus.Desc) {
@@ -686,14 +770,18 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	evs, head := s.hub.list(f, limit)
+	evs, head, err := s.hub.list(f, limit)
+	if err != nil {
+		eventsAway(w)
+		return
+	}
 	items := make([]json.RawMessage, len(evs))
 	for i, e := range evs {
 		items[i] = e.full
 	}
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "resourceVersion": s.hub.version(head)})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "resourceVersion": head})
 }
 
 // watchEvents streams the events f hears as Server-Sent Events, from
@@ -705,35 +793,34 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 // the query, as a plugin asks; from Last-Event-ID the stream starts at the
 // head instead and ready says relist, as a browser cannot read a 410.
 func (s *server) watchEvents(w http.ResponseWriter, r *http.Request, c *eventsCaller, f *watcher) {
-	from, relist := s.hub.headVersion(), false
-	if v := r.URL.Query().Get("resourceVersion"); v != "" {
-		n, err := s.hub.parseVersion(v)
-		if errors.Is(err, errGone) {
+	from, relist := r.URL.Query().Get("resourceVersion"), false
+	asked := from != ""
+	if !asked {
+		from = r.Header.Get("Last-Event-ID")
+	}
+	var backlog []*hubEvent
+	var err error
+	if from != "" {
+		backlog, err = s.hub.watchFrom(f, from)
+		var bad badVersion
+		switch {
+		case asked && errors.Is(err, errGone):
 			s.hub.expired.Inc()
 			writeError(w, http.StatusGone, "gone", errGone.Error())
 			return
-		}
-		if err != nil {
+		case asked && errors.As(err, &bad):
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
-		}
-		from = n
-	} else if v := r.Header.Get("Last-Event-ID"); v != "" {
-		if n, err := s.hub.parseVersion(v); err == nil {
-			from = n
-		} else {
-			relist = true
+		case errors.Is(err, errGone) || errors.As(err, &bad):
+			from, relist = "", true
 		}
 	}
-	backlog, err := s.hub.watch(f, from)
-	if errors.Is(err, errGone) {
-		if r.URL.Query().Get("resourceVersion") != "" {
-			s.hub.expired.Inc()
-			writeError(w, http.StatusGone, "gone", errGone.Error())
-			return
-		}
-		from, relist = s.hub.headVersion(), true
-		backlog, err = s.hub.watch(f, from)
+	if from == "" {
+		from, err = s.hub.watchHead(f)
+	}
+	if errors.Is(err, errLogAway) {
+		eventsAway(w)
+		return
 	}
 	if err != nil {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error()+"; pages ask every so often instead")
@@ -752,7 +839,7 @@ func (s *server) watchEvents(w http.ResponseWriter, r *http.Request, c *eventsCa
 		}
 		return rc.Flush() == nil
 	}
-	ready, _ := json.Marshal(map[string]any{"resourceVersion": s.hub.version(from), "relist": relist})
+	ready, _ := json.Marshal(map[string]any{"resourceVersion": from, "relist": relist})
 	if !send("retry: %d\nevent: ready\ndata: %s\n\n", streamRetry.Milliseconds(), ready) {
 		return
 	}
@@ -785,9 +872,10 @@ func (s *server) watchEvents(w http.ResponseWriter, r *http.Request, c *eventsCa
 			if !s.stillWatching(r, c) {
 				return
 			}
-			head := s.hub.headVersion()
-			s.hub.sent(f, head)
-			v := s.hub.version(head)
+			v, ok := s.hub.bookmark(f)
+			if !ok {
+				continue
+			}
 			if !send("id: %s\nevent: bookmark\ndata: {\"resourceVersion\":%q}\n\n", v, v) {
 				return
 			}
@@ -813,6 +901,12 @@ func (s *server) stillWatching(r *http.Request, c *eventsCaller) bool {
 	}
 	id, err := s.auth.Authenticate(r)
 	return err == nil && id != nil && id.Subject == c.id.Subject
+}
+
+// eventsAway answers that the shared event log can't be reached.
+func eventsAway(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	writeError(w, http.StatusServiceUnavailable, "unavailable", errLogAway.Error())
 }
 
 // publishedEvent is one event of a publish.
@@ -876,7 +970,11 @@ func (s *server) handlePublishEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "the plugin publishes events faster than its limit allows")
 		return
 	}
-	s.hub.publish(evs)
+	if err := s.hub.publish(evs); err != nil {
+		s.hub.refused.WithLabelValues(caller.Name, "unavailable").Inc()
+		eventsAway(w)
+		return
+	}
 	out := make([]map[string]string, len(evs))
 	for i, e := range evs {
 		out[i] = map[string]string{"id": e.ev.ID, "resourceVersion": e.ev.ResourceVersion}
@@ -1006,8 +1104,9 @@ func (s *server) handleEventWatchers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "only users with "+eventsWatch+" may see who watches events")
 		return
 	}
+	views, head := s.hub.watcherViews()
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": s.hub.watcherViews(), "resourceVersion": s.hub.version(s.hub.headVersion())})
+	writeJSON(w, http.StatusOK, map[string]any{"items": views, "resourceVersion": head})
 }
 
 // declaredEventType is an event type a plugin publishes, as its manifest

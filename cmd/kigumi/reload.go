@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,11 +22,15 @@ nothing. Settings that need a restart of core are named in the answer.
 Needs core.config.reload. It exits 1 when the file was not taken, or when a
 plugin that changed cannot run.
 
+Replicas of core that share a database each reload their own kigumi.yml, one
+at a time. It then also exits 1 when one of them did not, and names it.
+
 ` + connectNote
 
 // reloadTimeout bounds a reload: plugins that leave get time for their open
-// requests, and those that start for their first try.
-const reloadTimeout = 2 * time.Minute
+// requests, and those that start for their first try, on one replica of core
+// after the other.
+const reloadTimeout = 15 * time.Minute
 
 func reloadCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reload", flag.ContinueOnError)
@@ -59,9 +64,10 @@ func reloadCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out struct {
-		Error                                                      struct{ Code, Message string }
-		Problems                                                   []string
-		Added, Removed, Restarted, Updated, NeedsRestart, Warnings []string
+		Error    struct{ Code, Message string }
+		Problems []string
+		reloadChanges
+		everyReplica
 	}
 	jerr := json.Unmarshal(raw, &out)
 	if *asJSON && jerr == nil {
@@ -81,30 +87,87 @@ func reloadCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "error: decode response:", jerr)
 		return 1
 	}
+	if len(out.Replicas) == 0 {
+		code := 0
+		if !*asJSON {
+			out.print("", stdout, stderr)
+		}
+		if out.cannotRun() || out.printError(stderr) {
+			code = 1
+		}
+		return code
+	}
 	code := 0
-	for _, w := range out.Warnings {
-		if strings.Contains(w, " cannot run: ") {
+	for _, c := range out.Replicas {
+		if c.State == "done" && !*asJSON {
+			c.print(c.Name+": ", stdout, stderr)
+		}
+		if c.State != "done" || c.cannotRun() {
 			code = 1
 		}
 	}
-	if *asJSON {
-		return code
+	if out.printError(stderr) {
+		code = 1
 	}
+	return code
+}
+
+// reloadChanges is what a reload changed on one replica of core.
+type reloadChanges struct {
+	Added, Removed, Restarted, Updated, NeedsRestart, Warnings []string
+}
+
+func (r reloadChanges) cannotRun() bool {
+	return slices.ContainsFunc(r.Warnings, func(w string) bool { return strings.Contains(w, " cannot run: ") })
+}
+
+func (r reloadChanges) print(prefix string, stdout, stderr io.Writer) {
 	changed := false
 	for _, l := range []struct {
 		what  string
 		names []string
-	}{{"added", out.Added}, {"removed", out.Removed}, {"restarted", out.Restarted}, {"updated", out.Updated}, {"needs a restart of core", out.NeedsRestart}} {
+	}{{"added", r.Added}, {"removed", r.Removed}, {"restarted", r.Restarted}, {"updated", r.Updated}, {"needs a restart of core", r.NeedsRestart}} {
 		if len(l.names) > 0 {
 			changed = true
-			fmt.Fprintf(stdout, "%s: %s\n", l.what, strings.Join(l.names, ", "))
+			fmt.Fprintf(stdout, "%s%s: %s\n", prefix, l.what, strings.Join(l.names, ", "))
 		}
 	}
 	if !changed {
-		fmt.Fprintln(stdout, "reloaded: no plugin changed")
+		fmt.Fprintln(stdout, prefix+"reloaded: no plugin changed")
 	}
-	for _, w := range out.Warnings {
-		fmt.Fprintln(stderr, "warning:", w)
+	for _, w := range r.Warnings {
+		fmt.Fprintln(stderr, "warning:", prefix+w)
 	}
-	return code
+}
+
+// everyReplica is how each replica of core did what one of them was asked, empty
+// when there is one without a database.
+type everyReplica struct {
+	Replicas []struct {
+		Name, State, Message string
+		Problems             []string
+		reloadChanges
+	}
+	ReplicasError string
+}
+
+// printError names the replicas that did not do it, and reports whether there
+// are any.
+func (e everyReplica) printError(stderr io.Writer) bool {
+	bad := false
+	for _, c := range e.Replicas {
+		if c.State == "done" {
+			continue
+		}
+		bad = true
+		fmt.Fprintf(stderr, "error: %s %s: %s\n", c.Name, c.State, c.Message)
+		for _, p := range c.Problems {
+			fmt.Fprintln(stderr, "  "+p)
+		}
+	}
+	if e.ReplicasError != "" {
+		bad = true
+		fmt.Fprintln(stderr, "error:", e.ReplicasError)
+	}
+	return bad
 }

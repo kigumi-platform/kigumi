@@ -121,6 +121,29 @@ func TestRestartCmd(t *testing.T) {
 	}
 }
 
+// With several replicas core waits for each, so the answer has it all.
+func TestRestartCmdEveryReplica(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	second := `{"name":"b","state":"done"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			w.WriteHeader(http.StatusAccepted)
+			fmt.Fprintf(w, `{"plugin":"catalog","restarting":true,"replicas":[{"name":"a","self":true,"state":"done"},%s]}`, second)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden) // the status is not needed
+	}))
+	defer srv.Close()
+	var out, errs bytes.Buffer
+	if code := restartCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 0 || out.String() != "a: catalog: restarted, ready\nb: catalog: restarted, ready\n" || errs.Len() != 0 {
+		t.Errorf("exit %d: %s %s", code, out.String(), errs.String())
+	}
+	second = `{"name":"b","state":"timeout","message":"it stopped"}`
+	if code := restartCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 1 || errs.String() != "error: b timeout: it stopped\n" {
+		t.Errorf("exit %d: %s", code, errs.String())
+	}
+}
+
 // Core's own conditions come first in the list, and in full as core; a
 // problem among them exits 1, one of severity Info does not.
 func TestStatusCore(t *testing.T) {

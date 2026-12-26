@@ -19,6 +19,8 @@ const (
 	// it signed ends within minutes. The rest is for a database that was
 	// away, when no copy could say that it runs.
 	keysFor = time.Hour
+	// othersWait is longer than a copy takes to find the database back.
+	othersWait = 3 * time.Second
 )
 
 // Copy is one running core.
@@ -41,6 +43,7 @@ type Copies struct {
 	db   *DB
 	self Copy
 	hash func() string // of the config, which a reload changes
+	back chan struct{} // the database is back: say at once that this copy runs
 
 	mu      sync.Mutex // held while reading, so a reader never gets an answer older than its question
 	keys    map[string]ed25519.PublicKey
@@ -52,10 +55,48 @@ type Copies struct {
 // went missing. Call it before db.Run.
 func Join(db *DB, self Copy, hash func() string) *Copies {
 	self.ID = rand.Text()
-	c := &Copies{db: db, self: self, hash: hash, keys: map[string]ed25519.PublicKey{}}
+	c := &Copies{db: db, self: self, hash: hash, back: make(chan struct{}, 1), keys: map[string]ed25519.PublicKey{}}
+	db.OnNote("copies", func(v string) {
+		if v != "" {
+			return
+		}
+		select {
+		case c.back <- struct{}{}:
+		default:
+		}
+	})
 	db.First(func(ctx context.Context, tx pgx.Tx) error { return c.say(ctx, tx) })
 	return c
 }
+
+// Others is the other copies that run, oldest first. After the database was
+// away, one may need a moment to say that it still runs: one that was not
+// seen for a while is given it.
+func (c *Copies) Others() ([]Copy, error) {
+	for end := time.Now().Add(othersWait); ; time.Sleep(othersWait / 10) {
+		all, err := c.List()
+		if err != nil {
+			return nil, err
+		}
+		var out []Copy
+		quiet := false
+		for _, x := range all {
+			switch {
+			case x.ID == c.self.ID:
+			case x.Alive:
+				out = append(out, x)
+			default:
+				quiet = true
+			}
+		}
+		if !quiet || time.Now().After(end) {
+			return out, nil
+		}
+	}
+}
+
+// Name is this copy's.
+func (c *Copies) Name() string { return c.self.Name }
 
 // Joined is closed once the other copies can check what this one signs.
 func (c *Copies) Joined() <-chan struct{} { return c.db.Ready() }
@@ -88,6 +129,7 @@ func (c *Copies) Run(ctx context.Context) {
 			}
 			return
 		case <-t.C:
+		case <-c.back:
 		}
 		_ = c.db.Do(func(ctx context.Context, q Conn) error { // tried again at the next tick
 			if err := c.say(ctx, q); err != nil {

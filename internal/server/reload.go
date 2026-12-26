@@ -7,9 +7,16 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
 
-// Reload is what a reload of kigumi.yml did, by plugin name and setting:
-// never a value, which may be a secret.
+// Reload is what a reload of kigumi.yml did, on this replica of core and on the
+// others.
 type Reload struct {
+	Changes
+	EveryReplica
+}
+
+// Changes are what a reload of kigumi.yml changed, by plugin name and
+// setting: never a value, which may be a secret.
+type Changes struct {
 	Added     []string `json:"added"`
 	Removed   []string `json:"removed"`
 	Restarted []string `json:"restarted"`
@@ -20,14 +27,19 @@ type Reload struct {
 	Warnings     []string `json:"warnings"`
 }
 
-// RejectedConfig is a kigumi.yml core did not take: nothing changed.
-type RejectedConfig struct{ Problems []string }
+// RejectedConfig is a kigumi.yml core did not take: nothing changed, on no
+// replica.
+type RejectedConfig struct {
+	Problems []string
+	EveryReplica
+}
 
 func (e *RejectedConfig) Error() string { return "kigumi.yml has problems: nothing was changed" }
 
 // handleReload serves POST /_kigumi/config/reload: core reads kigumi.yml
 // again, checks it and applies it. For users with core.config.reload, never
-// a plugin: kigumi.yml says what plugins may do.
+// a plugin: kigumi.yml says what plugins may do. It answers 200 once this
+// replica took its file; how the others did is in the answer.
 func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		writeError(w, http.StatusForbidden, "cross_origin", "reload the config from this site")
@@ -61,17 +73,23 @@ func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.InfoContext(r.Context(), "config reload requested", "audit", true, "by", id.Subject)
-	res, err := s.reload(r.Context())
+	res, err := s.reload(r.Context(), id.Subject)
 	var bad *RejectedConfig
+	var busy *BusyError
 	switch {
 	case errors.As(err, &bad):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"error":    map[string]string{"code": "invalid_config", "message": bad.Error()},
-			"problems": bad.Problems,
-		})
+		noteEveryReplica(r, bad.EveryReplica)
+		writeJSON(w, http.StatusUnprocessableEntity, struct {
+			Error    map[string]string `json:"error"`
+			Problems []string          `json:"problems"`
+			EveryReplica
+		}{map[string]string{"code": "invalid_config", "message": bad.Error()}, bad.Problems, bad.EveryReplica})
+	case errors.As(err, &busy):
+		writeError(w, http.StatusConflict, "busy", busy.Message)
 	case err != nil:
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	default:
+		noteEveryReplica(r, res.EveryReplica)
 		writeJSON(w, http.StatusOK, res)
 	}
 }

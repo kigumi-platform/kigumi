@@ -22,6 +22,11 @@ core.status.read too. A plugin core does not run (plugins[].url) is
 restarted where it is deployed. It exits 1 when the plugin did not
 restart, or was not ready again within --timeout.
 
+Replicas of core that share a database each restart it, one at a time. Core
+waits until it is ready on one, for up to a minute, before the next, so
+--wait and --timeout do not count then. It exits 1 when a replica did not
+restart it, and names it.
+
 ` + connectNote
 
 // pollEvery is how often restart --wait reads the status.
@@ -44,7 +49,8 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	call := func(method, path string, want int, out any) error {
+	// A restart ends once every replica of core had its turn.
+	call := func(method, path string, want int, within time.Duration, out any) error {
 		r, err := http.NewRequestWithContext(ctx, method, base+path, nil)
 		if err != nil {
 			return err
@@ -53,7 +59,7 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
-		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
+		resp, err := (&http.Client{Timeout: within}).Do(r)
 		if err != nil {
 			return err
 		}
@@ -70,7 +76,7 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	status := func() (statusItem, bool, error) {
 		var out struct{ Items []statusItem }
-		if err := call(http.MethodGet, "/_kigumi/status", http.StatusOK, &out); err != nil {
+		if err := call(http.MethodGet, "/_kigumi/status", http.StatusOK, 30*time.Second, &out); err != nil {
 			return statusItem{}, false, err
 		}
 		for _, it := range out.Items {
@@ -84,11 +90,9 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	// core.status.read there is nothing to wait on.
 	before, _, err := status()
 	var ae *apiError
-	if *wait && errors.As(err, &ae) && ae.Status == http.StatusForbidden {
-		fmt.Fprintln(stderr, "not waiting: seeing the status needs core.status.read")
-		*wait = false
-	}
-	if err := call(http.MethodPost, "/_kigumi/plugins/"+url.PathEscape(name)+"/restart", http.StatusAccepted, &struct{}{}); err != nil {
+	blind := *wait && errors.As(err, &ae) && ae.Status == http.StatusForbidden
+	var every everyReplica
+	if err := call(http.MethodPost, "/_kigumi/plugins/"+url.PathEscape(name)+"/restart", http.StatusAccepted, reloadTimeout, &every); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.As(err, &ae) && ae.Code == "insufficient_scope" {
 			// kigumi auth login's token only reads unless asked for more.
@@ -96,16 +100,32 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		}
 		return 1
 	}
+	for _, c := range every.Replicas {
+		if c.State == "done" {
+			fmt.Fprintf(stdout, "%s: %s: restarted, ready\n", c.Name, name)
+		}
+	}
+	code := 0
+	if every.printError(stderr) {
+		code = 1
+	}
+	if len(every.Replicas) > 0 {
+		return code
+	}
+	if blind {
+		fmt.Fprintln(stderr, "not waiting: seeing the status needs core.status.read")
+		*wait = false
+	}
 	if !*wait {
 		fmt.Fprintf(stdout, "%s: restarting\n", name)
-		return 0
+		return code
 	}
 	deadline := time.Now().Add(*timeout)
 	for {
 		it, found, err := status()
 		if err == nil && found && it.Restarts > before.Restarts && it.Status == "ready" {
 			fmt.Fprintf(stdout, "%s: restarted, ready\n", name)
-			return 0
+			return code
 		}
 		if time.Now().After(deadline) {
 			fmt.Fprintf(stderr, "error: %s not ready again within %v (status %s)\n", name, *timeout, it.Status)

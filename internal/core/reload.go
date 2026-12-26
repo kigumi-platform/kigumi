@@ -127,7 +127,8 @@ func changeOf(old, next config.PluginRef, token string) change {
 // Reload reads kigumi.yml again and applies what changed. A file with a
 // problem is a *server.RejectedConfig and changes nothing. Plugins that did
 // not change keep running. Settings only a restart applies are named in the
-// answer and in core's status.
+// answer and in core's status. It is about this replica of core only: see
+// ReloadEveryReplica.
 func (c *Core) Reload(ctx context.Context) (*server.Reload, error) {
 	c.reloadMu.Lock()
 	defer c.reloadMu.Unlock()
@@ -158,10 +159,8 @@ func (c *Core) Reload(ctx context.Context) (*server.Reload, error) {
 		oldRefs[r.Name] = r
 	}
 	changes := map[string]change{}
-	res := &server.Reload{Added: []string{}, Removed: []string{}, Restarted: []string{}, Updated: []string{}, NeedsRestart: config.Diff(*next, *file), Warnings: []string{}}
-	if res.NeedsRestart == nil {
-		res.NeedsRestart = []string{}
-	}
+	res := &server.Reload{Changes: server.NoChanges()}
+	res.NeedsRestart = append(res.NeedsRestart, config.Diff(*next, *file)...)
 	for _, r := range next.Plugins {
 		was, ok := oldRefs[r.Name]
 		delete(oldRefs, r.Name)

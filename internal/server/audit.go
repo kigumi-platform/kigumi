@@ -73,6 +73,9 @@ type auditCall struct {
 	// say, such as who signed in.
 	actor *specaudit.Actor
 	data  map[string]any
+	// correlation is the event's correlationId when the operation declares
+	// none.
+	correlation string
 	// start is when core began serving the request.
 	start time.Time
 	// skip is set by a handler for a request that did nothing to record,
@@ -362,6 +365,9 @@ func (s *server) recordCall(r *http.Request, info *accessInfo, w *auditWriter) {
 		if c, _ := resolve(call.op.Correlation).(string); specaudit.CorrelationID.MatchString(c) {
 			rec.CorrelationID = c
 		}
+	}
+	if rec.CorrelationID == "" {
+		rec.CorrelationID = call.correlation
 	}
 	t, _ := kspec.ContractAuditType(call.op.Type)
 	rec.Data = fitData(t, data)

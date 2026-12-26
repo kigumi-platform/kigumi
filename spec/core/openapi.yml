@@ -105,16 +105,32 @@ x-kigumi-audit-types:
       properties:
         operation: { type: string, description: "The operation it called, such as POST /entities/query." }
   - type: core.plugin.restart
-    description: Someone restarted a plugin.
+    description: Someone restarted a plugin. Other replicas of core that restart it too record it as the system.
     class: api_activity
     severity: medium
     activity: execute
     resource: plugin
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        askedBy: { type: string, description: "On a replica of core that another replica asked, who asked for it there." }
+        askedOn: { type: string, description: "The replica of core that was asked first. Its event has the same correlationId." }
+        notDone: { type: array, items: { type: string }, description: "The replicas of core that did not do it." }
+        othersAsked: { type: boolean, description: "False when the database was unavailable, so the other replicas were not asked." }
   - type: core.config.reload
-    description: Someone had core read kigumi.yml again.
+    description: Someone had core read kigumi.yml again. Other replicas of core that do it too record it as the system.
     class: config_change
     severity: medium
     activity: update
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        askedBy: { type: string, description: "On a replica of core that another replica asked, who asked for it there." }
+        askedOn: { type: string, description: "The replica of core that was asked first. Its event has the same correlationId." }
+        notDone: { type: array, items: { type: string }, description: "The replicas of core that did not do it." }
+        othersAsked: { type: boolean, description: "False when the database was unavailable, so the other replicas were not asked." }
   - type: core.serviceaccount.assume
     description: A plugin took a service account's identity, to call capabilities as it or to check what it may do.
     class: authorization
@@ -389,12 +405,19 @@ paths:
         rebuilt binary runs; once it answers, core reads its manifest and
         pushes its config again. What it provides, requires and mounts may
         have changed. Its restart counts with reason Requested. Each restart
-        is logged as an audit line with who asked.
+        is logged as an audit line with who asked. When core has a database,
+        every replica of core that shares it restarts the plugin, one at a
+        time, this one first: the next has its turn once the plugin is ready
+        again, and the answer comes after the last. A replica whose plugin is
+        not ready within a minute ends it, and the rest are skipped.
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
       responses:
         "202":
-          description: The plugin is restarting; GET /_kigumi/status shows when it is ready again.
+          description: >
+            The plugin is restarting; GET /_kigumi/status shows when it is
+            ready again. With replicas, each replica had its turn: 202 means that
+            this one restarted it, and replicas has how each one did.
           content:
             application/json:
               schema:
@@ -403,6 +426,8 @@ paths:
                 properties:
                   plugin: { type: string }
                   restarting: { type: boolean, enum: [true] }
+                  replicas: { $ref: "#/components/schemas/Replicas" }
+                  replicasError: { $ref: "#/components/schemas/ReplicasError" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -410,7 +435,9 @@ paths:
           description: >
             not_managed: the plugin runs outside core (plugins[].url), so it
             is restarted where it is deployed; not_running: its process is
-            starting again already.
+            starting again already; busy: the replicas of core are restarting
+            it already, or another reload or restart is under way for longer
+            than two minutes.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -430,10 +457,17 @@ paths:
         open requests ended, starts new ones, and restarts or updates those
         that changed; the others keep running. It answers once each plugin
         that changed had a first try. No answer has a setting's value.
-        core.config.load records what changed.
+        core.config.load records what changed. When core has a database,
+        every replica of core that shares it then does the same with its own
+        kigumi.yml, one at a time. The next has its turn once the plugins
+        that restarted are ready again. When they are not within a minute,
+        the rest are skipped.
       responses:
         "200":
-          description: Applied, but for needsRestart.
+          description: >
+            Applied, but for needsRestart, by the replica of core that answers.
+            How the others did is in replicas: 200 does not mean that they
+            applied it too.
           content:
             application/json:
               schema:
@@ -446,15 +480,21 @@ paths:
                   updated: { type: array, items: { type: string }, description: Plugins that took their change while running. }
                   needsRestart: { type: array, items: { type: string }, description: "Settings that wait for a restart of core, such as server.listen." }
                   warnings: { type: array, items: { type: string }, description: "What the change leaves wrong, such as a plugin that cannot run." }
+                  replicas: { $ref: "#/components/schemas/Replicas" }
+                  replicasError: { $ref: "#/components/schemas/ReplicasError" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409":
-          description: "not_reloadable: core cannot read its config again."
+          description: >
+            not_reloadable: core cannot read its config again; busy: another
+            reload or restart is under way for longer than two minutes.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
-          description: "invalid_config: the file has problems, and nothing changed."
+          description: >
+            invalid_config: the file has problems, and nothing changed. The
+            other replicas of core were not asked.
           content:
             application/json:
               schema:
@@ -464,6 +504,8 @@ paths:
                     required: [problems]
                     properties:
                       problems: { type: array, items: { type: string } }
+                      replicas: { $ref: "#/components/schemas/Replicas" }
+                      replicasError: { $ref: "#/components/schemas/ReplicasError" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/me:
     get:
@@ -695,9 +737,11 @@ paths:
         moves on. To watch without missing anything, list the owner's state
         first and watch from a resourceVersion taken before (limit=0 answers
         the head), or from the last one heard after a disconnect. A
-        resourceVersion that left the window, or one of an earlier core
-        (versions start afresh with each core), is 410 gone: list again and
-        watch from the head. A browser reconnecting with Last-Event-ID that
+        resourceVersion that left the window is 410 gone: list again and
+        watch from the head. So is one of an earlier core without a
+        database, whose versions start afresh each time. Copies of core that
+        share a database share the window and its versions, so a watcher
+        goes on at any of them. A browser reconnecting with Last-Event-ID that
         left the window is not refused, as EventSource cannot read a 410:
         its stream starts at the head and ready says relist: true, so the
         page reloads what it shows. A stream that falls 256 events behind
@@ -718,7 +762,9 @@ paths:
         leave kigumi, to deliver it outside. Filters: types, source, subject.
         Without watch, the latest events in the window, newest first, and
         the head; 403 for people without core.events.watch. 429 when a caller has 10
-        streams open or core 10,000.
+        streams open or core 10,000. 503 unavailable, with Retry-After, while
+        core can't reach its database and does not have what is asked for;
+        open streams stay.
       parameters:
         - name: watch
           in: query
@@ -788,6 +834,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
     post:
       operationId: publishEvents
       x-kigumi-audit-exempt: Plugins publish hints that something changed; the change itself is audited where it was made.
@@ -803,7 +850,9 @@ paths:
         service accounts); other types take no to. traceparent comes from
         the event or else the request's header. 403
         event_type_not_declared for a type the manifest lacks; 429 over the
-        plugin's rate (server.events.publishRate), with Retry-After.
+        plugin's rate (server.events.publishRate), with Retry-After; 503 unavailable,
+        with Retry-After, while core can't reach its database: publish again,
+        with the same id.
         Publish after the state is saved, never before, and never treat an
         event as a command: watchers only re-read.
       security:
@@ -858,6 +907,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/events/watchers:
     get:
       operationId: listEventWatchers
@@ -2022,6 +2072,38 @@ components:
         text/html:
           schema: { type: string }
   schemas:
+    Replicas:
+      type: array
+      description: >
+        How each replica of core did, the one that answers first. Absent when
+        core has no database, so there is one replica.
+      items:
+        type: object
+        required: [name, state]
+        properties:
+          name: { type: string, description: "The replica's name, which is audit.instance or its host's." }
+          self: { type: boolean, description: "True for the replica that answers." }
+          state:
+            type: string
+            enum: [done, failed, rejected, timeout, skipped]
+            description: >
+              done; failed: it could not do it, or a plugin it restarted is
+              not ready; rejected: its kigumi.yml has problems, so it goes on
+              with the last one; timeout: it stopped or took too long, so what
+              it did is unknown; skipped: it was not asked.
+          message: { type: string, description: Why it is not done. }
+          problems: { type: array, items: { type: string }, description: What is wrong with its kigumi.yml. }
+          added: { type: array, items: { type: string } }
+          removed: { type: array, items: { type: string } }
+          restarted: { type: array, items: { type: string } }
+          updated: { type: array, items: { type: string } }
+          needsRestart: { type: array, items: { type: string } }
+          warnings: { type: array, items: { type: string } }
+    ReplicasError:
+      type: string
+      description: >
+        Why the other replicas of core could not be asked, such as a database
+        that is unavailable. Only this replica did it then.
     AuditHold:
       type: object
       additionalProperties: false

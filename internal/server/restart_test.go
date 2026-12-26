@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 )
@@ -11,12 +12,12 @@ import (
 func TestRestart(t *testing.T) {
 	var asked []string
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
-		o.Restart = func(name string) error {
+		o.Restart = func(_ context.Context, name, by string) (EveryReplica, error) {
 			if name == "quiet" {
-				return ErrNotManaged
+				return EveryReplica{}, ErrNotManaged
 			}
 			asked = append(asked, name)
-			return nil
+			return EveryReplica{}, nil
 		}
 	})
 	path := func(name string) string { return "/_kigumi/plugins/" + name + "/restart" }
@@ -63,7 +64,7 @@ func TestRestart(t *testing.T) {
 // to a caller who may: a token without the permission is not offered it.
 func TestStatusOffersRestart(t *testing.T) {
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
-		o.Restart = func(string) error { return nil }
+		o.Restart = func(context.Context, string, string) (EveryReplica, error) { return EveryReplica{}, nil }
 		o.Managed = func(name string) bool { return name == "sub" }
 		o.Version = "v1.2.3"
 		o.HideVersion = true // from users, not from admins

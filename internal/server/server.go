@@ -108,15 +108,16 @@ type Options struct {
 	Events *EventHub
 	// Restart restarts a managed plugin's process (POST
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
-	// not run. Nil answers that core restarts none.
-	Restart func(name string) error
+	// not run, a *BusyError while every replica does something else. by is who
+	// asked. Nil answers that core restarts none.
+	Restart func(ctx context.Context, name, by string) (EveryReplica, error)
 	// CallTimeout is how long a plugin has to start its answer, what it
 	// calls meanwhile included; plugin.HeaderTimeout when zero.
 	CallTimeout time.Duration
 	// Reload reads kigumi.yml again and applies it (POST
-	// /_kigumi/config/reload): a *RejectedConfig for one it cannot take.
-	// Nil answers that core reloads nothing.
-	Reload func(ctx context.Context) (*Reload, error)
+	// /_kigumi/config/reload): a *RejectedConfig for one it cannot take, a
+	// *BusyError as Restart. Nil answers that core reloads nothing.
+	Reload func(ctx context.Context, by string) (*Reload, error)
 	// Managed reports whether core runs the plugin's process, which
 	// Restart can restart; nil is none.
 	Managed func(name string) bool
@@ -177,7 +178,7 @@ type server struct {
 	log            *slog.Logger
 	conditions     func() []plugin.Condition
 	live           func() *PluginSettings
-	reload         func(ctx context.Context) (*Reload, error)
+	reload         func(ctx context.Context, by string) (*Reload, error)
 	checker        *PermissionChecker // see perms
 	permissionsOn  func() bool
 	// sessions and pending are core's sessions and the sign-ins in progress.
@@ -190,7 +191,7 @@ type server struct {
 	mux      *http.ServeMux
 
 	database     DatabaseFunc
-	restart      func(name string) error
+	restart      func(ctx context.Context, name, by string) (EveryReplica, error)
 	managed      func(name string) bool
 	version      string // core's, see Options.Version
 	hideVersion  bool

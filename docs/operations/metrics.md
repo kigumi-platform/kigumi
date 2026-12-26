@@ -75,6 +75,7 @@ With [`database`](../configuration/database.md), core keeps sessions there. Plug
 | `kigumi_database_listening` | gauge | | 1 while core hears of other copies' changes at once. At 0 it finds them within 5 seconds |
 | `kigumi_database_call_duration_seconds` | histogram | | How long core's calls take |
 | `kigumi_database_failures_total` | counter | `reason` | Calls that failed: `unavailable` while the database is away, else `error` |
+| `kigumi_replica_commands_total` | counter | `kind`, `state` | What this core had the other replicas do: `reload` or `restart`, and how each did, such as `done` or `timeout` |
 
 ### Permissions and sign-ins
 
@@ -125,12 +126,12 @@ Plugins that keep their own sessions count their own sign-ins.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `kigumi_events_published_total` | counter | `source`, `type` | Events core accepted |
+| `kigumi_events_published_total` | counter | `source`, `type` | Events this copy of core accepted |
 | `kigumi_events_refused_total` | counter | `source`, `reason` | Publishes core refused |
 | `kigumi_events_watchers` | gauge | `kind` | Open watch streams, by `plugin`, `user` or `admin` |
 | `kigumi_events_window` | gauge | | Events core keeps for watchers to resume from |
 | `kigumi_events_watcher_lag_max` | gauge | | How many versions the slowest watcher is behind |
-| `kigumi_events_resource_version` | gauge | | The latest resource version since core started |
+| `kigumi_events_resource_version` | gauge | | The latest resource version |
 | `kigumi_events_watchers_dropped_total` | counter | | Watchers dropped for being too far behind |
 | `kigumi_events_gone_total` | counter | | Watches answered `410`, so the watcher listed everything again |
 

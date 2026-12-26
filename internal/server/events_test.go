@@ -209,7 +209,7 @@ func TestPublishEvents(t *testing.T) {
 			}
 		})
 	}
-	if h := e.hub.headVersion(); h != 0 {
+	if h := e.hub.head; h != 0 {
 		t.Fatalf("refused publishes took events: head %d", h)
 	}
 	vs := e.published(t, `{"events":[{"type":"pub.job.done.v1","id":"j1"},`+thing(1, "user:default/alice")+`]}`)
@@ -759,7 +759,7 @@ func TestHubPeopleHearBrowserTypesOnly(t *testing.T) {
 func TestPublishCore(t *testing.T) {
 	h := newHub(EventsOptions{}, nil)
 	(&EventHub{h}).PublishCore(PluginStatusChanged, "plugin:a", map[string]string{"plugin": "a", "from": "ready", "to": "unhealthy"})
-	evs, _ := h.list(&watcher{kind: "plugin", types: []string{"kigumi.plugin.*"}, data: true}, 10)
+	evs, _, _ := h.list(&watcher{kind: "plugin", types: []string{"kigumi.plugin.*"}, data: true}, 10)
 	if len(evs) != 1 {
 		t.Fatalf("%d events", len(evs))
 	}

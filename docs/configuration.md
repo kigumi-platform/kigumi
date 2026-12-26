@@ -72,6 +72,23 @@ This has the running kigumi read the file again. It needs the permission `core.c
 
 Plugins you didn't change keep running. If a plugin restarts, its pages answer `503` for a moment.
 
+### With several replicas
+
+A replica is one running copy of core. Replicas that share a [`database`](configuration/database.md) all reload, whichever of them you call, and the command lists how each one did:
+
+```text
+kigumi-0: restarted: catalog
+error: kigumi-1 rejected: its kigumi.yml has problems, so it goes on with the last one
+  plugins[2]: unknown key "confg"
+```
+
+- **Each replica reads its own `kigumi.yml`.** Put the new file on all of them first.
+- **They take turns.** The next one starts once the plugins that restarted are ready again, so there is always a replica to take requests.
+- **It stops when a plugin isn't ready within a minute.** The rest keep their settings and are listed as `skipped`. Fix the file and reload again.
+- **When the first replica rejects its file,** nothing changes on any.
+
+The command exits 1 when a replica didn't reload, and names it. If you call the API yourself, read `replicas` in the answer: `200` only tells you about the replica that answered.
+
 Core doesn't watch the file. `kill -HUP` doesn't reload it either: that opens the log files again.
 
 ## Secrets

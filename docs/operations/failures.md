@@ -17,6 +17,7 @@ Find what you see, then read its section.
 | Status `degraded` | [A provider it requires is down](#a-required-provider-is-down) |
 | `plugin restart requested` in the log | Someone [restarted a plugin](#restart-a-plugin) |
 | `kigumi reload` fails, or the `ConfigCurrent` condition is `False` | [A change in kigumi.yml didn't apply](#a-change-in-kigumiyml-didnt-apply) |
+| `another replica of core did not do what it was asked` in the log | [A replica didn't reload or restart](#a-replica-didnt-reload-or-restart) |
 | An entity's Status panel may be out of date | [An entity status looks old](#an-entity-status-looks-old) |
 | `503 audit_unavailable` | [The audit log can't record](audit.md#when-the-log-cannot-write) |
 
@@ -26,6 +27,19 @@ Run `kigumi plugins status core` and look at `ConfigCurrent`:
 
 - **`Rejected`:** the last reload found a problem in the file. Core goes on with the settings it had. `kigumi reload` lists the problems again, and so does `kigumi validate`. Fix them and reload. Do it before core restarts, because core doesn't start with a file it can't read.
 - **`RestartNeeded`:** core took the rest of the file. The settings in the message wait until you restart core.
+
+### A replica didn't reload or restart
+
+`kigumi reload` and `kigumi plugins restart` reach every [replica of core](../configuration.md#with-several-replicas) and name those that didn't do it:
+
+| State | What to do |
+|---|---|
+| `rejected` | Its own `kigumi.yml` has the problems listed. Fix that file and reload. |
+| `failed` | Read the message. Often a plugin isn't ready again: [look at the plugin](#a-plugin-is-not-ready) on that replica. |
+| `timeout` | It stopped or hangs. Check that it runs, then run the command again. |
+| `skipped` | It wasn't asked, because of the replica in the message. Fix that one and run the command again. |
+
+If the database is unavailable, only the replica you called does it, and the command says so. Run it again once the database is back. A replica that starts later reads the file as it is then.
 
 ### A plugin can't start
 
@@ -120,6 +134,7 @@ Or use **Restart** on the Status page. The process ends gracefully and starts ag
 - **Permission:** you need `core.plugins.restart`, in the browser and on the command line. Seeing the status needs only `core.status.read`.
 - **Token:** `kigumi auth login` gives a read-only token unless you ask for `core:write`. A token with its own list of permissions needs `core.plugins.restart` in it.
 - **Which plugins:** only those core runs (`run:`). The Status page shows the button only for these, and only to people who may use it.
+- **Several [replicas](../configuration.md#with-several-replicas) of core:** each restarts it in turn, once it is ready on the one before. If it isn't ready within a minute, the rest keep running the old process.
 - **Traces of it:** the log has `plugin restart requested`, with `audit` and who asked (`by`), then `plugin restarting, as asked`. The restart counts as `Requested`, which `KigumiPluginRestarting` ignores.
 
 ## What core logs
