@@ -186,7 +186,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/secret-store.v1/secrets:
     get:
@@ -218,7 +217,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/secret-store.v1/locations:
     post:
@@ -277,10 +275,13 @@ components:
         store the catalog does not have, or no_connection for one whose
         connection is another provider's; 409 not_ready for a store that
         cannot be used, with why (getStore); 429 rate_limited, with
-        Retry-After, when the backend limits calls; 502 store_unavailable
-        when the backend cannot be reached or fails; 503 while the provider
-        cannot answer at all, as before its configuration or without the
-        catalog.
+        Retry-After, when the backend limits calls; 503 store_unavailable
+        when the backend cannot be reached or fails, plugin_not_granted
+        when the provider may not read the store's owner in the catalog,
+        and other codes while the provider cannot answer at all, as before
+        its configuration or without the catalog. Never 502 for a backend:
+        core takes that for a failing plugin and stops calling it, for the
+        other stores too.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

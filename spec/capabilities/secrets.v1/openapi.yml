@@ -113,7 +113,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/secrets.v1/entity-secrets:
     get:
@@ -218,9 +217,9 @@ components:
         without the permission; 404 not_found for an entity or store that
         is not there or the person cannot read; 409 not_ready for a store
         that cannot be used, with why; 429 rate_limited, with Retry-After;
-        502 store_unavailable when the backend cannot be reached; 503 while
-        the provider cannot answer, as without the catalog, permission.v1
-        or the plugin of the store's connection.
+        503 store_unavailable when the backend, or the plugin of the
+        store's connection, cannot be reached, and other codes while the
+        provider cannot answer, as without the catalog or permission.v1.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
