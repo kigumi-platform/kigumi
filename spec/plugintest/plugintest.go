@@ -28,6 +28,8 @@
 //     request is not held to it when the plugin asked and the permission
 //     provider was not there, or when the test sends NoPermissionProvider:
 //     the plugin has no core, or remembers there is no provider;
+//   - a capability the manifest requires or uses without a whenDown, or that
+//     no test breaks with Outages;
 //   - with Config, an option of the manifest's configSchema that the README
 //     does not document, or a documented one the schema does not have, or an
 //     option at any depth without a description;
@@ -82,6 +84,7 @@ type Suite struct {
 	errs     map[string]bool
 	manifest []byte          // the last manifest a test fetched
 	metrics  map[string]bool // the metric names tests fetched
+	broken   map[string]bool // the capabilities Outages broke
 	// core is whether Core wraps the fake core; asked is, by identity
 	// token, the permissions the plugin asked permission.v1 about it while
 	// answering requests for it, since the first of those still being
@@ -106,7 +109,7 @@ type Suite struct {
 // tests send; requests without it are left out, since a plugin answers them
 // 401 before any document applies.
 func New(token string) *Suite {
-	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}, unseen: map[string]bool{}, asked: map[string]map[string]bool{}, unprovided: map[string]bool{}, inflight: map[string]int{}, audited: map[string]string{}, auditTypes: map[string]spec.AuditType{}}
+	return &Suite{token: token, checker: contract.New(), errs: map[string]bool{}, metrics: map[string]bool{}, broken: map[string]bool{}, unseen: map[string]bool{}, asked: map[string]map[string]bool{}, unprovided: map[string]bool{}, inflight: map[string]int{}, audited: map[string]string{}, auditTypes: map[string]spec.AuditType{}}
 }
 
 // Provides names the capabilities the plugin provides, whose operations its
@@ -413,10 +416,10 @@ func (s *Suite) Main(m *testing.M) int {
 
 // whenDownDeclared reports the capabilities the last manifest a test fetched
 // requires or uses without saying, in whenDown, what the plugin does while
-// they are down.
+// they are down, or without a test that sees it do that (see Outages).
 func (s *Suite) whenDownDeclared() []string {
 	s.mu.Lock()
-	manifest := s.manifest
+	manifest, broken := s.manifest, maps.Clone(s.broken)
 	s.mu.Unlock()
 	var m struct {
 		Requires, Optional []string
@@ -429,6 +432,8 @@ func (s *Suite) whenDownDeclared() []string {
 	for _, c := range append(m.Requires, m.Optional...) {
 		if m.WhenDown[c] == "" {
 			bad = append(bad, "whenDown: "+c+": say what the plugin does while it is down: refuse, stale or hide")
+		} else if !broken[c] && openapitest.RunAll() {
+			bad = append(bad, "whenDown: "+c+": no test breaks it: call Outages with one for it")
 		}
 	}
 	return bad

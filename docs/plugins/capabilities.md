@@ -49,7 +49,7 @@ whenDown:
 
 `permission.v1` is always `refuse`. What can't be checked is not allowed.
 
-Admins see your choice on the Status page while the provider is down. The contract tests (`plugintest`) fail when a capability has none.
+Admins see your choice on the Status page while the provider is down. The contract tests (`plugintest`) fail when a capability has none, and can [prove that your plugin does it](testing.md#when-a-dependency-fails).
 
 Whatever you choose:
 

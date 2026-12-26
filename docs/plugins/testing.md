@@ -43,6 +43,42 @@ The tests then see what your plugin asks. They fail when it answers a caller (`X
 - When your fake permission plugin answers that it is not installed, nothing is required.
 - For such a contract, the tests fail without `Core`.
 
+## When a dependency fails
+
+Your manifest says what your plugin does [when a provider is down](capabilities.md#when-a-provider-is-down). Prove it, for every capability in `whenDown`:
+
+```go
+func TestOutages(t *testing.T) {
+	faults, url := contracts.Break(t, fakeCore.URL)
+	plugin := newServer(url) // it calls core here
+	contracts.Outages(t, plugin, faults, map[string]plugintest.Outage{
+		"catalog.v1": {Request: func() *http.Request {
+			return httptest.NewRequest("GET", "/docs/", nil)
+		}},
+	})
+}
+```
+
+`Request` is one that needs the capability. The test sends it while everything works. Then it breaks the capability in five ways: not installed, down, crashed, slow, and answering garbage. Each time it checks the answer, and that the plugin is back to normal soon after.
+
+| `whenDown` | The answer must be |
+|---|---|
+| `refuse` | `502`, `503` or `504`, within about a second. |
+| `stale` | The same as before. |
+| `hide` | The same status as before. |
+
+An optional capability that isn't installed must never cause a `5xx`.
+
+Some plugins need more:
+
+- **`Before`** runs before each request. Use it to clear a cache, or to do background work that calls the capability.
+- **`Same`** compares two answers when they differ each time, such as by an id.
+- **`Missing`** is the status to expect when nothing provides the capability, if it isn't the usual one.
+
+Once one test breaks a capability, the tests fail for each one in `whenDown` that no test breaks.
+
+Plugins that use the Go SDK call `coretest.Break` and `coretest.Outages` instead. They also apply the SDK's time limits, as in production.
+
 ## Your README
 
 ```go

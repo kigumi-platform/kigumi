@@ -6,10 +6,10 @@ build:
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies.
 test: fmt agents docs-lint
-	go test $$(go list ./... | grep -v /e2e$$)
+	go test -race $$(go list ./... | grep -v /e2e$$)
 	go test -count=1 ./e2e # never cached: go does not see that the plugins it builds changed
-	cd spec && go test ./...
-	cd monitoring && go test ./...
+	cd spec && go test -race ./...
+	cd monitoring && go test -race ./...
 
 # agents fails when AGENTS.md names a make target, a layout path or a file
 # that does not exist, so it is updated with the change that breaks it.
