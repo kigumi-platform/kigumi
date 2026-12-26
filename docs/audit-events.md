@@ -559,13 +559,14 @@ Webhooks sent straight to kigumi were refused, such as for a wrong signature, co
 
 #### `secrets.secret.discover`
 
-Someone listed the secrets of a SecretStore's folder, by name, or was refused.
+Someone listed a SecretStore's folder, looked up a secret in it or saw the secrets an entity names there, or was refused.
 
 - Class `api_activity`, activity `read`, severity `low`, resource `entity`.
 - Written by the capability's provider for `GET /_kigumi/cap/secrets.v1/secrets`.
 
 | Data | Type | What it is |
 |---|---|---|
+| `entity` | string | The entity whose secrets they looked at. |
 | `path` | string | The folder, under the store's path. |
 | `reason` | string | Why it was refused. |
 

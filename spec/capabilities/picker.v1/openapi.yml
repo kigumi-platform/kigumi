@@ -248,6 +248,15 @@ components:
               value: { type: string, maxLength: 256 }
         href: { type: string, maxLength: 2048, pattern: "^(/|https?://)", description: Where to open it. }
         disabled: { type: string, minLength: 1, maxLength: 256, description: Why it cannot be picked. The provider still lists it so the user sees why. }
+        search:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: >-
+            For a row that is a group of values, such as a folder, and not
+            one itself: what to search for to see them, such as `apps/`.
+            Choosing the row searches for it. Set `disabled` too, for a
+            caller that does not know this field.
         problems: { type: integer, minimum: 0, description: The number of problems of severity error the entity has. }
         limited:
           type: boolean

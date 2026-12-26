@@ -33,12 +33,12 @@ x-kigumi-permissions:
     description: "See which secrets a SecretStore holds and how they are: names, dates and where they are kept, never a value"
 x-kigumi-events:
   - type: secrets.secret.changed.v1
-    description: The state of a secret an entity uses changed, such as one missing or expired; subject is the entity. Ask again
+    description: The state of a secret an entity uses changed, such as one missing or expired; subject is the entity, or what it is an instance of. Ask again
     visibility: browser
     export: {entities: subject, permission: secrets.secret.discover}
 x-kigumi-audit-types:
   - type: secrets.secret.discover
-    description: Someone listed the secrets of a SecretStore's folder, by name, or was refused.
+    description: Someone listed a SecretStore's folder, looked up a secret in it or saw the secrets an entity names there, or was refused.
     class: api_activity
     severity: low
     activity: read
@@ -48,6 +48,7 @@ x-kigumi-audit-types:
       additionalProperties: false
       properties:
         path: { type: string, description: "The folder, under the store's path." }
+        entity: { type: string, description: "The entity whose secrets they looked at." }
         reason: { type: string, description: "Why it was refused." }
 paths:
   /_kigumi/cap/secrets.v1/stores:
@@ -123,7 +124,8 @@ paths:
         How each secret the entity names with a secretRef is, by field, and
         the folders its secretPaths name, whose secrets listSecrets gives.
         Those in stores the person cannot see into are left out, and
-        withheld says so.
+        withheld says so. The provider records secrets.secret.discover for
+        each store it answers secrets of.
       security:
         - pluginToken: []
       parameters:
