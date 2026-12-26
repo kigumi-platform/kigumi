@@ -20,7 +20,7 @@ This page is the reference of every field. Each kind starts with an example that
 - [Workflow](catalog-entities/workflow.md): its form, triggers and deployments
 - [Entity selectors](catalog-entities/selectors.md): how to describe a set of entities
 - [Other kinds](catalog-entities/other-kinds.md): how to use or add a kind that is not built in
-- [Shared shapes](#shared-shapes): refs, repositories, secret refs and profiles
+- [Shared shapes](#shared-shapes): refs, repositories, secrets and profiles
 
 Good to know:
 
@@ -157,6 +157,7 @@ Use it when the plugin's rule for the entity's kind doesn't fit, such as when th
 | [Documentation](#documentation) | A set of documentation pages, such as a guide, a runbook or decision records. |
 | [Schedule](#schedule) | When something applies, such as business hours, on-call quiet hours, a maintenance window or a team's holidays. |
 | [Repository](#repository) | Where code, configuration, images or charts are kept: a git repository, an OCI repository in a registry, or a Helm chart repository. |
+| [SecretStore](#secretstore) | A team's place in a secret backend, such as a folder in Vault. |
 
 A catalog can load more: see [other kinds](#other-kinds).
 
@@ -181,6 +182,8 @@ spec:
   repositories:                      # where it is kept
     - repository: payments           # repository:<name>
       path: services/payments-api    # the folder it is in; left out, the whole repository
+  secretPaths:                       # where its secrets are; better on its instances if they differ
+    - {store: payments-shared, path: payments-api}
 ---
 apiVersion: kigumi/v1
 kind: Component
@@ -207,6 +210,7 @@ In `spec`:
 | `providesApis` | list of refs (`api`) | APIs it serves. |
 | `consumesApis` | list of refs (`api`) | APIs it calls. |
 | `repositories` | list of mappings | The repositories it is kept in. Give a `path` for one that also holds other things, such as a monorepo. |
+| `secretPaths` | list of mappings | The folders its secrets are kept in, when they are the same everywhere. If they differ by environment, declare them on its instances. |
 
 ### Instance
 
@@ -230,6 +234,9 @@ spec:
   repositories:                      # its configuration for prod-eu
     - repository: payments-gitops
       path: apps/payments-api/prod-eu
+  secretPaths:                       # every secret in the folder is its own
+    - store: payments-prod           # secretstore:<name>
+      path: payments-api
 ```
 
 In `spec`:
@@ -242,6 +249,7 @@ In `spec`:
 | `owner` | ref (`group` or `user`) | Who is responsible for it: a group, or a user written `user:<name>`. Leave it out unless it differs from the owner of what it is an instance of. |
 | `dependsOn` | list of refs (`instance`, `component` or `resource`) | What it needs in its environment: other instances, or components and resources that have no instances. Write `component:<name>` or `resource:<name>` for those. |
 | `repositories` | list of mappings | The repositories its configuration for this environment is kept in, such as a folder of a GitOps repository. |
+| `secretPaths` | list of mappings | The folders its secrets for this environment are kept in. |
 
 ### API
 
@@ -795,9 +803,9 @@ spec:
   lifecycle: production              # archived: changes start nothing; deprecated: users are warned
   defaultBranch: main                # git only
   credentials:                       # where they are kept, never the credentials
-    read: {store: vault, key: repos/payments, property: token}
-    write: {store: vault, key: repos/payments-deploy, property: token}
-    webhook: {store: vault, key: repos/payments, property: webhookSecret}   # git only
+    read: {store: payments-prod, key: repos/payments, property: token}
+    write: {store: payments-prod, key: repos/payments-deploy, property: token}
+    webhook: {store: payments-prod, key: repos/payments, property: webhookSecret}   # git only
 ---
 apiVersion: kigumi/v1
 kind: Repository
@@ -809,7 +817,7 @@ spec:
   owner: payments
   purpose: images
   credentials:
-    read: {store: vault, key: registries/ghcr, property: pull-token}
+    read: {store: payments-prod, key: registries/ghcr, property: pull-token}
 ---
 apiVersion: kigumi/v1
 kind: Repository
@@ -852,6 +860,43 @@ Never put a user name or password in it.
 - `read`: to read it.
 - `write`: to change it.
 - `webhook`: for git, the secret its host signs its events with.
+
+### SecretStore
+
+A team's place in a secret backend, such as a folder in Vault.
+
+Entities name the store and a key in it, and tools read the value there with their own access. kigumi shows which secrets are there and how they are. It never reads a value.
+
+The team declares the store. The platform's administrators decide in kigumi.yml which connections there are, and which paths each team can use.
+
+```yaml
+apiVersion: kigumi/v1
+kind: SecretStore
+metadata:
+  name: payments-prod
+spec:
+  owner: payments                    # required; the group whose secrets these are
+  sharedWith: [checkout]             # groups whose entities can use it too
+  connection: vault                  # required; a connection in kigumi.yml
+  path: teams/payments/prod          # where the store starts
+  parameters:                        # what else the backend needs; defaults come from the connection
+    mount: secret
+    role: kigumi-payments
+```
+
+In `spec`:
+
+| Field | Type | Description |
+|---|---|---|
+| `owner` | ref (`group`) | The group whose secrets these are. Its entities can use the store. Required. |
+| `sharedWith` | list of refs (`group`) | Other groups whose entities can use the store too. It does not let them list what is in it. |
+| `connection` | text | The connection to the backend, by its name in kigumi.yml. Examples: `vault`. Required. |
+| `path` | text | Where in the backend the store starts, such as `teams/payments/prod`. A key is found under it. |
+| `parameters` | mapping of text | What else the backend needs, by name, such as Vault's `mount` and `role`. The connection has defaults, and limits what a store can choose. Never a credential. |
+
+**`path`**
+
+It has no leading `/`, no `.` or `..` and no empty part.
 
 ### Other kinds
 
@@ -898,12 +943,12 @@ It has no leading `/`, no `.` or `..` and no empty part.
 
 Where a secret is kept, never the secret itself.
 
-It names the store, the key in it and, when the key holds several values, which one. A secret-store provider names the stores.
+It names the store, the key in it and, when the key holds several values, which one. A field can only name a store its owner can use: its own, or one shared with it.
 
 | Field | Type | Description |
 |---|---|---|
-| `store` | text | The secret store, such as `vault`. Required. |
-| `key` | text | The secret's key in the store, such as `repos/payments`. Required. |
+| `store` | ref (`secretstore`) | The SecretStore it is in. Required. |
+| `key` | text | The secret's key under the store's path, such as `github` or `receipts/database`. Required. |
 | `property` | text | Which value of the key, when it holds several, such as `token`. |
 
 A field that names a secret holds one, such as a Repository's `spec.credentials.read`. In your own kind's schema, use its URL, `https://kigumi.sadman.xyz/schemas/catalog/entity.yml#/$defs/secretRef`. The catalog then finds it as in a built-in kind.
@@ -916,6 +961,28 @@ A field that names a secret holds one, such as a Repository's `spec.credentials.
 - a password in a URL
 
 The problem names the field, never the value. Remove the secret from the file, rotate it, and name where it is kept instead.
+
+### secretPaths
+
+Where its secrets are kept, by folder. Every secret in the folder counts as its own, so a new one needs no change here.
+
+It can only name a store its owner can use: its own, or one shared with it.
+
+```yaml
+spec:
+  secretPaths:
+    - store: payments-prod         # secretstore:<name>
+      path: payments-api
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `store` | ref (`secretstore`) | The SecretStore they are in. Required. |
+| `path` | text | The folder, under the store's path, such as `receipts`. Required. |
+
+**`path`**
+
+It has no leading `/`, no `.` or `..` and no empty part.
 
 ### profile
 

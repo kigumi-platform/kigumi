@@ -79,7 +79,7 @@ Two kinds of call carry no identity at all. The provider treats them as made by 
 
 Some capabilities can have any number of providers. Their contracts say `x-kigumi-providers: many`.
 
-The many-provider capabilities: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`.
+The many-provider capabilities: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`.
 
 List the providers, then call each by name:
 

@@ -878,11 +878,15 @@ components:
                 type: array
                 items:
                   $ref: "#/components/schemas/RefField"
+              secretRefs:
+                type: array
+                items: { type: string }
+                description: "Where its spec names secrets by where they are kept (secretRef), as paths: `credentials.read`; `secrets{}` for each value of a map. Left out when nowhere."
     RefField:
       type: object
       required: [name, list, defaultKind, relation, inverseRelation]
       properties:
-        name: { type: string, description: "Its path in the spec: `owner`; `a.b` for a field of a mapping; `routes[].activeDuring` for a field of each item of a list of mappings." }
+        name: { type: string, description: "Its path in the spec: `owner`; `a.b` for a field of a mapping; `routes[].activeDuring` for a field of each item of a list of mappings; `secrets{}.store` for a field of each value of a map." }
         list: { type: boolean, description: Whether it holds a list of refs, else one. }
         defaultKind: { type: string, description: The kind ref of a ref that names none. }
         allowedKinds: { type: array, items: { type: string }, description: The kind refs its refs may name; left out when any. }

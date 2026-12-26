@@ -5,13 +5,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Secrets are never written in the catalog. A kind names one by where it
-// is kept with entity.yml's secretRef, {store, key, property}, which a
-// secret-store provider resolves for whoever may read it; and Decode
+// is kept with entity.yml's secretRef, {store, key, property}: a SecretStore
+// and a key under its path, which tools read with their own access; and Decode
 // refuses an entity with what looks like a secret anywhere in it.
 
 // SecretRefField is a place in a kind's spec that names a secret by where
@@ -19,7 +20,7 @@ import (
 type SecretRefField struct {
 	Kind string // the kind ref, such as repository
 	// Name is its path in the spec: credentials.read; items[].token for a
-	// field of each item of a list.
+	// field of each item of a list; secrets{} for each value of a map.
 	Name string
 }
 
@@ -46,11 +47,12 @@ func secretRefsIn(kref string, root, obj *yaml.Node, prefix string, seen []strin
 			out = append(out, SecretRefField{kref, name})
 			continue
 		}
-		inner, deeper, in := p, name+".", root
-		if r, def := sharedDef(root, p); get(def, "items") != nil {
-			inner, deeper, in = get(def, "items"), name+"[].", r
+		inner, each, in := inside(root, p)
+		if each != "" && isSecretRef(in, inner) {
+			out = append(out, SecretRefField{kref, name + each})
+			continue
 		}
-		out = append(out, secretRefsIn(kref, in, inner, deeper, seen)...)
+		out = append(out, secretRefsIn(kref, in, inner, name+each+".", seen)...)
 	}
 	return out
 }
@@ -112,7 +114,7 @@ func (s *KindSet) checkSecretRefs(e *Entity) []string {
 // checkSecretRef says what is wrong with a secret ref, "" when nothing. It
 // never repeats the value, which may be the secret itself.
 func checkSecretRef(v any) string {
-	const want = "want {store, key} naming where the secret is kept, such as {store: vault, key: repos/payments}, never the secret"
+	const want = "want {store, key} naming where the secret is kept, such as {store: payments-prod, key: github}, never the secret"
 	m, ok := v.(map[string]any)
 	if !ok {
 		return want
@@ -122,12 +124,66 @@ func checkSecretRef(v any) string {
 			return k + " is required; " + want
 		}
 	}
+	if msg := CheckSecretPath(m["key"]); msg != "" {
+		return "key: " + msg
+	}
 	if p, ok := m["property"]; ok {
 		if s, _ := p.(string); strings.TrimSpace(s) == "" {
 			return "property must be a name, such as token, when it is given"
 		}
 	}
 	return ""
+}
+
+// CheckSecretPath says what is wrong with a SecretStore's path, a key or a
+// folder under it, "" when nothing: teams/payments, never /teams,
+// teams/../x or teams//payments. So a path always stays inside the one it
+// is added to, whatever backend reads it. It never repeats the value.
+func CheckSecretPath(v any) string {
+	s, ok := v.(string)
+	switch {
+	case !ok || strings.TrimSpace(s) == "":
+		return "want a path, such as teams/payments"
+	case strings.HasPrefix(s, "/") || strings.HasSuffix(s, "/"):
+		return "no / at its start or end"
+	case strings.Contains(s, `\`):
+		return "folders are separated by /"
+	case strings.ContainsFunc(s, unicode.IsControl):
+		return "no control characters"
+	}
+	for _, seg := range strings.Split(s, "/") {
+		switch strings.TrimSpace(seg) {
+		case "":
+			return "an empty folder name (//)"
+		case ".", "..":
+			return "no . or .. in it"
+		}
+	}
+	return ""
+}
+
+// checkSecretPaths checks the folders of spec.secretPaths.
+func checkSecretPaths(spec map[string]any) []string {
+	var probs []string
+	for _, site := range sitesOf(spec, "secretPaths[].path") {
+		if msg := CheckSecretPath(site.v); msg != "" {
+			probs = append(probs, "spec."+site.at+": "+msg)
+		}
+	}
+	return probs
+}
+
+// checkSecretStore checks a SecretStore's path. Whether its owner can use
+// the path is the connection's to say, not the file's.
+func checkSecretStore(spec map[string]any) []string {
+	v, ok := spec["path"]
+	if !ok {
+		return nil
+	}
+	if msg := CheckSecretPath(v); msg != "" {
+		return []string{"spec.path: " + msg}
+	}
+	return nil
 }
 
 // secretPatterns are what a value that is a secret looks like, each with

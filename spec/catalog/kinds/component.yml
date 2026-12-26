@@ -70,3 +70,8 @@ properties:
       The repositories it is kept in. Give a `path` for one that also holds
       other things, such as a monorepo.
     $ref: ../entity.yml#/$defs/repositories
+  secretPaths:
+    description: >
+      The folders its secrets are kept in, when they are the same everywhere.
+      If they differ by environment, declare them on its instances.
+    $ref: ../entity.yml#/$defs/secretPaths

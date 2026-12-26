@@ -192,7 +192,7 @@ func TestSecretRefs(t *testing.T) {
 	for _, f := range catalog.SecretRefFields {
 		got = append(got, f.Kind+"."+f.Name)
 	}
-	if want := []string{"repository.credentials.read", "repository.credentials.write", "repository.credentials.webhook"}; !slices.Equal(got, want) {
+	if want := []string{"workflow.secrets{}", "repository.credentials.read", "repository.credentials.write", "repository.credentials.webhook"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	k, err := catalog.ParseKind([]byte(`
@@ -226,5 +226,67 @@ $defs:
 	_, probs := set.Decode(node(t, `{apiVersion: data.acme.com/v1, kind: Database, metadata: {name: d}, spec: {admin: {store: vault, key: db/admin}, users: [{password: plain}]}}`))
 	if !slices.ContainsFunc(probs, func(p string) bool { return strings.HasPrefix(p, "spec.users[0].password: want {store, key}") }) || len(probs) != 1 {
 		t.Errorf("%q", probs)
+	}
+}
+
+// A secret's store is a ref wherever it is named: in a mapping, a list or
+// a map, whose problems and relations say which value.
+func TestSecretStoreRefs(t *testing.T) {
+	e, probs := core.Decode(node(t, `{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: d}, spec: {owner: pay, engine: x, workflow: w,
+		secrets: {b: {store: "other/shared", key: x/y}, a: {store: prod, key: github, property: token}}}}`))
+	if e == nil || len(probs) > 0 {
+		t.Fatalf("%v %q", e, probs)
+	}
+	var got []string
+	for _, r := range e.Refs {
+		if r.Relation == "usesSecretStore" {
+			got = append(got, r.Field+" "+r.Target)
+		}
+	}
+	if want := []string{"secrets.a.store secretstore:default/prod", "secrets.b.store secretstore:other/shared"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	// Hidden from someone, the store goes and the rest stays.
+	cut := catalog.RedactRefs(e.Spec, core.Fields("kigumi/v1", "Workflow"), func(ref string) bool { return ref == "secretstore:default/prod" })
+	m := cut["secrets"].(map[string]any)
+	if _, ok := m["a"].(map[string]any)["store"]; ok || m["b"].(map[string]any)["store"] != "secretstore:other/shared" {
+		t.Errorf("%v", m)
+	}
+	if e.Spec["secrets"].(map[string]any)["a"].(map[string]any)["store"] != "secretstore:default/prod" {
+		t.Error("the entity itself changed")
+	}
+	for spec, want := range map[string]string{
+		`{secrets: {a: plain}}`:                              "spec.secrets.a: want {store, key}",
+		`{secrets: {a: {store: "group:x", key: k}}}`:         "spec.secrets.a.store: ",
+		`{secrets: {a: {store: prod, key: ../billing/key}}}`: "spec.secrets.a: key: no . or ..",
+		`{secrets: {a: {store: prod, key: /teams/billing}}}`: "spec.secrets.a: key: no / at its start",
+	} {
+		_, probs := core.Decode(node(t, "{apiVersion: kigumi/v1, kind: Workflow, metadata: {name: d}, spec: "+spec+"}"))
+		if !slices.ContainsFunc(probs, func(p string) bool { return strings.HasPrefix(p, want) }) {
+			t.Errorf("%s: %q, want %q", spec, probs, want)
+		}
+	}
+}
+
+// A store's path, and a folder of it, never lead out of it.
+func TestSecretPaths(t *testing.T) {
+	for _, p := range []string{"teams/payments", "a", "a b/c.d", "..a/b"} {
+		if msg := catalog.CheckSecretPath(p); msg != "" {
+			t.Errorf("%q: %s", p, msg)
+		}
+	}
+	for _, p := range []any{nil, 1, "", " ", "/a", "a/", "a//b", "a/../b", "..", "./a", "a/ .. /b", `a\b`, "a\nb"} {
+		if catalog.CheckSecretPath(p) == "" {
+			t.Errorf("%q passes", p)
+		}
+	}
+	for doc, want := range map[string]string{
+		"{kind: SecretStore, spec: {owner: pay, connection: vault, path: ../x}}":                     "spec.path: no . or ..",
+		"{kind: Component, spec: {owner: pay, secretPaths: [{store: prod, path: a/../../billing}]}}": "spec.secretPaths[0].path: no . or ..",
+	} {
+		e, probs := core.Decode(node(t, "{apiVersion: kigumi/v1, metadata: {name: d}, "+doc[1:]))
+		if e == nil || !slices.ContainsFunc(probs, func(p string) bool { return strings.HasPrefix(p, want) }) {
+			t.Errorf("%s: %q, want %q", doc, probs, want)
+		}
 	}
 }

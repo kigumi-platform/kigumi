@@ -11,3 +11,6 @@ spec:
   repositories:                      # its configuration for prod-eu
     - repository: payments-gitops
       path: apps/payments-api/prod-eu
+  secretPaths:                       # every secret in the folder is its own
+    - store: payments-prod           # secretstore:<name>
+      path: payments-api

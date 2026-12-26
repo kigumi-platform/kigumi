@@ -60,3 +60,6 @@ properties:
       The repositories its configuration for this environment is kept in, such
       as a folder of a GitOps repository.
     $ref: ../entity.yml#/$defs/repositories
+  secretPaths:
+    description: The folders its secrets for this environment are kept in.
+    $ref: ../entity.yml#/$defs/secretPaths

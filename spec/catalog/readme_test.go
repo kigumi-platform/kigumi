@@ -21,7 +21,7 @@ const (
 	referenceDir = "../../docs/catalog-entities/"
 )
 
-var kinds = []string{"Component", "Instance", "API", "Resource", "Environment", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule", "Repository"}
+var kinds = []string{"Component", "Instance", "API", "Resource", "Environment", "System", "Domain", "Group", "User", "ServiceAccount", "Workflow", "Documentation", "Schedule", "Repository", "SecretStore"}
 
 const generated = "<!-- Made from spec/catalog's schemas, examples/*.yaml and readme_test.go by `go test ./catalog -update` in spec/. Edit those, not this file. -->\n"
 
@@ -93,6 +93,10 @@ func entitiesPage(t *testing.T) string {
 	fmt.Fprintf(&b, "%s\n\n", catalog.Prose(entity.Defs["secretRef"].Description))
 	b.WriteString(fieldsOf(t, "secretRef"))
 	b.WriteString(secrets)
+	b.WriteString("\n### secretPaths\n\n")
+	fmt.Fprintf(&b, "%s\n\n", catalog.Prose(entity.Defs["secretPaths"].Description))
+	b.WriteString("```yaml\nspec:\n  secretPaths:\n    - store: payments-prod         # secretstore:<name>\n      path: payments-api\n```\n\n")
+	b.WriteString(fieldsOf(t, "secretPaths"))
 	b.WriteString("\n### profile\n\nThe `profile` of a User or Group:\n\n")
 	b.WriteString(fieldsOf(t, "profile"))
 	b.WriteString("\n## Entity selectors\n\nA selector describes a set of entities, such as `{kinds: [component], tags: [go]}`. Its fields and examples are in [Entity selectors](catalog-entities/selectors.md).\n")
@@ -192,7 +196,7 @@ This page is the reference of every field. Each kind starts with an example that
 - [Workflow](catalog-entities/workflow.md): its form, triggers and deployments
 - [Entity selectors](catalog-entities/selectors.md): how to describe a set of entities
 - [Other kinds](catalog-entities/other-kinds.md): how to use or add a kind that is not built in
-- [Shared shapes](#shared-shapes): refs, repositories, secret refs and profiles
+- [Shared shapes](#shared-shapes): refs, repositories, secrets and profiles
 
 Good to know:
 
@@ -288,7 +292,7 @@ func example(t *testing.T, name string) string {
 const otherKinds = `
 # Other kinds
 
-Fourteen [kinds](../catalog-entities.md#kinds) are built in. A plugin or an organization can add its own, such as permission-rbac's ` + "`" + `Policy` + "`" + `.
+Fifteen [kinds](../catalog-entities.md#kinds) are built in. A plugin or an organization can add its own, such as permission-rbac's ` + "`" + `Policy` + "`" + `.
 
 **Before you add a kind,** check whether a built-in one fits. A database is a ` + "`" + `Resource` + "`" + ` with the ` + "`" + `type` + "`" + ` ` + "`" + `database` + "`" + `: every field that names resources can name it, with nothing to load.
 
@@ -369,7 +373,7 @@ A field with ` + "`" + `x-kigumi-default-kind` + "`" + ` holds refs, like ` + "`
 | ` + "`" + `x-kigumi-inverse-relation` + "`" + ` | The relation it makes back. |
 | ` + "`" + `x-kigumi-ref-literals` + "`" + ` | Reserved values that are not refs, such as ` + "`" + `["*"]` + "`" + ` for everyone. They are kept as written and make no relation. A literal must not read as a ref. |
 
-A ref field can be at any depth: in a mapping, in each item of a list of mappings, or in the schema's own ` + "`" + `$defs` + "`" + `. A policy's ` + "`" + `routes[].activeDuring` + "`" + ` is one. Problems and relations name the place, such as ` + "`" + `spec.routes[1].activeDuring` + "`" + `.
+A ref field can be at any depth: in a mapping, in each item of a list of mappings, in each value of a map (` + "`" + `additionalProperties` + "`" + `), or in the schema's own ` + "`" + `$defs` + "`" + `. A policy's ` + "`" + `routes[].activeDuring` + "`" + ` is one. Problems and relations name the place, such as ` + "`" + `spec.routes[1].activeDuring` + "`" + `.
 
 ### Let other kinds name it
 

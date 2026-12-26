@@ -38,6 +38,7 @@ spec:
 | `deployment` | mapping | Makes its runs count as deployments: which version an entity has live, and its history. |
 | `steps` | list of mappings | The pages of the form. Without it, there is one page. Fields in no step go on a last page. |
 | `repositories` | list of mappings | The repositories its definition is kept in. Give a `path` for one that also holds other things. |
+| `secrets` | mapping | The secrets its runs need, by the name a step finds them under. A run gets where each one is kept, never its value. The step reads it there with its own access. |
 | `triggers` | list of triggers | Starts runs when something changes: a repository, another Workflow's run, or something a tool reports. |
 
 **`targets`**
@@ -75,6 +76,10 @@ They show on the entity's Deployments tab, and to anything else that reads deplo
 - A run that succeeded deployed its version. It is live until a later run succeeds.
 - Each field here names a form field, whose value the run had. The engine reports it with the run (`params` of workflow.v1 listRuns).
 - Only runs for entities that `targets` select count. A run labelled for another team's entity is not its deployment.
+
+**`secrets`**
+
+It can only name stores the Workflow's owner can use. Who starts the run makes no difference.
 
 **`triggers`**
 
@@ -576,6 +581,8 @@ spec:
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
+  secrets:                           # a run gets where they are kept, never the values
+    gitToken: {store: platform-prod, key: github, property: token}
 ---
 # A build: one run for each service a push to main changes, in the
 # monorepo they share; and a check of each pull request, reported back.

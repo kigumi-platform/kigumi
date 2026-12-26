@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: kigumi secret-store.v1
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that connect kigumi to a secret backend,
+    such as Vault. It says which secrets a SecretStore holds, how they are
+    and where a tool finds them. No operation returns a secret's value, and
+    a provider never reads one: it signs in to the backend with access to
+    names and dates only.
+
+
+    An administrator declares the connections in the provider's
+    configuration, each with the owners, paths and parameters its stores
+    can have. That is the limit, checked before the backend is asked, and
+    anything it does not allow is refused. Teams declare SecretStores in
+    the catalog, each naming a connection. The provider reads the
+    SecretStore from the catalog itself, by the ref it is given, and takes
+    its owner, path and parameters from nowhere else.
+
+
+    Any number of plugins may provide it, so callers list the providers
+    with GET /_kigumi/providers/secret-store.v1 and address each one as
+    /_kigumi/cap/secret-store.v1@{plugin}/...; the provider receives the
+    path without the @{plugin} suffix, as documented here. Only the
+    secrets.v1 provider calls it, as itself, without X-Kigumi-Identity: it
+    checks what a person can see, and that an entity's owner can use the
+    store. A provider answers 403 forbidden to a call with an identity, so
+    no page or person reaches it past those checks.
+x-kigumi-providers: many
+paths:
+  /_kigumi/cap/secret-store.v1/connections:
+    get:
+      operationId: listConnections
+      summary: List the connections
+      description: >
+        The connections the provider is configured with, without their
+        limits or credentials. A name that two providers have is used by
+        neither.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The connections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/Connection" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secret-store.v1/store:
+    get:
+      operationId: getStore
+      summary: Check a SecretStore against its connection and the backend
+      description: >
+        Whether the store can be used: its settings are within the
+        connection's limits, the backend takes the provider's sign-in for
+        it, and that sign-in cannot read values. A store that is not ready
+        is a 200 that says why.
+      security:
+        - pluginToken: []
+      parameters:
+        - $ref: "#/components/parameters/Store"
+      responses:
+        "200":
+          description: How the store is.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoreHealth" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secret-store.v1/check:
+    post:
+      operationId: checkStores
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: Checks proposed SecretStores against the connection's limits; it changes nothing and asks no backend.
+      summary: Check proposed SecretStores
+      description: >
+        What is wrong with SecretStores that are not in the catalog yet,
+        such as those of a pull request, by the connection's limits alone.
+        The backend is not asked, so the answer tells nothing of what is in
+        it. A store without problems is left out.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [stores]
+              properties:
+                stores:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [ref, spec]
+                    properties:
+                      ref: { type: string, maxLength: 300, description: "The store's full ref, such as `secretstore:default/payments-prod`." }
+                      spec: { type: object, description: "Its spec, refs in full." }
+      responses:
+        "200":
+          description: The problems, by store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [ref, problems]
+                      properties:
+                        ref: { type: string }
+                        problems:
+                          type: array
+                          minItems: 1
+                          maxItems: 20
+                          items:
+                            type: object
+                            required: [message]
+                            properties:
+                              field: { type: string, description: "The field it is about, such as `spec.path`." }
+                              message: { type: string, minLength: 1, maxLength: 500 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secret-store.v1/lookup:
+    post:
+      operationId: lookupSecrets
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it answers names and dates, never a value.
+      summary: Look up secrets by name
+      description: >
+        How each secret is, in the order asked. A key is under the store's
+        path. When the backend fails for some of them, those are
+        unavailable and the rest are answered.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SecretNames" }
+      responses:
+        "200":
+          description: The secrets, in the order asked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/Secret" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secret-store.v1/secrets:
+    get:
+      operationId: listSecrets
+      summary: List a folder of a SecretStore
+      description: >
+        The folders and secrets directly in one folder of the store, folders
+        first, each by name. A name can be both a folder and a secret, and
+        is then listed as each. Deeper folders are listed one at a time. A
+        folder with nothing in it, or that is not there, has no items.
+      security:
+        - pluginToken: []
+      parameters:
+        - $ref: "#/components/parameters/Store"
+        - { name: path, in: query, schema: { type: string, maxLength: 512 }, description: "The folder, under the store's path; the store's own without it." }
+        - { name: q, in: query, schema: { type: string, maxLength: 128 }, description: "Only names in this folder that have this in them." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 }, description: The nextCursor of the page before. }
+      responses:
+        "200":
+          description: The folder's page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secret-store.v1/locations:
+    post:
+      operationId: locateSecrets
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it answers where secrets are kept, never a value.
+      summary: Say where a tool finds secrets
+      description: >
+        Where each secret is in the backend, in the order asked, for a tool
+        that reads it with its own access. The backend is not asked, so a
+        location says nothing of whether the secret is there, and is
+        answered while the backend is down.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SecretNames" }
+      responses:
+        "200":
+          description: The locations, in the order asked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/Location" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  parameters:
+    Store:
+      name: store
+      in: query
+      required: true
+      schema: { type: string, maxLength: 300 }
+      description: "The SecretStore's full ref, such as `secretstore:default/payments-prod`."
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request, or bad_path for a path or key that is
+        not one under the store; 401 for a wrong plugin token; 403
+        forbidden for a call with X-Kigumi-Identity; 404 not_found for a
+        store the catalog does not have, or no_connection for one whose
+        connection is another provider's; 409 not_ready for a store that
+        cannot be used, with why (getStore); 429 rate_limited, with
+        Retry-After, when the backend limits calls; 502 store_unavailable
+        when the backend cannot be reached or fails; 503 while the provider
+        cannot answer at all, as before its configuration or without the
+        catalog.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Connection:
+      type: object
+      required: [name, type, title]
+      properties:
+        name: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", description: The name SecretStores use. }
+        type: { type: string, maxLength: 64, description: "The backend, as a location's type.", examples: [vault] }
+        title: { type: string, minLength: 1, maxLength: 64, description: "The backend's name for people.", examples: [Vault] }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "Where people sign in to the backend." }
+        signInCommand: { type: string, maxLength: 1000, description: "What a person runs in a terminal to sign in, before a secret's readCommand." }
+        checksProperties: { type: boolean, description: "Whether the backend can say which properties a secret has. Without it, a named property is not checked." }
+        parameters: { type: object, description: "A JSON Schema of the parameters a SecretStore can have here." }
+    StoreHealth:
+      type: object
+      required: [store, state]
+      properties:
+        store: { type: string, description: "The store's full ref." }
+        connection: { type: string }
+        state:
+          type: string
+          enum: [ready, notReady, unavailable]
+          description: >
+            notReady when the store, the connection's limits or the
+            backend's policy must change first; unavailable when the
+            backend cannot be reached, which passes by itself.
+        reason:
+          type: string
+          enum: [badPath, badParameter, notAllowed, signInRefused, canReadValues, unsupported, unreachable]
+          description: >
+            Why it is not ready. notAllowed when it is outside the
+            connection's limits; canReadValues when the provider's sign-in
+            could read values, which it never uses; unsupported for a
+            backend version it cannot work with.
+        message: { type: string, maxLength: 500, description: "What is wrong and who can fix it, for people. Never the backend's raw answer." }
+        location: { type: array, maxItems: 40, items: { type: string, maxLength: 512 }, description: "Where the store starts, part by part, as people read it: `[secret, teams, payments, prod]`." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "The store's folder in the backend's own pages." }
+    SecretNames:
+      type: object
+      additionalProperties: false
+      required: [store, secrets]
+      properties:
+        store: { type: string, maxLength: 300, description: "The SecretStore's full ref." }
+        secrets:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [key]
+            properties:
+              key: { type: string, minLength: 1, maxLength: 512, description: "The secret, under the store's path." }
+              property: { type: string, minLength: 1, maxLength: 256 }
+    Secret:
+      type: object
+      required: [key, state]
+      description: What is known of a secret, never its value.
+      properties:
+        key: { type: string, description: "The secret, under the store's path." }
+        property: { type: string, description: "The property asked for." }
+        state:
+          type: string
+          enum: [found, missing, deleted, propertyMissing, notAllowed, unavailable]
+          description: >
+            deleted when the current version was deleted or has expired;
+            notAllowed when the backend's policy keeps the provider from
+            this one; unavailable when the backend failed for it, which
+            says nothing of the secret.
+        properties: { type: array, maxItems: 100, items: { type: string, maxLength: 256 }, description: "The names of the values it holds, where the backend says." }
+        createdAt: { type: string, format: date-time }
+        changedAt: { type: string, format: date-time, description: When its value last changed. }
+        expiresAt: { type: string, format: date-time }
+        rotateBy: { type: string, format: date-time, description: "When it should be changed, by the backend's own rotation settings." }
+        version: { type: string, maxLength: 128 }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "The secret in the backend's own pages." }
+        readCommand: { type: string, maxLength: 2000, description: "What a person runs in a terminal to read it with their own access." }
+    Folder:
+      type: object
+      required: [path, items]
+      properties:
+        path: { type: string, description: "The folder, under the store's path; empty for the store's own." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "The folder in the backend's own pages." }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [type, name]
+            properties:
+              type: { type: string, enum: [folder, secret] }
+              name: { type: string, description: The name in this folder. }
+              secret: { $ref: "#/components/schemas/Secret", description: Of a secret. }
+        nextCursor: { type: string, maxLength: 1024, description: Left out on the last page. }
+        truncated: { type: boolean, description: "The folder holds more than the provider reads." }
+    Location:
+      type: object
+      required: [type, path]
+      description: >
+        Where a secret is, for a tool. What each type needs beyond these is
+        the type's own, such as Vault's mount and namespace. Never a
+        credential.
+      properties:
+        type: { type: string, maxLength: 64, examples: [vault] }
+        address: { type: string, format: uri, maxLength: 2048, description: "The backend's address." }
+        path: { type: string, description: "The secret's whole path in the backend." }
+        property: { type: string }
+      additionalProperties: { type: string, maxLength: 2048 }
+      examples:
+        - { type: vault, address: "https://vault.example.com", mount: secret, path: teams/payments/prod/github, property: token }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_path, forbidden, not_found, no_connection, not_ready, rate_limited, store_unavailable] }
+            message: { type: string }

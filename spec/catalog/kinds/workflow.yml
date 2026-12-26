@@ -165,6 +165,19 @@ properties:
   repositories:
     description: The repositories its definition is kept in. Give a `path` for one that also holds other things.
     $ref: ../entity.yml#/$defs/repositories
+  secrets:
+    description: >
+      The secrets its runs need, by the name a step finds them under. A run
+      gets where each one is kept, never its value. The step reads it there
+      with its own access.
+
+      It can only name stores the Workflow's owner can use. Who starts the run
+      makes no difference.
+    type: object
+    maxProperties: 20
+    propertyNames: { pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$" }
+    additionalProperties: { $ref: ../entity.yml#/$defs/secretRef }
+    examples: [{ gitToken: { store: payments-prod, key: github, property: token } }]
   triggers:
     description: >
       Starts runs when something changes: a repository, another Workflow's

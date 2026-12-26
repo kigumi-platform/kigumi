@@ -14,6 +14,8 @@ spec:
   repositories:                      # where it is kept
     - repository: payments           # repository:<name>
       path: services/payments-api    # the folder it is in; left out, the whole repository
+  secretPaths:                       # where its secrets are; better on its instances if they differ
+    - {store: payments-shared, path: payments-api}
 ---
 apiVersion: kigumi/v1
 kind: Component

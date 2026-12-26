@@ -16,6 +16,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 | Connect git hosts | [`scm.v1`](#git-hosts) |
 | Connect container registries | [`registry.v1`](#registries) |
 | Take events from CI and other tools | [`cdevents.v1`](#delivery-events) |
+| Connect a secret backend | [`secret-store.v1`](#secret-backends) |
 | Draw diagrams from text | [`diagram.v1`](#diagrams) |
 | Check catalog entities | [`entity-validator.v1`](#checking-entities) |
 | Fill in missing catalog fields | [`entity-defaults.v1`](#filling-in-entities) |
@@ -159,6 +160,19 @@ The SVG must have no scripts and load nothing from outside. Always draw the same
 Use `error` when you won't use the entity as written. Use `warning` when you will, but likely not as its author meant. Run the same code you apply the entities with, so that the check and the result agree.
 
 The catalog shows `field`, `rule` and your plugin's name beside the message. So the message only needs to say what is wrong and how to fix it. A problem never stops an entity from loading.
+
+If a problem depends on what a person can see, add `"needsCaller": true` to `GET kinds`. When someone checks files, the catalog then sends you their `X-Kigumi-Identity`. Without one, leave out anything you would hide from somebody.
+
+## Secret backends
+
+[`secret-store.v1`](../../spec/capabilities/secret-store.v1/openapi.yml) connects a secret backend, such as Vault. You say which secrets there are, how they are and where a tool finds them.
+
+**You never answer a value, and never read one.** Sign in to the backend with access to names and dates only. If your sign-in could read values, answer `notReady` with the reason `canReadValues`.
+
+- **Administrators set the limits.** Your configuration names the connections, and the owners, paths and parameters each allows. Refuse everything else before you ask the backend.
+- **Read the `SecretStore` yourself.** You get its ref. Take its owner and path from the catalog, not from the caller.
+- **Down is not missing.** When the backend fails, answer `unavailable` or `502`.
+- **Refuse calls with an identity.** Only the `secrets.v1` provider calls you. It checks what each person can see.
 
 ## Filling in entities
 

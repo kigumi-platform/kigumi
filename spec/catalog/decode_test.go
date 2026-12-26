@@ -42,7 +42,7 @@ func TestKindsAndRefFields(t *testing.T) {
 	if !slices.Equal(catalog.Kinds, kinds) {
 		t.Errorf("Kinds %v", catalog.Kinds)
 	}
-	if len(catalog.RefFields) != 44 {
+	if len(catalog.RefFields) != 52 {
 		t.Errorf("%d ref fields", len(catalog.RefFields))
 	}
 	// A service account is owned by a team, never a person.
@@ -64,6 +64,11 @@ func TestKindsAndRefFields(t *testing.T) {
 	subc := catalog.RefField{Kind: "component", Name: "subcomponentOf", DefaultKind: "component", Allowed: []string{"component"}, Relation: "partOf", Inverse: "hasPart"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, subc) }) {
 		t.Errorf("no %+v in %+v", subc, catalog.RefFields)
+	}
+	// A map's values may hold refs, as a Workflow's secrets do.
+	secret := catalog.RefField{Kind: "workflow", Name: "secrets{}.store", DefaultKind: "secretstore", Allowed: []string{"secretstore"}, Relation: "usesSecretStore", Inverse: "secretStoreOf"}
+	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, secret) }) {
+		t.Errorf("no %+v in %+v", secret, catalog.RefFields)
 	}
 	want := catalog.RefField{Kind: "group", Name: "members", List: true, DefaultKind: "user", Allowed: []string{"user"}, Relation: "hasMember", Inverse: "memberOf"}
 	if !slices.ContainsFunc(catalog.RefFields, func(f catalog.RefField) bool { return reflect.DeepEqual(f, want) }) {

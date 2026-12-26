@@ -555,6 +555,20 @@ Webhooks sent straight to kigumi were refused, such as for a wrong signature, co
 | `host` | string | The git host, by its id in the scm plugin's configuration. |
 | `reason` | string | Why, such as a wrong signature or an address the host's allowedAddresses leave out. |
 
+### `secrets.v1`
+
+#### `secrets.secret.discover`
+
+Someone listed the secrets of a SecretStore's folder, by name, or was refused.
+
+- Class `api_activity`, activity `read`, severity `low`, resource `entity`.
+- Written by the capability's provider for `GET /_kigumi/cap/secrets.v1/secrets`.
+
+| Data | Type | What it is |
+|---|---|---|
+| `path` | string | The folder, under the store's path. |
+| `reason` | string | Why it was refused. |
+
 ### `token-exchange.v1`
 
 #### `token-exchange.token.exchange`
@@ -649,4 +663,7 @@ Every operation that changes something is audited, or says here why not.
  |
 | `POST /_kigumi/cap/scm.v1/hosts/{host}/hooks` | The git host's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as scm.webhook.refuse.
  |
+| `POST /_kigumi/cap/secret-store.v1/check` | Checks proposed SecretStores against the connection's limits; it changes nothing and asks no backend. |
+| `POST /_kigumi/cap/secret-store.v1/locations` | A read sent as a POST for its size; it answers where secrets are kept, never a value. |
+| `POST /_kigumi/cap/secret-store.v1/lookup` | A read sent as a POST for its size; it answers names and dates, never a value. |
 | `POST /_kigumi/cap/signin-observer.v1/signins` | Core tells observers of a sign-in that core.session.signin already records. |

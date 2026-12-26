@@ -77,6 +77,8 @@ spec:
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
+  secrets:                           # a run gets where they are kept, never the values
+    gitToken: {store: platform-prod, key: github, property: token}
 ---
 # A build: one run for each service a push to main changes, in the
 # monorepo they share; and a check of each pull request, reported back.

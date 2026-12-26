@@ -3,6 +3,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -70,7 +71,8 @@ var Containment = []string{"childOf", "instanceOf", "partOf"}
 type RefField struct {
 	Kind string // the kind ref of the kind whose spec has it, such as component
 	// Name is its path in the spec: owner; a.b for a field of a mapping;
-	// routes[].activeDuring for a field of each item of a list of mappings.
+	// routes[].activeDuring for a field of each item of a list of mappings;
+	// secrets{}.store for a field of each value of a map.
 	Name        string
 	List        bool     // a list of refs, else one ref
 	DefaultKind string   // the kind ref of a ref that names none
@@ -174,12 +176,9 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 		name := prefix + props.Content[i].Value
 		def := str(get(p, "x-kigumi-default-kind"))
 		if def == "" {
-			// A mapping, or a list of mappings, may hold ref fields.
-			inner, deeper, in := p, name+".", root
-			if r, def := sharedDef(root, p); get(def, "items") != nil {
-				inner, deeper, in = get(def, "items"), name+"[].", r
-			}
-			fields, err := refFieldsIn(kref, in, inner, deeper, seen)
+			// A mapping, or a list or map of mappings, may hold ref fields.
+			inner, each, in := inside(root, p)
+			fields, err := refFieldsIn(kref, in, inner, name+each+".", seen)
 			if err != nil {
 				return nil, err
 			}
@@ -213,6 +212,20 @@ func refFieldsIn(kref string, root, obj *yaml.Node, prefix string, seen []string
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// inside answers the schema of the mappings a property holds, in root's
+// document: its own for a mapping (each is ""), its items' for a list
+// ("[]"), and its values' for a map of any names ("{}").
+func inside(root, p *yaml.Node) (inner *yaml.Node, each string, in *yaml.Node) {
+	r, def := sharedDef(root, p)
+	if items := get(def, "items"); items != nil {
+		return items, "[]", r
+	}
+	if vals := get(def, "additionalProperties"); vals != nil && vals.Kind == yaml.MappingNode && get(def, "properties") == nil {
+		return vals, "{}", r
+	}
+	return p, "", root
 }
 
 var (
@@ -275,8 +288,17 @@ type refSite struct {
 func sitesOf(spec map[string]any, path string) []refSite {
 	var out []refSite
 	var walk func(m map[string]any, segs []string, at string)
+	// each goes on into one item of a list or map, or answers it.
+	each := func(item any, segs []string, at string, set func(any)) {
+		if len(segs) == 1 {
+			out = append(out, refSite{at, item, set})
+		} else if mm, ok := item.(map[string]any); ok {
+			walk(mm, segs[1:], at)
+		}
+	}
 	walk = func(m map[string]any, segs []string, at string) {
-		name, each := strings.CutSuffix(segs[0], "[]")
+		name, list := strings.CutSuffix(segs[0], "[]")
+		name, values := strings.CutSuffix(name, "{}")
 		v, ok := m[name]
 		if !ok || v == nil {
 			return
@@ -285,26 +307,28 @@ func sitesOf(spec map[string]any, path string) []refSite {
 			at += "."
 		}
 		at += name
-		switch {
-		case len(segs) == 1:
-			out = append(out, refSite{at, v, func(x any) {
+		set := func(m map[string]any, name string) func(any) {
+			return func(x any) {
 				if x == nil {
 					delete(m, name)
 				} else {
 					m[name] = x
 				}
-			}})
-		case each:
+			}
+		}
+		switch {
+		case list:
 			l, _ := v.([]any)
 			for i, item := range l {
-				if mm, ok := item.(map[string]any); ok {
-					walk(mm, segs[1:], fmt.Sprintf("%s[%d]", at, i))
-				}
+				each(item, segs, fmt.Sprintf("%s[%d]", at, i), func(x any) { l[i] = x })
+			}
+		case values:
+			mm, _ := v.(map[string]any)
+			for _, k := range slices.Sorted(maps.Keys(mm)) {
+				each(mm[k], segs, at+"."+k, set(mm, k))
 			}
 		default:
-			if mm, ok := v.(map[string]any); ok {
-				walk(mm, segs[1:], at)
-			}
+			each(v, segs, at, set(m, name))
 		}
 	}
 	walk(spec, strings.Split(path, "."), "")
@@ -519,6 +543,9 @@ func (s *KindSet) Decode(doc *yaml.Node) (*Entity, []string) {
 	if e.Group == CoreGroup && slices.ContainsFunc(s.Fields(raw.APIVersion, raw.Kind), func(f RefField) bool { return f.Name == repositoriesField }) {
 		probs = append(probs, checkRepositoryPaths(e.Spec)...)
 	}
+	if e.Group == CoreGroup {
+		probs = append(probs, checkSecretPaths(e.Spec)...)
+	}
 	return e, probs
 }
 
@@ -536,10 +563,11 @@ var specChecks = map[string]func(map[string]any) []string{
 		}
 		return []string{fmt.Sprintf("spec.tier: %s, one of %s; the environment has no tier until it is fixed", what, strings.Join(Tiers, ", "))}
 	},
-	"Repository": checkRepository,
-	"Workflow":   checkWorkflow,
-	"User":       profileTimezone,
-	"Group":      profileTimezone,
+	"Repository":  checkRepository,
+	"SecretStore": checkSecretStore,
+	"Workflow":    checkWorkflow,
+	"User":        profileTimezone,
+	"Group":       profileTimezone,
 	"Schedule": func(spec map[string]any) []string {
 		var ps schedule.Problems
 		if _, err := schedule.Parse(spec); !errors.As(err, &ps) {

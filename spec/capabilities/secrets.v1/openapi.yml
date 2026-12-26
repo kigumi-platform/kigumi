@@ -1,0 +1,328 @@
+openapi: 3.1.0
+info:
+  title: kigumi secrets.v1
+  version: 1.0.0
+  description: >
+    Capability provided by the plugin that shows people their secrets, by
+    where they are kept and how they are. One plugin provides it, usually
+    secrets. It asks the secret-store.v1 providers, one for each backend,
+    and never has a value to give: a tool reads one from the backend with
+    its own access, at the location this capability answers.
+
+
+    An entity names secrets with a secretRef, or a folder with
+    spec.secretPaths. It can use a SecretStore its owner owns or that is
+    shared with its owner. The provider checks that for every answer, and a
+    secret an entity cannot use is notUsable, whoever asks.
+
+
+    Calls for a person carry X-Kigumi-Identity. Seeing the names and states
+    in a store takes secrets.secret.discover on the SecretStore (resource
+    catalog-entity), as well as reading the store and the entity in the
+    catalog. Sharing a store lets a group's entities use it; it does not
+    let the group see what is in it. Without a permission.v1 provider,
+    permissions are off and everyone may.
+
+
+    When a backend is down, the provider answers the last state it saw,
+    marked stale with its time, or unavailable when it has none. It never
+    answers missing for a secret it could not look up.
+x-kigumi-permissions:
+  - name: secrets.secret.discover
+    resource: catalog-entity
+    description: "See which secrets a SecretStore holds and how they are: names, dates and where they are kept, never a value"
+x-kigumi-events:
+  - type: secrets.secret.changed.v1
+    description: The state of a secret an entity uses changed, such as one missing or expired; subject is the entity. Ask again
+    visibility: browser
+    export: {entities: subject, permission: secrets.secret.discover}
+x-kigumi-audit-types:
+  - type: secrets.secret.discover
+    description: Someone listed the secrets of a SecretStore's folder, by name, or was refused.
+    class: api_activity
+    severity: low
+    activity: read
+    resource: entity
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        path: { type: string, description: "The folder, under the store's path." }
+        reason: { type: string, description: "Why it was refused." }
+paths:
+  /_kigumi/cap/secrets.v1/stores:
+    get:
+      operationId: listStores
+      x-kigumi-requires: {anyOf: [secrets.secret.discover], each: item}
+      summary: List the SecretStores a person can see into
+      description: How each is, by name. Stores without secrets.secret.discover are left out.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: owner, in: query, schema: { type: string, maxLength: 300 }, description: "Only those this group owns, a full ref." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
+      responses:
+        "200":
+          description: The stores.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Store" } }
+                  nextCursor: { type: string, maxLength: 1024 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secrets.v1/secrets:
+    get:
+      operationId: listSecrets
+      x-kigumi-requires: {anyOf: [secrets.secret.discover]}
+      x-kigumi-audit:
+        type: secrets.secret.discover
+        emitter: provider
+        resource: { type: entity, kind: SecretStore, id: $query.store }
+        data: { path: $query.path }
+      summary: List a folder of a SecretStore
+      description: >
+        The folders and secrets directly in one folder, folders first, with
+        who uses each secret. A path is always under the store's own, or,
+        with entity, under one of the entity's secretPaths: any other is
+        400 bad_path.
+      security:
+        - pluginToken: []
+      parameters:
+        - { name: store, in: query, required: true, schema: { type: string, maxLength: 300 }, description: "The SecretStore's full ref." }
+        - { name: entity, in: query, schema: { type: string, maxLength: 300 }, description: "An entity whose secretPaths name the store, to stay in its folders." }
+        - { name: path, in: query, schema: { type: string, maxLength: 512 }, description: "The folder, under the store's path." }
+        - { name: q, in: query, schema: { type: string, maxLength: 128 }, description: "Only names in this folder that have this in them." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
+      responses:
+        "200":
+          description: The folder's page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secrets.v1/entity-secrets:
+    get:
+      operationId: listEntitySecrets
+      x-kigumi-requires: {anyOf: [secrets.secret.discover], each: item}
+      summary: List the secrets an entity names
+      description: >
+        How each secret the entity names with a secretRef is, by field, and
+        the folders its secretPaths name, whose secrets listSecrets gives.
+        Those in stores the person cannot see into are left out, and
+        withheld says so.
+      security:
+        - pluginToken: []
+      parameters:
+        - $ref: "#/components/parameters/Entity"
+      responses:
+        "200":
+          description: The entity's secrets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, paths]
+                properties:
+                  items: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/EntitySecret" } }
+                  paths:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [store, path]
+                      properties:
+                        store: { $ref: "#/components/schemas/Store" }
+                        path: { type: string }
+                  withheld: { type: boolean, description: "The entity names secrets the person cannot see." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/secrets.v1/locations:
+    get:
+      operationId: locateEntitySecrets
+      x-kigumi-requires: {anyOf: []}
+      summary: Say where a tool finds an entity's secrets
+      description: >
+        Where each secret the entity names with a secretRef is kept, for a
+        tool that reads it with its own access, such as a run of a
+        Workflow. For a workflow engine that starts a run: it passes the
+        locations on and holds no value. A secret the entity's owner cannot
+        use, or in a store that is not ready, has no location and a reason.
+        The backend is not asked, so this answers while it is down.
+
+
+        Called by a plugin as itself. For a person (X-Kigumi-Identity), it
+        takes reading the entity, whose refs already say the store and key.
+      security:
+        - pluginToken: []
+      parameters:
+        - $ref: "#/components/parameters/Entity"
+      responses:
+        "200":
+          description: The locations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [field]
+                      properties:
+                        field: { type: string, description: "The field that names it, such as `spec.secrets.gitToken`." }
+                        name: { type: string, description: "Its name in a map, such as `gitToken` of a Workflow's secrets." }
+                        location: { $ref: "#/components/schemas/Location" }
+                        reason: { type: string, maxLength: 500, description: "Why it has no location, for people." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  parameters:
+    Entity:
+      name: entity
+      in: query
+      required: true
+      schema: { type: string, maxLength: 300 }
+      description: "The entity's full ref, such as `workflow:default/deploy-service`."
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request, bad_cursor, or bad_path for a folder
+        outside the one it can list; 401 unauthenticated; 403 forbidden
+        without the permission; 404 not_found for an entity or store that
+        is not there or the person cannot read; 409 not_ready for a store
+        that cannot be used, with why; 429 rate_limited, with Retry-After;
+        502 store_unavailable when the backend cannot be reached; 503 while
+        the provider cannot answer, as without the catalog, permission.v1
+        or the plugin of the store's connection.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Store:
+      type: object
+      required: [store, state]
+      properties:
+        store: { type: string, description: "The SecretStore's full ref." }
+        title: { type: string }
+        owner: { type: string }
+        backend: { type: string, description: "The backend's name for people.", examples: [Vault] }
+        state: { type: string, enum: [ready, notReady, unavailable] }
+        message: { type: string, maxLength: 500, description: "Why it is not ready." }
+        location: { type: array, maxItems: 40, items: { type: string, maxLength: 512 }, description: "Where the store starts, part by part." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048 }
+        signInCommand: { type: string, maxLength: 1000 }
+        checkedAt: { type: string, format: date-time }
+    Secret:
+      type: object
+      required: [key, state]
+      description: What is known of a secret, never its value.
+      properties:
+        key: { type: string, description: "The secret, under the store's path." }
+        property: { type: string, description: "The property asked for." }
+        state:
+          type: string
+          enum: [found, missing, deleted, propertyMissing, notAllowed, notUsable, unavailable]
+          description: >
+            deleted when the current version was deleted or has expired;
+            notAllowed when the backend's policy keeps the provider from
+            this one; notUsable when the entity's owner cannot use the store,
+            or the store is not ready; unavailable when it could not be
+            looked up and was not seen before.
+        properties: { type: array, maxItems: 100, items: { type: string, maxLength: 256 }, description: "The names of the values it holds, where the backend says." }
+        createdAt: { type: string, format: date-time }
+        changedAt: { type: string, format: date-time, description: When its value last changed. }
+        expiresAt: { type: string, format: date-time }
+        rotateBy: { type: string, format: date-time, description: "When it should be changed, by the backend's own rotation settings." }
+        version: { type: string, maxLength: 128 }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "The secret in the backend's own pages." }
+        readCommand: { type: string, maxLength: 2000, description: "What a person runs in a terminal to read it with their own access." }
+        warning: { type: string, enum: [expiring, expired, rotationOverdue], description: "What will soon need someone, or does." }
+        message: { type: string, maxLength: 500, description: "What is wrong and what to do, for people." }
+        checkedAt: { type: string, format: date-time, description: When the backend last answered for it. }
+        stale: { type: boolean, description: "The backend is down now, and this is the state at checkedAt." }
+        usedBy:
+          type: array
+          maxItems: 20
+          items: { type: string }
+          description: >
+            The entities that name it, or a folder it is in, that the person
+            can read, full refs. What the catalog declares: kigumi cannot
+            see who reads a secret.
+        usedByMore: { type: boolean, description: "More entities use it than usedBy names." }
+    EntitySecret:
+      type: object
+      required: [field, store, secret]
+      properties:
+        field: { type: string, description: "The field that names it, such as `spec.credentials.read`." }
+        store: { type: string, description: "The SecretStore's full ref." }
+        secret: { $ref: "#/components/schemas/Secret" }
+    Folder:
+      type: object
+      required: [store, path, items]
+      properties:
+        store: { $ref: "#/components/schemas/Store" }
+        path: { type: string, description: "The folder, under the store's path." }
+        root: { type: string, description: "The folder the listing cannot go above: empty for the store's own, or the entity's." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048 }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [type, name]
+            properties:
+              type: { type: string, enum: [folder, secret] }
+              name: { type: string }
+              secret: { $ref: "#/components/schemas/Secret" }
+        nextCursor: { type: string, maxLength: 1024 }
+        truncated: { type: boolean, description: "The folder holds more than is listed." }
+    Location:
+      type: object
+      required: [type, path]
+      description: >
+        Where a secret is, for a tool. What each type needs beyond these is
+        the type's own, such as Vault's mount and namespace. Never a
+        credential.
+      properties:
+        type: { type: string, maxLength: 64, examples: [vault] }
+        address: { type: string, format: uri, maxLength: 2048, description: "The backend's address." }
+        path: { type: string, description: "The secret's whole path in the backend." }
+        property: { type: string }
+      additionalProperties: { type: string, maxLength: 2048 }
+      examples:
+        - { type: vault, address: "https://vault.example.com", mount: secret, path: teams/payments/prod/github, property: token }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, bad_path, bad_cursor, forbidden, not_found, not_ready, rate_limited, store_unavailable] }
+            message: { type: string }

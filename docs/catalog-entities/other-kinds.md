@@ -2,7 +2,7 @@
 
 # Other kinds
 
-Fourteen [kinds](../catalog-entities.md#kinds) are built in. A plugin or an organization can add its own, such as permission-rbac's `Policy`.
+Fifteen [kinds](../catalog-entities.md#kinds) are built in. A plugin or an organization can add its own, such as permission-rbac's `Policy`.
 
 **Before you add a kind,** check whether a built-in one fits. A database is a `Resource` with the `type` `database`: every field that names resources can name it, with nothing to load.
 
@@ -83,7 +83,7 @@ A field with `x-kigumi-default-kind` holds refs, like `owner` of a built-in kind
 | `x-kigumi-inverse-relation` | The relation it makes back. |
 | `x-kigumi-ref-literals` | Reserved values that are not refs, such as `["*"]` for everyone. They are kept as written and make no relation. A literal must not read as a ref. |
 
-A ref field can be at any depth: in a mapping, in each item of a list of mappings, or in the schema's own `$defs`. A policy's `routes[].activeDuring` is one. Problems and relations name the place, such as `spec.routes[1].activeDuring`.
+A ref field can be at any depth: in a mapping, in each item of a list of mappings, in each value of a map (`additionalProperties`), or in the schema's own `$defs`. A policy's `routes[].activeDuring` is one. Problems and relations name the place, such as `spec.routes[1].activeDuring`.
 
 ### Let other kinds name it
 

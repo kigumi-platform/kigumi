@@ -27,7 +27,7 @@ properties:
     type: string
     description: A built-in kind, such as `Component`, or a kind of the group in apiVersion, such as `Policy`.
     anyOf:
-      - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule, Repository]
+      - enum: [Component, Instance, API, Resource, Environment, System, Domain, Group, User, ServiceAccount, Workflow, Documentation, Schedule, Repository, SecretStore]
       - type: string
         pattern: "^[A-Z][A-Za-z0-9]*$"
   metadata:
@@ -65,6 +65,8 @@ allOf:
     then: { properties: { spec: { $ref: kinds/environment.yml } } }
   - if: { properties: { kind: { const: Repository } }, required: [kind] }
     then: { properties: { spec: { $ref: kinds/repository.yml } } }
+  - if: { properties: { kind: { const: SecretStore } }, required: [kind] }
+    then: { properties: { spec: { $ref: kinds/secretstore.yml } } }
 $defs:
   name:
     description: 1 to 64 lowercase letters, digits, `.`, `_` and `-`. It starts and ends with a letter or digit.
@@ -118,15 +120,52 @@ $defs:
       Where a secret is kept, never the secret itself.
 
       It names the store, the key in it and, when the key holds several
-      values, which one. A secret-store provider names the stores.
+      values, which one. A field can only name a store its owner can use: its
+      own, or one shared with it.
     x-kigumi-secret-ref: true
     type: object
     required: [store, key]
     additionalProperties: false
     properties:
-      store: { type: string, minLength: 1, maxLength: 128, description: "The secret store, such as `vault`." }
-      key: { type: string, minLength: 1, maxLength: 512, description: "The secret's key in the store, such as `repos/payments`." }
+      store:
+        description: The SecretStore it is in.
+        x-kigumi-default-kind: secretstore
+        x-kigumi-allowed-kinds: [secretstore]
+        x-kigumi-relation: usesSecretStore
+        x-kigumi-inverse-relation: secretStoreOf
+        $ref: "#/$defs/ref"
+      key: { type: string, minLength: 1, maxLength: 512, description: "The secret's key under the store's path, such as `github` or `receipts/database`." }
       property: { type: string, minLength: 1, maxLength: 256, description: "Which value of the key, when it holds several, such as `token`." }
+  secretPaths:
+    description: >
+      Where its secrets are kept, by folder. Every secret in the folder counts
+      as its own, so a new one needs no change here.
+
+      It can only name a store its owner can use: its own, or one shared with
+      it.
+    type: array
+    maxItems: 20
+    items:
+      type: object
+      required: [store, path]
+      additionalProperties: false
+      properties:
+        store:
+          description: The SecretStore they are in.
+          x-kigumi-default-kind: secretstore
+          x-kigumi-allowed-kinds: [secretstore]
+          x-kigumi-relation: usesSecretStore
+          x-kigumi-inverse-relation: secretStoreOf
+          $ref: "#/$defs/ref"
+        path:
+          description: >
+            The folder, under the store's path, such as `receipts`.
+
+            It has no leading `/`, no `.` or `..` and no empty part.
+          type: string
+          minLength: 1
+          maxLength: 512
+          examples: [receipts]
   profile:
     description: "How a User or Group is shown: its name, email address, picture and time zone."
     type: object
