@@ -306,6 +306,7 @@ func TestHeaders(t *testing.T) {
 		"Authorization":      "Bearer secret",
 		"X-Kigumi-Identity":  "forged",
 		"X-Kigumi-Whatever":  "1",
+		plugin.TimeoutHeader: "999999999",
 		"X-Forwarded-Prefix": "/evil",
 		"X-Request-Id":       "abc.DEF_1-2",
 	})
@@ -314,9 +315,12 @@ func TestHeaders(t *testing.T) {
 		t.Error("authorization leaked")
 	}
 	for k := range e.Headers {
-		if strings.HasPrefix(k, "X-Kigumi-") && k != "X-Kigumi-Identity" {
+		if strings.HasPrefix(k, "X-Kigumi-") && k != "X-Kigumi-Identity" && k != plugin.TimeoutHeader {
 			t.Errorf("leaked %s", k)
 		}
+	}
+	if got := e.Headers[plugin.TimeoutHeader]; len(got) != 1 || len(got[0]) > 5 {
+		t.Errorf("time limit %v, want core's own", got)
 	}
 	if got := e.Headers["X-Kigumi-Identity"]; len(got) != 1 || got[0] == "forged" {
 		t.Errorf("identity %v, want core's own token", got)
@@ -845,7 +849,7 @@ func TestPublicPaths(t *testing.T) {
 		}
 		for k := range got.Headers {
 			switch k {
-			case "Accept", "Accept-Encoding", "User-Agent", "X-Forwarded-Prefix", "X-Request-Id":
+			case "Accept", "Accept-Encoding", "User-Agent", "X-Forwarded-Prefix", "X-Request-Id", plugin.TimeoutHeader:
 			default:
 				t.Errorf("header %s crossed", k)
 			}

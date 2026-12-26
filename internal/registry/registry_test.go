@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -793,5 +794,75 @@ func TestProblemsAndDependencies(t *testing.T) {
 	r.SetGraph(empty)
 	if _, ok := r.Get("a"); ok {
 		t.Error("an entry outlived its plugin's place in the graph")
+	}
+}
+
+// A capability's change is told once each time other plugins serve it.
+func TestCapabilityChanges(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{{Name: "a", Provides: []string{"picker.v1"}}, {Name: "b", Provides: []string{"picker.v1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(g)
+	var got []string
+	tick := func(want ...string) {
+		t.Helper()
+		got = nil
+		r.capabilityChanges(func(c string, ps []string) { got = append(got, c+"="+strings.Join(ps, ",")) })
+		if !slices.Equal(got, want) {
+			t.Errorf("told %v, want %v", got, want)
+		}
+	}
+	tick()
+	r.Add(&Entry{Name: "a"})
+	r.Add(&Entry{Name: "b"})
+	tick()
+	r.SetHealth("a", true, nil)
+	tick("picker.v1=a")
+	r.SetHealth("b", true, nil)
+	tick("picker.v1=a,b")
+	tick()
+	r.SetHealth("a", false, nil)
+	tick("picker.v1=b")
+	r.Drain("b")
+	tick("picker.v1=")
+}
+
+// Only the root cause alerts: a plugin whose provider is down waits for it
+// (Info) and names it, one nobody serves has a problem of its own.
+func TestDependenciesSeverity(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{{Name: "a", Provides: []string{"catalog.v1"}}, {Name: "b", Requires: []string{"catalog.v1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := func(r *Registry) plugin.Condition {
+		t.Helper()
+		for _, d := range r.Details() {
+			for _, c := range d.Conditions {
+				if d.Name == "b" && c.Type == "Dependencies" {
+					return c
+				}
+			}
+		}
+		t.Fatal("no Dependencies condition")
+		return plugin.Condition{}
+	}
+	r := New(g)
+	r.Add(&Entry{Name: "a"})
+	r.Add(&Entry{Name: "b", Requires: []string{"catalog.v1"}})
+	r.SetHealth("b", true, nil)
+	r.SetHealth("a", false, nil)
+	if c := dep(r); c.Reason != "ProviderUnavailable" || c.Severity != plugin.SeverityInfo || !strings.Contains(c.Message, "a is ") {
+		t.Errorf("provider down: %+v", c)
+	}
+	g, err = graph.Resolve([]graph.Node{{Name: "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = New(g)
+	r.Add(&Entry{Name: "b", Requires: []string{"catalog.v1"}})
+	r.SetHealth("b", true, nil)
+	if c := dep(r); c.Reason != "ProviderNotInstalled" || c.Severity != plugin.SeverityWarning {
+		t.Errorf("no provider: %+v", c)
 	}
 }

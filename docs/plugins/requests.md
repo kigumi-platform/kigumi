@@ -16,6 +16,7 @@ Every request carries `Authorization: Bearer <your token>`. Answer `401` without
 | `X-Request-Id` | The request's id. Put it on your log lines, and send it with calls you make to core for the request. |
 | `traceparent`, `tracestate` | The trace, when tracing is on. See [Traces](telemetry.md#traces). |
 | `X-Kigumi-Caller` | On capability calls: the calling plugin's name. `kigumi` when core itself calls. |
+| `X-Kigumi-Timeout-Ms` | How long you have to start your answer, in milliseconds. See [below](#how-long-you-have). |
 | `X-Kigumi-Trust-Root` | `true` when core or a provider of `auth.v1`, `permission.v1` or `catalog.v1` calls. |
 
 Core deletes any `X-Kigumi-*` header a client sends, so you can rely on these.
@@ -23,6 +24,17 @@ Core deletes any `X-Kigumi-*` header a client sends, so you can rely on these.
 `X-Kigumi-Trust-Root` tells you whose data to believe. From such a caller, take what it sends as true, such as an entity in a permission check. From any other, read it yourself.
 
 Behind a proxy listed in `server.trustedProxies`, `X-Forwarded-For` is the address that proxy names.
+
+## How long you have
+
+You have 60 seconds to start your answer. After that, core answers `504 plugin_timeout` for you.
+
+What you call while answering is part of that time. If you call the catalog after 20 seconds, the catalog gets the 40 seconds that are left, less one second. That second is yours: you hear that the call failed while you can still answer something useful.
+
+- `X-Kigumi-Timeout-Ms` is your own limit. Stop work that would take longer.
+- Pass on the identity you received. Without it, core can't tell which request a call belongs to, and gives it the full 60 seconds.
+- Once your answer has started, there is no limit on the rest of it.
+- Event streams have no limit.
 
 ## Who is asking
 

@@ -13,13 +13,6 @@ groups:
         annotations:
           summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi plugins status shows why"
           runbook: operations/alerts.md#kigumiplugindown
-      - alert: KigumiPluginDegraded
-        expr: kigumi_plugin_status{status="degraded"} == 1
-        for: 15m
-        labels: {severity: ticket}
-        annotations:
-          summary: "{{ $labels.plugin }} answers but says it is degraded: kigumi plugins status shows its conditions"
-          runbook: operations/alerts.md#kigumiplugindegraded
       - alert: KigumiPluginConditionFalse
         expr: kigumi_plugin_condition{status="False", severity!="Info"} == 1
         for: 15m

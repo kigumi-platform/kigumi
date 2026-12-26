@@ -86,7 +86,7 @@ Core allows 256 open requests per plugin, and 2,000 event streams. More get `503
 
 ### A required provider is down
 
-Plugins that require it, such as those that need the catalog, show `degraded`, and their `Dependencies` condition names it. Look there first: only plugins that use the broken one directly are marked. When several plugins provide a capability, one that works is enough. They keep serving what they can, and list everything again when the provider is back.
+Plugins that require it, such as those that need the catalog, show `degraded`. Their `Dependencies` condition names the provider and its state. Only the provider alerts, not the plugins that wait for it. A plugin alerts by itself when nothing provides what it requires (`ProviderNotInstalled`). When several plugins provide a capability, one that works is enough. They keep serving what they can, and list everything again when the provider is back.
 
 **You do:** fix the provider.
 
@@ -140,7 +140,7 @@ API clients and scripts get JSON with one of these errors:
 | `503 plugin_unavailable` | The plugin is not ready, or its breaker is open. Carries `Retry-After`. |
 | `503 plugin_busy` | Too many requests are open. |
 | `502 plugin_unreachable` | Core couldn't reach the plugin. |
-| `504 plugin_timeout` | The plugin didn't answer in time. |
+| `504 plugin_timeout` | The plugin didn't answer in time. The message names the slow one, also when another plugin called it. |
 
 Someone who opens one of the plugin's pages in a browser gets a notice in its place, such as "Docs is not available right now. Try again in a moment…". The top bar, sidebar and user menu stay. If the UI shell (the `ui.v1` provider) is down too, the notice is a plain page.
 

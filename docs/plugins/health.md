@@ -72,4 +72,6 @@ With a plugin's name, it also shows the conditions, restarts and circuit breaker
 
 When a status changes, core publishes `kigumi.plugin.status.changed.v1`, with the subject `plugin:<name>` and the data `{plugin, from, to}`.
 
+To follow a capability instead, subscribe to `kigumi.capability.changed.v1`. Core publishes it when a provider is added, removed, goes down or recovers. The subject is `capability:<name>`, and the data is `{capability, providers}` with the plugins that serve it now. The list is empty while nobody does. Use it to drop what you cached, or to try again at once.
+
 Core counts breaker trips and refused requests in `kigumi_plugin_breaker_trips_total` and `kigumi_plugin_requests_refused_total`. [Operations](../operations.md) covers what each failure looks like, and the alerts to set.

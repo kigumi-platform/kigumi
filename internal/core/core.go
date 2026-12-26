@@ -479,6 +479,9 @@ func (c *Core) boot(ctx context.Context) error {
 			Resync:  func(name string) { c.repush(mon, reg, name) },
 			Kill:    c.killUnresponsive,
 			Changed: c.statusChanged,
+			CapabilityChanged: func(capability string, providers []string) {
+				c.events().PublishCore(server.CapabilityChanged, "capability:"+capability, map[string]any{"capability": capability, "providers": providers})
+			},
 		})
 	}()
 

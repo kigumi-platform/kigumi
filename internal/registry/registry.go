@@ -151,6 +151,9 @@ type Registry struct {
 	// as not installed.
 	expected []*expected
 	required map[string]bool
+	// serving are the ready providers by capability, as capabilityChanges
+	// last told.
+	serving map[string][]string
 	// draining are plugins on their way out: they get no new calls, and may
 	// make those their open requests need until Forget.
 	draining map[string]*Entry
@@ -682,17 +685,27 @@ func (r *Registry) coreConditionsLocked(name string) []plugin.Condition {
 		out = append(out, plugin.Condition{Type: ConditionStarted, Status: "False", Reason: h.problem.Reason, Message: h.problem.Message, LastTransitionTime: &since})
 	}
 	if ms := r.missingLocked(name); len(ms) > 0 {
-		reason := "ProviderNotInstalled"
+		// A provider that is down tells of itself, so only one that is not
+		// there at all is a problem of this plugin's.
+		reason, severity := "ProviderUnavailable", plugin.SeverityInfo
 		var parts []string
 		for _, m := range ms {
 			if len(m.providers) == 0 {
+				reason, severity = "ProviderNotInstalled", plugin.SeverityWarning
 				parts = append(parts, "no plugin provides "+m.capability)
 				continue
 			}
-			reason = "ProviderUnavailable"
-			parts = append(parts, strings.Join(m.providers, ", ")+" ("+m.capability+") is not available")
+			var down []string
+			for _, p := range m.providers {
+				why := string(r.ownStatusLocked(p))
+				if ph := r.health[p]; ph != nil && ph.problem != nil {
+					why += ", " + ph.problem.Reason
+				}
+				down = append(down, p+" is "+why)
+			}
+			parts = append(parts, m.capability+" is unavailable: "+strings.Join(down, ", "))
 		}
-		out = append(out, plugin.Condition{Type: ConditionDependencies, Status: "False", Reason: reason, Message: strings.Join(parts, "; "), Severity: plugin.SeverityInfo}) // the status, degraded, is what alerts
+		out = append(out, plugin.Condition{Type: ConditionDependencies, Status: "False", Reason: reason, Message: strings.Join(parts, "; "), Severity: severity})
 	}
 	return out
 }
@@ -765,6 +778,7 @@ func (r *Registry) Monitor(ctx context.Context, interval time.Duration, h Hooks)
 		}
 		r.pollAll(ctx, interval, h)
 		r.transitions(h.Changed)
+		r.capabilityChanges(h.CapabilityChanged)
 	}
 }
 
@@ -780,6 +794,9 @@ type Hooks struct {
 	Kill func(name string)
 	// Changed hears each status a plugin moves to, after a tick.
 	Changed func(name string, from, to Status)
+	// CapabilityChanged tells that other plugins than before serve a
+	// capability now, or none.
+	CapabilityChanged func(capability string, providers []string)
 }
 
 // transitions records each plugin's status as of now and calls changed
@@ -808,6 +825,40 @@ func (r *Registry) transitions(changed func(name string, from, to Status)) {
 	}
 	for _, m := range moves {
 		changed(m.name, m.from, m.to)
+	}
+}
+
+// capabilityChanges tells of each capability whose ready providers are others
+// than when it was last called, as a plugin came, left, broke or recovered.
+func (r *Registry) capabilityChanges(changed func(capability string, providers []string)) {
+	r.mu.Lock()
+	now := map[string][]string{}
+	for c, ps := range r.g.AllProviders {
+		for _, p := range ps {
+			if r.ownStatusLocked(p) == StatusReady {
+				now[c] = append(now[c], p)
+			}
+		}
+	}
+	var moved []string
+	for c := range now {
+		if !slices.Equal(now[c], r.serving[c]) {
+			moved = append(moved, c)
+		}
+	}
+	for c := range r.serving {
+		if now[c] == nil {
+			moved = append(moved, c)
+		}
+	}
+	r.serving = now
+	r.mu.Unlock()
+	if changed == nil {
+		return
+	}
+	slices.Sort(moved)
+	for _, c := range moved {
+		changed(c, append([]string{}, now[c]...))
 	}
 }
 

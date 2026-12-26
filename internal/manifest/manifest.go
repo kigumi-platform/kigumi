@@ -378,6 +378,11 @@ type Auth struct {
 	// provider about requests carrying one of them and strips them from
 	// requests to every other plugin.
 	Cookies []string `yaml:"cookies" json:"cookies,omitempty"`
+	// BearerPrefixes are how the bearer tokens the provider makes start,
+	// such as kgm_. Core asks only it about one of them, so another provider
+	// that is down does not matter. Empty, it takes no Authorization header
+	// at all; nil, it is asked about any no provider claims.
+	BearerPrefixes *[]string `yaml:"bearerPrefixes" json:"bearerPrefixes,omitempty"`
 	// Anonymous providers are also asked about requests no other provider
 	// recognised.
 	Anonymous bool `yaml:"anonymous" json:"anonymous,omitempty"`
@@ -453,12 +458,14 @@ func (m *Manifest) RevalidateEvery() time.Duration {
 }
 
 const (
-	maxAuthLabel   = 64
-	maxAuthCookies = 8
+	maxAuthLabel      = 64
+	maxAuthCookies    = 8
+	maxBearerPrefixes = 8
 )
 
 // cookieName matches an RFC 6265 cookie-name: an RFC 2616 token.
 var cookieName = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+var bearerPrefix = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
 // Nav describes the plugin's navigation entry.
 type Nav struct {
@@ -779,6 +786,16 @@ func (m *Manifest) Validate() error {
 		}
 		if len(m.Auth.Cookies) > maxAuthCookies {
 			add("auth.cookies: at most %d cookie names", maxAuthCookies)
+		}
+		if ps := m.Auth.BearerPrefixes; ps != nil {
+			if len(*ps) > maxBearerPrefixes {
+				add("auth.bearerPrefixes: at most %d", maxBearerPrefixes)
+			}
+			for i, p := range *ps {
+				if !bearerPrefix.MatchString(p) {
+					add("auth.bearerPrefixes[%d]: must be 3 to 32 letters, digits, '_', '-' or '.', got %q", i, p)
+				}
+			}
 		}
 		if m.Auth.Sessions != "" && m.Auth.Sessions != SessionsCore {
 			add("auth.sessions: must be %q or left out", SessionsCore)

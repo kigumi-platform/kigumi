@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -201,14 +202,15 @@ type forwardSpec struct {
 	target          *registry.Entry
 	id              *identity.Identity // nil means anonymous
 	rid             string
-	path            string   // outgoing path below the target base path; empty keeps the request path
-	caller          string   // calling plugin, sent as X-Kigumi-Caller when non-empty
-	trustRoot       bool     // the caller is in the trust root, sent as X-Kigumi-Trust-Root
-	chain           []string // a capability call's chain, for its identity while it is in flight
-	unreachableCode string   // error code for transport failures
-	public          bool     // a public asset: only allowlisted headers cross in either direction
-	anonymous       bool     // an x-kigumi-anonymous operation: no cookies cross in either direction
-	webhook         bool     // an x-kigumi-webhook operation: the sender's Authorization crosses as X-Kigumi-Webhook-Authorization
+	path            string    // outgoing path below the target base path; empty keeps the request path
+	caller          string    // calling plugin, sent as X-Kigumi-Caller when non-empty
+	trustRoot       bool      // the caller is in the trust root, sent as X-Kigumi-Trust-Root
+	chain           []string  // a capability call's chain, for its identity while it is in flight
+	parent          *inFlight // the request it was called while answering, which it must be done before
+	unreachableCode string    // error code for transport failures
+	public          bool      // a public asset: only allowlisted headers cross in either direction
+	anonymous       bool      // an x-kigumi-anonymous operation: no cookies cross in either direction
+	webhook         bool      // an x-kigumi-webhook operation: the sender's Authorization crosses as X-Kigumi-Webhook-Authorization
 }
 
 // publicRequestHeaders pass from the browser to a public asset request;
@@ -239,6 +241,19 @@ func (b *noTrailerBody) Read(p []byte) (int, error) {
 // stripping credentials and client-supplied X-Kigumi-* headers.
 func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) {
 	e := f.target
+	// The time limit runs from when the plugin has the whole request to when
+	// its answer starts: how long the rest takes is the client's to say.
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
+	r = r.WithContext(ctx)
+	call := &inFlight{chain: f.chain}
+	wait := &answerWait{call: call, parent: f.parent, limit: s.callTimeout, cancel: cancel}
+	defer wait.stop()
+	if r.ContentLength == 0 || r.Body == nil || f.public {
+		wait.start()
+	} else {
+		r.Body = &sentBody{ReadCloser: r.Body, sent: wait.start}
+	}
 	var token string
 	if f.id != nil {
 		var jti string
@@ -249,10 +264,8 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 			return
 		}
-		if f.chain != nil {
-			s.chains.add(jti, f.chain)
-			defer s.chains.remove(jti)
-		}
+		s.chains.add(jti, call)
+		defer s.chains.remove(jti)
 	}
 
 	adm := s.breakers.admit(w, r, e.Name, isStream(r))
@@ -339,8 +352,12 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			if f.trustRoot {
 				h.Set(plugin.TrustRootHeader, "true")
 			}
+			if !isStream(r) {
+				h.Set(plugin.TimeoutHeader, strconv.FormatInt(max(wait.left().Milliseconds(), 1), 10))
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			wait.stop()
 			adm.record(gatewayFailure(resp.StatusCode), true)
 			// The plugin's route for the metrics, never the client's to see.
 			route := resp.Header.Get(routeHeader)
@@ -373,14 +390,17 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
-			canceled := errors.Is(err, context.Canceled) && req.Context().Err() != nil
-			adm.record(true, !canceled)
+			timedOut := errors.Is(context.Cause(ctx), errCallTimeout)
+			canceled := !timedOut && errors.Is(err, context.Canceled) && req.Context().Err() != nil
+			// One given little time, as the rest of its chain took it, is
+			// not to blame for it.
+			adm.record(true, !canceled && !(timedOut && wait.short()))
 			if canceled {
 				s.log.Debug("client canceled proxied request", "plugin", e.Name, "request_id", f.rid)
 			} else {
 				s.log.Warn("plugin unreachable", "plugin", e.Name, "request_id", f.rid, "error", err)
 			}
-			if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+			if timedOut || errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
 				s.gatewayError(w, req, e.Name, http.StatusGatewayTimeout, "plugin_timeout", "plugin "+e.Name+" timed out")
 				return
 			}
@@ -388,6 +408,85 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// errCallTimeout is why a request whose answer did not start in time ends.
+var errCallTimeout = errors.New("the time limit for the call is over")
+
+// answerWait ends a forwarded request whose answer has not started in time.
+type answerWait struct {
+	call, parent *inFlight
+	limit        time.Duration
+	cancel       context.CancelCauseFunc
+
+	mu      sync.Mutex
+	timer   *time.Timer
+	given   time.Duration
+	ends    time.Time
+	stopped bool
+}
+
+// start begins the wait, once.
+func (a *answerWait) start() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopped || a.timer != nil {
+		return
+	}
+	now := time.Now()
+	a.given = a.parent.timeLeft(now, a.limit)
+	a.ends = now.Add(a.given)
+	a.call.setDeadline(a.ends)
+	a.timer = time.AfterFunc(a.given, func() { a.cancel(errCallTimeout) })
+}
+
+// stop ends the wait: the answer started, or the request is over. What the
+// plugin calls from here on has the full limit again.
+func (a *answerWait) stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.stopped = true
+	if a.timer != nil {
+		a.timer.Stop()
+	}
+	a.call.setDeadline(time.Time{})
+}
+
+// left is how long the plugin has.
+func (a *answerWait) left() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.timer != nil {
+		return time.Until(a.ends)
+	}
+	return a.parent.timeLeft(time.Now(), a.limit)
+}
+
+// short reports whether it was given less than half of the limit.
+func (a *answerWait) short() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.given < a.limit/2
+}
+
+// sentBody is a request's body that calls sent when it was read to its end
+// or closed.
+type sentBody struct {
+	io.ReadCloser
+	sent func()
+}
+
+func (b *sentBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.sent()
+	}
+	return n, err
+}
+
+func (b *sentBody) Close() error {
+	b.sent()
+	return b.ReadCloser.Close()
 }
 
 // isStream reports whether r asks for an event stream, which lasts

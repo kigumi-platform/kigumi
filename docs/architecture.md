@@ -379,6 +379,7 @@ There is one core today. Several would share the window through a Redis-compatib
 | Notifications | `notifications.inbox.changed.v1` | The bell |
 | workflow-dagu | `workflow-dagu.run.changed.v1`, `workflow-dagu.trigger.changed.v1` | Live run pages |
 | Core | `kigumi.plugin.status.changed.v1` | Changes of a plugin's status |
+| Core | `kigumi.capability.changed.v1` | A capability got or lost a provider |
 
 Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi events types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
 
@@ -403,7 +404,7 @@ flowchart LR
 | Process | Core restarts a managed plugin that exits, and waits longer each time. |
 | Readiness | A plugin that answers its health check with `503` gets no traffic. Core sends it its config again and doesn't restart it. |
 | Liveness | Core ends and restarts a managed plugin that doesn't answer at all, such as one in a deadlock. It waits for 3 missed answers, or 30 while the plugin starts. |
-| Core's proxy | Each plugin has a circuit breaker and a limit on open requests. Core waits 5 seconds to connect and 60 seconds for an answer to start. One bad plugin then can't slow the others. |
+| Core's proxy | Each plugin has a circuit breaker and a limit on open requests. Core waits 5 seconds to connect and 60 seconds for an answer to start, calls to other plugins included. One bad plugin then can't slow the others. |
 | Plugins | They list again and retry with growing waits. What they could not do, they report as conditions instead of failing silently. |
 | Browsers | They reconnect their event stream. When the tab that holds it closes, another takes over. |
 
@@ -413,7 +414,7 @@ You can see all of this in:
 
 - the admin's Status page, `kigumi plugins status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
 - `/_kigumi/metrics`: the counts
-- the event `kigumi.plugin.status.changed.v1`
+- the events `kigumi.plugin.status.changed.v1` and `kigumi.capability.changed.v1`
 
 The smoke test proves it. It crashes a plugin (SIGKILL), freezes another and Dagu (SIGSTOP), and checks that kigumi reports it and recovers.
 

@@ -37,6 +37,9 @@ const (
 	// catalog entity the catalog sends; from any other caller it reads them
 	// itself. Core sets it, and drops any a caller sends.
 	TrustRootHeader = "X-Kigumi-Trust-Root"
+	// TimeoutHeader says how many milliseconds the plugin has to start its
+	// answer, what it calls meanwhile included. Then core gives up on it.
+	TimeoutHeader = "X-Kigumi-Timeout-Ms"
 )
 
 // TrustRootCapabilities are the capabilities whose providers are the trust

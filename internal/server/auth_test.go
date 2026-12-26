@@ -333,3 +333,77 @@ func TestPluginAuthNormalization(t *testing.T) {
 		}
 	})
 }
+
+// A bearer token goes only to the provider that claims it by its prefix:
+// another that is down does not matter, and none but it sees the token.
+func TestAuthorizationRouting(t *testing.T) {
+	type idp struct {
+		name     string
+		prefixes *[]string
+		cookies  []string
+		down     bool
+		answer   string
+	}
+	run := func(t *testing.T, header map[string]string, idps ...idp) (*identity.Identity, error, map[string]string) {
+		t.Helper()
+		var nodes []graph.Node
+		for _, p := range idps {
+			nodes = append(nodes, graph.Node{Name: p.name, Provides: []string{"auth.v1"}, Mount: "/" + p.name})
+		}
+		g, err := graph.Resolve(nodes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := registry.New(g)
+		saw := map[string]string{}
+		for _, p := range idps {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in struct{ Headers map[string][]string }
+				json.NewDecoder(r.Body).Decode(&in)
+				saw[p.name] = strings.Join(in.Headers["Authorization"], ",")
+				io.WriteString(w, p.answer)
+			}))
+			t.Cleanup(srv.Close)
+			c, _ := plugin.NewURLClient(p.name, srv.URL, "tok")
+			reg.Add(&registry.Entry{Name: p.name, Client: c, Token: "tok-" + p.name, Manifest: &manifest.Manifest{Auth: &manifest.Auth{Label: "x", Cookies: p.cookies, BearerPrefixes: p.prefixes, Anonymous: p.answer == `{"guest":true}`}}})
+			reg.SetHealth(p.name, !p.down, nil)
+		}
+		r := httptest.NewRequest("GET", "/", nil)
+		for k, v := range header {
+			r.Header.Set(k, v)
+		}
+		id, aerr := PluginAuth{Registry: reg}.Authenticate(r)
+		return id, aerr, saw
+	}
+	alice, nobody, guest := `{"identity":{"sub":"alice"}}`, `{"identity":null}`, `{"guest":true}`
+	tokens, none := &[]string{"kgm_"}, &[]string{}
+	token := map[string]string{"Authorization": "bearer kgm_abc"}
+	other := map[string]string{"Authorization": "Bearer ey.x.y"}
+
+	id, err, saw := run(t, token, idp{name: "old", down: true}, idp{name: "tokens", prefixes: tokens, answer: alice})
+	if err != nil || id == nil || id.Subject != "user:default/alice" || saw["tokens"] != "bearer kgm_abc" {
+		t.Errorf("claimed, another down: %v %v %v", id, err, saw)
+	}
+	if id, err, _ = run(t, token, idp{name: "old", answer: alice}, idp{name: "tokens", prefixes: tokens, down: true}); id != nil || !errors.Is(err, ErrAuthUnavailable) {
+		t.Errorf("its provider is down: %v %v", id, err)
+	}
+	if id, err, saw = run(t, token, idp{name: "old", answer: alice}, idp{name: "tokens", prefixes: tokens, answer: nobody}); id != nil || err != nil || len(saw) != 1 {
+		t.Errorf("refused by its provider: %v %v %v", id, err, saw)
+	}
+	if id, err, saw = run(t, other, idp{name: "tokens", prefixes: tokens, down: true}, idp{name: "form", prefixes: none, down: true}, idp{name: "old", answer: alice}); err != nil || id == nil || len(saw) != 1 {
+		t.Errorf("claimed by none: %v %v %v", id, err, saw)
+	}
+	// A cookie's provider never sees a token that is another's.
+	both := map[string]string{"Authorization": "Bearer kgm_abc", "Cookie": "s=1"}
+	if id, err, saw = run(t, both, idp{name: "form", prefixes: none, cookies: []string{"s"}, answer: nobody}, idp{name: "tokens", prefixes: tokens, answer: alice}); err != nil || id == nil || saw["form"] != "" {
+		t.Errorf("cookie and token: %v %v %v", id, err, saw)
+	}
+	// Its provider down, the other credential still counts; without one the
+	// caller is not let in as a guest.
+	if id, err, _ = run(t, both, idp{name: "form", prefixes: none, cookies: []string{"s"}, down: true}, idp{name: "tokens", prefixes: tokens, answer: alice}); err != nil || id == nil {
+		t.Errorf("the cookie's provider is down: %v %v", id, err)
+	}
+	if id, err, _ = run(t, map[string]string{"Cookie": "s=1"}, idp{name: "form", prefixes: none, cookies: []string{"s"}, down: true}, idp{name: "guest", prefixes: none, answer: guest}); id != nil || !errors.Is(err, ErrAuthUnavailable) {
+		t.Errorf("signed out as a guest: %v %v", id, err)
+	}
+}

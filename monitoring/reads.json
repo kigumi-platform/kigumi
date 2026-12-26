@@ -642,15 +642,6 @@
     ]
   },
   {
-    "metric": "kigumi_plugin_status",
-    "labels": [
-      "status"
-    ],
-    "where": [
-      "rule KigumiPluginDegraded"
-    ]
-  },
-  {
     "metric": "kigumi_plugin_up",
     "labels": [],
     "where": [

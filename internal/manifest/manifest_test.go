@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -847,5 +848,35 @@ func TestServesMetrics(t *testing.T) {
 		if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "metrics: replaced by telemetry.metrics") {
 			t.Errorf("metrics: %s: %v", old, err)
 		}
+	}
+}
+
+// A provider says how its bearer tokens start; an empty list, that it takes
+// none, is not the same as none said.
+func TestBearerPrefixes(t *testing.T) {
+	for _, tt := range []struct {
+		prefixes *[]string
+		ok       bool
+	}{
+		{nil, true},
+		{&[]string{}, true},
+		{&[]string{"kgm_", "acme-v1."}, true},
+		{&[]string{"k_"}, false},
+		{&[]string{""}, false},
+		{&[]string{"has space"}, false},
+		{&[]string{"aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg", "hhh", "iii"}, false},
+	} {
+		m := &Manifest{Name: "a", Version: "1.0.0", Provides: []string{AuthCapability}, Auth: &Auth{Label: "x", BearerPrefixes: tt.prefixes}}
+		bad := false
+		if err := m.Validate(); err != nil {
+			bad = strings.Contains(err.Error(), "bearerPrefixes")
+		}
+		if bad == tt.ok {
+			t.Errorf("%v: refused %v", tt.prefixes, bad)
+		}
+	}
+	raw, err := json.Marshal(Auth{Label: "x", BearerPrefixes: &[]string{}})
+	if err != nil || !strings.Contains(string(raw), `"bearerPrefixes":[]`) {
+		t.Errorf("an empty list is lost: %s %v", raw, err)
 	}
 }

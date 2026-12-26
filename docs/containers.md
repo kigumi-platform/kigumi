@@ -82,6 +82,53 @@ docker run --rm kigumi-api-docs:<version> --manifest > manifests/api-docs.yml
 
 The image also has it at `/etc/kigumi/plugin.yml`.
 
+## Limits and security settings
+
+CPU, memory and what a process may do on the host are your platform's to enforce, not kigumi's. So `kigumi.yml` has no settings for them. Set them on each container.
+
+On Kubernetes, for core and for every plugin:
+
+```yaml
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    fsGroup: 65532                       # so it can write to its volume
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: api-docs
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - {name: tmp, emptyDir: {}}
+```
+
+With Docker Compose:
+
+```yaml
+services:
+  api-docs:
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 200
+```
+
+- **The numbers are a start.** Measure your own with `kigumi_plugin_resident_memory_bytes`, or your platform's metrics for plugins in their own container.
+- **Plugins core runs share its limits.** One that uses too much memory can take core with it. Give such a plugin its own container.
+- **A plugin that needs the Kubernetes API** is the exception to `automountServiceAccountToken: false`. Its README says so.
+
 ## Health checks
 
 The images have a `HEALTHCHECK`. On Kubernetes, set these probes:

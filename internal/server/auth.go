@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -148,20 +149,25 @@ func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 	present := map[string]bool{}
 	filterCookies(r.Header.Values("Cookie"), func(name string) bool { present[name] = true; return false })
 
+	claimed, takes := authorizationFor(r, providers)
 	asked := map[string]bool{}
+	// down is the first provider that could not say. Another may still know
+	// the caller by a credential of its own; else the answer is down, never
+	// "nobody".
+	var down error
 	// ask asks e unless it was asked already; done reports a recognised caller.
 	ask := func(e *registry.Entry) (id *identity.Identity, done bool, err error) {
 		if asked[e.Name] {
 			return nil, false, nil
 		}
 		asked[e.Name] = true
-		return a.ask(r, e)
+		return a.ask(r, e, takes(e))
 	}
 	steps := []func(e *registry.Entry) bool{
 		func(e *registry.Entry) bool {
 			return slices.ContainsFunc(authCookies(e), func(c string) bool { return present[c] })
 		},
-		func(*registry.Entry) bool { return len(r.Header.Values("Authorization")) > 0 },
+		takes,
 		func(e *registry.Entry) bool {
 			return e.Manifest != nil && e.Manifest.Auth != nil && e.Manifest.Auth.Anonymous
 		},
@@ -176,19 +182,55 @@ func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 				continue
 			}
 			id, done, err := ask(e)
-			if err != nil {
-				return nil, err
+			if err != nil && done {
+				return nil, err // it knows them, but not who they are here
 			}
-			if done && !(credentials && id != nil && id.Guest) {
+			if err != nil {
+				down = cmp.Or(down, err)
+				continue
+			}
+			if done && !((credentials || down != nil) && id != nil && id.Guest) {
 				return id, nil
 			}
 		}
 	}
+	if down != nil {
+		return nil, down
+	}
 	// Nor is one with a cookie signed out: it may be the missing plugin's.
-	if missing && (credentials || len(present) > 0) {
+	if missing && (credentials && !claimed || len(present) > 0) {
 		return nil, fmt.Errorf("%w: an auth plugin has not started yet", ErrAuthUnavailable)
 	}
 	return nil, nil
+}
+
+// authorizationFor tells which of providers are asked about r's Authorization
+// header: those that claim its token by how it starts, else those that did
+// not say what they take. claimed is whether one claims it.
+func authorizationFor(r *http.Request, providers []*registry.Entry) (claimed bool, takes func(*registry.Entry) bool) {
+	values := r.Header.Values("Authorization")
+	if len(values) == 0 {
+		return false, func(*registry.Entry) bool { return false }
+	}
+	claims := func(e *registry.Entry) bool {
+		ps := bearerPrefixes(e)
+		return ps != nil && slices.ContainsFunc(values, func(v string) bool {
+			scheme, token, ok := strings.Cut(v, " ")
+			token = strings.TrimSpace(token)
+			return ok && strings.EqualFold(scheme, "Bearer") && slices.ContainsFunc(*ps, func(p string) bool { return strings.HasPrefix(token, p) })
+		})
+	}
+	if slices.ContainsFunc(providers, claims) {
+		return true, claims
+	}
+	return false, func(e *registry.Entry) bool { return bearerPrefixes(e) == nil }
+}
+
+func bearerPrefixes(e *registry.Entry) *[]string {
+	if e.Manifest == nil || e.Manifest.Auth == nil {
+		return nil
+	}
+	return e.Manifest.Auth.BearerPrefixes
 }
 
 // authCookies returns the session cookie names e declares in its manifest.
@@ -252,7 +294,7 @@ type providerIdentity struct {
 // Authorization header. done is false only for {"identity": null}; with
 // users: catalog a recognised user without a User entity is done with a nil
 // identity (not logged in, and no other provider is asked).
-func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identity, done bool, err error) {
+func (a PluginAuth) ask(r *http.Request, e *registry.Entry, authorization bool) (id *identity.Identity, done bool, err error) {
 	switch a.Registry.Status(e.Name) {
 	case registry.StatusReady, registry.StatusDegraded:
 	default:
@@ -263,7 +305,7 @@ func (a PluginAuth) ask(r *http.Request, e *registry.Entry) (id *identity.Identi
 	if v := filterCookies(r.Header.Values("Cookie"), func(n string) bool { return slices.Contains(own, n) }); len(v) > 0 {
 		headers["Cookie"] = v
 	}
-	if v := r.Header.Values("Authorization"); len(v) > 0 {
+	if v := r.Header.Values("Authorization"); authorization && len(v) > 0 {
 		headers["Authorization"] = v
 	}
 	in := map[string]any{"method": r.Method, "path": r.URL.Path, "host": r.Host, "headers": headers, "client": requestClient(r)}

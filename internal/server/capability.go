@@ -129,7 +129,8 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		noteIdentity(r, &id)
-		if spec.chain, ok = extendChain(sw, s.chains.get(id.TokenID), capability); !ok {
+		spec.parent = s.chains.get(id.TokenID)
+		if spec.chain, ok = extendChain(sw, spec.parent, capability); !ok {
 			return
 		}
 		id = s.delegate(id, caller.Name, capability)

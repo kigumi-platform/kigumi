@@ -26,6 +26,7 @@ auth:
 | `logout` | `true`: hear of sign-outs. With `sessions: core`. |
 | `lookup` | `true`: you can answer [who a user is now](#who-is-this-user-now). |
 | `cookies` | Session cookies you set yourself, at most 8. Core asks you about requests that carry them. |
+| `bearerPrefixes` | How your bearer tokens start, such as `[kgt_]`. See [below](#say-which-tokens-are-yours). |
 | `anonymous` | `true`: core also asks you about requests no other plugin recognised. |
 | `login` | `false`: `ui.entry` is not a sign-in page, only pages for people already signed in. |
 | `serviceAccounts` | `true`: you hand over [service accounts](#service-accounts). |
@@ -117,9 +118,27 @@ POST /_kigumi/cap/auth.v1/authenticate
 | `{"identity": null}` | Not mine. Core asks the next plugin. |
 | `{"guest": true}` | Let them in as the guest. |
 
-Anything else, or no answer within 2 seconds, becomes `503 auth_unavailable`: nobody gets in by mistake.
+Anything else, or no answer within 2 seconds, counts as no answer. Core then asks the other plugins the request has a credential for. If none of them recognises the person, it is `503 auth_unavailable`: nobody gets in by mistake.
 
 You see only the cookies your manifest names. `client` is there to note where a credential is used.
+
+### Say which tokens are yours
+
+Give your tokens a prefix, and name it in the manifest:
+
+```yaml
+auth:
+  label: Acme tokens
+  bearerPrefixes: [acme_]
+```
+
+Core then asks only you about a token that starts with `acme_`. The token works while another sign-in plugin is down, and no other plugin sees it.
+
+| `bearerPrefixes` | You are asked about |
+|---|---|
+| `[acme_]` | Tokens that start with it |
+| `[]` | No `Authorization` header. Use it when people only sign in on your page. |
+| Left out | Any `Authorization` header that no plugin claims |
 
 ## What an identity can hold
 

@@ -22,7 +22,7 @@ A plugin's log is part of core's log, on the lines with `plugin=<name>`. An exte
 
 **These open a ticket:**
 
-- Plugins: [KigumiPluginDegraded](#kigumiplugindegraded), [KigumiPluginConditionFalse](#kigumipluginconditionfalse), [KigumiPluginRestarting](#kigumipluginrestarting), [KigumiPluginMemory](#kigumipluginmemory), [KigumiPluginFlapping](#kigumipluginflapping), [KigumiPluginBreakerOpen](#kigumipluginbreakeropen), [KigumiPluginBusy](#kigumipluginbusy), [KigumiPluginMetricsMissing](#kigumipluginmetricsmissing), [KigumiContractViolations](#kigumicontractviolations), [KigumiCapabilityErrors](#kigumicapabilityerrors)
+- Plugins: [KigumiPluginConditionFalse](#kigumipluginconditionfalse), [KigumiPluginRestarting](#kigumipluginrestarting), [KigumiPluginMemory](#kigumipluginmemory), [KigumiPluginFlapping](#kigumipluginflapping), [KigumiPluginBreakerOpen](#kigumipluginbreakeropen), [KigumiPluginBusy](#kigumipluginbusy), [KigumiPluginMetricsMissing](#kigumipluginmetricsmissing), [KigumiContractViolations](#kigumicontractviolations), [KigumiCapabilityErrors](#kigumicapabilityerrors)
 - Plugins built with the Go SDK: [KigumiPluginUpstreamErrors](#kigumipluginupstreamerrors), [KigumiPluginCacheStale](#kigumiplugincachestale), [KigumiPluginReconcileErrors](#kigumipluginreconcileerrors)
 - Core: [KigumiSignInsFailing](#kigumisigninsfailing), [KigumiFileDescriptors](#kigumifiledescriptors), [KigumiEventsRelisting](#kigumieventsrelisting)
 - Telemetry: [KigumiTracingLost](#kigumitracinglost), [KigumiTelemetryLost](#kigumitelemetrylost), [KigumiBrowserTelemetryDropped](#kigumibrowsertelemetrydropped)
@@ -160,14 +160,6 @@ What to do:
 
 ## Plugins
 
-### KigumiPluginDegraded
-
-**Severity:** ticket
-
-A plugin answers, but a provider it requires has not been ready for 15 minutes. It still serves what it can.
-
-Run `kigumi plugins status` to find which provider is down, and fix that one.
-
 ### KigumiPluginConditionFalse
 
 **Severity:** ticket
@@ -176,6 +168,7 @@ A condition the plugin reports has been `False` for 15 minutes. A condition name
 
 1. Run `kigumi plugins status <plugin>` for the reason and message.
 2. The plugin's README explains each of its conditions.
+3. For `Dependencies` with `ProviderNotInstalled`, add a plugin that provides the capability, or remove this one.
 
 ### KigumiPluginRestarting
 

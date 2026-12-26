@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,13 +27,19 @@ type chainRig struct {
 	h      http.Handler
 	signer *identity.Signer
 
-	mu   sync.Mutex
-	next map[string]string // plugin -> path it calls next
-	got  map[string]int    // plugin -> what core answered its call
-	ids  map[string]string // plugin -> the last identity it got
+	timeout time.Duration // Options.CallTimeout
+
+	mu    sync.Mutex
+	slow  map[string]time.Duration // plugin -> how long it waits before it does anything
+	given map[string]int           // plugin -> the X-Kigumi-Timeout-Ms it got
+	next  map[string]string        // plugin -> path it calls next
+	got   map[string]int           // plugin -> what core answered its call
+	ids   map[string]string        // plugin -> the last identity it got
 }
 
-func chainSetup(t *testing.T) *chainRig {
+func chainSetup(t *testing.T) *chainRig { return chainSetupWith(t, 0) }
+
+func chainSetupWith(t *testing.T, timeout time.Duration) *chainRig {
 	t.Helper()
 	const cal = "picker.v1"
 	nodes := []graph.Node{
@@ -45,14 +52,21 @@ func chainSetup(t *testing.T) *chainRig {
 		t.Fatal(err)
 	}
 	reg := registry.New(g)
-	c := &chainRig{next: map[string]string{}, got: map[string]int{}, ids: map[string]string{}}
+	c := &chainRig{timeout: timeout, slow: map[string]time.Duration{}, given: map[string]int{}, next: map[string]string{}, got: map[string]int{}, ids: map[string]string{}}
 	for _, n := range nodes {
 		name := n.Name
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c.mu.Lock()
 			next := c.next[name]
 			c.ids[name] = r.Header.Get("X-Kigumi-Identity")
+			slow := c.slow[name]
+			c.given[name], _ = strconv.Atoi(r.Header.Get(plugin.TimeoutHeader))
 			c.mu.Unlock()
+			select {
+			case <-time.After(slow):
+			case <-r.Context().Done():
+				return
+			}
 			if next == "" {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -77,7 +91,7 @@ func chainSetup(t *testing.T) *chainRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.h = New(Options{Registry: reg, Signer: c.signer, Auth: withGuest(nil, true)})
+	c.h = New(Options{Registry: reg, Signer: c.signer, Auth: withGuest(nil, true), CallTimeout: c.timeout})
 	return c
 }
 
@@ -163,18 +177,18 @@ func TestExtendChain(t *testing.T) {
 		parent = append(parent, fmt.Sprintf("c%d.v1", i))
 	}
 	rec := httptest.NewRecorder()
-	if _, ok := extendChain(rec, parent, "x.v1"); ok || rec.Code != http.StatusLoopDetected || errCode(t, rec) != "call_too_deep" {
+	if _, ok := extendChain(rec, &inFlight{chain: parent}, "x.v1"); ok || rec.Code != http.StatusLoopDetected || errCode(t, rec) != "call_too_deep" {
 		t.Errorf("%d deep: ok %v, %d %s", len(parent), ok, rec.Code, rec.Body)
 	}
-	got, ok := extendChain(httptest.NewRecorder(), parent[:maxCallDepth-1], "x.v1")
+	got, ok := extendChain(httptest.NewRecorder(), &inFlight{chain: parent[:maxCallDepth-1]}, "x.v1")
 	if !ok || !slices.Equal(got, append(slices.Clone(parent[:maxCallDepth-1]), "x.v1")) {
 		t.Errorf("%d deep: %v %v", maxCallDepth-1, got, ok)
 	}
 	// The parent is not changed.
 	p := make([]string, 1, 4)
 	p[0] = "a.v1"
-	one, _ := extendChain(httptest.NewRecorder(), p, "b.v1")
-	two, _ := extendChain(httptest.NewRecorder(), p, "c.v1")
+	one, _ := extendChain(httptest.NewRecorder(), &inFlight{chain: p}, "b.v1")
+	two, _ := extendChain(httptest.NewRecorder(), &inFlight{chain: p}, "c.v1")
 	if one[1] != "b.v1" || two[1] != "c.v1" {
 		t.Errorf("chains share their parent: %v %v", one, two)
 	}
@@ -195,5 +209,62 @@ func TestProvidersLeaveOutCaller(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &b)
 	if rec.Code != 200 || len(b.Items) != 1 || b.Items[0].Name != "b" {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// A chain of calls has one time limit: what a plugin calls while it answers
+// has what is left, less a margin, so the caller hears in time to answer
+// itself.
+func TestCallChainTimeLimit(t *testing.T) {
+	const limit = 2 * time.Second
+	c := chainSetupWith(t, limit)
+	c.next = map[string]string{"b": "/_kigumi/cap/catalog.v1/entities"}
+	c.slow = map[string]time.Duration{"b": limit / 4, "cat": time.Minute}
+	start := time.Now()
+	rec := c.call(t, "a", "/_kigumi/cap/picker.v1@b/x")
+	took := time.Since(start)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.got["b"] != http.StatusGatewayTimeout || rec.Code != http.StatusGatewayTimeout {
+		t.Errorf("b was answered %d, a %d", c.got["b"], rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "plugin cat timed out") {
+		t.Errorf("a does not hear which plugin was slow: %s", rec.Body)
+	}
+	if took >= limit {
+		t.Errorf("took %s, the limit is %s for the whole chain", took, limit)
+	}
+	if b, cat := c.given["b"], c.given["cat"]; b > 2000 || b < 1800 || cat >= b-400 || cat < 500 {
+		t.Errorf("b was given %d ms, cat %d", b, cat)
+	}
+}
+
+// The limit runs until an answer starts: what is called while the rest of
+// it is sent has the full limit.
+func TestTimeLeft(t *testing.T) {
+	now := time.Now()
+	var none *inFlight
+	f := &inFlight{}
+	for _, c := range []struct {
+		what string
+		f    *inFlight
+		ends time.Time
+		want time.Duration
+	}{
+		{"a first call", none, time.Time{}, time.Minute},
+		{"answering", f, time.Time{}, time.Minute},
+		{"30s left", f, now.Add(30 * time.Second), 29 * time.Second},
+		{"1s left", f, now.Add(time.Second), 900 * time.Millisecond},
+		{"more left than the limit", f, now.Add(time.Hour), time.Minute},
+	} {
+		if c.f != nil {
+			c.f.setDeadline(c.ends)
+		}
+		if got := c.f.timeLeft(now, time.Minute); got != c.want {
+			t.Errorf("%s: %s, want %s", c.what, got, c.want)
+		}
+	}
+	if got := (&inFlight{deadline: now.Add(-time.Second)}).timeLeft(now, time.Minute); got > 0 {
+		t.Errorf("late: %s", got)
 	}
 }

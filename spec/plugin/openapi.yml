@@ -303,6 +303,15 @@ components:
             cookies:
               type: array
               items: { type: string }
+            bearerPrefixes:
+              type: array
+              maxItems: 8
+              items: { type: string, pattern: "^[A-Za-z0-9_.-]{3,32}$" }
+              description: >
+                How the bearer tokens the plugin makes start, such as kgm_:
+                core asks only it about one of them. Empty, the plugin takes
+                no Authorization header. Left out, it is asked about any that
+                no plugin claims.
             anonymous: { type: boolean }
             login:
               type: boolean

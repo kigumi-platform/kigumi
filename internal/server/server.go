@@ -99,6 +99,9 @@ type Options struct {
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
 	// not run. Nil answers that core restarts none.
 	Restart func(name string) error
+	// CallTimeout is how long a plugin has to start its answer, what it
+	// calls meanwhile included; plugin.HeaderTimeout when zero.
+	CallTimeout time.Duration
 	// Reload reads kigumi.yml again and applies it (POST
 	// /_kigumi/config/reload): a *RejectedConfig for one it cannot take.
 	// Nil answers that core reloads nothing.
@@ -148,9 +151,10 @@ type server struct {
 	reg    *registry.Registry
 	signer *identity.Signer
 	// chains are the call chains of the capability calls in flight.
-	chains *callChains
-	auth   Authenticator
-	limits *rateLimiter
+	chains      *callChains
+	callTimeout time.Duration
+	auth        Authenticator
+	limits      *rateLimiter
 	// browser and browserLimit take pages' telemetry; see Options.Browser.
 	browser      *BrowserTelemetry
 	browserLimit *limiter
@@ -209,6 +213,7 @@ func New(opts Options) http.Handler {
 		reg:         opts.Registry,
 		signer:      opts.Signer,
 		chains:      newCallChains(),
+		callTimeout: cmp.Or(opts.CallTimeout, plugin.HeaderTimeout),
 		breakers:    newBreakers(nil),
 		auth:        opts.Auth,
 		limits:      newRateLimiter(opts.RateLimits, nil),

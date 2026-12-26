@@ -710,13 +710,15 @@ func TestEventTypes(t *testing.T) {
 		}
 	}
 	json.Unmarshal(rec.Body.Bytes(), &out)
-	if rec.Code != 200 || len(out.Items) != 3 {
+	if rec.Code != 200 || len(out.Items) != 4 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	if c := out.Items[0]; c.Type != PluginStatusChanged || c.Plugin != "kigumi" || c.Schema["type"] != "object" {
-		t.Errorf("core's %+v", c)
+	for i, want := range []string{CapabilityChanged, PluginStatusChanged} {
+		if c := out.Items[i]; c.Type != want || c.Plugin != "kigumi" || c.Schema["type"] != "object" {
+			t.Errorf("core's %+v, want %s", c, want)
+		}
 	}
-	job, th := out.Items[1], out.Items[2]
+	job, th := out.Items[2], out.Items[3]
 	if job.Type != "pub.job.done.v1" || job.Plugin != "pub" || job.Visibility != "plugins" || job.Schema != nil || !slices.Equal(job.Subscribers, []string{"sub"}) {
 		t.Errorf("job %+v", job)
 	}

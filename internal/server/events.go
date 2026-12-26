@@ -203,6 +203,10 @@ func (e *EventHub) Close() { e.h.close() }
 // another status, its subject plugin:<name>.
 const PluginStatusChanged = manifest.CoreEventPrefix + "plugin.status.changed.v1"
 
+// CapabilityChanged is the type of core's event that other plugins than
+// before serve a capability, its subject capability:<name>.
+const CapabilityChanged = manifest.CoreEventPrefix + "capability.changed.v1"
+
 // coreEventTypes are the types core publishes itself, as a manifest would
 // declare them.
 var coreEventTypes = []manifest.EventType{{
@@ -215,6 +219,17 @@ var coreEventTypes = []manifest.EventType{{
 			"plugin": map[string]any{"type": "string"},
 			"from":   map[string]any{"type": "string", "enum": []any{"starting", "ready", "degraded", "unhealthy", "stopped"}},
 			"to":     map[string]any{"type": "string", "enum": []any{"starting", "ready", "degraded", "unhealthy", "stopped"}},
+		},
+	},
+}, {
+	Type:        CapabilityChanged,
+	Description: "Other plugins than before serve a capability: one was added, removed, went down or recovered",
+	Visibility:  manifest.VisibilityPlugins,
+	Schema: map[string]any{
+		"type": "object", "required": []any{"capability", "providers"}, "additionalProperties": false,
+		"properties": map[string]any{
+			"capability": map[string]any{"type": "string"},
+			"providers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The plugins that serve it now, none while nobody does"},
 		},
 	},
 }}
