@@ -6,6 +6,7 @@ Got an alert? Go to [Alerts](operations/alerts.md) and find it by name.
 |---|---|
 | Find out what an alert means, and fix it | [Alerts](operations/alerts.md) |
 | See how kigumi recovers from a failure, and its fixed limits | [Failures and recovery](operations/failures.md) |
+| Decide how much memory to give it | [How much memory kigumi needs](operations/sizing.md) |
 | Set up alerts, SLOs and health notifications | [Setting up monitoring](operations/monitoring.md) |
 | Scrape metrics, or look one up | [Metrics](operations/metrics.md) |
 | Collect logs, or look up a field | [Logs](operations/logs.md) |

@@ -184,7 +184,7 @@ A plugin keeps ending. `reason` shows how:
 
 **Severity:** ticket
 
-A plugin uses over 1 GB of memory. Check whether it grows without end, which is a leak, or grows with its data. Its README lists what it keeps in memory.
+A plugin uses over 1 GB of memory. Check whether it grows without end, which is a leak, or grows with its data. [How much memory kigumi needs](sizing.md) has what to expect.
 
 ### KigumiPluginFlapping
 

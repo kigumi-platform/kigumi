@@ -26,6 +26,7 @@ nav:
   - Operations:
       - Overview: docs/operations.md
       - Containers: docs/containers.md
+      - Memory: docs/operations/sizing.md
       - Monitoring: docs/operations/monitoring.md
       - Alerts: docs/operations/alerts.md
       - Failures and recovery: docs/operations/failures.md

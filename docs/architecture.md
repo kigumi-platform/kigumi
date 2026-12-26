@@ -300,7 +300,7 @@ sequenceDiagram
 
 Core itself stops only when it can't work at all, such as with an unreadable kigumi.yml. `kigumi validate` is strict, so CI finds these problems before you deploy.
 
-**After boot,** core checks each plugin's health every 2 seconds, and restarts a managed plugin that exits. It sends a plugin its config again after a restart, and when its health check fails.
+**After boot,** core checks each plugin's health every 2 seconds, and restarts a managed plugin that exits. It sends a plugin its config again after a restart, and while it answers that it isn't ready. A plugin whose `Configured` condition is `True` has its config, so core leaves it to finish its work.
 
 Before it sends the config, core reads the plugin's manifest again. So an upgraded plugin never gets defaults or keys from its old schema. Core also takes the new version, UI, API document and sign-in label from it.
 
@@ -389,7 +389,7 @@ Nothing should need healing by hand. Each layer recovers on its own and reports 
 
 ```mermaid
 flowchart LR
-    probe["core polls /_kigumi/health<br/>every 2 s"] -->|503| unready["unhealthy: core answers its routes<br/>503 plugin_unavailable, pushes config again"]
+    probe["core polls /_kigumi/health<br/>every 2 s"] -->|503| unready["unhealthy: core answers its routes<br/>503 plugin_unavailable, pushes config<br/>again unless it has it"]
     probe -->|no answer 3 times| kill["core ends it (TERM, then KILL)"]
     kill --> sup["supervisor starts it again<br/>backoff 0.5 s to 30 s"]
     sup --> probe
@@ -402,7 +402,7 @@ flowchart LR
 | Layer | How it recovers |
 |---|---|
 | Process | Core restarts a managed plugin that exits, and waits longer each time. |
-| Readiness | A plugin that answers its health check with `503` gets no traffic. Core sends it its config again and doesn't restart it. |
+| Readiness | A plugin that answers its health check with `503` gets no traffic. Core sends it its config again, unless its `Configured` condition is `True`. It doesn't restart it. |
 | Liveness | Core ends and restarts a managed plugin that doesn't answer at all, such as one in a deadlock. It waits for 3 missed answers, or 30 while the plugin starts. |
 | Core's proxy | Each plugin has a circuit breaker and a limit on open requests. Core waits 5 seconds to connect and 60 seconds for an answer to start, calls to other plugins included. One bad plugin then can't slow the others. |
 | Plugins | They list again and retry with growing waits. What they could not do, they report as conditions instead of failing silently. |

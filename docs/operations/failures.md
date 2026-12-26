@@ -66,7 +66,7 @@ Core can't restart an external plugin (`url:`). It only logs `plugin stopped ans
 
 ### A plugin is not ready
 
-It answers its health check with `503`, for example because it has no config yet or a source is down. Its status is `unhealthy`, and its routes answer `503 plugin_unavailable`. Core sends it its config again, and doesn't restart it.
+It answers its health check with `503`, for example because it has no config yet or a source is down. Its status is `unhealthy`, and its routes answer `503 plugin_unavailable`. Core sends it its config again if it has none, and doesn't restart it.
 
 **You do:** read its conditions with `kigumi plugins status <plugin>`. They name the cause.
 

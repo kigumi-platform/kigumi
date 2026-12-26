@@ -776,10 +776,8 @@ func (r *Registry) States() []PluginState {
 
 // Monitor polls every non-stopped plugin's health each interval until ctx is
 // done. Polls run concurrently, each bounded by interval, and a tick waits for
-// all of them, so work for one plugin never overlaps. After a failed poll of a
-// plugin that was healthy at least once, and after the first passing poll of a
-// plugin marked with MarkRestarted, h.Resync is called from that plugin's
-// poll goroutine; see Hooks.
+// all of them, so work for one plugin never overlaps. See Hooks for what it
+// calls.
 func (r *Registry) Monitor(ctx context.Context, interval time.Duration, h Hooks) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -797,10 +795,13 @@ func (r *Registry) Monitor(ctx context.Context, interval time.Duration, h Hooks)
 
 // Hooks are what Monitor calls as it polls, each optional.
 type Hooks struct {
-	// Resync pushes a plugin its config again: after a poll one healthy
-	// before answers not ready, and after the first passing poll of one
-	// marked with MarkRestarted. It runs in its own goroutine, one at a
-	// time per plugin.
+	// Resync pushes a plugin its config again: once to one marked with
+	// MarkRestarted, when it answers, and after each poll one that had its
+	// config answers not ready. One that is not ready but says it has its
+	// config (its Configured condition) is left to its work: a config
+	// starts that work again, so a catalog or a clone that takes longer
+	// than the polls are apart would never end. It runs in its own
+	// goroutine, one at a time per plugin.
 	Resync func(name string)
 	// Kill ends a plugin's process, which stopped answering
 	// (LivenessMisses); its supervisor starts it again.
@@ -904,22 +905,33 @@ func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, h Hooks) 
 			}
 			// A plugin that does not answer cannot take its config; the
 			// liveness check deals with it.
-			if p.Answered && !p.Ready && r.wasHealthy(e.Name) || p.Ready && r.takeRestarted(e.Name) {
-				r.resync(e.Name, h.Resync)
+			if !p.Answered || !p.Ready && !r.wasHealthy(e.Name) {
+				return
+			}
+			if r.wasRestarted(e.Name) || !p.Ready && !configured(p) {
+				if r.resync(e.Name, h.Resync) {
+					r.clearRestarted(e.Name)
+				}
 			}
 		}()
 	}
 	wg.Wait()
 }
 
+// configured reports whether a plugin's answer says it has its config.
+func configured(p plugin.Probe) bool {
+	return slices.ContainsFunc(p.Conditions, func(c plugin.Condition) bool { return c.Type == "Configured" && c.Status == "True" })
+}
+
 // resync runs resync for name in the background, one at a time per
-// plugin, so a slow push never holds back the polls, its own or others'.
-func (r *Registry) resync(name string, resync func(string)) {
+// plugin, so a slow push never holds back the polls, its own or others'. It
+// reports whether it did: not while one is under way.
+func (r *Registry) resync(name string, resync func(string)) bool {
 	r.mu.Lock()
 	h := r.health[name]
 	if h == nil || h.resyncing {
 		r.mu.Unlock()
-		return
+		return false
 	}
 	h.resyncing = true
 	r.mu.Unlock()
@@ -931,6 +943,7 @@ func (r *Registry) resync(name string, resync func(string)) {
 		}()
 		resync(name)
 	}()
+	return true
 }
 
 // RestartsByReason calls fn with each plugin's process restarts so far by
@@ -1015,15 +1028,19 @@ func (r *Registry) MarkRequested(name string) {
 	}
 }
 
-func (r *Registry) takeRestarted(name string) bool {
+func (r *Registry) wasRestarted(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	h := r.health[name]
+	return h != nil && h.restarted
+}
+
+func (r *Registry) clearRestarted(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h := r.health[name]
-	if h == nil || !h.restarted {
-		return false
+	if h := r.health[name]; h != nil {
+		h.restarted = false
 	}
-	h.restarted = false
-	return true
 }
 
 // wasHealthy reports whether the monitor pushes name its config when it

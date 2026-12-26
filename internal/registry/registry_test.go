@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -465,6 +466,47 @@ func TestMonitorResyncsRestarted(t *testing.T) {
 	if n := calls.count("a"); n != 1 {
 		t.Fatalf("resync(a) = %d, want once", n)
 	}
+}
+
+// A plugin still at work on its config, such as a first load, is not sent
+// it again, which would start the work over; one that lost it is.
+func TestMonitorLeavesConfiguredAlone(t *testing.T) {
+	var answer atomic.Pointer[string]
+	set := func(status string) {
+		s := `{"status":"loading","conditions":[{"type":"Configured","status":"` + status + `"}]}`
+		answer.Store(&s)
+	}
+	set("True")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, *answer.Load())
+	}))
+	t.Cleanup(srv.Close)
+	r := New(&graph.Graph{Order: []string{"a"}})
+	r.Add(newEntry(t, "a", "/a", "ta", nil, nil, srv.URL))
+	r.SetConfigured("a")
+
+	var calls callLog
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); r.Monitor(ctx, 20*time.Millisecond, Hooks{Resync: calls.add}) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	waitFor(t, "a unhealthy", func() bool { return r.Status("a") == StatusUnhealthy })
+	time.Sleep(100 * time.Millisecond) // negative check: several polls
+	if n := calls.count("a"); n != 0 {
+		t.Fatalf("resync = %d while the plugin works on its config", n)
+	}
+	// Restarted, it gets its config once, whatever it answers.
+	r.MarkRestarted("a")
+	waitFor(t, "resync after a restart", func() bool { return calls.count("a") == 1 })
+	time.Sleep(100 * time.Millisecond)
+	if n := calls.count("a"); n != 1 {
+		t.Fatalf("resync = %d after a restart, want once", n)
+	}
+	set("False")
+	waitFor(t, "resync of one without its config", func() bool { return calls.count("a") > 2 })
 }
 
 func TestNavEntry(t *testing.T) {

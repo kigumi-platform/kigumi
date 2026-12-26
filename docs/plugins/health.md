@@ -7,7 +7,7 @@ Core asks every plugin for `GET /_kigumi/health` every 2 seconds, as Kubernetes 
 | Your answer | What core does |
 |---|---|
 | `200` | Sends you traffic. |
-| Anything else, such as `503` | Stops sending traffic and answers `503 plugin_unavailable` for you. Sends your config again. Doesn't restart you. |
+| Anything else, such as `503` | Stops sending traffic and answers `503 plugin_unavailable` for you. Sends your config again, unless you report [`Configured`](#say-that-you-have-your-config). Doesn't restart you. |
 | No answer at all | Restarts you: you are stuck. |
 
 Core waits for three missed answers in a row before a restart, or 30 (a minute) while you are still starting. It never restarts an external plugin; it only logs the problem.
@@ -17,6 +17,16 @@ So answer health quickly, and never let it wait on a lock your other work holds.
 **Answer `503` only for what you can't serve without,** such as the policies of a permission plugin. If a service is down but you can still serve, stay ready and report a condition.
 
 A plugin that serves a list, such as a catalog source, is ready once its first load has ended, even with problems. Before that, others would take it as empty.
+
+## Say that you have your config
+
+While you answer `503`, core sends your config again every 2 seconds, in case you lost it. If a config starts long work, such as a first clone, that would start it over each time. So add this condition as soon as you have taken the config, even while you are still loading:
+
+```json
+{"type": "Configured", "status": "True"}
+```
+
+Core then waits for you to finish. After a restart it sends the config once more, whatever you answer.
 
 ## Say what is wrong
 

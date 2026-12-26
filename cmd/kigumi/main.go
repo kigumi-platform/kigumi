@@ -26,6 +26,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/database"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/memlimit"
 	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
 )
 
@@ -102,6 +103,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "run":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		memlimit.Follow()
 		return serve(ctx, args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
