@@ -131,17 +131,53 @@ func guestPlugins(t *testing.T) string {
 	return "plugins:\n  - name: guest\n    url: " + f.URL + "\n    token: tok\n    trustRoot: true\n"
 }
 
-func TestBootConfiguresInDependencyOrder(t *testing.T) {
-	log := &configLog{}
-	consumer := newFake(t, manifestYAML("consumer", nil, []string{"cap-a.v1"}, ""), log)
-	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), log)
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: consumer\n    url: %s\n    token: tok\n  - name: provider\n    url: %s\n    token: tok\n", consumer.URL, provider.URL))
+// condition is name's Started or Dependencies condition, or core's own for
+// name "", as Status shows it: "Reason: message", "" for none.
+func condition(c *Core, name string) string {
+	if name == "" {
+		if cond := c.configCondition(c.reg); cond.Status != "True" {
+			return cond.Reason + ": " + cond.Message
+		}
+		return ""
+	}
+	for _, d := range c.reg.Details() {
+		if d.Name != name {
+			continue
+		}
+		for _, cond := range d.Conditions {
+			if cond.Status == "False" && (cond.Type == registry.ConditionStarted || cond.Type == registry.ConditionDependencies) {
+				return cond.Reason + ": " + cond.Message
+			}
+		}
+	}
+	return ""
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("not in 10s: %s", what)
+}
+
+func health(c *Core) int {
+	rec := httptest.NewRecorder()
+	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/_kigumi/health", nil))
+	return rec.Code
+}
+
+// Plugins may be named in any order, and may need each other.
+func TestBootAnyOrder(t *testing.T) {
+	a := newFake(t, manifestYAML("a", []string{"cap-a.v1"}, []string{"cap-b.v1"}, ""), nil)
+	b := newFake(t, manifestYAML("b", []string{"cap-b.v1"}, []string{"cap-a.v1"}, ""), nil)
+	user := newFake(t, manifestYAML("user", nil, []string{"cap-a.v1"}, ""), nil)
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: user\n    url: %s\n    token: tok\n  - name: a\n    url: %s\n    token: tok\n  - name: b\n    url: %s\n    token: tok\n", user.URL, a.URL, b.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-	if got := strings.Join(log.get(), ","); got != "provider,consumer" {
-		t.Errorf("configure order = %q, want provider,consumer", got)
 	}
 	for _, s := range c.reg.States() {
 		if s.Status != registry.StatusReady {
@@ -150,7 +186,7 @@ func TestBootConfiguresInDependencyOrder(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/_kigumi/plugins", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"provider"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"user"`) {
 		t.Errorf("plugins endpoint: %d %s", rec.Code, rec.Body)
 	}
 }
@@ -180,31 +216,35 @@ func TestRetry(t *testing.T) {
 	}
 }
 
-func TestBootErrors(t *testing.T) {
+// A plugin that cannot run, or has something wrong in kigumi.yml, says so in
+// its status and leaves core and the other plugins working.
+func TestBootWithBrokenPlugin(t *testing.T) {
 	tests := []struct {
 		name     string
 		manifest string
 		cfgExtra string // extra plugin fields
 		top      string // top-level config before plugins; "none" also leaves out the guest provider
+		runs     bool   // p is configured all the same
+		core     bool   // the condition is core's, not p's
 		want     string
+		health   int
 	}{
-		{"unmet requirement", manifestYAML("p", nil, []string{"missing.v1"}, ""), "", "", "missing.v1"},
-		{"config adds requirement", manifestYAML("p", nil, nil, ""), "    requires: [nope.v1]\n", "", "nope.v1"},
-		{"localFs external refused", manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), "", "", "localFs"},
-		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "", `"other"`},
-		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "none",
-			"no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest"},
-		{"auth provider without auth section", manifestYAML("p", []string{"auth.v1"}, nil, ""), "", "none",
-			"auth: is required for auth.v1 providers"},
-		{"catalog users without catalog", manifestYAML("p", nil, nil, ""), "", "auth:\n  users: catalog\n",
-			"auth.users is catalog but no plugin provides catalog.v1"},
-		{"plugin access without permission provider", manifestYAML("p", nil, nil, ""), "", "permissions:\n  pluginAccess: true\n",
-			"permissions.pluginAccess is true but no plugin provides permission.v1"},
-		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "", "config"},
-		{"nav without pages", manifestYAML("p", nil, nil, ""), "    nav: {order: 5}\n", "",
-			"plugin p: nav is set but the plugin has no pages (no ui in its manifest)"},
-		{"nav without a label of its own", manifestYAML("p", nil, nil, "ui:\n  entry: /\n"), "    nav: {order: 5}\n", "",
-			"plugin p: nav.label is required: the plugin has no nav entry of its own"},
+		{"unmet requirement", manifestYAML("p", nil, []string{"missing.v1"}, ""), "", "", true, false, "ProviderNotInstalled: no plugin provides missing.v1", 200},
+		{"config adds requirement", manifestYAML("p", nil, nil, ""), "    requires: [nope.v1]\n", "", true, false, "ProviderNotInstalled: no plugin provides nope.v1", 200},
+		{"localFs external refused", manifestYAML("p", nil, nil, "runtime:\n  localFs: true\n"), "", "", false, false, "Refused: manifest requires localFs", 200},
+		{"name mismatch", manifestYAML("other", nil, nil, ""), "", "", false, false, `Refused: manifest name is "other"`, 200},
+		{"trust root not confirmed", manifestYAML("p", []string{"permission.v1"}, nil, ""), "", "", false, false, "Refused: plugin p provides permission.v1", 503},
+		{"trust root for nothing", manifestYAML("p", nil, nil, ""), "    trustRoot: true\n", "", false, false, "Refused: plugin p: trustRoot is only for", 200},
+		{"conflicting mount", manifestYAML("p", nil, nil, ""), "    mount: /guest/x\n", "", false, false, "Conflict: ", 200},
+		{"no auth plugin", manifestYAML("p", nil, nil, ""), "", "none", true, true,
+			"no auth plugin configured: add an auth plugin, e.g. auth-basic, auth-oidc or auth-guest", 503},
+		{"auth provider without auth section", manifestYAML("p", []string{"auth.v1"}, nil, ""), "", "none", false, false, "ManifestInvalid: ", 503},
+		{"catalog users without catalog", manifestYAML("p", nil, nil, ""), "", "auth:\n  users: catalog\n", true, true,
+			"auth.users is catalog but no plugin provides catalog.v1", 200},
+		{"plugin access without permission provider", manifestYAML("p", nil, nil, ""), "", "permissions:\n  pluginAccess: true\n", true, true,
+			"permissions.pluginAccess is true but no plugin provides permission.v1", 503},
+		{"invalid plugin config", manifestYAML("p", nil, nil, "configSchema:\n  type: object\n  required: [x]\n"), "", "", false, false, "ConfigInvalid: ", 200},
+		{"nav without pages", manifestYAML("p", nil, nil, ""), "    nav: {order: 5}\n", "", true, false, "", 200},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,15 +254,60 @@ func TestBootErrors(t *testing.T) {
 				plugins = tc.top + guestPlugins(t)
 			}
 			cfg := parseConfig(t, t.TempDir(), fmt.Sprintf("%s  - name: p\n    url: %s\n    token: tok\n%s", plugins, f.URL, tc.cfgExtra))
-			err := newCore(t, cfg).Start(context.Background())
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Start error = %v, want to contain %q", err, tc.want)
+			c := newCore(t, cfg)
+			if err := c.Start(context.Background()); err != nil {
+				t.Fatalf("one plugin stopped core: %v", err)
 			}
-			if f.pushes.Load() != 0 {
-				t.Errorf("plugin was configured despite boot error")
+			who := "p"
+			if tc.core {
+				who = ""
+			}
+			if tc.want == "" {
+				if got := condition(c, who); got != "" {
+					t.Errorf("condition = %q, want none", got)
+				}
+			} else {
+				eventually(t, tc.want, func() bool { return strings.Contains(condition(c, who), tc.want) })
+			}
+			// With no manifest file to tell, p may be in before the plugin it conflicts with.
+			if got := f.pushes.Load() > 0; got != tc.runs && !strings.HasPrefix(tc.want, "Conflict") {
+				t.Errorf("configured = %v, want %v", got, tc.runs)
+			}
+			if got := health(c); got != tc.health {
+				t.Errorf("health = %d, want %d", got, tc.health)
+			}
+			if tc.top != "none" && c.reg.Status("guest") != registry.StatusReady {
+				t.Errorf("guest = %s: p broke another plugin", c.reg.Status("guest"))
 			}
 		})
 	}
+}
+
+// Two plugins that cannot run together: the first in kigumi.yml runs, however
+// late it comes, and the other takes over by itself once it is out of the way.
+func TestConflictKeepsTheEarlierPlugin(t *testing.T) {
+	first := newFake(t, manifestYAML("first", []string{"notes.v1"}, nil, ""), nil)
+	second := newFake(t, manifestYAML("second", []string{"notes.v1"}, nil, ""), nil)
+	good := *first.manifest.Load()
+	bad := "not: [a manifest"
+	first.manifest.Store(&bad)
+	c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: first\n    url: %s\n    token: tok1\n  - name: second\n    url: %s\n    token: tok2\n", first.URL, second.URL)))
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	provider := func() string {
+		if e, ok := c.reg.Provider("notes.v1"); ok {
+			return e.Name
+		}
+		return ""
+	}
+	if provider() != "second" {
+		t.Fatalf("notes.v1 is %q while first is broken and nothing says what it is, want second", provider())
+	}
+	first.manifest.Store(&good)
+	eventually(t, "first takes its place", func() bool {
+		return provider() == "first" && c.reg.Status("first") == registry.StatusReady && strings.HasPrefix(condition(c, "second"), "Conflict: ")
+	})
 }
 
 func TestNavConfig(t *testing.T) {
@@ -231,7 +316,7 @@ func TestNavConfig(t *testing.T) {
 	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n    title: Tools (prod)\n    nav: {label: Tools, order: 5}\n  - name: q\n    url: %s\n    token: tok\n    nav: {hidden: true}\n", f.URL, g.URL))
 	c := newCore(t, cfg)
 	if err := c.Start(context.Background()); err != nil {
-		t.Fatal(err) // hidden needs no pages: it changes nothing
+		t.Fatal(err)
 	}
 	e, _ := c.reg.Get("p")
 	if n := e.NavEntry(); n == nil || n.Label != "Tools" || n.Order != 5 {
@@ -279,38 +364,70 @@ func TestAuthDisplayFollowsConfig(t *testing.T) {
 	}
 }
 
-func TestBootTimeouts(t *testing.T) {
-	t.Run("manifest unavailable", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
-		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", srv.URL))
-		c := newCore(t, cfg)
-		c.startupTimeout = 200 * time.Millisecond
-		err := c.Start(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "manifest") {
-			t.Fatalf("err = %v", err)
-		}
-	})
-	t.Run("never healthy", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/_kigumi/manifest":
-				fmt.Fprint(w, manifestYAML("p", nil, nil, ""))
-			case "/_kigumi/config":
-				w.WriteHeader(204)
-			default:
-				w.WriteHeader(503)
+// A plugin that does not answer, or never gets healthy, holds nobody up for
+// longer than the startup timeout, and works once it is well.
+func TestBootWithSilentPlugin(t *testing.T) {
+	for _, tc := range []struct{ name, broken, want string }{
+		{"manifest unavailable", "/_kigumi/manifest", "ManifestUnavailable: "},
+		{"config not taken", "/_kigumi/config", "ConfigNotTaken: "},
+		{"never healthy", "/_kigumi/health", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var well atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == tc.broken && !well.Load():
+					w.WriteHeader(500)
+				case r.URL.Path == "/_kigumi/manifest":
+					fmt.Fprint(w, manifestYAML("p", nil, nil, ""))
+				}
+			}))
+			defer srv.Close()
+			c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", srv.URL)))
+			c.startupTimeout = 200 * time.Millisecond
+			if err := c.Start(context.Background()); err != nil {
+				t.Fatal(err)
 			}
-		}))
-		defer srv.Close()
-		cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", srv.URL))
-		c := newCore(t, cfg)
-		c.startupTimeout = 200 * time.Millisecond
-		err := c.Start(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "healthy") {
-			t.Fatalf("err = %v", err)
-		}
-	})
+			if got := condition(c, "p"); !strings.HasPrefix(got, tc.want) || c.reg.Status("p") == registry.StatusReady {
+				t.Errorf("p is %s, %q, want %q", c.reg.Status("p"), got, tc.want)
+			}
+			if health(c) != 200 {
+				t.Error("a plugin outside the trust root made core not ready")
+			}
+			well.Store(true)
+			eventually(t, "p is ready", func() bool { return c.reg.Status("p") == registry.StatusReady && condition(c, "p") == "" })
+		})
+	}
+}
+
+// Nothing that can be read says what a broken trust-root plugin provides:
+// its capabilities must be unavailable, never "not installed", which plugins
+// take as permissions being off.
+func TestUnknownTrustRootFailsClosed(t *testing.T) {
+	perm := newFake(t, manifestYAML("perm", []string{"permission.v1"}, nil, ""), nil)
+	good := *perm.manifest.Load()
+	bad := "nope"
+	perm.manifest.Store(&bad)
+	app := newFake(t, manifestYAML("app", nil, nil, "optional: [permission.v1]\n"), nil)
+	c := newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: perm\n    url: %s\n    token: tok1\n    trustRoot: true\n  - name: app\n    url: %s\n    token: tok2\n", perm.URL, app.URL)))
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	call := func() int {
+		req := httptest.NewRequest("POST", "/_kigumi/cap/permission.v1/authorize", strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer tok2")
+		rec := httptest.NewRecorder()
+		c.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := call(); got != 503 {
+		t.Errorf("permission.v1 answers %d while its plugin is broken, want 503", got)
+	}
+	if got := health(c); got != 503 {
+		t.Errorf("health = %d without permissions, want 503", got)
+	}
+	perm.manifest.Store(&good)
+	eventually(t, "core is ready with perm back", func() bool { return health(c) == 200 && call() != 503 })
 }
 
 func TestStartTwice(t *testing.T) {
@@ -504,24 +621,36 @@ func TestManagedPluginsBootDataDirAndShutdown(t *testing.T) {
 	}
 }
 
-func TestBootErrorStopsStartedProcesses(t *testing.T) {
-	cfg := echoConfig(t, t.TempDir(), "echo-a")
-	c := newCore(t, cfg)
-	echoEnv(c, map[string]string{"echo-a": manifestYAML("echo-a", nil, []string{"missing.v1"}, "")})
-	if err := c.Start(context.Background()); err == nil {
-		t.Fatal("want error")
+// A program that keeps exiting says so, rather than that it is silent.
+func TestManagedPluginThatExits(t *testing.T) {
+	c := newCore(t, parseConfig(t, t.TempDir(), guestPlugins(t)+"  - name: gone\n    run: /bin/false\n"))
+	c.startupTimeout = 200 * time.Millisecond
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if len(c.procs) != 1 {
-		t.Fatalf("procs = %d", len(c.procs))
+	eventually(t, "ProgramExits", func() bool { return strings.HasPrefix(condition(c, "gone"), "ProgramExits: ") })
+	if health(c) != 200 {
+		t.Error("it made core not ready")
 	}
-	for n, p := range c.procs {
-		if p.Running() {
-			t.Errorf("%s still running after failed boot", n)
-		}
+}
+
+// A program that is missing keeps core up, and runs once it is there.
+func TestManagedPluginMissingThenInstalled(t *testing.T) {
+	dir := t.TempDir()
+	run := filepath.Join(dir, "later")
+	c := newCore(t, parseConfig(t, dir, guestPlugins(t)+"  - name: echo-a\n    run: "+run+"\n"))
+	echoEnv(c, map[string]string{"echo-a": manifestYAML("echo-a", nil, nil, "")})
+	c.startupTimeout = 200 * time.Millisecond
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(c.runtimeDir); !os.IsNotExist(err) {
-		t.Errorf("runtime dir not removed after failed boot: %v", err)
+	if got := condition(c, "echo-a"); !strings.HasPrefix(got, "StartFailed: ") || strings.Contains(got, dir) {
+		t.Errorf("condition = %q, want StartFailed without the path", got)
 	}
+	if err := os.Symlink(testplugin.Build(t), run); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "echo-a is ready", func() bool { return c.reg.Status("echo-a") == registry.StatusReady })
 }
 
 func TestHandlerHealthIsGatedUntilReady(t *testing.T) {
@@ -544,7 +673,7 @@ func TestHandlerHealthIsGatedUntilReady(t *testing.T) {
 	}{
 		{"health before ready", false, "/_kigumi/health", 503},
 		{"jwks before ready", false, "/_kigumi/jwks", 200},
-		{"health after ready", true, "/_kigumi/health", 200},
+		{"health after ready, no sign-in", true, "/_kigumi/health", 503},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -554,7 +683,7 @@ func TestHandlerHealthIsGatedUntilReady(t *testing.T) {
 			if rec.Code != tt.code {
 				t.Fatalf("%d %s", rec.Code, rec.Body)
 			}
-			if !tt.ready && tt.code == 503 && !strings.Contains(rec.Body.String(), `"starting"`) {
+			if tt.code == 503 && strings.Contains(rec.Body.String(), `"starting"`) == tt.ready || !tt.ready && tt.code == 503 && !strings.Contains(rec.Body.String(), `"starting"`) {
 				t.Errorf("body %s", rec.Body)
 			}
 		})
@@ -575,7 +704,7 @@ func TestShutdownDuringStart(t *testing.T) {
 			t.Errorf("started %d processes after Shutdown", len(c.procs))
 		}
 	})
-	t.Run("before the monitor starts", func(t *testing.T) {
+	t.Run("while a plugin starts", func(t *testing.T) {
 		var c *Core
 		var once sync.Once
 		f := newFake(t, manifestYAML("p", nil, nil, ""), nil)
@@ -586,9 +715,6 @@ func TestShutdownDuringStart(t *testing.T) {
 		c = newCore(t, parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: p\n    url: %s\n    token: tok\n", f.URL)))
 		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
 			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
-		}
-		if c.monitorDone != nil {
-			t.Error("monitor was started after Shutdown")
 		}
 		if c.ready.Load() {
 			t.Error("core reports ready after Shutdown")
@@ -634,20 +760,17 @@ func TestShutdownStopsBootPromptly(t *testing.T) {
 		}
 	})
 	t.Run("no config pushed after Shutdown", func(t *testing.T) {
-		var c *Core
-		var once sync.Once
-		first := newFake(t, manifestYAML("p0", nil, nil, ""), nil)
-		first.check = func() bool {
-			once.Do(func() { c.Shutdown(context.Background()) })
-			return true
+		f := newFake(t, manifestYAML("p0", nil, nil, ""), nil)
+		c := newCore(t, parseConfig(t, t.TempDir(), cfgFor(f.URL)))
+		if err := c.Start(context.Background()); err != nil {
+			t.Fatal(err)
 		}
-		second := newFake(t, manifestYAML("p1", nil, nil, ""), nil)
-		c = newCore(t, parseConfig(t, t.TempDir(), cfgFor(first.URL, second.URL)))
-		if err := c.Start(context.Background()); !errors.Is(err, errShuttingDown) {
-			t.Fatalf("Start error = %v, want %v", err, errShuttingDown)
-		}
-		if n := second.pushes.Load(); n != 0 {
-			t.Errorf("second plugin got %d config pushes after Shutdown", n)
+		c.Shutdown(context.Background())
+		before := f.pushes.Load()
+		f.healthy.Store(false)
+		time.Sleep(200 * time.Millisecond) // several monitor ticks
+		if n := f.pushes.Load(); n != before {
+			t.Errorf("%d config pushes after Shutdown", n-before)
 		}
 	})
 }
@@ -687,20 +810,15 @@ func TestSetListenAddrBuildsKigumiCore(t *testing.T) {
 
 func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 	var coreURL atomic.Value
-	var healthDuringBoot, pendingDuringBoot atomic.Int32
+	var healthDuringBoot atomic.Int32
 	provider := newFake(t, manifestYAML("provider", []string{"cap-a.v1"}, nil, ""), nil)
 	consumer := newFake(t, manifestYAML("consumer", []string{"cap-b.v1"}, []string{"cap-a.v1"}, ""), nil)
-	tail := newFake(t, manifestYAML("tail", nil, []string{"cap-b.v1"}, ""), nil) // configured after the consumer
 	// The consumer is healthy only once the provider answered a capability
 	// call made through core, which must already be listening.
 	consumer.check = func() bool {
 		base, _ := coreURL.Load().(string)
 		if resp, err := http.Get(base + "/_kigumi/health"); err == nil {
 			healthDuringBoot.Store(int32(resp.StatusCode))
-			resp.Body.Close()
-		}
-		if resp, err := http.Get(base + "/tail/x"); err == nil { // in the graph, not registered yet
-			pendingDuringBoot.Store(int32(resp.StatusCode))
 			resp.Body.Close()
 		}
 		req, _ := http.NewRequest("GET", base+"/_kigumi/cap/cap-a.v1/ping", nil)
@@ -712,7 +830,7 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}
-	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n  - name: tail\n    url: %s\n    token: tok-tail\n", consumer.URL, provider.URL, tail.URL))
+	cfg := parseConfig(t, t.TempDir(), fmt.Sprintf(guestPlugins(t)+"  - name: consumer\n    url: %s\n    token: tok-consumer\n  - name: provider\n    url: %s\n    token: tok-provider\n", consumer.URL, provider.URL))
 	c := newCore(t, cfg)
 	srv := httptest.NewServer(c.Handler())
 	t.Cleanup(srv.Close)
@@ -726,9 +844,6 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 	}
 	if got := healthDuringBoot.Load(); got != http.StatusServiceUnavailable {
 		t.Errorf("/_kigumi/health during boot = %d, want 503", got)
-	}
-	if got := pendingDuringBoot.Load(); got != http.StatusServiceUnavailable {
-		t.Errorf("mount of a plugin not registered yet during boot = %d, want 503", got)
 	}
 	resp, err := http.Get(srv.URL + "/_kigumi/health")
 	if err != nil {

@@ -53,7 +53,7 @@ func (s *server) holdCaller(w http.ResponseWriter, r *http.Request, manage bool)
 	if !inScope(w, r.Method, id, scopeCore) {
 		return nil, false, false
 	}
-	if s.perms == nil {
+	if s.perms() == nil {
 		writeError(w, http.StatusForbidden, "forbidden", "only users with "+holdRead+" or "+holdManage+" may see legal holds")
 		return nil, false, false
 	}

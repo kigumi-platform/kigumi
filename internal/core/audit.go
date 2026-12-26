@@ -136,11 +136,20 @@ func (c *Core) auditConfigLoad() error {
 			changed = append(changed, k)
 		}
 	}
-	var trust []any
+	// Those confirmed in kigumi.yml count though they have not started.
+	var names []string
 	if reg != nil {
-		for _, p := range server.TrustRoot(reg) {
-			trust = append(trust, p)
+		names = server.TrustRoot(reg)
+	}
+	for _, ref := range c.cfg.Plugins {
+		if ref.TrustRoot {
+			names = append(names, ref.Name)
 		}
+	}
+	slices.Sort(names)
+	var trust []any
+	for _, p := range slices.Compact(names) {
+		trust = append(trust, p)
 	}
 	data := map[string]any{"configHash": c.cfg.Hash, "changed": changed}
 	if len(trust) > 0 {
@@ -185,27 +194,17 @@ const (
 	auditSinkPath       = "/_kigumi/cap/audit-sink.v1/events"
 )
 
-// shipAudit starts sending the audit log to the plugins audit.sinks names,
-// each of which must provide audit-sink.v1. A provider it does not name is
-// sent nothing, and told so in the log.
+// shipAudit starts sending the audit log to the plugins audit.sinks names.
+// What a sink cannot take yet waits in the log; warnConfig tells of a name
+// that is no sink.
 func (c *Core) shipAudit(reg *registry.Registry) error {
 	c.mu.Lock()
 	l := c.audit
 	c.mu.Unlock()
-	named := map[string]bool{}
 	var sinks []audit.Sink
 	for _, s := range c.cfg.Audit.Sinks {
-		named[s.Plugin] = true
-		if !reg.Provides(s.Plugin, auditSinkCapability) {
-			return fmt.Errorf("audit.sinks: %s does not provide %s", s.Plugin, auditSinkCapability)
-		}
 		maxDelay, batchWait := s.Durations()
 		sinks = append(sinks, audit.Sink{Name: s.Plugin, Send: c.sendAudit(reg, s.Plugin), MaxDelay: maxDelay, BatchWait: batchWait})
-	}
-	for _, p := range reg.Providers(auditSinkCapability) {
-		if !named[p] {
-			c.logger.Warn("plugin provides audit-sink.v1 but audit.sinks does not name it: core sends it no audit events", "plugin", p)
-		}
 	}
 	if l == nil {
 		if len(sinks) > 0 {
@@ -222,6 +221,9 @@ func (c *Core) sendAudit(reg *registry.Registry, name string) func(context.Conte
 		e, ok := reg.Get(name)
 		if !ok {
 			return fmt.Errorf("%s has not started", name)
+		}
+		if !reg.Provides(name, auditSinkCapability) {
+			return fmt.Errorf("%s does not provide %s", name, auditSinkCapability)
 		}
 		switch st := reg.Status(name); st {
 		case registry.StatusReady, registry.StatusDegraded:

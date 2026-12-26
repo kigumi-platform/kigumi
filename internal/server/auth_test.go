@@ -65,7 +65,7 @@ func TestPluginAuth(t *testing.T) {
 		}
 	})
 
-	t.Run("provider in graph but not registered fails closed", func(t *testing.T) {
+	t.Run("provider not running yet", func(t *testing.T) {
 		g, err := graph.Resolve([]graph.Node{
 			{Name: "app", Mount: "/app"},
 			{Name: "idp", Provides: []string{"auth.v1"}, Mount: "/auth"},
@@ -79,14 +79,22 @@ func TestPluginAuth(t *testing.T) {
 		reg.SetHealth("app", true, nil)
 		signer, _ := identity.GenerateSigner()
 
-		id, err := PluginAuth{Registry: reg}.Authenticate(httptest.NewRequest("GET", "/app/x", nil))
-		if id != nil || !errors.Is(err, ErrAuthUnavailable) {
-			t.Fatalf("%v %v", id, err)
+		// Who brings nothing is anonymous; what may be its credentials
+		// cannot be judged without it.
+		if id, err := (PluginAuth{Registry: reg}).Authenticate(httptest.NewRequest("GET", "/app/x", nil)); id != nil || err != nil {
+			t.Fatalf("no credentials: %v %v", id, err)
 		}
-		h := New(Options{Registry: reg, Signer: signer, Auth: withGuest(PluginAuth{Registry: reg}, true)})
-		rec := do(h, "GET", "/api/app/x", nil)
-		if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
+		h := New(Options{Registry: reg, Signer: signer, Auth: PluginAuth{Registry: reg}})
+		for name, value := range map[string]string{"Cookie": "session=x", "Authorization": "Bearer x"} {
+			req := httptest.NewRequest("GET", "/app/x", nil)
+			req.Header.Set(name, value)
+			if id, err := (PluginAuth{Registry: reg}).Authenticate(req); id != nil || !errors.Is(err, ErrAuthUnavailable) {
+				t.Fatalf("%s: %v %v", name, id, err)
+			}
+			rec := do(h, "GET", "/api/app/x", map[string]string{name: value})
+			if rec.Code != 503 || errCode(t, rec) != "auth_unavailable" {
+				t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+			}
 		}
 	})
 

@@ -205,39 +205,6 @@ func TestResolveErrors(t *testing.T) {
 			want: []string{`capability "catalog.v1" provided by both "a" and "b"`},
 		},
 		{
-			name: "cycle through one of many providers",
-			nodes: []Node{
-				{Name: "catalog", Provides: []string{"catalog.v1"}, Requires: []string{"catalog-source.v1"}},
-				{Name: "fs", Provides: []string{"catalog-source.v1"}},
-				{Name: "mirror", Provides: []string{"catalog-source.v1"}, Requires: []string{"catalog.v1"}},
-			},
-			want: []string{`dependency cycle: catalog -> mirror -> catalog`},
-		},
-		{
-			name: "cycle",
-			nodes: []Node{
-				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}},
-				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
-			},
-			want: []string{`dependency cycle: a -> b -> a`},
-		},
-		{
-			name: "self cycle",
-			nodes: []Node{
-				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"a.v1"}},
-			},
-			want: []string{`dependency cycle: a -> a`},
-		},
-		{
-			name: "cycle with downstream node reports only the cycle",
-			nodes: []Node{
-				{Name: "z", Requires: []string{"a.v1"}},
-				{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}},
-				{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1"}},
-			},
-			want: []string{`dependency cycle: a -> b -> a`},
-		},
-		{
 			name: "mount equal",
 			nodes: []Node{
 				{Name: "a", Mount: "/catalog"},
@@ -273,7 +240,6 @@ func TestResolveErrors(t *testing.T) {
 				`plugin "c" requires "nope.v1" but no plugin provides it`,
 				`capability "a.v1" provided by both "a" and "b"`,
 				`mount collision: "a" at "/m" and "b" at "/m/n"`,
-				`dependency cycle: a -> b -> a`,
 			},
 		},
 	}
@@ -374,5 +340,31 @@ func TestDocsListManyProviders(t *testing.T) {
 		if !slices.Equal(names, want) {
 			t.Errorf("%s lists %v; the contracts mark %v", doc, names, want)
 		}
+	}
+}
+
+func TestBuild(t *testing.T) {
+	// Conflicts leave out the later plugin, whatever else it does; what is
+	// unmet or in a cycle stays.
+	g, refused := Build([]Node{
+		{Name: "z", Requires: []string{"a.v1"}},
+		{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}, Mount: "/a"},
+		{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1", "missing.v1"}},
+		{Name: "a2", Provides: []string{"a.v1", "other.v1"}},
+		{Name: "a3", Mount: "/a/x"},
+		{Name: "self", Provides: []string{"self.v1"}, Requires: []string{"self.v1", "other.v1"}},
+	})
+	if want := []string{"self", "z", "a", "b"}; !reflect.DeepEqual(g.Order, want) {
+		// z waits for a, which is in the cycle: the first in input order goes.
+		t.Errorf("order = %v, want %v", g.Order, want)
+	}
+	if len(refused) != 2 || refused["a2"] == nil || refused["a3"] == nil {
+		t.Errorf("refused = %v, want a2 and a3", refused)
+	}
+	if _, ok := g.Providers["other.v1"]; ok {
+		t.Error("a refused plugin provides a capability")
+	}
+	if g.Providers["a.v1"] != "a" {
+		t.Errorf("a.v1 is provided by %q", g.Providers["a.v1"])
 	}
 }

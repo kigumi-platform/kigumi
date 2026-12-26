@@ -71,7 +71,7 @@ func TestNamedPickers(t *testing.T) {
 		"later": {Source: "down/thing"}, // cannot be checked yet
 	}
 	h := New(Options{Registry: reg, Signer: signer, Auth: staticAuth{&identity.Identity{Subject: "user:default/alice"}},
-		Permissions: NewPermissionChecker(reg, signer), Pickers: pickers})
+		Permissions: NewPermissionChecker(reg, signer), Pickers: func() map[string]config.Picker { return pickers }})
 
 	get := func() []namedPicker {
 		t.Helper()

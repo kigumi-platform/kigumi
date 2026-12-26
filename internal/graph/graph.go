@@ -1,10 +1,11 @@
 // Package graph checks plugin capability wiring and computes the order in
-// which core configures plugins (providers before requirers).
+// which core lists and stops plugins (providers before requirers).
 package graph
 
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	apispec "kigumi.sadman.xyz/kigumi/spec"
@@ -28,9 +29,11 @@ type Node struct {
 	Mount    string
 }
 
-// Graph is a resolved, valid plugin dependency graph.
+// Graph is the dependency graph of the plugins that fit together. It never
+// changes: core builds another when a plugin comes, goes or changes.
 type Graph struct {
-	// Order is the configuration order: providers before requirers, ties by input order.
+	// Order is providers before requirers, ties by input order; within a
+	// cycle, input order.
 	Order []string
 	// Providers maps each single-provider capability to the plugin providing
 	// it. Many-provider capabilities are not in it.
@@ -45,146 +48,123 @@ type Graph struct {
 	dependents map[string]map[string]bool // provider -> requirers
 }
 
-// Resolve validates the wiring of nodes and computes the configuration order.
-// All problems are reported in one error, one line each: unmet requirements,
-// duplicate providers, mount collisions, then a dependency cycle. A requirer
-// of a many-provider capability depends on every one of its providers but
-// itself: a plugin may provide one and use the others.
+// Resolve builds the graph of nodes and reports every problem in one error,
+// one line each: unmet requirements, then duplicate providers and mount
+// collisions. kigumi validate uses it; core uses Build, which goes on
+// without the plugins in conflict.
 func Resolve(nodes []Node) (*Graph, error) {
-	var unmet, dups, mounts, cycles []error
-
-	// Providers: the first provider in input order wins.
-	providers := map[string]string{}
-	allProviders := map[string][]int{} // capability -> node indexes, input order
-	for i, n := range nodes {
-		seen := map[string]bool{}
+	provided := map[string]bool{}
+	for _, n := range nodes {
 		for _, c := range n.Provides {
-			if seen[c] {
-				continue
-			}
-			seen[c] = true
-			if _, ok := providers[c]; !ok && !ManyProviders(c) {
-				providers[c] = n.Name
-			}
-			allProviders[c] = append(allProviders[c], i)
+			provided[c] = true
 		}
 	}
-
-	// deps[i] = indexes of nodes that i requires something from, input order.
-	deps := make([][]int, len(nodes))
-	for i, n := range nodes {
-		seenCap := map[string]bool{}
-		seenDep := map[int]bool{}
-		for _, c := range n.Requires {
-			if seenCap[c] {
-				continue
-			}
-			seenCap[c] = true
-			ps := allProviders[c]
-			if len(ps) == 0 {
-				unmet = append(unmet, fmt.Errorf("plugin %q requires %q but no plugin provides it", n.Name, c))
-				continue
-			}
-			many := ManyProviders(c)
-			if !many {
-				ps = ps[:1]
-			}
-			for _, j := range ps {
-				if (!many || j != i) && !seenDep[j] {
-					seenDep[j] = true
-					deps[i] = append(deps[i], j)
-				}
+	var errs []error
+	for _, n := range nodes {
+		for i, c := range n.Requires {
+			if !provided[c] && !slices.Contains(n.Requires[:i], c) {
+				errs = append(errs, fmt.Errorf("plugin %q requires %q but no plugin provides it", n.Name, c))
 			}
 		}
 	}
-
-	// Duplicate providers, grouped by the earlier plugin.
-	for i, n := range nodes {
-		seen := map[string]bool{}
-		for _, c := range n.Provides {
-			if seen[c] {
-				continue
-			}
-			seen[c] = true
-			if idx := allProviders[c]; idx[0] == i && !ManyProviders(c) {
-				for _, j := range idx[1:] {
-					dups = append(dups, fmt.Errorf("capability %q provided by both %q and %q", c, n.Name, nodes[j].Name))
-				}
-			}
+	g, refused := Build(nodes)
+	for _, n := range nodes {
+		if err := refused[n.Name]; err != nil {
+			errs = append(errs, err)
 		}
 	}
-
-	// Mount collisions.
-	for i, a := range nodes {
-		if a.Mount == "" {
-			continue
-		}
-		for _, b := range nodes[i+1:] {
-			if b.Mount != "" && mountsCollide(a.Mount, b.Mount) {
-				mounts = append(mounts, fmt.Errorf("mount collision: %q at %q and %q at %q", a.Name, a.Mount, b.Name, b.Mount))
-			}
-		}
-	}
-
-	// Kahn's algorithm, queue seeded in input order.
-	indeg := make([]int, len(nodes))
-	out := make([][]int, len(nodes)) // provider -> requirers, input order
-	for i := range nodes {
-		indeg[i] = len(deps[i])
-		for _, j := range deps[i] {
-			out[j] = append(out[j], i)
-		}
-	}
-	var queue, order []int
-	for i := range nodes {
-		if indeg[i] == 0 {
-			queue = append(queue, i)
-		}
-	}
-	for len(queue) > 0 {
-		i := queue[0]
-		queue = queue[1:]
-		order = append(order, i)
-		for _, k := range out[i] {
-			if indeg[k]--; indeg[k] == 0 {
-				queue = append(queue, k)
-			}
-		}
-	}
-
-	if len(order) < len(nodes) {
-		cycles = append(cycles, findCycle(nodes, deps, indeg))
-	}
-
-	errs := append(append(append(unmet, dups...), mounts...), cycles...)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
+	return g, nil
+}
 
-	g := &Graph{Providers: providers, AllProviders: map[string][]string{}, Mounts: map[string]string{}, dependents: map[string]map[string]bool{}}
-	for c, idx := range allProviders {
-		for _, i := range idx {
-			g.AllProviders[c] = append(g.AllProviders[c], nodes[i].Name)
-		}
-	}
-	for _, i := range order {
-		g.Order = append(g.Order, nodes[i].Name)
-	}
+// Build computes the graph of the nodes that fit together. A node that
+// provides a single-provider capability an earlier one provides, or whose
+// mount collides with an earlier one's, is left out, and refused says why:
+// the first in input order wins, whatever order plugins start in. An unmet
+// requirement refuses nothing, and dependencies may form a cycle: a plugin
+// serves what it can until its providers are there.
+func Build(nodes []Node) (g *Graph, refused map[string]error) {
+	refused = map[string]error{}
+	g = &Graph{Providers: map[string]string{}, AllProviders: map[string][]string{}, Mounts: map[string]string{}, dependents: map[string]map[string]bool{}}
+	var in []Node
 	for _, n := range nodes {
+		var errs []error
+		for i, c := range n.Provides {
+			if first, ok := g.Providers[c]; ok && !slices.Contains(n.Provides[:i], c) {
+				errs = append(errs, fmt.Errorf("capability %q provided by both %q and %q", c, first, n.Name))
+			}
+		}
+		for _, o := range in {
+			if n.Mount != "" && o.Mount != "" && mountsCollide(o.Mount, n.Mount) {
+				errs = append(errs, fmt.Errorf("mount collision: %q at %q and %q at %q", o.Name, o.Mount, n.Name, n.Mount))
+			}
+		}
+		if len(errs) > 0 {
+			refused[n.Name] = errors.Join(errs...)
+			continue
+		}
+		in = append(in, n)
+		for i, c := range n.Provides {
+			if slices.Contains(n.Provides[:i], c) {
+				continue
+			}
+			if !ManyProviders(c) {
+				g.Providers[c] = n.Name
+			}
+			g.AllProviders[c] = append(g.AllProviders[c], n.Name)
+		}
 		if n.Mount != "" {
 			g.Mounts[n.Mount] = n.Name
 		}
 	}
-	for i, ds := range deps {
-		for _, j := range ds {
-			p := nodes[j].Name
-			if g.dependents[p] == nil {
-				g.dependents[p] = map[string]bool{}
+
+	// A requirer of a many-provider capability depends on every one of its
+	// providers but itself: a plugin may provide one and use the others.
+	waits := map[string]map[string]bool{} // requirer -> providers not ordered yet
+	for _, n := range in {
+		waits[n.Name] = map[string]bool{}
+		for _, c := range n.Requires {
+			for _, p := range g.AllProviders[c] {
+				if p == n.Name {
+					continue
+				}
+				waits[n.Name][p] = true
+				if g.dependents[p] == nil {
+					g.dependents[p] = map[string]bool{}
+				}
+				g.dependents[p][n.Name] = true
 			}
-			g.dependents[p][nodes[i].Name] = true
 		}
 	}
-	return g, nil
+	// Kahn's algorithm, the queue seeded in input order. When only cycles
+	// are left, the first of them in input order goes next.
+	var queue []string
+	queued := map[string]bool{}
+	push := func(n string) { queue, queued[n] = append(queue, n), true }
+	for _, n := range in {
+		if len(waits[n.Name]) == 0 {
+			push(n.Name)
+		}
+	}
+	for len(g.Order) < len(in) {
+		if len(queue) == 0 {
+			push(in[slices.IndexFunc(in, func(n Node) bool { return !queued[n.Name] })].Name)
+		}
+		p := queue[0]
+		queue = queue[1:]
+		g.Order = append(g.Order, p)
+		for _, n := range in {
+			if g.dependents[p][n.Name] {
+				delete(waits[n.Name], p)
+				if len(waits[n.Name]) == 0 && !queued[n.Name] {
+					push(n.Name)
+				}
+			}
+		}
+	}
+	return g, refused
 }
 
 // Dependents returns the plugins that require any capability name provides, in Order.
@@ -201,35 +181,4 @@ func (g *Graph) Dependents(name string) []string {
 // mountsCollide reports whether a and b are equal or one is a path-segment prefix of the other.
 func mountsCollide(a, b string) bool {
 	return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
-}
-
-// findCycle returns an error describing one cycle among the nodes Kahn's
-// algorithm could not order (those with indeg > 0). Every such node has at
-// least one unordered dependency, so walking the first one must revisit a node.
-func findCycle(nodes []Node, deps [][]int, indeg []int) error {
-	start := 0
-	for indeg[start] == 0 {
-		start++
-	}
-	pos := map[int]int{}
-	var path []int
-	for cur := start; ; {
-		if p, ok := pos[cur]; ok {
-			path = append(path[p:], cur)
-			break
-		}
-		pos[cur] = len(path)
-		path = append(path, cur)
-		for _, d := range deps[cur] {
-			if indeg[d] > 0 {
-				cur = d
-				break
-			}
-		}
-	}
-	names := make([]string, len(path))
-	for i, p := range path {
-		names[i] = nodes[p].Name
-	}
-	return fmt.Errorf("dependency cycle: %s", strings.Join(names, " -> "))
 }

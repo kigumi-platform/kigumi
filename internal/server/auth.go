@@ -139,10 +139,14 @@ func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 	}
 	names := a.Registry.Providers(authCapability)
 	providers := make([]*registry.Entry, 0, len(names))
+	// missing: an auth plugin is not running yet, so nobody can say a
+	// credential the others refuse is a bad one.
+	missing := a.Registry.Undecided(authCapability)
 	for _, n := range names {
 		e, ok := a.Registry.Get(n)
 		if !ok {
-			return nil, fmt.Errorf("%w: auth provider %s is not registered yet", ErrAuthUnavailable, n)
+			missing = true
+			continue
 		}
 		providers = append(providers, e)
 	}
@@ -184,6 +188,10 @@ func (a PluginAuth) find(r *http.Request) (*identity.Identity, error) {
 				return id, nil
 			}
 		}
+	}
+	// Nor is one with a cookie signed out: it may be the missing plugin's.
+	if missing && (credentials || len(present) > 0) {
+		return nil, fmt.Errorf("%w: an auth plugin has not started yet", ErrAuthUnavailable)
 	}
 	return nil, nil
 }
@@ -409,11 +417,16 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 		return nil, false, nil
 	}
 	e, registered := a.Registry.Get(x.Provider)
-	if !a.Registry.Provides(x.Provider, authCapability) || registered && !e.Manifest.CoreSessions() {
+	if !registered && a.Registry.MayProvide(x.Provider, authCapability) {
+		// Its plugin is starting or broken: the session is kept, and works
+		// again with it.
+		return nil, true, fmt.Errorf("%w: provider %s has not started yet", ErrAuthUnavailable, x.Provider)
+	}
+	if !registered || !a.Registry.Provides(x.Provider, authCapability) || !e.Manifest.CoreSessions() {
 		_, _ = a.Sessions.Delete(token)
 		return nil, false, nil
 	}
-	if every := e.Manifest.RevalidateEvery(); registered && every > 0 {
+	if every := e.Manifest.RevalidateEvery(); every > 0 {
 		switch {
 		case a.Sessions.StartCheck(token, every):
 			who, answered, err := a.revalidate(r, e, x)

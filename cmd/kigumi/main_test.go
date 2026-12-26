@@ -204,6 +204,11 @@ func coreStub(t *testing.T, authStatus string) *httptest.Server {
 	mux.HandleFunc("/_kigumi/plugins", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `[{"name":"catalog","mount":"/catalog","version":"1.2.0","status":"ready","optional":["permission.v1","x.v1"]},{"name":"auth","mount":"/auth","version":"0.1.0","status":%q}]`, authStatus)
 	})
+	mux.HandleFunc("/_kigumi/health", func(w http.ResponseWriter, r *http.Request) {
+		if authStatus == "unhealthy" { // sign-in down: core can take no traffic
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -284,7 +289,8 @@ func TestPluginsHealth(t *testing.T) {
 		wantLines        []string
 	}{
 		{"all ready", "ready", 0, []string{"catalog ready", "auth ready"}},
-		{"one degraded", "degraded", 1, []string{"catalog ready", "auth degraded"}},
+		{"one degraded", "degraded", 0, []string{"catalog ready", "auth degraded"}},
+		{"core not ready", "unhealthy", 1, []string{"catalog ready", "auth unhealthy"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -401,12 +407,12 @@ func TestServeBootError(t *testing.T) {
 	}
 	addr := free.Addr().String()
 	free.Close()
-	path := writeProject(t, "server:\n  listen: "+addr+"\nplugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\n", nil)
+	path := writeProject(t, "server:\n  listen: "+addr+"\nplugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\ntelemetry:\n  metrics:\n    tokenFile: "+filepath.Join(t.TempDir(), "none")+"\n", nil)
 	var stderr bytes.Buffer
 	if code := serve(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), "no auth plugin configured") {
+	if !strings.Contains(stderr.String(), "telemetry.metrics.tokenFile") {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 	// serve listened before the failed boot; it must have closed the server.

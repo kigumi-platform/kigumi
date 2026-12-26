@@ -8,6 +8,7 @@ Find what you see, then read its section.
 
 | You see | Meaning |
 |---|---|
+| `plugin cannot run; the others go on` in the log, or a `Started` condition | [A plugin can't start](#a-plugin-cant-start) |
 | `plugin exited, restarting` in the log | [A plugin crashed](#a-plugin-crashes) |
 | `plugin stopped answering its health checks; restarting it` | [A plugin hangs](#a-plugin-hangs) |
 | Status `unhealthy`, `503 plugin_unavailable` | [A plugin is not ready](#a-plugin-is-not-ready), or its circuit breaker is open |
@@ -17,6 +18,27 @@ Find what you see, then read its section.
 | `plugin restart requested` in the log | Someone [restarted a plugin](#restart-a-plugin) |
 | An entity's Status panel may be out of date | [An entity status looks old](#an-entity-status-looks-old) |
 | `503 audit_unavailable` | [The audit log can't record](audit.md#when-the-log-cannot-write) |
+
+### A plugin can't start
+
+Core starts without it and runs the others. Its status is `unhealthy`, and its `Started` condition gives the reason:
+
+| Reason | What to do |
+|---|---|
+| `StartFailed` | Its program is missing or can't be run. Check `run:` and the file's permissions. |
+| `ProgramExits` | Its program stops soon after it starts. Read its last log lines. |
+| `ManifestUnavailable` | It doesn't answer. Read its log, or check `url:`. |
+| `ManifestInvalid` | Its manifest has a mistake. Core's log says which. |
+| `Refused` | kigumi.yml doesn't allow it. The message says why, such as a missing `trustRoot: true`. |
+| `Conflict` | An earlier plugin in kigumi.yml has the same path or capability. The first one runs. |
+| `ConfigInvalid` | Its `config:` doesn't match its schema. `kigumi validate` shows where. |
+| `ConfigNotTaken` | It refused its config, or stopped while it got it. Read its log. |
+
+Core tries again by itself, at first after half a second and then up to every 30 seconds. When you fix the plugin, it joins without a restart of core. A change in kigumi.yml needs a restart.
+
+**While a sign-in, permission or catalog plugin can't start,** core answers `503` for what it does. It never acts as if permissions were off.
+
+**You do:** run `kigumi plugins status <plugin>`, then fix what it names.
 
 ### A plugin crashes
 
@@ -56,7 +78,7 @@ Core allows 256 open requests per plugin, and 2,000 event streams. More get `503
 
 ### A required provider is down
 
-Plugins that require it, such as those that need the catalog, show `degraded`. They keep serving what they can, and list everything again when the provider is back.
+Plugins that require it, such as those that need the catalog, show `degraded`, and their `Dependencies` condition names it. Look there first: only plugins that use the broken one directly are marked. When several plugins provide a capability, one that works is enough. They keep serving what they can, and list everything again when the provider is back.
 
 **You do:** fix the provider.
 
@@ -96,7 +118,7 @@ Or use **Restart** on the Status page. The process ends gracefully and starts ag
 
 - `plugin status changed`, with `from` and `to`
 - `plugin exited, restarting`
-- `plugin restart failed`
+- `plugin start failed`
 - `plugin stopped answering its health checks; restarting it`
 - `plugin ignored SIGTERM, killing`
 - `plugin unreachable`

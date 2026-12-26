@@ -38,7 +38,7 @@ func (s *server) handleRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok := false
-	if s.perms != nil {
+	if s.perms() != nil {
 		if ok, err = s.granted(r.Context(), *id, pluginsRestart); err != nil {
 			s.permissionFailed(w, err)
 			return
@@ -49,7 +49,7 @@ func (s *server) handleRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if _, found := s.reg.Get(name); !found {
+	if s.reg.Status(name) == "" {
 		writeError(w, http.StatusNotFound, "not_found", "no plugin "+name)
 		return
 	}

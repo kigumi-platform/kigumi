@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -53,7 +52,7 @@ commands:
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   plugins list      list plugins
-  plugins health    each plugin's status, with no sign-in, for probes
+  plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
   plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
   plugins restart   restart a plugin core runs, as after rebuilding it
   version           print version
@@ -388,7 +387,6 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	var problems []string
 	var missing []string
 	var nodes []graph.Node
-	provides := map[string][]string{}
 	manifests := map[string]*manifest.Manifest{}
 	for _, ref := range cfg.Plugins {
 		file := ref.ManifestFile()
@@ -420,14 +418,10 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		}
 		reqs := append(append([]string(nil), m.Requires...), ref.Requires...)
 		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: m.Provides, Requires: reqs, Optional: m.Optional, Mount: mount})
-		provides[ref.Name] = m.Provides
 		manifests[ref.Name] = m
 	}
-	for _, name := range slices.Sorted(maps.Keys(cfg.Pickers)) {
-		plugin, _, _ := strings.Cut(cfg.Pickers[name].Source, "/")
-		if p, ok := provides[plugin]; ok && !slices.Contains(p, "picker.v1") {
-			problems = append(problems, fmt.Sprintf("pickers.%s: plugin %s does not provide picker.v1", name, plugin))
-		}
+	for _, err := range core.ConfigProblems(cfg, manifests) {
+		problems = append(problems, err.Error())
 	}
 
 	switch {
@@ -528,10 +522,16 @@ func plugins(sub string, args []string, stdout, stderr io.Writer) int {
 	}
 	code := 0
 	if sub == "health" {
-		for _, s := range states {
-			if s.Status != "ready" {
-				code = 1
-			}
+		// Whether core can take traffic: a plugin beside sign-in, permissions
+		// and the catalog must not have a probe take core down.
+		h, err := client.Get(base + "/_kigumi/health")
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		h.Body.Close()
+		if h.StatusCode != http.StatusOK {
+			code = 1
 		}
 	}
 	if *asJSON {

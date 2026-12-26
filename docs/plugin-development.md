@@ -115,7 +115,7 @@ go build -o bin/hello ./hello
 
 ### 3. Let someone in
 
-Core refuses to start without a sign-in plugin. A real setup uses one from [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins). Here, the test plugin `echo` lets everyone in as a guest:
+Core is not ready without a sign-in plugin. A real setup uses one from [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins). Here, the test plugin `echo` lets everyone in as a guest:
 
 ```sh
 go build -o bin/echo ./internal/testplugin/echo

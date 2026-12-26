@@ -29,14 +29,29 @@ func CheckTrustRoot(refs []config.PluginRef, g *graph.Graph) error {
 				provides = append(provides, c)
 			}
 		}
-		switch {
-		case len(provides) > 0 && !ref.TrustRoot:
-			errs = append(errs, fmt.Errorf("plugin %s provides %s, so it is in the trust root: its calls are not scoped by any policy. Set trustRoot: true on it to confirm", ref.Name, strings.Join(provides, " and ")))
-		case len(provides) == 0 && ref.TrustRoot:
-			errs = append(errs, fmt.Errorf("plugin %s: trustRoot is only for plugins that provide %s", ref.Name, strings.Join(plugin.TrustRootCapabilities, ", ")))
+		if err := trustRootProblem(ref, provides); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// trustRootProblem says what is wrong with ref's trustRoot given what the
+// plugin provides, or nil.
+func trustRootProblem(ref config.PluginRef, provides []string) error {
+	var trusted []string
+	for _, c := range plugin.TrustRootCapabilities {
+		if slices.Contains(provides, c) {
+			trusted = append(trusted, c)
+		}
+	}
+	switch {
+	case len(trusted) > 0 && !ref.TrustRoot:
+		return fmt.Errorf("plugin %s provides %s, so it is in the trust root: its calls are not scoped by any policy. Set trustRoot: true on it to confirm", ref.Name, strings.Join(trusted, " and "))
+	case len(trusted) == 0 && ref.TrustRoot:
+		return fmt.Errorf("plugin %s: trustRoot is only for plugins that provide %s", ref.Name, strings.Join(plugin.TrustRootCapabilities, ", "))
+	}
+	return nil
 }
 
 // CheckDelegation checks each plugins[].delegation against the plugin's

@@ -43,6 +43,8 @@ type PermissionChecker struct {
 	order *list.List                // oldest insertion at the front
 }
 
+var errPermissionsChanged = errors.New("whether permissions are on just changed; try again")
+
 type permKey struct {
 	sub, name, email, groups string // groups: sorted, length-prefixed so no two lists collide
 	idp                      string
@@ -76,6 +78,10 @@ func (c *PermissionChecker) Allowed(ctx context.Context, id identity.Identity, p
 
 // allowed answers checkFor(key) for each of keys, caching by key.
 func (c *PermissionChecker) allowed(ctx context.Context, id identity.Identity, plugins []string, checkFor func(string) check) (map[string]bool, error) {
+	if c == nil {
+		// Permissions went off between two looks (see server.perms).
+		return nil, errPermissionsChanged
+	}
 	out := make(map[string]bool, len(plugins))
 	groups := slices.Clone(id.Groups)
 	slices.Sort(groups)

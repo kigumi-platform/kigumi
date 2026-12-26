@@ -242,21 +242,30 @@ paths:
   /_kigumi/health:
     get:
       operationId: getHealth
-      summary: Overall health
-      description: 200 when every plugin is ready, else 503 with each plugin's status. Also answers HEAD.
+      summary: Whether core can take traffic
+      description: >-
+        200 while sign-in works, and permissions and the catalog when they
+        are installed, else 503. Other plugins do not change the code: with
+        one of them down the status is degraded and plugins says which. For a
+        readiness check; as a liveness check it would restart core for a
+        fault of a plugin. Also answers HEAD.
       security: []
       responses:
         "200":
-          description: Every plugin is ready.
+          description: Core can take traffic.
           content:
             application/json:
               schema:
                 type: object
                 required: [status]
                 properties:
-                  status: { const: ok }
+                  status: { enum: [ok, degraded], description: "ok when every plugin is ready." }
+                  plugins:
+                    type: object
+                    description: Each plugin's status, when degraded.
+                    additionalProperties: { $ref: "#/components/schemas/PluginStatus" }
         "503":
-          description: At least one plugin is not ready.
+          description: Sign-in, permissions or the catalog is down.
           x-kigumi-not-error: true
           content:
             application/json:
@@ -264,7 +273,7 @@ paths:
                 type: object
                 required: [status, plugins]
                 properties:
-                  status: { const: degraded }
+                  status: { const: unavailable }
                   plugins:
                     type: object
                     additionalProperties: { $ref: "#/components/schemas/PluginStatus" }
@@ -272,7 +281,7 @@ paths:
     get:
       operationId: listPlugins
       summary: List plugins
-      description: Every configured plugin in boot order. Error details are never included.
+      description: Every configured plugin, those that could not start included. Error details are never included.
       security: []
       responses:
         "200":
@@ -755,7 +764,7 @@ paths:
       summary: Every plugin's status in detail
       description: >
         For plugins (plugin token) and users holding core.status.read: each
-        plugin in start order with its status and since when, as core's
+        plugin with its status and since when, as core's
         health monitor saw it, the status text and conditions its last
         health answer reported, its process's restarts (livenessRestarts:
         those core caused, after it stopped answering its health checks) and its circuit breaker. GET /_kigumi/plugins

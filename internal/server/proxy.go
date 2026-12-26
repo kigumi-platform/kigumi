@@ -134,7 +134,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 	if id != nil && !inScope(sw, r.Method, id, e.Name) {
 		return
 	}
-	if s.perms != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
+	if s.perms() != nil && !isAuth && id != nil && !s.pluginAllowed(sw, r, id, e) {
 		return
 	}
 	if !s.servable(sw, r, e) {
@@ -173,7 +173,7 @@ func (s *server) pluginAllowed(w http.ResponseWriter, r *http.Request, id *ident
 		s.permissionFailed(w, errors.New("no identity"))
 		return false
 	}
-	allowed, err := s.perms.Allowed(r.Context(), *id, []string{e.Name})
+	allowed, err := s.perms().Allowed(r.Context(), *id, []string{e.Name})
 	if err != nil {
 		s.permissionFailed(w, err)
 		return false

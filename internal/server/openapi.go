@@ -121,12 +121,12 @@ func (s *server) handleAPIs(w http.ResponseWriter, r *http.Request) {
 			names = append(names, e.Name)
 		}
 	}
-	if s.perms != nil && len(names) > 0 {
+	if s.perms() != nil && len(names) > 0 {
 		if id == nil {
 			s.permissionFailed(w, errNoIdentity)
 			return
 		}
-		allowed, err := s.perms.Allowed(r.Context(), *id, names)
+		allowed, err := s.perms().Allowed(r.Context(), *id, names)
 		if err != nil {
 			s.permissionFailed(w, err)
 			return

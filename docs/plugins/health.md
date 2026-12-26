@@ -64,7 +64,7 @@ A failed request is one that got no answer, or `502` or `504`. Your own `503` ne
 |---|---|
 | `starting` | Not ready yet. |
 | `ready` | Gets traffic. |
-| `degraded` | Healthy, but something it requires is not ready. |
+| `degraded` | Healthy, but nobody serves a capability it requires. |
 | `unhealthy` | Its health answer is not `200`. |
 | `stopped` | Not running. |
 

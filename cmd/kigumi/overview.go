@@ -115,6 +115,8 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			o.NotReady = append(o.NotReady, p)
 		}
 	}
+	// Core's own answer is whether it can take traffic, plugins down or not.
+	o.Healthy = o.Healthy && len(o.NotReady) == 0
 	if token != "" {
 		if resp, err = get("/_kigumi/me", true); err == nil {
 			var me struct {

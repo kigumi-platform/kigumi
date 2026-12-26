@@ -7,32 +7,39 @@ import (
 	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
-	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
 const pickerCapability = "picker.v1"
 
-// namedPickers is kigumi.yml's named pickers, each source's plugin checked to
-// provide picker.v1, with the defaults for user, group and serviceaccount
-// added: the
-// catalog.v1 provider's entity picker, when that plugin provides picker.v1.
-func namedPickers(set map[string]config.Picker, byName map[string]*booted, g *graph.Graph) (map[string]config.Picker, error) {
+// namedPickers is kigumi.yml's named pickers with the defaults for user,
+// group and serviceaccount added: the catalog.v1 provider's entity picker,
+// when that plugin provides picker.v1 now.
+func namedPickers(set map[string]config.Picker, reg *registry.Registry) map[string]config.Picker {
 	out := maps.Clone(set)
 	if out == nil {
 		out = map[string]config.Picker{}
 	}
-	for _, name := range slices.Sorted(maps.Keys(set)) {
-		plugin, _, _ := strings.Cut(set[name].Source, "/")
-		if b := byName[plugin]; b == nil || !slices.Contains(b.m.Provides, pickerCapability) {
-			return nil, fmt.Errorf("pickers.%s: plugin %s does not provide %s", name, plugin, pickerCapability)
-		}
-	}
-	if catalog, ok := g.Providers["catalog.v1"]; ok && slices.Contains(byName[catalog].m.Provides, pickerCapability) {
+	if catalog, ok := reg.Provider("catalog.v1"); ok && reg.Provides(catalog.Name, pickerCapability) {
 		for name, kind := range map[string]string{"user": "User", "group": "Group", "serviceaccount": "ServiceAccount"} {
 			if _, ok := out[name]; !ok {
-				out[name] = config.Picker{Source: catalog + "/entity", Params: map[string]config.PickerValues{"kind": {kind}}}
+				out[name] = config.Picker{Source: catalog.Name + "/entity", Params: map[string]config.PickerValues{"kind": {kind}}}
 			}
 		}
 	}
-	return out, nil
+	return out
+}
+
+// pickerProblems is each named picker whose plugin is running and does not
+// provide picker.v1.
+func pickerProblems(set map[string]config.Picker, manifests map[string]*manifest.Manifest) []error {
+	var out []error
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		plugin, _, _ := strings.Cut(set[name].Source, "/")
+		if m := manifests[plugin]; m != nil && !slices.Contains(m.Provides, pickerCapability) {
+			out = append(out, fmt.Errorf("pickers.%s: plugin %s does not provide %s", name, plugin, pickerCapability))
+		}
+	}
+	return out
 }

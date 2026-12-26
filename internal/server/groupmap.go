@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -160,6 +161,9 @@ func (m *GroupMap) current(ctx context.Context, plugin string) idpGroupMap {
 // catalog had read every source for every page.
 func (m *GroupMap) load(ctx context.Context, plugin string) (map[string][]string, bool, error) {
 	p, ok := m.reg.Provider(catalogCapability)
+	if !ok && m.reg.HasProvider(catalogCapability) {
+		return nil, false, errors.New("the catalog has not started yet")
+	}
 	if !ok {
 		return nil, true, nil // no catalog maps nothing
 	}

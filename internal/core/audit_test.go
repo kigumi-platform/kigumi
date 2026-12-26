@@ -221,12 +221,15 @@ func TestAuditSinks(t *testing.T) {
 	}
 }
 
-// A sink that does not provide audit-sink.v1 stops core from starting.
+// A sink that does not provide audit-sink.v1 is a problem core reports.
 func TestAuditSinkNotAProvider(t *testing.T) {
 	other := newFake(t, manifestYAML("other", nil, nil, ""), nil)
 	yml := guestPlugins(t) + "  - name: other\n    url: " + other.URL + "\n    token: tok\n" + "audit:\n  sinks:\n    - plugin: other\n"
 	c := newCore(t, parseConfig(t, t.TempDir(), yml))
-	if err := c.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "other does not provide audit-sink.v1") {
-		t.Fatalf("start: %v", err)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := condition(c, ""); !strings.Contains(got, "other does not provide audit-sink.v1") {
+		t.Errorf("core's condition = %q", got)
 	}
 }

@@ -237,7 +237,7 @@ func (s *server) browserCapability(w http.ResponseWriter, r *http.Request) {
 	if id != nil && !inScope(sw, method, id, p.Name) {
 		return
 	}
-	if many && s.perms != nil && !s.pluginAllowed(sw, r, id, p) {
+	if many && s.perms() != nil && !s.pluginAllowed(sw, r, id, p) {
 		return
 	}
 	*label = p.Name
@@ -314,8 +314,8 @@ func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid_identity", "invalid identity")
 			return
 		}
-		if s.perms != nil && len(names) > 0 {
-			allowed, err := s.perms.Allowed(r.Context(), id, names)
+		if s.perms() != nil && len(names) > 0 {
+			allowed, err := s.perms().Allowed(r.Context(), id, names)
 			if err != nil {
 				s.permissionFailed(w, err)
 				return

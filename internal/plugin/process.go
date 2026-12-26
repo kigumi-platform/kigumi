@@ -35,7 +35,11 @@ type ProcessOptions struct {
 	Env                                    map[string]string // extra env (e.g. KIGUMI_CONFIG)
 	Logger                                 *slog.Logger
 	OnStart                                func() // called after each (re)start once the process is spawned
-	OnExit                                 func() // called each time the process ended and is to start again, before the wait
+	// OnStartFailed, when set, hears each start that failed, such as for a
+	// missing executable, and has Start keep trying with the backoff
+	// rather than give up.
+	OnStartFailed func(error)
+	OnExit        func() // called each time the process ended and is to start again, before the wait
 
 	// Zero values default to 500ms / 30s / 60s / 10s.
 	BackoffMin, BackoffMax, BackoffReset, StopGrace time.Duration
@@ -52,6 +56,7 @@ type Process struct {
 	started  bool
 	child    *child
 	restarts int
+	startErr error // why the last start failed, nil once one worked
 	// requested says Restart ended the child, so the next start is at
 	// once rather than after the backoff of a crash.
 	requested bool
@@ -142,6 +147,13 @@ func (p *Process) Restarts() int {
 	return p.restarts
 }
 
+// StartError is why the latest start failed, or nil when it did not.
+func (p *Process) StartError() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.startErr
+}
+
 // Running reports whether a child process is currently alive.
 func (p *Process) Running() bool {
 	p.mu.Lock()
@@ -183,6 +195,11 @@ func (p *Process) Start(ctx context.Context) error {
 		return err
 	}
 	c, err := p.spawn()
+	if err != nil && p.opts.OnStartFailed != nil {
+		p.opts.OnStartFailed(err)
+		go p.supervise(nil)
+		return nil
+	}
 	if err != nil {
 		close(p.done)
 		return err
@@ -281,6 +298,14 @@ func (p *Process) environ() []string {
 }
 
 func (p *Process) spawn() (*child, error) {
+	c, err := p.spawnChild()
+	p.mu.Lock()
+	p.startErr = err
+	p.mu.Unlock()
+	return c, err
+}
+
+func (p *Process) spawnChild() (*child, error) {
 	if p.opts.SocketPath != "" {
 		if err := os.Remove(p.opts.SocketPath); err != nil && !os.IsNotExist(err) {
 			return nil, fmt.Errorf("remove stale socket: %w", err)
@@ -420,32 +445,37 @@ func logLine(line string) (slog.Level, string, []slog.Attr) {
 	return level, msg, attrs
 }
 
-// supervise runs until Stop, restarting the child whenever it exits.
+// supervise runs until Stop, restarting the child whenever it exits. A nil
+// c is a first start that failed.
 func (p *Process) supervise(c *child) {
 	defer close(p.done)
 	backoff := p.opts.BackoffMin
 	for {
-		select {
-		case <-p.stopCh:
-			p.terminate(c)
-			return
-		case <-c.exited:
-		}
-		if time.Since(c.started) >= p.opts.BackoffReset {
-			backoff = p.opts.BackoffMin
-		}
-		p.mu.Lock()
-		requested := p.requested
-		p.requested = false
-		p.mu.Unlock()
-		if p.opts.OnExit != nil {
-			p.opts.OnExit()
+		requested := false
+		if c != nil {
+			select {
+			case <-p.stopCh:
+				p.terminate(c)
+				return
+			case <-c.exited:
+			}
+			if time.Since(c.started) >= p.opts.BackoffReset {
+				backoff = p.opts.BackoffMin
+			}
+			p.mu.Lock()
+			requested = p.requested
+			p.requested = false
+			p.mu.Unlock()
+			if p.opts.OnExit != nil {
+				p.opts.OnExit()
+			}
 		}
 		wait := backoff
-		if requested {
+		switch {
+		case requested:
 			wait = 0 // asked for, not a crash: no backoff, and none added
 			p.logger.Info("plugin restarting, as asked")
-		} else {
+		case c != nil:
 			p.logger.Warn("plugin exited, restarting", "backoff", backoff)
 		}
 
@@ -463,12 +493,17 @@ func (p *Process) supervise(c *child) {
 			requested = false // a failed spawn backs off as any
 			next, err := p.spawn()
 			if err != nil {
-				p.logger.Error("plugin restart failed", "error", err)
+				p.logger.Error("plugin start failed", "error", err)
+				if p.opts.OnStartFailed != nil {
+					p.opts.OnStartFailed(err)
+				}
 				continue
 			}
-			p.mu.Lock()
-			p.restarts++
-			p.mu.Unlock()
+			if c != nil { // else its first start
+				p.mu.Lock()
+				p.restarts++
+				p.mu.Unlock()
+			}
 			c = next
 			if p.opts.OnStart != nil {
 				p.opts.OnStart()

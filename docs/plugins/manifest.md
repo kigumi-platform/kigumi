@@ -28,8 +28,8 @@ Every field and limit is in the [protocol](../../spec/plugin/openapi.yml). This 
 | `title` | The plugin's name for people, where it has no nav label. At most 40 characters. |
 | `mount` | The path the plugin is served under. Default: `/<name>`. |
 | `provides` | Capabilities it implements. See [Providing capabilities](providing.md). |
-| `requires` | Capabilities it cannot work without. Their providers start first. |
-| `optional` | Capabilities it uses when installed. They never affect the start order. |
+| `requires` | Capabilities it cannot work without. It is `degraded` while no provider is ready, so handle a `503` from them, also at start. |
+| `optional` | Capabilities it uses when installed. They never affect its status. |
 | `permissions` | Its own permissions. See [Permissions](permissions.md). |
 | `delegation` | What it may do for a person in other plugins. See [Delegation](permissions.md#delegation). |
 | `configSchema` | JSON Schema of its `config:` in kigumi.yml. |

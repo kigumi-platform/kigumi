@@ -1,5 +1,5 @@
-// Package core boots kigumi: it starts managed plugins, fetches manifests,
-// resolves the dependency graph, configures plugins in order and serves HTTP.
+// Package core runs kigumi: it serves HTTP, and starts, configures and
+// watches each plugin on its own, so one that is broken stops no other.
 package core
 
 import (
@@ -96,6 +96,11 @@ type Core struct {
 	// holds are the legal holds on the audit trail.
 	holds *audit.Holds
 
+	// units are kigumi.yml's plugins, in its order, set by boot; wireMu
+	// guards their places in the graph and the swap of the graph.
+	units  []*unit
+	wireMu sync.Mutex
+
 	mu          sync.Mutex
 	hub         *server.EventHub
 	started     bool
@@ -104,7 +109,6 @@ type Core struct {
 	cancelBoot  context.CancelFunc
 	procs       map[string]*plugin.Process
 	startOrder  []string // managed plugins in the order they were started
-	order       []string // graph order, once resolved
 	reg         *registry.Registry
 	stopMonitor context.CancelFunc
 	monitorDone chan struct{}
@@ -218,8 +222,10 @@ func (c *Core) SetLogExport(l *otlpexport.Logs) { c.logExport = l }
 // Call it before Start.
 func (c *Core) SetVersion(v string) { c.version = v }
 
-// Start boots all plugins and returns once they are configured and healthy.
-// On error everything already started is stopped. It may be called once.
+// Start serves and starts all plugins, and returns once each is healthy or
+// had a first try that failed; those are tried again until Shutdown. An error
+// is core's own, such as a data directory it cannot write: everything already
+// started is stopped then. It may be called once.
 func (c *Core) Start(ctx context.Context) error {
 	c.mu.Lock()
 	if c.started {
@@ -345,15 +351,6 @@ func (c *Core) events() *server.EventHub {
 	return c.hub
 }
 
-type booted struct {
-	ref    config.PluginRef
-	client *plugin.Client
-	token  string
-	m      *manifest.Manifest
-	mount  string
-	reqs   []string
-}
-
 func (c *Core) boot(ctx context.Context) error {
 	runtimeDir, err := os.MkdirTemp("", "kg-")
 	if err != nil {
@@ -369,112 +366,14 @@ func (c *Core) boot(ctx context.Context) error {
 	c.runtimeDir = runtimeDir
 	c.mu.Unlock()
 
-	// Steps 2-3: create clients, start managed processes.
-	byName := map[string]*booted{}
+	c.units = nil
 	for _, ref := range c.cfg.Plugins {
-		b := &booted{ref: ref}
-		if b.token, err = pluginToken(ref); err != nil {
-			return err
-		}
-		if ref.Run != "" {
-			if b.token, err = identity.GenerateToken(); err != nil {
-				return fmt.Errorf("plugin %s: generate token: %w", ref.Name, err)
-			}
-			if b.client, err = c.startManaged(ctx, ref, runtimeDir, b.token); err != nil {
-				return err
-			}
-		} else if b.client, err = plugin.NewURLClient(ref.Name, ref.URL, b.token); err != nil {
-			return fmt.Errorf("plugin %s: %w", ref.Name, err)
-		}
-		if c.contracts != nil {
-			b.client.WrapTransport(c.contracts.Wrap(ref.Name))
-		}
-		b.client.WrapTransport(c.tracing.Wrap(ref.Name))
-		byName[ref.Name] = b
-	}
-
-	// Steps 4-6: manifests, checks, graph.
-	mctx, cancel := context.WithTimeout(ctx, c.startupTimeout)
-	defer cancel()
-	nodes := make([]graph.Node, 0, len(c.cfg.Plugins))
-	for _, ref := range c.cfg.Plugins {
-		b := byName[ref.Name]
-		if err := c.retry(mctx, func() (err error) { b.m, err = b.client.Manifest(mctx); return }); err != nil {
-			return fmt.Errorf("plugin %s: fetch manifest: %w", ref.Name, err)
-		}
-		if b.m.Name != ref.Name {
-			return fmt.Errorf("plugin %s: manifest name is %q, must equal the configured name", ref.Name, b.m.Name)
-		}
-		if ref.Manifest != "" {
-			// A copy for kigumi validate and schema: say when it is out of date,
-			// but run the plugin as it is.
-			if cp, err := manifest.LoadFile(ref.Manifest); err != nil {
-				c.logger.Warn("plugins[].manifest unreadable: kigumi validate cannot check this plugin", "plugin", ref.Name, "error", err)
-			} else if d := manifestDrift(b.m, cp); len(d) > 0 {
-				c.logger.Warn("plugins[].manifest is out of date: update it from the plugin's --manifest", "plugin", ref.Name, "differences", strings.Join(d, "; "))
-			}
-		}
-		if ref.URL != "" && b.m.Runtime.LocalFS && !ref.SharedFS {
-			return fmt.Errorf("plugin %s: manifest requires localFs but the plugin is external; set sharedFs: true if it shares core's filesystem", ref.Name)
-		}
-		if n := ref.Nav; n != nil && !n.Hidden {
-			switch {
-			case b.m.UI == nil:
-				return fmt.Errorf("plugin %s: nav is set but the plugin has no pages (no ui in its manifest)", ref.Name)
-			case b.m.UI.Nav == nil && n.Label == "":
-				return fmt.Errorf("plugin %s: nav.label is required: the plugin has no nav entry of its own", ref.Name)
-			}
-		}
-		b.mount = ref.Mount
-		if b.mount == "" {
-			b.mount = b.m.DefaultMount()
-		}
-		b.reqs = slices.Concat(b.m.Requires, ref.Requires)
-		slices.Sort(b.reqs)
-		b.reqs = slices.Compact(b.reqs)
-		nodes = append(nodes, graph.Node{Name: ref.Name, Provides: b.m.Provides, Requires: b.reqs, Optional: b.m.Optional, Mount: b.mount})
-	}
-	g, err := graph.Resolve(nodes)
-	if err != nil {
-		return fmt.Errorf("resolve plugins: %w", err)
-	}
-	if len(g.AllProviders["auth.v1"]) == 0 {
-		return errors.New(config.NoAuthProvider)
-	}
-	if _, ok := g.Providers["catalog.v1"]; !ok && c.cfg.Auth.Users == "catalog" {
-		return errors.New("auth.users is catalog but no plugin provides catalog.v1")
-	}
-	_, permProvided := g.Providers["permission.v1"]
-	if msg := c.cfg.Permissions.ProviderProblem(permProvided); msg != "" {
-		return errors.New(msg)
-	}
-	if msg := c.cfg.IdentityPrefixProblem(g.AllProviders["auth.v1"]); msg != "" {
-		return errors.New(msg)
-	}
-	if err := CheckTrustRoot(c.cfg.Plugins, g); err != nil {
-		return err
-	}
-	manifests := map[string]*manifest.Manifest{}
-	for name, b := range byName {
-		manifests[name] = b.m
-	}
-	if err := CheckDelegation(c.cfg.Plugins, manifests); err != nil {
-		return err
-	}
-	if c.cfg.Permissions.Delegation == config.DelegationDeclared {
-		for _, msg := range UndeclaredDelegation(c.cfg.Plugins, manifests) {
-			c.logger.Warn(msg)
-		}
+		c.units = append(c.units, &unit{ref: ref, kick: make(chan struct{}, 1)})
 	}
 	prefixes := c.cfg.IdentityPrefixes()
-	pickers, err := namedPickers(c.cfg.Pickers, byName, g)
-	if err != nil {
-		return err
-	}
-	if err := checkNavBadges(c.cfg.Plugins, byName); err != nil {
-		return err
-	}
+	g, _ := graph.Build(nil)
 	reg := registry.New(g)
+	c.expect(reg)
 	c.logExport.SetVersions(func(name string) string {
 		if e, ok := reg.Get(name); ok && e.Manifest != nil {
 			return e.Manifest.Version
@@ -482,12 +381,13 @@ func (c *Core) boot(ctx context.Context) error {
 		return ""
 	})
 	c.mu.Lock()
-	c.order, c.reg = g.Order, reg
+	c.reg = reg
 	c.contractReg.Store(reg)
 	c.mu.Unlock()
 
-	// Serve from here on: a requirer may call its provider (registered
-	// earlier, in graph order) while it is being configured.
+	// Serve from here on, whatever plugins are up: a plugin may call its
+	// providers while it is being configured, and one that is not there
+	// yet answers 503.
 	if err := c.openSessions(); err != nil {
 		return err
 	}
@@ -498,13 +398,9 @@ func (c *Core) boot(ctx context.Context) error {
 		auth.Catalog = resolver
 		auth.UnknownUsersFromClaims = c.cfg.Auth.UnknownUsers == "claims"
 	}
-	if _, ok := g.Providers["catalog.v1"]; ok {
-		auth.GroupMap = server.NewGroupMap(reg, c.logger)
-		auth.Accounts = resolver // service accounts are ServiceAccount entities
-	}
-	if len(g.AllProviders["signin-observer.v1"]) > 0 {
-		auth.Observers = server.NewSigninObservers(reg, c.logger)
-	}
+	auth.GroupMap = server.NewGroupMap(reg, c.logger)
+	auth.Accounts = resolver // service accounts are ServiceAccount entities
+	auth.Observers = server.NewSigninObservers(reg, c.logger)
 	if err := c.shipAudit(reg); err != nil {
 		return err
 	}
@@ -516,7 +412,7 @@ func (c *Core) boot(ctx context.Context) error {
 	for _, ref := range c.cfg.Plugins {
 		pluginMetrics[ref.Name] = ref.TelemetryMetrics()
 	}
-	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: pickers,
+	opts := server.Options{PluginMetrics: pluginMetrics, MetricsToken: metricsToken, MetricsElsewhere: c.cfg.Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: func() map[string]config.Picker { return namedPickers(c.cfg.Pickers, reg) },
 		RateLimits: rateLimits(c.cfg.Server.RateLimit), TrustedProxies: c.cfg.Server.Proxies(), RecentSignIn: c.cfg.Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, IdentityPrefixes: prefixes, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), ExportEvents: c.cfg.ExportEvents(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
 		Version: c.version, HideVersion: c.cfg.Server.HideVersion, Timezone: c.cfg.Timezone, Delegation: c.cfg.Delegation(), DelegationDeclared: c.cfg.Permissions.Delegation == config.DelegationDeclared}
@@ -536,9 +432,9 @@ func (c *Core) boot(ctx context.Context) error {
 		opts.AccessLog = c.logs.Access
 		opts.Collectors = append(opts.Collectors, c.logs.Collector())
 	}
-	if c.cfg.Permissions.PluginAccessOn(permProvided) {
-		opts.Permissions = server.NewPermissionChecker(reg, c.signer)
-	}
+	opts.Permissions = server.NewPermissionChecker(reg, c.signer)
+	opts.PermissionsOn = func() bool { return c.cfg.Permissions.PluginAccessOn(reg.HasProvider("permission.v1")) }
+	opts.Conditions = func() []plugin.Condition { return []plugin.Condition{c.configCondition(reg)} }
 	if c.audit != nil {
 		opts.Audit = &server.Audit{Log: c.audit, Refuse: c.cfg.Audit.OnFailure == config.AuditRefuse, Source: c.cfg.Audit.SourceIP, Sensitive: c.cfg.Audit.SensitivePermissions, Holds: c.holds}
 	}
@@ -550,46 +446,7 @@ func (c *Core) boot(ctx context.Context) error {
 		c.logger.Warn("metrics are open to anyone who reaches core: set telemetry.metrics.listen or telemetry.metrics.tokenFile", "path", "/_kigumi/metrics")
 	}
 
-	// Step 7: configure in graph order.
-	for _, name := range g.Order {
-		if c.isStopped() {
-			return errShuttingDown
-		}
-		b := byName[name]
-		resolved, err := b.m.ResolveConfig(b.ref.Config)
-		if err != nil {
-			return fmt.Errorf("plugin %s: config: %w", name, err)
-		}
-		if p := c.procs[name]; p != nil {
-			raw, err := json.Marshal(resolved)
-			if err != nil {
-				return fmt.Errorf("plugin %s: encode config: %w", name, err)
-			}
-			p.SetEnv("KIGUMI_CONFIG", string(raw))
-		}
-		// Registered before the push so the plugin can call its providers with
-		// its token while it becomes healthy; it stays "starting" until then.
-		reg.Add(&registry.Entry{Name: name, Mount: b.mount, Manifest: b.m, Client: b.client, Requires: b.reqs, Optional: b.m.Optional, Config: resolved, RawConfig: b.ref.Config, Token: b.token, Isolation: b.ref.Isolation, Nav: b.ref.Nav, Title: b.ref.Title})
-		if err := b.client.PushConfig(ctx, resolved); err != nil {
-			return fmt.Errorf("plugin %s: push config: %w", name, err)
-		}
-		hctx, hcancel := context.WithTimeout(ctx, c.startupTimeout)
-		err = c.retry(hctx, func() error { return b.client.Health(hctx) })
-		hcancel()
-		if err != nil {
-			return fmt.Errorf("plugin %s: not healthy: %w", name, err)
-		}
-		reg.SetHealth(name, true, nil)
-		if b.m.Auth != nil {
-			// The manifest was read before the plugin had its config, so a
-			// configured sign-in label and icon are only visible now.
-			if m, err := b.client.Manifest(ctx); err == nil {
-				adoptAuthDisplay(reg, name, m)
-			}
-		}
-	}
-
-	// Step 8: monitor.
+	// The monitor and each plugin's loop, until Shutdown.
 	mon, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	c.mu.Lock()
@@ -600,8 +457,14 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	c.stopMonitor, c.monitorDone = stop, done
 	c.mu.Unlock()
+	var loops, tried sync.WaitGroup
+	for _, u := range c.units {
+		tried.Add(1)
+		loops.Go(func() { c.run(mon, reg, u, tried.Done) })
+	}
 	go func() {
 		defer close(done)
+		defer loops.Wait()
 		reg.Monitor(mon, c.monitorInterval, registry.Hooks{
 			Resync:  func(name string) { c.repush(mon, reg, name) },
 			Kill:    c.killUnresponsive,
@@ -619,6 +482,22 @@ func (c *Core) boot(ctx context.Context) error {
 		c.metricsExport = metricsExport
 		c.mu.Unlock()
 	}
+	// Every plugin had its first try, good or bad: what is still missing
+	// keeps being worked on, and core goes ahead.
+	settled := make(chan struct{})
+	go func() { tried.Wait(); close(settled) }()
+	select {
+	case <-settled:
+	case <-ctx.Done():
+	}
+	if c.isStopped() {
+		return errShuttingDown
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	reg.Settle()
+	c.warnConfig(reg)
 	c.ready.Store(true)
 	return nil
 }
@@ -642,7 +521,8 @@ func (c *Core) managedEnv(ref config.PluginRef, dataDir, level string, getenv fu
 	return env
 }
 
-func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDir, token string) (*plugin.Client, error) {
+func (c *Core) startManaged(ctx context.Context, u *unit, token string) (*plugin.Client, error) {
+	ref := u.ref
 	if c.isStopped() {
 		return nil, errShuttingDown
 	}
@@ -655,7 +535,9 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 	}
 	level := c.cfg.PluginLogLevel(ref)
 	env := c.managedEnv(ref, dataDir, level, os.Getenv)
-	sock := filepath.Join(runtimeDir, ref.Name+".sock")
+	c.mu.Lock()
+	sock := filepath.Join(c.runtimeDir, ref.Name+".sock")
+	c.mu.Unlock()
 	starts := 0
 	p := plugin.NewProcess(plugin.ProcessOptions{
 		Name: ref.Name, Path: ref.Run, SocketPath: sock, CoreURL: c.internalURL,
@@ -670,7 +552,9 @@ func (c *Core) startManaged(ctx context.Context, ref config.PluginRef, runtimeDi
 				reg.MarkExited(ref.Name, c.statusChanged)
 			}
 		},
+		OnStartFailed: func(error) { u.again() },
 		OnStart: func() {
+			u.again() // it may be another program now
 			if starts++; starts > 1 {
 				c.mu.Lock()
 				reg := c.reg
@@ -870,17 +754,24 @@ func (c *Core) teardown(ctx context.Context) error {
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
 	stopSessions, sessionsDone := c.stopSessions, c.sessionsDone
 	runtimeDir := c.runtimeDir
-	order := c.order
-	procs := maps.Clone(c.procs)
-	stopOrder := slices.Clone(c.startOrder)
-	if order != nil {
-		stopOrder = slices.DeleteFunc(slices.Clone(order), func(n string) bool { return procs[n] == nil })
-	}
 	c.mu.Unlock()
 
 	if stopMonitor != nil {
 		stopMonitor()
 		<-monitorDone
+	}
+	// The loops have ended: no process starts from here on. Requirers stop
+	// before their providers, those outside the graph first.
+	c.mu.Lock()
+	procs := maps.Clone(c.procs)
+	stopOrder := slices.Clone(c.startOrder)
+	c.mu.Unlock()
+	var order []string
+	if reg != nil {
+		order = reg.Order()
+		out := slices.DeleteFunc(slices.Clone(stopOrder), func(n string) bool { return slices.Contains(order, n) })
+		stopOrder = append(slices.DeleteFunc(slices.Clone(order), func(n string) bool { return procs[n] == nil }), out...)
+		order = append(order, out...)
 	}
 	c.mu.Lock()
 	al := c.audit

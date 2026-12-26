@@ -67,7 +67,7 @@ func (s *server) sessionsCaller(w http.ResponseWriter, r *http.Request) (*identi
 // canManage reports whether id holds core.sessions.manage. Without a
 // permission provider nobody does. err is set when it could not be decided.
 func (s *server) canManage(r *http.Request, id *identity.Identity) (bool, error) {
-	if s.perms == nil {
+	if s.perms() == nil {
 		return false, nil
 	}
 	return s.granted(r.Context(), *id, sessionsManage)

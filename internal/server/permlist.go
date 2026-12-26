@@ -93,13 +93,13 @@ func (s *server) permissionSet() permissionSet {
 }
 
 // granted reports whether id holds the global permission name, counting
-// what a scoped credential's permissions imply. s.perms must be set.
+// what a scoped credential's permissions imply. s.perms() must be set.
 func (s *server) granted(ctx context.Context, id identity.Identity, name string) (bool, error) {
 	var reg permissionSet
 	if len(id.Permissions) > 0 {
 		reg = s.permissionSet()
 	}
-	return s.perms.Granted(ctx, id, name, reg)
+	return s.perms().Granted(ctx, id, name, reg)
 }
 
 func (set permissionSet) declared(name string) bool {

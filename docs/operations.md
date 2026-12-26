@@ -31,7 +31,7 @@ kigumi plugins status catalog    # one plugin in full: conditions, restarts, cir
 
 | What | Where | Who may see it |
 |---|---|---|
-| Is kigumi up? | `GET /_kigumi/health` | Anyone |
+| Can kigumi take traffic? | `GET /_kigumi/health` | Anyone |
 | Status of each plugin, and of core | The **Status** page (user menu, help), `kigumi plugins status`, `GET /_kigumi/status` | `core.status.read` |
 | Live events, and which watchers are behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | Whoever may read the entity |
@@ -40,7 +40,7 @@ kigumi plugins status catalog    # one plugin in full: conditions, restarts, cir
 | Who called what | The [access log](operations/logs.md#access-log) | Whoever can read the host's logs |
 | Where a request went, and what was slow | Its [trace](operations/telemetry.md#tracing), by the `trace_id` on its log lines | Users of your tracing backend |
 
-- **`GET /_kigumi/health`** answers `200` when every plugin is `ready`. Otherwise it answers `503` with each plugin's status. Use it for load balancers and uptime checks.
+- **`GET /_kigumi/health`** answers `503` while sign-in, permissions or the catalog is down, and `200` otherwise. Another broken plugin doesn't change that: the `status` in the answer is then `degraded`, with each plugin's status. Use it for load balancers and uptime checks.
 - **`kigumi plugins status`** exits 1 when a plugin is not ready or core reports a problem.
 
 ## Let more people see the status

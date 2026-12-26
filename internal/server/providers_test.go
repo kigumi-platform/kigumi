@@ -81,7 +81,7 @@ func TestProvidersDiscovery(t *testing.T) {
 	t.Run("single provider", func(t *testing.T) {
 		h, _ := manySetup(t, nil)
 		rec := do(h, "GET", "/_kigumi/providers/catalog.v1", bearer("app"))
-		want := []item{{"catalog", "catalog", "degraded"}} // its source late is not registered
+		want := []item{{"catalog", "catalog", "ready"}} // one of its sources is up
 		if got := decode(t, rec.Body.Bytes()); rec.Code != 200 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}

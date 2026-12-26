@@ -109,8 +109,10 @@ type health struct {
 	healthy     bool
 	everHealthy bool
 	stopped     bool
-	restarted   bool // the process was restarted and has not passed a poll since
-	resyncing   bool // a Resync is in flight
+	configured  bool     // core pushed its config once
+	problem     *Problem // why core cannot run it now, nil for none
+	restarted   bool     // the process was restarted and has not passed a poll since
+	resyncing   bool     // a Resync is in flight
 	lastError   string
 
 	// What the latest poll answered: the plugin's status text and
@@ -140,11 +142,37 @@ type health struct {
 
 // Registry holds the configured plugins and their health.
 type Registry struct {
+	mu sync.RWMutex
+	// g is the graph of the plugins that fit together now; SetGraph swaps
+	// it whole, so a reader never sees half a change.
 	g *graph.Graph
-
-	mu      sync.RWMutex
+	// expected are kigumi.yml's plugins, in its order, whether or not
+	// their manifest was read; required are capabilities that never count
+	// as not installed.
+	expected []*expected
+	required map[string]bool
+	// settled says every expected plugin had its first try (see Settle).
+	settled bool
 	entries map[string]*Entry
 	health  map[string]*health
+}
+
+// expected is what core knows of a configured plugin before, or without, an
+// entry: provides and mount are its manifest's once known, until then a
+// guess from its manifest file, if there is one.
+type expected struct {
+	name      string
+	mount     string
+	trustRoot bool
+	provides  []string
+	known     bool
+}
+
+// Problem is why core cannot run a plugin now, as its Started condition.
+// Message is for admins: no paths, addresses or config values.
+type Problem struct {
+	Reason, Message string
+	since           time.Time
 }
 
 // New returns an empty registry for the given dependency graph.
@@ -153,7 +181,164 @@ func New(g *graph.Graph) *Registry {
 		g:       g,
 		entries: map[string]*Entry{},
 		health:  map[string]*health{},
+
+		required: map[string]bool{},
 	}
+}
+
+// Expect declares a plugin of kigumi.yml before its manifest is read, in
+// kigumi.yml's order. mount and provides are a guess, empty for none.
+func (r *Registry) Expect(name, mount string, trustRoot bool, provides []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.expected = append(r.expected, &expected{name: name, mount: mount, trustRoot: trustRoot, provides: provides})
+	if r.health[name] == nil {
+		r.health[name] = &health{}
+	}
+}
+
+// SetKnown records what an expected plugin's manifest says.
+func (r *Registry) SetKnown(name, mount string, provides []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if x := r.expectedLocked(name); x != nil {
+		x.known, x.mount, x.provides = true, mount, provides
+	}
+}
+
+// Known reports whether name is no plugin of kigumi.yml, or one whose
+// manifest was read: what it provides is certain.
+func (r *Registry) Known(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	x := r.expectedLocked(name)
+	return x == nil || x.known
+}
+
+// AllKnown reports whether every expected plugin's manifest was read.
+func (r *Registry) AllKnown() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return !slices.ContainsFunc(r.expected, func(x *expected) bool { return !x.known })
+}
+
+func (r *Registry) expectedLocked(name string) *expected {
+	for _, x := range r.expected {
+		if x.name == name {
+			return x
+		}
+	}
+	return nil
+}
+
+// Require makes capability count as installed though no plugin provides it,
+// so calls to it are refused as unavailable: kigumi.yml says it must be there.
+func (r *Registry) Require(capability string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.required[capability] = true
+}
+
+// Settle records that every expected plugin had its first try. Until then
+// one core knows nothing of may be of the trust root though kigumi.yml does
+// not confirm it, so that forgetting trustRoot does not leave permissions
+// off while core starts.
+func (r *Registry) Settle() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settled = true
+}
+
+// SetGraph swaps the graph and drops the entries of plugins not in it.
+func (r *Registry) SetGraph(g *graph.Graph) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.g = g
+	for name := range r.entries {
+		if !slices.Contains(g.Order, name) {
+			delete(r.entries, name)
+		}
+	}
+}
+
+// Order is the graph's order now.
+func (r *Registry) Order() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Clone(r.g.Order)
+}
+
+// SetProblem records why core cannot run name now; it reports whether that
+// is news. ClearProblem forgets it.
+func (r *Registry) SetProblem(name string, p Problem) (news bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[name]
+	if h == nil {
+		return false
+	}
+	if h.problem != nil && h.problem.Reason == p.Reason && h.problem.Message == p.Message {
+		return false
+	}
+	p.since = time.Now()
+	h.problem = &p
+	return true
+}
+
+// ClearProblem forgets name's problem.
+func (r *Registry) ClearProblem(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.health[name]; h != nil {
+		h.problem = nil
+	}
+}
+
+// SetConfigured records that core pushed name its config once: from now on
+// the monitor pushes it again whenever the plugin answers not ready.
+func (r *Registry) SetConfigured(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h := r.health[name]; h != nil {
+		h.configured = true
+	}
+}
+
+// undecidedLocked reports whether capability may have a provider that is
+// not in the graph: a plugin known or guessed to provide it, or one of the
+// trust root core has no manifest of yet. Callers must take that as
+// unavailable, never as not installed: plugins read "nobody provides
+// permission.v1" as permissions being off.
+func (r *Registry) undecidedLocked(capability string) bool {
+	for _, x := range r.expected {
+		if slices.Contains(r.g.Order, x.name) {
+			continue
+		}
+		if r.mayProvideLocked(x, capability) {
+			return true
+		}
+	}
+	return false
+}
+
+// mayProvideLocked reports whether x may provide capability, as its manifest
+// says, or its manifest file until then. Of a trust-root plugin with neither,
+// or any plugin until Settle, it may be any the trust root has.
+func (r *Registry) mayProvideLocked(x *expected, capability string) bool {
+	return slices.Contains(x.provides, capability) ||
+		!x.known && len(x.provides) == 0 && (x.trustRoot || !r.settled) && slices.Contains(plugin.TrustRootCapabilities, capability)
+}
+
+// MayProvide reports whether plugin name provides capability, or may once
+// core gets it running.
+func (r *Registry) MayProvide(name, capability string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if slices.Contains(r.g.AllProviders[capability], name) {
+		return true
+	}
+	x := r.expectedLocked(name)
+	return x != nil && r.mayProvideLocked(x, capability)
 }
 
 // Add registers an entry, replacing any entry of the same name.
@@ -203,27 +388,42 @@ func (r *Registry) Provider(capability string) (*Entry, bool) {
 	return e, ok
 }
 
-// HasProvider reports whether the graph names a provider of capability,
-// whether or not it has been added yet.
+// HasProvider reports whether capability, one with a single provider, is installed, whether or not its
+// provider is up: the graph names one, kigumi.yml requires it, or a plugin
+// that is not in the graph yet may be it (see undecidedLocked).
 func (r *Registry) HasProvider(capability string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	_, ok := r.g.Providers[capability]
-	return ok
+	return ok || r.required[capability] || r.undecidedLocked(capability)
+}
+
+// Undecided reports whether a plugin core could not start yet may provide
+// capability, beside those Providers names.
+func (r *Registry) Undecided(capability string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.undecidedLocked(capability)
 }
 
 // Providers returns the plugins the graph names as providers of capability,
 // in configuration file order, whether or not they have been added yet.
 func (r *Registry) Providers(capability string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return append([]string(nil), r.g.AllProviders[capability]...)
 }
 
 // Provides reports whether the graph names plugin name as a provider of
 // capability, whether or not it has been added yet.
 func (r *Registry) Provides(name, capability string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return slices.Contains(r.g.AllProviders[capability], name)
 }
 
-// Pending returns the longest mount that the graph names for a plugin not yet
-// added and that equals path or is a path-segment prefix of it, or "".
+// Pending returns the longest mount of a configured plugin that is not running
+// yet, as its manifest or manifest file says, that equals path or is a path-segment prefix of it, or "".
 func (r *Registry) Pending(path string) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -231,6 +431,11 @@ func (r *Registry) Pending(path string) string {
 	for mount, name := range r.g.Mounts {
 		if (path == mount || strings.HasPrefix(path, mount+"/")) && r.entries[name] == nil && len(mount) > len(best) {
 			best = mount
+		}
+	}
+	for _, x := range r.expected {
+		if x.mount != "" && (path == x.mount || strings.HasPrefix(path, x.mount+"/")) && r.entries[x.name] == nil && len(x.mount) > len(best) {
+			best = x.mount
 		}
 	}
 	return best
@@ -338,48 +543,118 @@ func (r *Registry) Status(name string) Status {
 }
 
 func (r *Registry) statusLocked(name string) Status {
-	e, h := r.entries[name], r.health[name]
-	if e == nil || h == nil {
+	st := r.ownStatusLocked(name)
+	if st == StatusReady && len(r.missingLocked(name)) > 0 {
+		return StatusDegraded
+	}
+	return st
+}
+
+// ownStatusLocked is name's status by itself, whatever it depends on.
+func (r *Registry) ownStatusLocked(name string) Status {
+	h := r.health[name]
+	if h == nil || r.entries[name] == nil && r.expectedLocked(name) == nil {
 		return ""
 	}
 	switch {
 	case h.stopped:
 		return StatusStopped
-	case !h.seen:
+	case h.problem != nil:
+		return StatusUnhealthy
+	case r.entries[name] == nil || !h.seen:
 		return StatusStarting
 	case !h.healthy:
 		return StatusUnhealthy
 	}
-	for _, c := range e.Requires {
-		if graph.ManyProviders(c) {
-			// Every provider of a many-provider capability is a dependency.
-			ps := r.g.AllProviders[c]
-			if len(ps) == 0 {
-				return StatusDegraded
-			}
-			for _, p := range ps {
-				if r.statusLocked(p) != StatusReady {
-					return StatusDegraded
-				}
-			}
-			continue
-		}
-		p, ok := r.g.Providers[c]
-		if !ok || r.statusLocked(p) != StatusReady {
-			return StatusDegraded
-		}
-	}
 	return StatusReady
 }
 
-// States returns the state of every added plugin in graph order.
+// missing is a capability a plugin requires that nobody serves now.
+type missing struct {
+	capability string
+	providers  []string // configured but down; none when not installed
+}
+
+// missingLocked is what name requires and does not have. Only its direct
+// providers count, by their own status: a plugin whose catalog is up is not
+// degraded because the catalog misses something, so the one that is down
+// stands out, and plugins may require each other. One provider up is
+// enough for a capability with many.
+func (r *Registry) missingLocked(name string) []missing {
+	e := r.entries[name]
+	if e == nil {
+		return nil
+	}
+	var out []missing
+	for _, c := range e.Requires {
+		ps := r.g.AllProviders[c]
+		if p, ok := r.g.Providers[c]; ok {
+			ps = []string{p}
+		}
+		if !slices.ContainsFunc(ps, func(p string) bool { return r.ownStatusLocked(p) == StatusReady }) {
+			out = append(out, missing{c, ps})
+		}
+	}
+	return out
+}
+
+// coreConditionsLocked are the conditions core adds to those a plugin
+// reports: why it cannot run it (Started), and what it is waiting for
+// (Dependencies).
+func (r *Registry) coreConditionsLocked(name string) []plugin.Condition {
+	var out []plugin.Condition
+	h := r.health[name]
+	if h.problem != nil {
+		since := h.problem.since.UTC()
+		out = append(out, plugin.Condition{Type: ConditionStarted, Status: "False", Reason: h.problem.Reason, Message: h.problem.Message, LastTransitionTime: &since})
+	}
+	if ms := r.missingLocked(name); len(ms) > 0 {
+		reason := "ProviderNotInstalled"
+		var parts []string
+		for _, m := range ms {
+			if len(m.providers) == 0 {
+				parts = append(parts, "no plugin provides "+m.capability)
+				continue
+			}
+			reason = "ProviderUnavailable"
+			parts = append(parts, strings.Join(m.providers, ", ")+" ("+m.capability+") is not available")
+		}
+		out = append(out, plugin.Condition{Type: ConditionDependencies, Status: "False", Reason: reason, Message: strings.Join(parts, "; "), Severity: plugin.SeverityInfo}) // the status, degraded, is what alerts
+	}
+	return out
+}
+
+// The types of the conditions core adds to a plugin's own.
+const (
+	ConditionStarted      = "Started"
+	ConditionDependencies = "Dependencies"
+)
+
+// namesLocked is every plugin in graph order, then those not in the graph,
+// in kigumi.yml's.
+func (r *Registry) namesLocked() []string {
+	names := slices.Clone(r.g.Order)
+	for _, x := range r.expected {
+		if !slices.Contains(names, x.name) {
+			names = append(names, x.name)
+		}
+	}
+	return names
+}
+
+// States returns the state of every added or expected plugin, in graph order,
+// those not in the graph last.
 func (r *Registry) States() []PluginState {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]PluginState, 0, len(r.entries))
-	for _, name := range r.g.Order {
+	for _, name := range r.namesLocked() {
 		e := r.entries[name]
 		if e == nil {
+			if x := r.expectedLocked(name); x != nil {
+				out = append(out, PluginState{Name: name, Mount: x.mount, Status: r.statusLocked(name),
+					Provides: append([]string{}, x.provides...), Requires: []string{}, Optional: []string{}})
+			}
 			continue
 		}
 		st := PluginState{
@@ -444,12 +719,12 @@ func (r *Registry) transitions(changed func(name string, from, to Status)) {
 	var moves []move
 	r.mu.Lock()
 	now := time.Now()
-	for _, name := range r.g.Order {
+	for _, name := range r.namesLocked() {
 		h := r.health[name]
-		if r.entries[name] == nil || h == nil {
+		if h == nil {
 			continue
 		}
-		if st := r.statusLocked(name); st != h.status {
+		if st := r.statusLocked(name); st != "" && st != h.status {
 			moves = append(moves, move{name, h.status, st})
 			h.status, h.since = st, now
 		}
@@ -614,11 +889,13 @@ func (r *Registry) takeRestarted(name string) bool {
 	return true
 }
 
+// wasHealthy reports whether the monitor pushes name its config when it
+// answers not ready: before the first push, that is for whoever starts it.
 func (r *Registry) wasHealthy(name string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	h := r.health[name]
-	return h != nil && h.everHealthy && !h.stopped
+	return h != nil && (h.everHealthy || h.configured) && !h.stopped
 }
 
 // PluginDetail is a plugin's state for admins: its status, since when,
@@ -636,7 +913,7 @@ type PluginDetail struct {
 	LastRestartReason string    `json:"lastRestartReason,omitempty"`
 }
 
-// Details returns every added plugin's detail in graph order.
+// Details returns every plugin's detail, in States' order.
 func (r *Registry) Details() []PluginDetail {
 	states := r.States()
 	r.mu.RLock()
@@ -650,7 +927,7 @@ func (r *Registry) Details() []PluginDetail {
 				d.Since = h.since
 			}
 			d.Message = h.text
-			d.Conditions = append(d.Conditions, h.conditions...)
+			d.Conditions = append(append(d.Conditions, r.coreConditionsLocked(st.Name)...), h.conditions...)
 			d.Restarts, d.LivenessRestarts = h.restarts, h.livenessKills
 			d.LastRestart, d.LastRestartReason = h.lastRestart, h.lastRestartReason
 		}

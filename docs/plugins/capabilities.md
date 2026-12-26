@@ -67,7 +67,7 @@ GET {KIGUMI_CORE}/_kigumi/cap/deployment-source.v1@deployment-source-workflows/d
 ```
 
 - **Order:** as in kigumi.yml. `title` is the provider's name for people. `mount` is there only when it has one.
-- **None installed:** `items` is empty. If you *require* the capability, there is always at least one, and you are configured after all of them.
+- **None installed:** `items` is empty. That can happen even when you *require* the capability, since plugins start in no order.
 - **For a person:** forward `X-Kigumi-Identity` to list only the providers they can access.
 - **Without `@<plugin>`:** `400 provider_required`.
 - **A plugin that doesn't provide it:** `404 capability_not_found`.
@@ -78,7 +78,7 @@ GET {KIGUMI_CORE}/_kigumi/cap/deployment-source.v1@deployment-source-workflows/d
 
 A plugin can provide a many-provider capability and use the other providers of it. A calendar that combines calendars is one. Put the capability in both `provides` and `requires` or `optional`.
 
-- With `requires`, you are configured after the other providers. With `optional`, the order is not fixed.
+- `requires` shows you as `degraded` while none of the others is ready. `optional` does not.
 - You are not in the list you get. Calling yourself is `400 self_call`, so answer for yourself in your own code.
 - While answering such a call, never call the same capability.
 

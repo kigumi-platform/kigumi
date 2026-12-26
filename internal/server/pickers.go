@@ -125,8 +125,12 @@ func pickerProblem(p config.Picker, listing pickerListing) string {
 // fine. A problem is logged once.
 func (s *server) usablePickers(ctx context.Context) []namedPicker {
 	out := []namedPicker{}
-	for _, name := range slices.Sorted(maps.Keys(s.pickers)) {
-		p := s.pickers[name]
+	if s.pickers == nil {
+		return out
+	}
+	pickers := s.pickers()
+	for _, name := range slices.Sorted(maps.Keys(pickers)) {
+		p := pickers[name]
 		plugin, _, _ := strings.Cut(p.Source, "/")
 		if listing := s.pickerListing(ctx, plugin); listing != nil {
 			if problem := pickerProblem(p, listing); problem != "" {
@@ -183,7 +187,7 @@ func (s *server) handlePickers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	items := s.usablePickers(r.Context())
-	if s.perms != nil && len(items) > 0 && !system {
+	if s.perms() != nil && len(items) > 0 && !system {
 		allowed, err := s.pickerPlugins(r.Context(), id, items)
 		if err != nil {
 			s.permissionFailed(w, err)
@@ -210,7 +214,7 @@ func (s *server) pickerPlugins(ctx context.Context, id *identity.Identity, items
 			names = append(names, plugin)
 		}
 	}
-	allowed, err := s.perms.Allowed(ctx, *id, names)
+	allowed, err := s.perms().Allowed(ctx, *id, names)
 	if err != nil {
 		return nil, fmt.Errorf("plugin access: %w", err)
 	}

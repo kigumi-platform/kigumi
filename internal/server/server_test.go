@@ -134,7 +134,7 @@ var basic = []spec{
 }
 
 func TestCoreEndpoints(t *testing.T) {
-	h, e := setup(t, nil, basic...)
+	h, e := setup(t, nil, append(basic, spec{name: "login", provides: []string{"auth.v1"}})...)
 
 	t.Run("health ok", func(t *testing.T) {
 		rec := do(h, "GET", "/_kigumi/health", nil)
@@ -145,7 +145,7 @@ func TestCoreEndpoints(t *testing.T) {
 	t.Run("plugins", func(t *testing.T) {
 		rec := do(h, "GET", "/_kigumi/plugins", nil)
 		var got []registry.PluginState
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 3 || rec.Code != 200 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 4 || rec.Code != 200 {
 			t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
 		}
 	})
@@ -204,8 +204,13 @@ func TestCoreEndpoints(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
 			t.Fatal(err)
 		}
-		if rec.Code != 503 || b.Status != "degraded" || b.Plugins["plain"] != "unhealthy" || b.Plugins["catalog"] != "ready" {
+		if rec.Code != 200 || b.Status != "degraded" || b.Plugins["plain"] != "unhealthy" || b.Plugins["catalog"] != "ready" {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		// Without sign-in core can take no traffic.
+		e.reg.SetHealth("login", false, errors.New("boom"))
+		if rec := do(h, "GET", "/_kigumi/health", nil); rec.Code != 503 || !strings.Contains(rec.Body.String(), `"unavailable"`) {
+			t.Fatalf("sign-in down: %d %s", rec.Code, rec.Body)
 		}
 	})
 }

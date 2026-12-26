@@ -278,24 +278,27 @@ sequenceDiagram
         participant P as Plugins
     end
 
-    K->>P: start managed processes
-    K->>P: GET /_kigumi/manifest (retry up to 10 s)
-    P-->>K: manifests
-    Note over K: validate config, resolve provides/requires, compute order
-    loop providers first
+    K->>K: serve HTTP
+    par each plugin on its own
+        K->>P: start its process, if core runs it
+        K->>P: GET /_kigumi/manifest
+        P-->>K: manifest
+        Note over K: check it, give it its path and capabilities
         K->>P: PUT /_kigumi/config
         K->>P: GET /_kigumi/health until 200
     end
-    Note over K: register mounts and capabilities, start the health monitor
-    K->>K: serve HTTP
+    Note over K: ready once each plugin had its first try
 ```
 
-**Boot stops at the first problem,** and stops everything it already started. These are problems:
+**Plugins start side by side, in no order.** A plugin may be up before one it needs. Its calls then get `503` until the other is there. Two plugins may need each other.
 
-- a missing provider
-- two plugins on the same path
-- a config that doesn't match the plugin's schema
-- a plugin that never becomes healthy
+**A plugin that can't run stops no other.** Core shows the reason as its `Started` condition and tries again. That covers a missing program, a wrong config, and a plugin that never answers.
+
+**When two plugins want the same path or capability,** the first in kigumi.yml gets it.
+
+**Unknown is not the same as absent.** While a plugin with `trustRoot: true` has not started, calls for sign-in, permissions and the catalog get `503`. Otherwise plugins would take a missing permission plugin as "permissions are off".
+
+Core itself stops only when it can't work at all, such as with an unreadable kigumi.yml. `kigumi validate` is strict, so CI finds these problems before you deploy.
 
 **After boot,** core checks each plugin's health every 2 seconds, and restarts a managed plugin that exits. It sends a plugin its config again after a restart, and when its health check fails.
 
@@ -545,7 +548,7 @@ cmd/kigumi/             the CLI, and kigumi run
 internal/core/          boot sequence, tying the packages below together
 internal/config/        kigumi.yml loading and validation
 internal/manifest/      plugin manifest and config schema checks
-internal/graph/         provides/requires resolution and boot order
+internal/graph/         who provides and requires what, and which plugins conflict
 internal/plugin/        managed process supervision and the plugin HTTP client
 internal/registry/      live plugin state, mounts, capability providers, health monitor
 internal/server/        HTTP routing, reverse proxy, capability proxy, auth, events, metrics

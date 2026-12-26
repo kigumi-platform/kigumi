@@ -200,8 +200,9 @@ plugins:
 		if err != nil {
 			return false
 		}
-		resp.Body.Close()
-		return resp.StatusCode == 200
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
 	})
 
 	type echoResp struct {
@@ -423,8 +424,9 @@ func runCore(t *testing.T, work, kigumi string, names []string, scripts map[stri
 		if err != nil {
 			return false
 		}
-		resp.Body.Close()
-		return resp.StatusCode == 200
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
 	})
 	return base
 }

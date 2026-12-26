@@ -14,7 +14,7 @@ Plugins work together without knowing each other. A **capability** is a named co
 
 So you can swap a plugin for another that provides the same capability. The workflow page doesn't care whether Dagu or another engine runs the workflow: both provide `workflow.v1`.
 
-When a plugin **requires** a capability that nobody provides, core refuses to start and names it.
+When a plugin **requires** a capability that nobody provides, core shows it as `degraded` and names what is missing. The plugin joins in once a provider is there.
 
 ## The catalog
 

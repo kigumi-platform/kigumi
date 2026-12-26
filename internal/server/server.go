@@ -25,6 +25,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
@@ -67,7 +68,13 @@ type Options struct {
 
 	// Pickers are the named pickers GET /_kigumi/pickers serves, defaults
 	// included.
-	Pickers map[string]config.Picker
+	Pickers func() map[string]config.Picker
+
+	// PermissionsOn says whether Permissions applies now: plugins come and
+	// go. Nil is always.
+	PermissionsOn func() bool
+	// Conditions are core's own conditions beside its audit log's.
+	Conditions func() []plugin.Condition
 
 	// Delegation is kigumi.yml's plugins[].delegation by plugin name: what
 	// each takes of a capability's contract permissions for people, within
@@ -124,6 +131,14 @@ type Options struct {
 	Audit *Audit
 }
 
+// perms is the permission checker, or nil while permissions are off.
+func (s *server) perms() *PermissionChecker {
+	if s.checker == nil || s.permissionsOn != nil && !s.permissionsOn() {
+		return nil
+	}
+	return s.checker
+}
+
 type server struct {
 	accessLog  *slog.Logger
 	accessMode string
@@ -158,7 +173,9 @@ type server struct {
 	unknownProxy   sync.Once
 	recentSignIn   time.Duration
 	log            *slog.Logger
-	perms          *PermissionChecker
+	conditions     func() []plugin.Condition
+	checker        *PermissionChecker // see perms
+	permissionsOn  func() bool
 	// sessions and pending are core's sessions and the sign-ins in progress.
 	sessions *session.Store
 	pending  *session.Logins
@@ -172,7 +189,7 @@ type server struct {
 	version          string // core's, see Options.Version
 	hideVersion      bool
 	timezone         string // kigumi.yml's, see Options.Timezone
-	pickers          map[string]config.Picker
+	pickers          func() map[string]config.Picker
 	pickerChecks     *pickerChecks
 	ownerMaxIdle     time.Duration
 	identityPrefixes IdentityPrefixes
@@ -214,7 +231,9 @@ func New(opts Options) http.Handler {
 		trustedProxies: opts.TrustedProxies,
 		recentSignIn:   opts.RecentSignIn,
 		log:            opts.Logger,
-		perms:          opts.Permissions,
+		checker:        opts.Permissions,
+		permissionsOn:  opts.PermissionsOn,
+		conditions:     opts.Conditions,
 
 		sessions: opts.Sessions,
 		pending:  session.NewLogins(),
@@ -236,8 +255,8 @@ func New(opts Options) http.Handler {
 		auditReports:       newLimiter(auditReportRate, time.Now),
 	}
 	s.breakers.refuse = s.gatewayError
-	if s.perms != nil && s.audit != nil {
-		s.perms.record = func(ctx context.Context, id identity.Identity, checks []check, allow []bool, reasons []string, provider string) {
+	if s.checker != nil && s.audit != nil {
+		s.checker.record = func(ctx context.Context, id identity.Identity, checks []check, allow []bool, reasons []string, provider string) {
 			s.recordDecisions(ctx, &id, "", checks, allow, reasons, provider)
 		}
 	}
@@ -507,21 +526,36 @@ func notFound(w http.ResponseWriter) {
 	writeError(w, http.StatusNotFound, "not_found", "not found")
 }
 
+// handleHealth serves GET /_kigumi/health, whether core can take traffic:
+// 200 while sign-in works and so do permissions and the catalog when they
+// are installed, whatever other plugins do; one broken plugin must not take
+// a load balancer's traffic from the rest.
 func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	states := s.reg.States()
 	plugins := make(map[string]registry.Status, len(states))
-	ok := true
+	status, code := "ok", http.StatusOK
 	for _, st := range states {
 		plugins[st.Name] = st.Status
 		if st.Status != registry.StatusReady {
-			ok = false
+			status = "degraded"
 		}
 	}
-	if ok {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	for _, c := range trustRootCapabilities {
+		names := s.reg.Providers(c)
+		if len(names) == 0 && c != authCapability && !s.reg.HasProvider(c) {
+			continue // not installed
+		}
+		if !slices.ContainsFunc(names, func(n string) bool {
+			return plugins[n] == registry.StatusReady || plugins[n] == registry.StatusDegraded
+		}) {
+			status, code = "unavailable", http.StatusServiceUnavailable
+		}
+	}
+	if status == "ok" {
+		writeJSON(w, code, map[string]string{"status": status})
 		return
 	}
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "degraded", "plugins": plugins})
+	writeJSON(w, code, map[string]any{"status": status, "plugins": plugins})
 }
 
 type navItem struct {
@@ -572,7 +606,7 @@ func (s *server) navEntries() []navEntry {
 // fails closed.
 func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem, error) {
 	entries := s.navEntries()
-	if s.perms != nil {
+	if s.perms() != nil {
 		var names []string
 		for _, e := range entries {
 			if !s.isAuthProvider(e.plugin) {
@@ -585,7 +619,7 @@ func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem
 				return nil, errNoIdentity
 			}
 			var err error
-			if allowed, err = s.perms.Allowed(ctx, *id, names); err != nil {
+			if allowed, err = s.perms().Allowed(ctx, *id, names); err != nil {
 				return nil, err
 			}
 		}
@@ -613,7 +647,7 @@ func (s *server) navItems(ctx context.Context, id *identity.Identity) ([]navItem
 // permission checker nothing depends on who asks and it returns (nil, true).
 // It returns false after writing a response when the request must not proceed.
 func (s *server) navIdentity(w http.ResponseWriter, r *http.Request) (*identity.Identity, bool) {
-	if s.perms == nil {
+	if s.perms() == nil {
 		return nil, true
 	}
 	id, err := s.authenticate(r)

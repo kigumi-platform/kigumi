@@ -89,16 +89,16 @@ The images have a `HEALTHCHECK`. On Kubernetes, set these probes:
 ```yaml
 # core
 livenessProbe:  {tcpSocket: {port: 8080}}                      # it answers at all
-readinessProbe: {httpGet: {path: /_kigumi/health, port: 8080}} # every plugin is ready
+readinessProbe: {httpGet: {path: /_kigumi/health, port: 8080}} # people can sign in and use it
 # a plugin
 livenessProbe:  {tcpSocket: {port: 8080}}
 readinessProbe: {exec: {command: [/usr/local/bin/kigumi-plugin, -probe]}}
 ```
 
-- **Core:** `GET /_kigumi/health` needs no sign-in. It answers `200` when every plugin is ready, else `503`. The image's own check, `kigumi plugins health`, asks the same.
+- **Core:** `GET /_kigumi/health` needs no sign-in. It answers `503` while sign-in, permissions or the catalog is down, else `200`. The image's own check, `kigumi plugins health`, asks the same.
 - **A plugin:** its health answer needs its token, which you don't want in a probe. With `-probe`, the plugin's program asks itself, with its own token, and exits `0` when ready.
 
-**Don't use `/_kigumi/health` for core's liveness.** It is `503` while a plugin is down, and restarting core doesn't bring the plugin back.
+**Don't use `/_kigumi/health` for core's liveness.** It is `503` while one of those three plugins is down, and restarting core doesn't bring the plugin back.
 
 ## What every image is like
 

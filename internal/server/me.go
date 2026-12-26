@@ -232,7 +232,7 @@ type gate struct {
 func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, gates []gate) []bool {
 	out := make([]bool, len(gates))
 	var access map[string]bool
-	if s.perms != nil {
+	if s.perms() != nil {
 		var plugins []string
 		for _, g := range gates {
 			if !s.isAuthProvider(g.plugin) && !slices.Contains(plugins, g.plugin) {
@@ -241,7 +241,7 @@ func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, 
 		}
 		if len(plugins) > 0 {
 			var err error
-			if access, err = s.perms.Allowed(ctx, id, plugins); err != nil {
+			if access, err = s.perms().Allowed(ctx, id, plugins); err != nil {
 				slog.WarnContext(ctx, what+": plugin access could not be checked", "err", err)
 				access = map[string]bool{}
 			}
@@ -249,11 +249,11 @@ func (s *server) mayUse(ctx context.Context, id identity.Identity, what string, 
 	}
 	granted := map[string]bool{}
 	for i, g := range gates {
-		if s.perms != nil && !s.isAuthProvider(g.plugin) && !access[g.plugin] {
+		if s.perms() != nil && !s.isAuthProvider(g.plugin) && !access[g.plugin] {
 			continue
 		}
 		if len(g.permissions) > 0 {
-			if s.perms == nil {
+			if s.perms() == nil {
 				continue // nobody holds a permission without a provider
 			}
 			if !slices.ContainsFunc(g.permissions, func(p string) bool {

@@ -50,7 +50,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if !inScope(w, r.Method, id, scopeCore) {
 			return
 		}
-		if s.perms == nil {
+		if s.perms() == nil {
 			writeError(w, http.StatusForbidden, "forbidden", "only users with "+statusRead+" may see the status")
 			return
 		}
@@ -89,9 +89,13 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // coreConditions are core's own conditions, as a plugin reports its own:
-// its audit log's, when it keeps one.
+// that kigumi.yml's plugins give it what it needs, and its audit log's, when
+// it keeps one.
 func (s *server) coreConditions() []plugin.Condition {
 	out := []plugin.Condition{}
+	if s.conditions != nil {
+		out = append(out, s.conditions()...)
+	}
 	if s.audit == nil || s.audit.Log == nil {
 		return out
 	}

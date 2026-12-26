@@ -193,7 +193,7 @@ See [Telemetry](../operations/telemetry.md) for what plugins send.
 
 Sign-in, permission and catalog plugins are the **trust root**. Policies rest on what they answer, so no policy limits their own calls.
 
-You must set `trustRoot: true` on every plugin that provides `auth.v1`, `permission.v1` or `catalog.v1`, and on no other. Otherwise core doesn't start and `kigumi validate` fails. So a plugin never gets there through an install or upgrade without you confirming it.
+You must set `trustRoot: true` on every plugin that provides `auth.v1`, `permission.v1` or `catalog.v1`, and on no other. Otherwise core doesn't run that plugin, and `kigumi validate` fails. So a plugin never gets there through an install or upgrade without you confirming it.
 
 Trust these plugins as much as core. The Status page shows which ones they are.
 

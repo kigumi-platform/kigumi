@@ -104,7 +104,7 @@ Plugins that keep their own sessions count their own sign-ins.
 | `kigumi_plugin_scrape_duration_seconds` | histogram | `plugin` | How long reading the plugin's metrics takes |
 | `kigumi_plugin_scrape_dropped_total` | counter | `plugin`, `reason` | Series [core dropped](#plugins-own-metrics), each scrape |
 
-- **`status` of a plugin** is `starting`, `ready`, `degraded`, `unhealthy` or `stopped`. `degraded` means that it answers, but a provider it requires isn't ready.
+- **`status` of a plugin** is `starting`, `ready`, `degraded`, `unhealthy` or `stopped`. `degraded` means that it answers, but no provider of a capability it requires is ready.
 - **`status` of a condition** is `True`, `False` or `Unknown`. `severity` is how bad `False` is: `Error`, `Warning` or `Info`.
 - **The breaker's state** appears once core has called the plugin. It stays `open` after the wait is over, until the next request tries the plugin again.
 

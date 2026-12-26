@@ -79,7 +79,7 @@ func TestStatusRules(t *testing.T) {
 	}
 
 	r.SetHealth("a", false, errors.New("boom"))
-	want := map[string]Status{"a": StatusUnhealthy, "b": StatusDegraded, "c": StatusDegraded}
+	want := map[string]Status{"a": StatusUnhealthy, "b": StatusDegraded, "c": StatusReady} // b is up, so c has what it needs
 	for n, w := range want {
 		if got := r.Status(n); got != w {
 			t.Fatalf("%s = %q, want %q", n, got, w)
@@ -129,8 +129,8 @@ func TestManyProviders(t *testing.T) {
 
 	r.SetHealth("catalog", true, nil)
 	r.SetHealth("fs", true, nil)
-	if got := r.Status("catalog"); got != StatusDegraded {
-		t.Fatalf("catalog with git not added = %q, want degraded", got)
+	if got := r.Status("catalog"); got != StatusReady {
+		t.Fatalf("catalog with one source of two = %q, want ready", got)
 	}
 	r.Add(newEntry(t, "git", "", "tg", nil, []string{"catalog-source.v1"}, ""))
 	r.SetHealth("git", true, nil)
@@ -138,8 +138,9 @@ func TestManyProviders(t *testing.T) {
 		t.Fatalf("catalog with every source ready = %q, want ready", got)
 	}
 	r.SetHealth("fs", false, errors.New("boom"))
+	r.SetHealth("git", false, errors.New("boom"))
 	if got := r.Status("catalog"); got != StatusDegraded {
-		t.Fatalf("catalog with fs unhealthy = %q, want degraded", got)
+		t.Fatalf("catalog with every source down = %q, want degraded", got)
 	}
 }
 
@@ -405,6 +406,7 @@ func TestMonitor(t *testing.T) {
 
 	// Stopped entries are not polled.
 	r.SetStopped("a")
+	time.Sleep(50 * time.Millisecond) // a check already on its way may still count
 	before := calls.count("a")
 	flagA.Store(true)
 	time.Sleep(100 * time.Millisecond) // negative check: nothing should change
@@ -690,5 +692,106 @@ func TestMarkExited(t *testing.T) {
 	r.MarkExited("a", changed)
 	if r.Status("a") != StatusStopped {
 		t.Error("a stopped plugin is starting again")
+	}
+}
+
+// Plugins read "nobody provides permission.v1" as permissions being off, so
+// a trust-root plugin core cannot start must count as installed.
+func TestUndecidedCapabilities(t *testing.T) {
+	g, _ := graph.Build(nil)
+	r := New(g)
+	r.Expect("perm", "", true, nil)
+	r.Expect("diagrams", "", false, nil)
+	for _, c := range plugin.TrustRootCapabilities {
+		if !r.HasProvider(c) || !r.Undecided(c) {
+			t.Errorf("%s counts as not installed while a trust-root plugin is unknown", c)
+		}
+	}
+	if r.HasProvider("notify.v1") {
+		t.Error("notify.v1 counts as installed: no plugin is known to provide it")
+	}
+	if r.AllKnown() || r.Known("perm") || !r.Known("nobody") {
+		t.Error("Known is wrong")
+	}
+
+	// Until every plugin had a try, one that kigumi.yml does not confirm
+	// counts too; then only trustRoot does.
+	early := New(g)
+	early.Expect("perm", "", false, nil)
+	if !early.HasProvider("permission.v1") {
+		t.Error("permissions count as off while an unknown plugin is starting")
+	}
+	early.Settle()
+	if early.HasProvider("permission.v1") {
+		t.Error("a plugin kigumi.yml does not trust holds permission.v1 for good")
+	}
+	r.Settle()
+
+	// Known, but refused, so not in the graph: only what it provides.
+	r.SetKnown("perm", "/perm", []string{"permission.v1"})
+	if !r.HasProvider("permission.v1") || r.HasProvider("catalog.v1") {
+		t.Error("a refused plugin's own capabilities, and only those, count as installed")
+	}
+	if _, ok := r.Provider("permission.v1"); ok {
+		t.Error("a refused plugin was called")
+	}
+	if got := r.Pending("/perm/x"); got != "/perm" {
+		t.Errorf("Pending = %q, want /perm", got)
+	}
+
+	// Without the flag, its manifest file's guess still counts.
+	r2 := New(g)
+	r2.Expect("perm", "", false, []string{"permission.v1"})
+	if !r2.HasProvider("permission.v1") {
+		t.Error("a guessed provider counts as not installed")
+	}
+	r3 := New(g)
+	r3.Require("permission.v1")
+	if !r3.HasProvider("permission.v1") {
+		t.Error("a required capability counts as not installed")
+	}
+}
+
+func TestProblemsAndDependencies(t *testing.T) {
+	g, _ := graph.Build([]graph.Node{
+		{Name: "a", Provides: []string{"a.v1"}, Requires: []string{"b.v1"}},
+		{Name: "b", Provides: []string{"b.v1"}, Requires: []string{"a.v1", "gone.v1"}},
+	})
+	r := New(g)
+	for _, n := range []string{"a", "b", "broken"} {
+		r.Expect(n, "", false, nil)
+	}
+	r.Add(newEntry(t, "a", "/a", "ta", []string{"b.v1"}, []string{"a.v1"}, ""))
+	r.Add(newEntry(t, "b", "/b", "tb", []string{"a.v1", "gone.v1"}, []string{"b.v1"}, ""))
+	r.SetHealth("a", true, nil)
+	r.SetHealth("b", true, nil)
+	if a, b := r.Status("a"), r.Status("b"); a != StatusReady || b != StatusDegraded {
+		t.Errorf("in a cycle a = %q, b = %q, want ready and degraded", a, b)
+	}
+	if got := r.Status("broken"); got != StatusStarting {
+		t.Errorf("broken = %q before anything is known, want starting", got)
+	}
+	p := Problem{Reason: "StartFailed", Message: "its program is missing"}
+	if !r.SetProblem("broken", p) || r.SetProblem("broken", p) {
+		t.Error("SetProblem must report only news")
+	}
+	ds := r.Details()
+	if len(ds) != 3 || ds[2].Name != "broken" || ds[2].Status != StatusUnhealthy || len(ds[2].Conditions) != 1 ||
+		ds[2].Conditions[0].Type != ConditionStarted || ds[2].Conditions[0].Reason != "StartFailed" {
+		t.Errorf("details = %+v", ds)
+	}
+	for _, d := range ds {
+		if d.Name == "b" && (len(d.Conditions) != 1 || d.Conditions[0].Type != ConditionDependencies || d.Conditions[0].Message != "no plugin provides gone.v1") {
+			t.Errorf("b's conditions = %+v", d.Conditions)
+		}
+	}
+	r.ClearProblem("broken")
+	if got := r.Status("broken"); got != StatusStarting {
+		t.Errorf("broken = %q after its problem went, want starting", got)
+	}
+	empty, _ := graph.Build(nil)
+	r.SetGraph(empty)
+	if _, ok := r.Get("a"); ok {
+		t.Error("an entry outlived its plugin's place in the graph")
 	}
 }

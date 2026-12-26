@@ -559,7 +559,7 @@ func (s *server) eventsAuth(w http.ResponseWriter, r *http.Request) (*eventsCall
 		return nil, false
 	}
 	c := &eventsCaller{id: id}
-	if s.perms != nil {
+	if s.perms() != nil {
 		ok, err := s.granted(r.Context(), *id, eventsWatch)
 		if err != nil {
 			s.permissionFailed(w, err)
