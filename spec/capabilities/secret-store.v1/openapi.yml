@@ -28,10 +28,13 @@ info:
     store. A provider answers 403 forbidden to a call with an identity, so
     no page or person reaches it past those checks.
 x-kigumi-providers: many
+# Core refuses any other plugin.
+x-kigumi-callers: [secrets.v1]
 paths:
   /_kigumi/cap/secret-store.v1/connections:
     get:
       operationId: listConnections
+      x-kigumi-system: true
       summary: List the connections
       description: >
         The connections the provider is configured with, without their
@@ -58,6 +61,7 @@ paths:
   /_kigumi/cap/secret-store.v1/store:
     get:
       operationId: getStore
+      x-kigumi-system: true
       summary: Check a SecretStore against its connection and the backend
       description: >
         Whether the store can be used: its settings are within the
@@ -84,6 +88,7 @@ paths:
   /_kigumi/cap/secret-store.v1/check:
     post:
       operationId: checkStores
+      x-kigumi-system: true
       x-kigumi-read: true
       x-kigumi-audit-exempt: Checks proposed SecretStores against the connection's limits; it changes nothing and asks no backend.
       summary: Check proposed SecretStores
@@ -147,6 +152,7 @@ paths:
   /_kigumi/cap/secret-store.v1/lookup:
     post:
       operationId: lookupSecrets
+      x-kigumi-system: true
       x-kigumi-read: true
       x-kigumi-audit-exempt: A read sent as a POST for its size; it answers names and dates, never a value.
       summary: Look up secrets by name
@@ -185,6 +191,7 @@ paths:
   /_kigumi/cap/secret-store.v1/secrets:
     get:
       operationId: listSecrets
+      x-kigumi-system: true
       summary: List a folder of a SecretStore
       description: >
         The folders and secrets directly in one folder of the store, folders
@@ -216,6 +223,7 @@ paths:
   /_kigumi/cap/secret-store.v1/locations:
     post:
       operationId: locateSecrets
+      x-kigumi-system: true
       x-kigumi-read: true
       x-kigumi-audit-exempt: A read sent as a POST for its size; it answers where secrets are kept, never a value.
       summary: Say where a tool finds secrets

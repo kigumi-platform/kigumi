@@ -105,7 +105,7 @@ Codes you can get from core:
 |---|---|
 | 400 | `bad_path`, `bad_capability`, `provider_required`, `self_call` |
 | 401 | `unauthenticated`, `reauthentication_required`, `invalid_identity` |
-| 403 | `forbidden`, `insufficient_scope`, `capability_reserved`, `capability_not_required`, `account_not_found` |
+| 403 | `forbidden`, `insufficient_scope`, `capability_reserved`, `capability_not_required`, `caller_not_allowed`, `account_not_found` |
 | 404 | `not_found`, `capability_not_found`, `operation_not_found` |
 | 405 | `method_not_allowed`, with `Allow` |
 | 410 | `gone` |

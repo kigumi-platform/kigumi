@@ -24,6 +24,7 @@ Each capability's operations are in its [contract](../../spec/capabilities).
 | Answer | Meaning |
 |---|---|
 | `403 capability_not_required` | It is not in your `requires` or `optional`. |
+| `403 caller_not_allowed` | Its contract names who can call it, with `x-kigumi-callers`. Only a provider of `secrets.v1` can call `secret-store.v1`. |
 | `404 capability_not_found` | Nothing provides it. Expect this for an optional one. |
 | `503 provider_unavailable` | Its provider is installed but not ready, for example still starting. |
 | `401 invalid_identity` | The identity you forwarded was issued for another plugin. |
@@ -73,7 +74,7 @@ Policies decide what a plugin can see, as they do for people. So a plugin that r
 Two kinds of call carry no identity at all. The provider treats them as made by the calling plugin, never by a user, and doesn't filter what it answers:
 
 - Calls that providers of `auth.v1`, `permission.v1` and `catalog.v1` make for themselves. Policies rest on these three, the **trust root**.
-- Operations a contract marks `x-kigumi-system: true`, such as writes to `entity-status.v1`.
+- Operations a contract marks `x-kigumi-system: true`, such as writes to `entity-status.v1` and all of `secret-store.v1`.
 
 ## Many providers
 

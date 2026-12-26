@@ -503,11 +503,11 @@ A stolen plugin token then reaches only what that identity may, and the logs nam
 - kigumi.yml confirms each of them with `trustRoot: true`, so no plugin joins unannounced.
 - `GET /_kigumi/status` lists them.
 
-Operations that a contract marks `x-kigumi-system` carry no identity either. A plugin writes to `entity-status.v1` this way, under its own name.
+Operations that a contract marks `x-kigumi-system` carry no identity either. A plugin writes to `entity-status.v1` this way, under its own name, and the `secrets.v1` provider calls `secret-store.v1`.
 
 ### Who can call what
 
-- **Some capabilities are reserved.** Only core can call `auth.v1`, and only plugins `permission.v1`.
+- **Some capabilities are reserved.** Only core can call `auth.v1`, and only plugins `permission.v1`. A contract can name its callers with `x-kigumi-callers`: only the `secrets.v1` provider can call `secret-store.v1`.
 - **Browsers** reach only capabilities whose contract is for them, and only the operations it lists.
 - **Providers of a many-provider capability** are open to a user only when `plugin.access` allows it.
 - **A scoped credential,** such as an API token, reaches only what its scopes and permissions allow, whichever plugin checks.

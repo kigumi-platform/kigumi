@@ -731,6 +731,46 @@ func TestPluginOwnIdentity(t *testing.T) {
 	}
 }
 
+// A capability whose contract names its callers (x-kigumi-callers) takes
+// calls from their providers alone, made as no one, however another plugin
+// declares it.
+func TestCapabilityCallers(t *testing.T) {
+	g, err := graph.Resolve([]graph.Node{
+		{Name: "vault", Provides: []string{"secret-store.v1"}, Mount: "/vault"},
+		{Name: "secrets", Provides: []string{"secrets.v1"}, Optional: []string{"secret-store.v1"}, Mount: "/secrets"},
+		{Name: "nosy", Optional: []string{"secret-store.v1"}, Mount: "/nosy"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(g)
+	for _, n := range []string{"vault", "secrets", "nosy"} {
+		c, err := plugin.NewURLClient(n, echoServer(t).URL, "tok-"+n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &registry.Entry{Name: n, Mount: "/" + n, Client: c, Token: "tok-" + n}
+		if n != "vault" {
+			e.Optional = []string{"secret-store.v1"}
+		}
+		reg.Add(e)
+		reg.SetHealth(n, true, nil)
+	}
+	signer, err := identity.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Registry: reg, Signer: signer})
+	const path = "/_kigumi/cap/secret-store.v1@vault/connections"
+	e := decodeEcho(t, do(h, "GET", path, bearer("secrets")))
+	if got := e.Headers["X-Kigumi-Caller"]; len(got) != 1 || got[0] != "secrets" || len(e.Headers["X-Kigumi-Identity"]) != 0 {
+		t.Errorf("the secrets.v1 provider: %v", e.Headers)
+	}
+	if rec := do(h, "GET", path, bearer("nosy")); rec.Code != 403 || errCode(t, rec) != "caller_not_allowed" {
+		t.Errorf("another plugin: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // A webhook's sender may hold its shared secret only in Authorization, as
 // a registry does: it reaches the provider as X-Kigumi-Webhook-Authorization,
 // never as Authorization, and only for an x-kigumi-webhook operation.

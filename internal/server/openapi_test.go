@@ -334,9 +334,10 @@ func TestPluginTitle(t *testing.T) {
 }
 
 // TestSystemOperations ties x-kigumi-system to the contracts: systemOps
-// reads every one, and for now they are exactly entity-status.v1's writes,
-// which a plugin makes under its own name. Another one is a decision to
-// make here: it leaves the calling plugin unscoped.
+// reads every one, and for now they are entity-status.v1's writes,
+// which a plugin makes under its own name, and all of secret-store.v1,
+// which only the secrets.v1 provider can call (x-kigumi-callers). Another
+// one is a decision to make here: it leaves the calling plugin unscoped.
 func TestSystemOperations(t *testing.T) {
 	var got []string
 	for c, ops := range systemOps() {
@@ -348,6 +349,12 @@ func TestSystemOperations(t *testing.T) {
 	want := []string{
 		"entity-status.v1 DELETE /entities/{kind}/{namespace}/{name}",
 		"entity-status.v1 PUT /entities/{kind}/{namespace}/{name}",
+		"secret-store.v1 GET /connections",
+		"secret-store.v1 GET /secrets",
+		"secret-store.v1 GET /store",
+		"secret-store.v1 POST /check",
+		"secret-store.v1 POST /locations",
+		"secret-store.v1 POST /lookup",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("x-kigumi-system operations %q, want %q", got, want)

@@ -12,6 +12,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
+	apispec "kigumi.sadman.xyz/kigumi/spec"
 )
 
 const (
@@ -115,6 +116,11 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 	if !declares(caller, capability) {
 		s.recordRefusal(r, caller.Name, capability, outPath, "capability_not_required")
 		writeCapabilityNotRequired(sw, caller, capability)
+		return
+	}
+	if by := apispec.Callers(capability); by != nil && !slices.ContainsFunc(by, func(c string) bool { return s.reg.Provides(caller.Name, c) }) {
+		s.recordRefusal(r, caller.Name, capability, outPath, "caller_not_allowed")
+		writeError(sw, http.StatusForbidden, "caller_not_allowed", "only a provider of "+strings.Join(by, " or ")+" can call "+capability)
 		return
 	}
 	if at == caller.Name {

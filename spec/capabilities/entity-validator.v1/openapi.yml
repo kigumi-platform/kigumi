@@ -51,7 +51,10 @@ paths:
                       exists. With mode check, the catalog then sends their
                       X-Kigumi-Identity. A check without one came from no
                       person: the validator says nothing it would keep from
-                      someone. Loading is never for a person.
+                      someone. Loading is never for a person. The catalog is
+                      in the chain of calls, so core refuses a catalog.v1 call
+                      made with that identity as a loop: ask permission.v1
+                      what the person can read.
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/entity-validator.v1/validate:
