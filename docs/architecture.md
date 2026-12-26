@@ -369,7 +369,7 @@ Core keeps recent events in memory: 15 minutes and 50,000 events by default. Eac
 
 A watcher that was away too long gets `410` and lists everything again. The same happens after core restarts, since the version includes when core started.
 
-There is one core today. Several would share the window through a Redis-compatible store.
+The window is one core's own.
 
 ### Who publishes
 

@@ -142,7 +142,7 @@ livenessProbe:  {tcpSocket: {port: 8080}}
 readinessProbe: {exec: {command: [/usr/local/bin/kigumi-plugin, -probe]}}
 ```
 
-- **Core:** `GET /_kigumi/health` needs no sign-in. It answers `503` while sign-in, permissions or the catalog is down, else `200`. The image's own check, `kigumi plugins health`, asks the same.
+- **Core:** `GET /_kigumi/health` needs no sign-in. It answers `503` while sign-in, permissions or the catalog is down, or when core started without its database. Else it answers `200`. The image's own check, `kigumi plugins health`, asks the same.
 - **A plugin:** its health answer needs its token, which you don't want in a probe. With `-probe`, the plugin's program asks itself, with its own token, and exits `0` when ready.
 
 **Don't use `/_kigumi/health` for core's liveness.** It is `503` while one of those three plugins is down, and restarting core doesn't bring the plugin back.

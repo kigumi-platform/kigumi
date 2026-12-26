@@ -214,7 +214,7 @@ func (c *restartCollector) Collect(ch chan<- prometheus.Metric) {
 }
 
 // sessionsCollector reports the sessions in force at scrape time.
-type sessionsCollector struct{ store *session.Store }
+type sessionsCollector struct{ store session.Store }
 
 var sessionsDesc = prometheus.NewDesc("kigumi_sessions_active", "Sign-in sessions core keeps that are in force.", nil, nil)
 
@@ -224,7 +224,9 @@ func (c *sessionsCollector) Collect(ch chan<- prometheus.Metric) {
 	if c.store == nil { // no auth plugin keeps its sessions with core
 		return
 	}
-	ch <- prometheus.MustNewConstMetric(sessionsDesc, prometheus.GaugeValue, float64(c.store.Active()))
+	if n, err := c.store.Active(); err == nil { // absent while the database is away
+		ch <- prometheus.MustNewConstMetric(sessionsDesc, prometheus.GaugeValue, float64(n))
+	}
 }
 
 // routeHeader is the response header a plugin names the route pattern that

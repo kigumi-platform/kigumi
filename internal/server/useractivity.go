@@ -56,7 +56,11 @@ func (s *server) handleUserActivity(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[sub] = true
-		u, ok := s.sessions.User(sub)
+		u, ok, err := s.sessions.User(sub)
+		if err != nil {
+			s.sessionsFailed(w, nil, "read when a user was active", err)
+			return
+		}
 		if !ok {
 			continue
 		}

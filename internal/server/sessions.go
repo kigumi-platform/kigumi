@@ -1,7 +1,9 @@
 package server
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +66,28 @@ func (s *server) sessionsCaller(w http.ResponseWriter, r *http.Request) (*identi
 	return id, true
 }
 
+// sessionsFailed answers a request that could not read or change sign-ins:
+// 503 while the database is away, which a page opened in a browser says in
+// words. r may be nil, for the error body.
+func (s *server) sessionsFailed(w http.ResponseWriter, r *http.Request, what string, err error) {
+	if !errors.Is(err, session.ErrUnavailable) {
+		s.log.Error("cannot "+what, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	s.log.Warn("cannot "+what, "error", err)
+	if r != nil && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		s.signinDown(w, r)
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "sessions_unavailable", "sign-ins cannot be read or changed right now; try again shortly")
+}
+
+// signinDown says in a page that nobody can sign in or out now.
+func (s *server) signinDown(w http.ResponseWriter, r *http.Request) {
+	s.notice(w, r, http.StatusServiceUnavailable, "Sign-in", "Sign-in is not available right now. Try again in a moment. If it keeps happening, contact your admins.", r.Method == http.MethodGet)
+}
+
 // canManage reports whether id holds core.sessions.manage. Without a
 // permission provider nobody does. err is set when it could not be decided.
 func (s *server) canManage(r *http.Request, id *identity.Identity) (bool, error) {
@@ -103,7 +127,7 @@ func (s *server) sessionsUser(w http.ResponseWriter, r *http.Request, id *identi
 
 // currentSessionID is the id of the session r signs in with, if any.
 func (s *server) currentSessionID(r *http.Request) string {
-	if x, ok := s.sessions.Lookup(sessionToken(r)); ok {
+	if x, ok, err := s.sessions.Lookup(sessionToken(r)); err == nil && ok {
 		return x.ID
 	}
 	return ""
@@ -127,9 +151,14 @@ func (s *server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
 		manage = false // only the offer depends on it
 	}
 	current := s.currentSessionID(r)
+	list, err := s.sessions.List(user)
+	if err != nil {
+		s.sessionsFailed(w, nil, "list sessions", err)
+		return
+	}
 	items := []sessionView{}
 	name := ""
-	for i, x := range s.sessions.List(user) {
+	for i, x := range list {
 		if i == 0 {
 			name = x.Identity.Name // from the most recently used session
 		}
@@ -151,7 +180,11 @@ func (s *server) handleSessionEnd(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, found := s.sessions.Get(r.PathValue("id"))
+	x, found, err := s.sessions.Get(r.PathValue("id"))
+	if err != nil {
+		s.sessionsFailed(w, nil, "read a session", err)
+		return
+	}
 	if found && x.Identity.Subject != id.Subject {
 		manage, err := s.canManage(r, id)
 		if err != nil {
@@ -168,8 +201,7 @@ func (s *server) handleSessionEnd(w http.ResponseWriter, r *http.Request) {
 	current := x.ID == s.currentSessionID(r)
 	ended, err := s.sessions.DeleteID(x.ID)
 	if err != nil {
-		s.log.Error("end session", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		s.sessionsFailed(w, nil, "end a session", err)
 		return
 	}
 	if ended != nil {
@@ -206,8 +238,7 @@ func (s *server) handleSessionsEndAll(w http.ResponseWriter, r *http.Request) {
 	current := s.currentSessionID(r)
 	ended, err := s.sessions.DeleteUser(user)
 	if err != nil {
-		s.log.Error("end sessions", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		s.sessionsFailed(w, nil, "end sessions", err)
 		return
 	}
 	// The providers hear of each at once, so many sessions take no longer

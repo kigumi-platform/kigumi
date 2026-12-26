@@ -17,16 +17,18 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/database"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
 
 const dbUsage = `usage: kigumi db <command> [-c kigumi.yml] [flags] [plugin...]
 
-Plugins' records: a SQLite file each, or the PostgreSQL database of the
-database setting. Each command takes every plugin that keeps records, or
+The records of plugins: a SQLite file each, or the PostgreSQL database of
+the database setting. And those of core, named kigumi: who signed in, and
+the time zone and theme they chose. Each command takes all of them, or
 those named.
 
   status    where each plugin's records are, and its schema's version
-  setup     make each plugin's schema and login in PostgreSQL. Not needed
+  setup     make each schema and login in PostgreSQL. Not needed
             when database.adminUrlFile is set: core then does it
   migrate   bring schemas up to date, for database.migrate: manual
   check     check that records can be read and schemas are as expected
@@ -76,11 +78,15 @@ func dbCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 type dbPlugin struct {
 	ref     config.PluginRef
 	unknown bool // it has no manifest file to tell by
+	core    bool // it is core itself
 }
 
 // dbTargets are the plugins that keep records, or those of names.
 func dbTargets(cfg *config.Config, names []string) ([]dbPlugin, error) {
 	var out []dbPlugin
+	if len(names) == 0 || slices.Contains(names, naming.ReservedPluginName) {
+		out = append(out, dbPlugin{ref: config.PluginRef{Name: naming.ReservedPluginName}, core: true})
+	}
 	for _, ref := range cfg.Plugins {
 		named := slices.Contains(names, ref.Name)
 		if len(names) > 0 && !named {
@@ -100,7 +106,7 @@ func dbTargets(cfg *config.Config, names []string) ([]dbPlugin, error) {
 		}
 	}
 	for _, n := range names {
-		if !slices.ContainsFunc(cfg.Plugins, func(p config.PluginRef) bool { return p.Name == n }) {
+		if n != naming.ReservedPluginName && !slices.ContainsFunc(cfg.Plugins, func(p config.PluginRef) bool { return p.Name == n }) {
 			return nil, fmt.Errorf("kigumi.yml has no plugin %s", n)
 		}
 	}
@@ -219,7 +225,7 @@ func writeIndented(stdout, stderr io.Writer, v any) int {
 // dbAnswer is what a plugin's db command prints with --json.
 type dbAnswer struct {
 	Plugin  string `json:"plugin"`
-	Engine  string `json:"engine,omitempty"` // sqlite or postgres
+	Engine  string `json:"engine,omitempty"` // sqlite, postgres, or core's file
 	Version int    `json:"version"`
 	Latest  int    `json:"latest"`
 	// State is current, pending, newer, empty, elsewhere or failed; or
@@ -245,6 +251,9 @@ func dbPlugins(ctx context.Context, verb string, args []string, stdout, stderr i
 		return 1
 	}
 	as := dbEach(targets, "run its program's db "+verb+" where it runs", func(ref config.PluginRef) dbAnswer {
+		if ref.Name == naming.ReservedPluginName {
+			return coreSaid(coreDB(ctx, cfg, verb))
+		}
 		cmd, err := commandOf(ctx, cfg, ref, "", []string{"db", verb, "--json"})
 		if err != nil {
 			return dbFailed(ref, err)
@@ -286,7 +295,7 @@ func dbReport(verb string, as []dbAnswer, asJSON bool, stdout, stderr io.Writer)
 		head = "RECORDS"
 	}
 	fmt.Fprintf(tw, "PLUGIN\tDATABASE\t%s\tSTATE\tNOTE\n", head)
-	engines := map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL"}
+	engines := map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL", "file": "File"}
 	for _, a := range as {
 		schema := "-"
 		if a.Latest > 0 {

@@ -24,7 +24,7 @@ import (
 // permission.v1 provider granting core.sessions.manage to admin only.
 type sessionsEnv struct {
 	h     http.Handler
-	store *session.Store
+	store *session.File
 
 	mu   sync.Mutex
 	told []string // externalIds sso heard ended

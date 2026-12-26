@@ -64,7 +64,12 @@ type Options struct {
 
 	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
 	// the same store as Auth's. Nil turns core's sign-in endpoints off.
-	Sessions *session.Store
+	Sessions session.Store
+	// Joined, when set, is false until the other copies of core can check
+	// what this one signs: it takes no traffic before.
+	Joined func() bool
+	// Logins keeps the sign-ins in progress. Nil keeps them in memory.
+	Logins session.Logins
 
 	// Pickers are the named pickers GET /_kigumi/pickers serves, defaults
 	// included.
@@ -173,8 +178,9 @@ type server struct {
 	checker        *PermissionChecker // see perms
 	permissionsOn  func() bool
 	// sessions and pending are core's sessions and the sign-ins in progress.
-	sessions *session.Store
-	pending  *session.Logins
+	sessions session.Store
+	pending  session.Logins
+	joined   func() bool
 	metrics  *metrics
 	promH    http.Handler
 	jwksH    http.Handler
@@ -207,6 +213,9 @@ type server struct {
 
 // New returns the core HTTP handler.
 func New(opts Options) http.Handler {
+	if opts.Logins == nil {
+		opts.Logins = session.NewLogins()
+	}
 	s := &server{
 		database: opts.Database,
 		restart:  opts.Restart,
@@ -233,7 +242,8 @@ func New(opts Options) http.Handler {
 		reload:         opts.Reload,
 
 		sessions: opts.Sessions,
-		pending:  session.NewLogins(),
+		pending:  opts.Logins,
+		joined:   opts.Joined,
 
 		pickers:      opts.Pickers,
 		pickerChecks: newPickerChecks(),
@@ -548,6 +558,10 @@ func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 			status, code = "unavailable", http.StatusServiceUnavailable
 		}
 	}
+	if s.joined != nil && !s.joined() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "reason": "core has not connected to its database yet", "plugins": plugins})
+		return
+	}
 	if status == "ok" {
 		writeJSON(w, code, map[string]string{"status": status})
 		return
@@ -649,7 +663,7 @@ func (s *server) navIdentity(w http.ResponseWriter, r *http.Request) (*identity.
 	}
 	id, err := s.authenticate(r)
 	if err != nil {
-		s.authFailed(w, err)
+		s.authFailedFor(w, r, err)
 		return nil, false
 	}
 	return s.requireIdentity(w, r, id, false)

@@ -12,8 +12,10 @@ import (
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/database"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/server"
+	"kigumi.sadman.xyz/kigumi/internal/store"
 )
 
 // databaseSetupTimeout bounds making one plugin's schema and login.
@@ -97,15 +99,23 @@ func (c *Core) databaseFor(ctx context.Context, ref config.PluginRef) (*server.P
 	if err != nil || d == nil || ref.Database != nil && ref.Database.URLFile != "" || conf.Database.AdminURLFile == "" {
 		return d, err
 	}
+	_ = c.setUpDatabase(ctx, ref.Name)
+	return d, nil
+}
+
+// setUpDatabase makes the schema and login of name, a plugin or core
+// itself, with database.adminUrlFile, unless it did before.
+func (c *Core) setUpDatabase(ctx context.Context, name string) error {
+	conf := c.conf()
 	s := &c.database
 	s.mu.Lock() // one at a time; a waiting plugin's is quick once the first connected
 	defer s.mu.Unlock()
-	if s.done[ref.Name] {
-		return d, nil
+	if s.done[name] {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, databaseSetupTimeout)
 	defer cancel()
-	err = func() error {
+	err := func() error {
 		admin, err := readURLFile(conf.Database.AdminURLFile)
 		if err != nil {
 			return fmt.Errorf("database.adminUrlFile: %w", err)
@@ -114,9 +124,9 @@ func (c *Core) databaseFor(ctx context.Context, ref config.PluginRef) (*server.P
 		if err != nil {
 			return err
 		}
-		ch, err := a.Setup(ctx, admin, []string{ref.Name}, database.SetupOptions{})
+		ch, err := a.Setup(ctx, admin, []string{name}, database.SetupOptions{})
 		if err == nil && len(ch[0].Created) > 0 {
-			c.logger.Info("set up a plugin's place in the database", "plugin", ref.Name, "schema", ch[0].Schema, "login", ch[0].Login, "created", ch[0].Created)
+			c.logger.Info("set up a place in the database", "plugin", name, "schema", ch[0].Schema, "login", ch[0].Login, "created", ch[0].Created)
 		}
 		return err
 	}()
@@ -124,17 +134,88 @@ func (c *Core) databaseFor(ctx context.Context, ref config.PluginRef) (*server.P
 		s.done, s.errs = map[string]bool{}, map[string]error{}
 	}
 	if err != nil {
-		c.logger.Error("cannot set up a plugin's place in the database", "plugin", ref.Name, "error", err)
-		s.errs[ref.Name] = err
-		return d, nil
+		if old := s.errs[name]; old == nil || old.Error() != err.Error() {
+			c.logger.Error("cannot set up a place in the database", "plugin", name, "error", err)
+		}
+		s.errs[name] = err
+		return err
 	}
-	s.done[ref.Name] = true
-	delete(s.errs, ref.Name)
-	return d, nil
+	s.done[name] = true
+	delete(s.errs, name)
+	return nil
+}
+
+// openStore is core's own place in the database, nil without a database
+// setting. It connects in the background: core starts without it, and takes
+// traffic once it was there.
+func (c *Core) openStore() (*store.DB, *store.Copies, error) {
+	d := c.conf().Database
+	if d == nil {
+		return nil, nil, nil
+	}
+	a, err := database.New(d.URL, d.RolePrefix, d.KeyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	o := store.Options{URL: a.URL(naming.ReservedPluginName), Manual: d.Migrate == config.DatabaseMigrateManual, MaxConns: d.MaxConnections, Logger: c.logger}
+	if d.AdminURLFile != "" {
+		o.Setup = func(ctx context.Context) error { return c.setUpDatabase(ctx, naming.ReservedPluginName) }
+	}
+	db, err := store.New(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	name, err := AuditInstance(c.conf().Audit)
+	if err != nil {
+		return nil, nil, err
+	}
+	self := store.Copy{Name: name, Version: c.version, KeyID: c.signer.KeyID(), PublicKey: c.signer.PublicKey()}
+	copies := store.Join(db, self, func() string { return c.conf().Hash })
+	c.signer.SetPeers(copies)
+	return db, copies, nil
+}
+
+// storeWait is how long core waits for its database before it starts the
+// plugins without it.
+const storeWait = 5 * time.Second
+
+// runStore keeps db and copies until the function it answers is called.
+func runStore(db *store.DB, copies *store.Copies) (stop func()) {
+	said, stopSaying := context.WithCancel(context.Background())
+	run, stopRun := context.WithCancel(context.Background())
+	var saying, running sync.WaitGroup
+	saying.Go(func() { copies.Run(said) })
+	running.Go(func() { db.Run(run) })
+	return func() {
+		stopSaying() // says that it stopped, with the database still open
+		saying.Wait()
+		stopRun()
+		running.Wait()
+	}
+}
+
+// storeCondition is DatabaseReady: whether core can use its own place in
+// the database; none without one.
+func (c *Core) storeCondition() []plugin.Condition {
+	c.mu.Lock()
+	db := c.store
+	c.mu.Unlock()
+	if db == nil {
+		return nil
+	}
+	cond := plugin.Condition{Type: "DatabaseReady", Status: "True", Reason: "Ready"}
+	if err := db.Err(); err != nil {
+		cond.Status, cond.Reason, cond.Severity, cond.Message = "False", "Unavailable", plugin.SeverityError, err.Error()
+		var pending *store.PendingError
+		if errors.As(err, &pending) {
+			cond.Reason = "SchemaPending"
+		}
+	}
+	return []plugin.Condition{cond}
 }
 
 // databaseCondition is DatabaseSetUp: whether core could make every
-// plugin's schema and login; none when that is not core's to do.
+// schema and login, its own too; none when that is not core's to do.
 func (c *Core) databaseCondition() []plugin.Condition {
 	if d := c.conf().Database; d == nil || d.AdminURLFile == "" {
 		return nil

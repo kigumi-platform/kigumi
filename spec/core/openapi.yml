@@ -1461,7 +1461,7 @@ paths:
         "302":
           description: "To the plugin's sign-in page, with `login=<id>` added to its query, and `reauth=1` when asked for."
         "404": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/SessionsUnavailable" }
   /_kigumi/reauth:
     get:
       operationId: reauthenticate
@@ -1491,6 +1491,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/SessionsUnavailable" }
   /_kigumi/login/tickets:
     post:
       operationId: createLoginTicket
@@ -1728,7 +1729,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/SessionsUnavailable" }
   /_kigumi/logout:
     post:
       operationId: logout
@@ -1747,6 +1748,7 @@ paths:
         "303":
           description: Signed out; to /, or where the provider said.
         "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/SessionsUnavailable" }
   /_kigumi/audit/holds:
     get:
       operationId: listAuditHolds
@@ -2008,6 +2010,17 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    SessionsUnavailable:
+      description: >
+        Sessions can't be read or changed right now, as while core's database
+        is down (sessions_unavailable), or another part of signing in is
+        unavailable. No cookie changes, so nobody is signed out by it. A
+        browser gets a page that says so.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+        text/html:
+          schema: { type: string }
   schemas:
     AuditHold:
       type: object

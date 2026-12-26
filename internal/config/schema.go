@@ -153,10 +153,10 @@ func Schema() map[string]any {
 					"publishRate": limit("How fast each plugin may publish events; over it core answers 429 rate_limited with Retry-After. Burst at least 500, a whole publish", 60000),
 				}),
 			}),
-			"database": object("The PostgreSQL database plugins keep their records in, each in a schema and with a login of its own. Without it each plugin has a SQLite file in its data directory", map[string]any{
+			"database": object("The PostgreSQL database core and plugins keep their records in, each in a schema and with a login of its own. Without it each plugin has a SQLite file in its data directory", map[string]any{
 				"url":            str("The server and database, such as postgres://db.example.com:5432/kigumi, with no user or password. A remote server's certificate is checked unless sslmode says otherwise; sslrootcert names its CA"),
 				"keyFile":        str("A file holding the key plugins' passwords are derived from, at least 32 characters, the same for every replica of core; relative to this file"),
-				"adminUrlFile":   str("A file holding the URL of a user with CREATEROLE, and CREATE on the database: core then makes each plugin's schema and login as it starts. Without it, run kigumi db setup. Relative to this file"),
+				"adminUrlFile":   str("A file holding the URL of a user with CREATEROLE, and CREATE on the database: core then makes each schema and login as it starts. Without it, run kigumi db setup. Relative to this file"),
 				"rolePrefix":     map[string]any{"type": "string", "pattern": DatabaseRolePrefix.String(), "default": "kigumi_", "description": "Starts the name of every schema and role, for several kigumis on one server"},
 				"migrate":        enum("When plugins change their schema for a new version: auto, as they start, or manual, when kigumi db migrate is run", DatabaseMigrateAuto, DatabaseMigrateAuto, DatabaseMigrateManual),
 				"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "default": 10, "description": "The most connections each copy of a plugin opens"},

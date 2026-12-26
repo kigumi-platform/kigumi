@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,10 +125,29 @@ type claims struct {
 
 // Signer signs and verifies identity tokens with an Ed25519 key.
 type Signer struct {
-	priv ed25519.PrivateKey
-	pub  ed25519.PublicKey
-	kid  string
+	priv  ed25519.PrivateKey
+	pub   ed25519.PublicKey
+	kid   string
+	peers Peers
 }
+
+// Peers are the public keys of the other copies of core.
+type Peers interface {
+	// Key is the key kid, nil when no copy has it.
+	Key(kid string) ed25519.PublicKey
+	// Keys are the keys of all copies by kid.
+	Keys() map[string]ed25519.PublicKey
+}
+
+// SetPeers has the Signer accept and publish what other copies of core sign
+// with. Call it before the Signer is used.
+func (s *Signer) SetPeers(p Peers) { s.peers = p }
+
+// KeyID names the key it signs with.
+func (s *Signer) KeyID() string { return s.kid }
+
+// PublicKey is the public half of the key it signs with.
+func (s *Signer) PublicKey() ed25519.PublicKey { return s.pub }
 
 // NewSigner returns a Signer for key.
 func NewSigner(key ed25519.PrivateKey) *Signer {
@@ -210,10 +231,16 @@ func (s *Signer) VerifyFor(token, audience string, now time.Time) (Identity, err
 func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (Identity, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {
-		if kid, ok := t.Header["kid"]; ok && kid != s.kid {
-			return nil, errors.New("unknown kid")
+		kid, ok := t.Header["kid"]
+		if !ok || kid == s.kid {
+			return s.pub, nil
 		}
-		return s.pub, nil
+		if id, ok := kid.(string); ok && s.peers != nil {
+			if k := s.peers.Key(id); k != nil {
+				return k, nil
+			}
+		}
+		return nil, errors.New("unknown kid")
 	}, append([]jwt.ParserOption{
 		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
 		jwt.WithIssuer(issuer),
@@ -233,25 +260,31 @@ func (s *Signer) verify(token string, now time.Time, opts ...jwt.ParserOption) (
 	return id, nil
 }
 
-// JWKSHandler serves the public key as a JWK Set.
+// JWKSHandler serves the public keys, its own and those of the other copies,
+// as a JWK Set.
 func (s *Signer) JWKSHandler() http.Handler {
-	body, _ := json.Marshal(map[string]any{"keys": []map[string]string{{
-		"kty": "OKP",
-		"crv": "Ed25519",
-		"x":   base64.RawURLEncoding.EncodeToString(s.pub),
-		"kid": s.kid,
-		"alg": "EdDSA",
-		"use": "sig",
-	}}})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		keys := []map[string]string{jwk(s.kid, s.pub)}
+		if s.peers != nil {
+			all := s.peers.Keys()
+			for _, kid := range slices.Sorted(maps.Keys(all)) {
+				if kid != s.kid {
+					keys = append(keys, jwk(kid, all[kid]))
+				}
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})
+}
+
+func jwk(kid string, pub ed25519.PublicKey) map[string]string {
+	return map[string]string{"kty": "OKP", "crv": "Ed25519", "x": base64.RawURLEncoding.EncodeToString(pub), "kid": kid, "alg": "EdDSA", "use": "sig"}
 }
 
 // GenerateToken returns 32 random bytes, base64url-encoded without padding.

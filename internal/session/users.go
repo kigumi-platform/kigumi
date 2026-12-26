@@ -28,7 +28,7 @@ type User struct {
 // id at now, or that provider confirmed them. A change of identity or
 // provider is written at once; otherwise Seen moves at most every
 // touchEvery, written with the next flush.
-func (s *Store) SeenUser(provider string, id Identity, now time.Time) error {
+func (s *File) SeenUser(provider string, id Identity, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.users[id.Subject]
@@ -51,7 +51,7 @@ func (s *Store) SeenUser(provider string, id Identity, now time.Time) error {
 
 // CheckedUser notes that core asked sub's provider who they are at now,
 // written with the next flush.
-func (s *Store) CheckedUser(sub string, now time.Time) {
+func (s *File) CheckedUser(sub string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u, ok := s.users[sub]; ok {
@@ -61,20 +61,20 @@ func (s *Store) CheckedUser(sub string, now time.Time) {
 }
 
 // User answers what core knows of sub.
-func (s *Store) User(sub string) (User, bool) {
+func (s *File) User(sub string) (User, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.users[sub]
 	if !ok {
-		return User{}, false
+		return User{}, false, nil
 	}
-	return *u, true
+	return *u, true, nil
 }
 
 // SetPreferences records the zone and theme sub chose, "" to clear one,
 // written at once.
 // It is false when core does not know sub.
-func (s *Store) SetPreferences(sub, zone, theme string) (bool, error) {
+func (s *File) SetPreferences(sub, zone, theme string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.users[sub]
@@ -91,7 +91,7 @@ func (s *Store) SetPreferences(sub, zone, theme string) (bool, error) {
 
 // ForgetUser drops what core knows of sub, as when their provider says they
 // are gone.
-func (s *Store) ForgetUser(sub string) error {
+func (s *File) ForgetUser(sub string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.users[sub]; !ok {
@@ -104,7 +104,7 @@ func (s *Store) ForgetUser(sub string) error {
 // StartUserLookup reports whether the caller should ask sub's provider who
 // they are now: false while another lookup for sub is under way. A true
 // answer must be followed by EndUserLookup.
-func (s *Store) StartUserLookup(sub string) bool {
+func (s *File) StartUserLookup(sub string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.looking[sub] {
@@ -115,7 +115,7 @@ func (s *Store) StartUserLookup(sub string) bool {
 }
 
 // EndUserLookup ends a lookup StartUserLookup began.
-func (s *Store) EndUserLookup(sub string) {
+func (s *File) EndUserLookup(sub string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.looking, sub)

@@ -35,6 +35,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/server"
 	"kigumi.sadman.xyz/kigumi/internal/session"
+	"kigumi.sadman.xyz/kigumi/internal/store"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
@@ -73,7 +74,12 @@ type Core struct {
 
 	// sessions keeps the sign-ins of auth plugins with auth.sessions: core,
 	// flushed until stopSessions is closed.
-	sessions     *session.Store
+	sessions     session.Store
+	logins       session.Logins
+	store        *store.DB // core's place in the database, nil without one
+	copies       *store.Copies
+	stopStore    func()
+	unlock       func() // lets go of the data directory
 	stopSessions chan struct{}
 	sessionsDone chan struct{}
 
@@ -424,10 +430,28 @@ func (c *Core) boot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	opts := server.Options{Settings: c.settings.Load, MetricsToken: metricsToken, MetricsElsewhere: c.conf().Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Pickers: func() map[string]config.Picker { return namedPickers(c.conf().Pickers, reg) },
+	opts := server.Options{Settings: c.settings.Load, MetricsToken: metricsToken, MetricsElsewhere: c.conf().Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Logins: c.logins, Pickers: func() map[string]config.Picker { return namedPickers(c.conf().Pickers, reg) },
 		RateLimits: rateLimits(c.conf().Server.RateLimit), TrustedProxies: c.conf().Server.Proxies(), RecentSignIn: c.conf().Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartPlugin, Managed: c.managedPlugin,
 		Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
+	if c.store != nil {
+		joined := c.copies.Joined()
+		opts.Joined = func() bool {
+			select {
+			case <-joined:
+				return true
+			default:
+				return false
+			}
+		}
+		opts.Collectors = append(opts.Collectors, c.store.Collectors()...)
+		select { // the plugins ask core who calls: better with its database
+		case <-joined:
+		case <-ctx.Done():
+		case <-time.After(storeWait):
+			c.logger.Warn("starting without core's database; core takes no traffic until it is there")
+		}
+	}
 	opts.Browser = c.browserTelemetry()
 	metricsExport := otlpexport.NewMetrics()
 	opts.Collectors = append(opts.Collectors, metricsExport.Collectors()...)
@@ -447,7 +471,7 @@ func (c *Core) boot(ctx context.Context) error {
 	opts.Permissions = server.NewPermissionChecker(reg, c.signer)
 	opts.PermissionsOn = func() bool { return c.conf().Permissions.PluginAccessOn(reg.HasProvider("permission.v1")) }
 	opts.Conditions = func() []plugin.Condition {
-		return append([]plugin.Condition{c.configCondition(reg), c.reloadCondition()}, c.databaseCondition()...)
+		return append([]plugin.Condition{c.configCondition(reg), c.reloadCondition()}, append(c.storeCondition(), c.databaseCondition()...)...)
 	}
 	opts.Database = c.externalDatabase
 	if c.load != nil {
@@ -797,7 +821,8 @@ func (c *Core) teardown(ctx context.Context) error {
 		c.cancelBoot()
 	}
 	stopMonitor, monitorDone, reg := c.stopMonitor, c.monitorDone, c.reg
-	stopSessions, sessionsDone := c.stopSessions, c.sessionsDone
+	stopSessions, sessionsDone, stopStore := c.stopSessions, c.sessionsDone, c.stopStore
+	unlock := c.unlock
 	stopCommands, commandsDone := c.stopCommands, c.commandsDone
 	runtimeDir := c.runtimeDir
 	c.mu.Unlock()
@@ -852,6 +877,12 @@ func (c *Core) teardown(ctx context.Context) error {
 	if stopSessions != nil {
 		close(stopSessions)
 		<-sessionsDone
+	}
+	if stopStore != nil {
+		stopStore()
+	}
+	if unlock != nil {
+		unlock()
 	}
 	if stopCommands != nil {
 		close(stopCommands)
@@ -908,25 +939,46 @@ func (c *Core) openAudit() error {
 	return nil
 }
 
-// openSessions opens the store of core's sessions, in core's own folder of
-// the data directory (named after the plugin name core reserves), and
-// flushes it until teardown.
+// openSessions opens the store of core's sessions and keeps it until
+// teardown: core's database, or a file in core's own folder of the data
+// directory (named after the plugin name core reserves).
 func (c *Core) openSessions() error {
 	idle, maxAge := c.conf().Auth.Sessions.Durations()
 	path := filepath.Join(c.conf().Server.DataDir, naming.ReservedPluginName, "sessions.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
-	store, err := session.Open(path, session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.conf().Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded})
+	unlock, err := LockDataDir(c.conf().Server.DataDir, lockWait)
 	if err != nil {
-		return fmt.Errorf("sessions: %w", err)
+		return fmt.Errorf("server.dataDir: %w", err)
+	}
+	c.mu.Lock()
+	c.unlock = unlock
+	c.mu.Unlock()
+	policy := session.Policy{IdleTimeout: idle, MaxAge: maxAge, MaxPerUser: c.conf().Auth.Sessions.MaxPerUser, Ended: c.auditSessionEnded}
+	db, copies, err := c.openStore()
+	if err != nil {
+		return err
+	}
+	var sessions session.Store
+	var logins session.Logins
+	if db != nil {
+		sessions, logins = session.NewPostgres(db, policy, path), session.NewPostgresLogins(db)
+	} else {
+		if sessions, err = session.Open(path, policy); err != nil {
+			return fmt.Errorf("sessions: %w", err)
+		}
+		logins = session.NewLogins()
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sessions, c.stopSessions, c.sessionsDone = store, make(chan struct{}), make(chan struct{})
+	c.sessions, c.logins, c.stopSessions, c.sessionsDone = sessions, logins, make(chan struct{}), make(chan struct{})
+	if db != nil {
+		c.store, c.copies, c.stopStore = db, copies, runStore(db, copies)
+	}
 	go func() {
 		defer close(c.sessionsDone)
-		store.Run(c.stopSessions, func(err error) { c.logger.Error("save sessions", "error", err) })
+		sessions.Run(c.stopSessions, func(err error) { c.logger.Error("save sessions", "error", err) })
 	}()
 	return nil
 }

@@ -164,5 +164,5 @@ This covers an event's whole life, from core writing it to an auditor checking i
 ## Not covered yet
 
 - **Access reviews:** no report or campaigns with sign-off. See [Access reviews](#access-reviews).
-- **Several core replicas:** they need a shared store, which isn't built yet. See [Single host and HA](operations.md#single-host-and-ha).
+- **Several core replicas:** they don't share everything they need to yet. See [Single host and HA](operations.md#single-host-and-ha).
 - **Signed images and blocking a release on scan findings:** the images carry an SBOM and provenance ([containers](containers.md)). Signing needs your CI and registry.

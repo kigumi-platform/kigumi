@@ -65,6 +65,17 @@ A test keeps these tables the same as the code.
 - **`kind`** is `user`, `anonymous` or `webhook` for `server.rateLimit`. `metrics` is a scrape beyond 8 at once, and `metrics_token` is an address with too many wrong tokens.
 - **`kigumi_cap_requests_total`** shows which plugin depends on which, as a service graph.
 
+### Core's database
+
+With [`database`](../configuration/database.md), core keeps sessions there. Plugins report their own use of it as `store_…`.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `kigumi_database_up` | gauge | | 1 while core can use its database, else 0 |
+| `kigumi_database_listening` | gauge | | 1 while core hears of other copies' changes at once. At 0 it finds them within 5 seconds |
+| `kigumi_database_call_duration_seconds` | histogram | | How long core's calls take |
+| `kigumi_database_failures_total` | counter | `reason` | Calls that failed: `unavailable` while the database is away, else `error` |
+
 ### Permissions and sign-ins
 
 | Metric | Type | Labels | Meaning |
@@ -73,6 +84,8 @@ A test keeps these tables the same as the code.
 | `kigumi_permission_undeclared_total` | counter | `plugin` | Checks denied as `undeclared-permission`: neither core, a contract nor a manifest declares the permission |
 | `kigumi_auth_signins_total` | counter | `provider`, `result` | Sign-ins through auth plugins with `auth.sessions: core` |
 | `kigumi_sessions_active` | gauge | | Sessions core keeps. Absent when no auth plugin keeps its sessions with core |
+
+With [`database`](../configuration/database.md), every copy of core reports the same `kigumi_sessions_active`: use `max`, not `sum`.
 
 Core logs each withheld and undeclared check. Both name the plugin that asked:
 

@@ -242,7 +242,7 @@ func TestTicketIdPGroupsIncomplete(t *testing.T) {
 		t.Fatalf("complete: %d %s", rec.Code, rec.Body)
 	}
 	do(e.h, "GET", out.Redirect, map[string]string{"Cookie": loginCookie + "=" + login.Value})
-	if s := e.store.List("user:default/carol"); len(s) != 1 || strings.Join(s[0].Identity.Groups, ",") != "group:default/platform,group:ops/sre" {
+	if s, _ := e.store.List("user:default/carol"); len(s) != 1 || strings.Join(s[0].Identity.Groups, ",") != "group:default/platform,group:ops/sre" {
 		t.Errorf("sessions %+v", s)
 	}
 }

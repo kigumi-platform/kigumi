@@ -22,7 +22,7 @@ import (
 // session, and core's session store.
 type sessionEnv struct {
 	*multiEnv
-	store *session.Store
+	store *session.File
 	h     http.Handler
 }
 
@@ -172,7 +172,7 @@ func TestCoreSessionSignIn(t *testing.T) {
 	if x := cookieOf(rec, sessionCookie); x == nil || x.MaxAge >= 0 {
 		t.Errorf("session cookie not removed: %+v", x)
 	}
-	if _, ok := e.store.Lookup(c.Value); ok {
+	if _, ok, _ := e.store.Lookup(c.Value); ok {
 		t.Error("the session outlived sign-out")
 	}
 	if rec := do(e.h, "GET", "/api/app/x", map[string]string{"Cookie": c.Name + "=" + c.Value}); rec.Code != http.StatusUnauthorized {
@@ -277,13 +277,13 @@ func TestCoreSessionEndsWithOthers(t *testing.T) {
 	if x := cookieOf(rec, sessionCookie); x == nil || x.MaxAge >= 0 {
 		t.Errorf("core session cookie kept: %+v", x)
 	}
-	if _, ok := e.store.Lookup(c.Value); ok {
+	if _, ok, _ := e.store.Lookup(c.Value); ok {
 		t.Error("core session kept after another sign-in")
 	}
 	// So does its sign-out.
 	c = e.signIn(t, "alice", nil)
 	do(e.h, "POST", "/pw/logout", map[string]string{"Cookie": c.Name + "=" + c.Value})
-	if _, ok := e.store.Lookup(c.Value); ok {
+	if _, ok, _ := e.store.Lookup(c.Value); ok {
 		t.Error("core session kept after the provider's sign-out")
 	}
 
@@ -295,7 +295,7 @@ func TestCoreSessionEndsWithOthers(t *testing.T) {
 	if rec := do(e.h, "GET", "/api/app/x", map[string]string{"Cookie": sessionCookie + "=" + token}); rec.Code != http.StatusUnauthorized {
 		t.Errorf("session of a removed provider: %d", rec.Code)
 	}
-	if _, ok := e.store.Lookup(token); ok {
+	if _, ok, _ := e.store.Lookup(token); ok {
 		t.Error("session of a removed provider kept")
 	}
 }
@@ -380,7 +380,7 @@ func TestCoreSessionRevalidate(t *testing.T) {
 	if g := groups(); g != "401" && g != "302" {
 		t.Errorf("ended at the provider: %s", g)
 	}
-	if _, ok := e.store.Lookup(c.Value); ok {
+	if _, ok, _ := e.store.Lookup(c.Value); ok {
 		t.Error("session kept after the provider ended it")
 	}
 }
@@ -417,7 +417,7 @@ func TestCoreSessionLogoutTellsProvider(t *testing.T) {
 		if rec.Code != http.StatusSeeOther {
 			t.Fatalf("logout: %d", rec.Code)
 		}
-		if _, ok := e.store.Lookup(c.Value); ok {
+		if _, ok, _ := e.store.Lookup(c.Value); ok {
 			t.Error("the session outlived the sign-out")
 		}
 		return rec.Header().Get("Location")
@@ -488,13 +488,13 @@ func TestCoreSessionsEnd(t *testing.T) {
 			t.Errorf("%s %s: %d %s", x.token, x.body, rec.Code, rec.Body)
 		}
 	}
-	if _, ok := e.store.Lookup(c.Value); !ok {
+	if _, ok, _ := e.store.Lookup(c.Value); !ok {
 		t.Fatal("ended by a refused call")
 	}
 	if rec := end("tok-sso", `{"externalId":"sid-1"}`); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"ended":1}` {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
-	if _, ok := e.store.Lookup(c.Value); ok {
+	if _, ok, _ := e.store.Lookup(c.Value); ok {
 		t.Error("alive after the provider ended it")
 	}
 }

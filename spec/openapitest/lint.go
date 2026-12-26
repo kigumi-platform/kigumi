@@ -84,8 +84,12 @@ func (d *Doc) isError(ptr string) error {
 	}
 	content, _ := r["content"].(map[string]any)
 	media, _ := content["application/json"].(map[string]any)
-	if len(content) != 1 || media == nil {
-		return fmt.Errorf("must have application/json content only")
+	want := 1
+	if content["text/html"] != nil {
+		want = 2 // the same error as a page, for a browser that asks for one
+	}
+	if len(content) != want || media == nil {
+		return fmt.Errorf("must have application/json content, and at most text/html beside it")
 	}
 	schema, _ := media["schema"].(map[string]any)
 	if schema["$ref"] == errorRef {

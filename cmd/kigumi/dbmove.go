@@ -24,6 +24,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
+	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
 
 // An export is a zip file: what each plugin's program wrote, which only it
@@ -98,15 +99,19 @@ func dbExport(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return dbFailed(ref, err)
 		}
 		sum := sha256.New()
-		var said bytes.Buffer
-		cmd, err := commandOf(ctx, cfg, ref, "", []string{"db", "export", "--json"})
-		if err != nil {
-			return dbFailed(ref, err)
-		}
-		cmd.Stdout, cmd.Stderr = io.MultiWriter(w, sum), &said
-		a, err := dbSaid(ref, "export", cmd.Run(), &said, &said)
-		if err != nil {
-			a = dbFailed(ref, err)
+		var a dbAnswer
+		if ref.Name == naming.ReservedPluginName {
+			a = coreSaid(exportCore(ctx, cfg, io.MultiWriter(w, sum)))
+		} else {
+			var said bytes.Buffer
+			cmd, err := commandOf(ctx, cfg, ref, "", []string{"db", "export", "--json"})
+			if err != nil {
+				return dbFailed(ref, err)
+			}
+			cmd.Stdout, cmd.Stderr = io.MultiWriter(w, sum), &said
+			if a, err = dbSaid(ref, "export", cmd.Run(), &said, &said); err != nil {
+				a = dbFailed(ref, err)
+			}
 		}
 		if a.State == "exported" {
 			p.SHA256, p.Engine, p.Schema, p.Records = hex.EncodeToString(sum.Sum(nil)), a.Engine, a.Version, a.Records
@@ -216,6 +221,9 @@ func dbImport(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return dbFailed(ref, err)
 		}
 		defer in.Close()
+		if ref.Name == naming.ReservedPluginName {
+			return coreSaid(importCore(ctx, cfg, in, *replace))
+		}
 		cmd, err := commandOf(ctx, cfg, ref, "", importArgs(*replace))
 		if err != nil {
 			return dbFailed(ref, err)
@@ -308,6 +316,9 @@ func dbCopy(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	as := dbEach(targets, "run its program's db export and db import where it runs", func(ref config.PluginRef) dbAnswer {
+		if ref.Name == naming.ReservedPluginName {
+			return coreSaid(copyCore(ctx, cfg, *to, *replace))
+		}
 		a, err := copyRecords(ctx, cfg, ref, from, *to, *replace)
 		if err != nil {
 			return dbFailed(ref, err)
@@ -378,6 +389,8 @@ func dbEach(targets []dbPlugin, elsewhere string, do func(config.PluginRef) dbAn
 	out := []dbAnswer{}
 	for _, t := range targets {
 		switch {
+		case t.core:
+			out = append(out, do(t.ref))
 		case t.ref.Run == "":
 			out = append(out, dbAnswer{Plugin: t.ref.Name, State: "elsewhere", Message: elsewhere})
 		case t.unknown:
@@ -387,6 +400,16 @@ func dbEach(targets []dbPlugin, elsewhere string, do func(config.PluginRef) dbAn
 		}
 	}
 	return out
+}
+
+// coreSaid is core's own answer.
+func coreSaid(a dbAnswer, err error) dbAnswer {
+	ref := config.PluginRef{Name: naming.ReservedPluginName}
+	if err != nil {
+		return dbFailed(ref, err)
+	}
+	a.Plugin = ref.Name
+	return a
 }
 
 func dbFailed(ref config.PluginRef, err error) dbAnswer {

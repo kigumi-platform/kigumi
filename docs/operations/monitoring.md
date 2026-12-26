@@ -72,7 +72,9 @@ Core reports conditions of its own, as plugins do. They are on the Status page a
 | `PluginsComplete` | `ProviderMissing` | kigumi.yml counts on something no plugin provides, such as sign-in | Error |
 | `ConfigCurrent` | `Rejected` | The last `kigumi reload` found a problem, so core goes on with the settings it had | Warning |
 | | `RestartNeeded` | Some changed settings wait for a restart of core | Info |
-| `DatabaseSetUp` | `SetupFailed` | Core couldn't make a plugin's [place in the database](../configuration/database.md#make-the-schemas-and-logins). Only with `database.adminUrlFile` | Error |
+| `DatabaseReady` | `Unavailable` | Core can't use its database, so [nobody can sign in](../configuration/database.md#when-the-database-is-down). Only with `database` | Error |
+| | `SchemaPending` | Core waits for [`kigumi db migrate`](../configuration/database.md#change-schemas-yourself) | Error |
+| `DatabaseSetUp` | `SetupFailed` | Core couldn't make a [place in the database](../configuration/database.md#make-the-schemas-and-logins). Only with `database.adminUrlFile` | Error |
 | `AuditRecording` | `WriteFailed` | The audit log can't write | Error |
 | | `Full` | The log has reached `audit.maxSize` | Error |
 | | `NearlyFull` | The log is at 80% of `audit.maxSize` or more | Warning |

@@ -47,7 +47,9 @@ func TestLint(t *testing.T) {
 		{"clean", ok, "Under `/api<mount>`.", ""},
 		{"bare placeholder", ok, "Under /api<mount>.", "put <placeholders> in backticks"},
 		{"free-form error", `        "400": { description: no, content: { application/json: { schema: { type: object } } } }`, "", "GET /x 400: schema must be"},
-		{"error without body", `        "400": { description: no }`, "", "GET /x 400: must have application/json content only"},
+		{"error without body", `        "400": { description: no }`, "", "GET /x 400: must have application/json content"},
+		{"error as a page too", `        "503": { description: no, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } }, text/html: { schema: { type: string } } } }`, "", ""},
+		{"error only as a page", `        "503": { description: no, content: { text/html: { schema: { type: string } } } }`, "", "GET /x 503: must have application/json content"},
 		{"allOf extending Error", `        "422": { description: no, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Error" }, { properties: { fields: { type: object } } }] } } } }`, "", ""},
 		{"a state, not an error", `        "503": { description: not ready, x-kigumi-not-error: true, content: { application/json: { schema: { type: object } } } }`, "", ""},
 	}

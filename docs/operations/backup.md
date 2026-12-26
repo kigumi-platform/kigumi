@@ -31,7 +31,7 @@ In `audit.dir` (`<dataDir>/audit` by default):
 
 It is better to mount the signing key from your secret store with `audit.signingKeyFile` than to back up `checkpoint.key`.
 
-When core keeps sessions, it has one more file, `<dataDir>/kigumi/sessions.json`. It holds the sessions, and what core knows of each user, such as when they were last active and their time zone. Back it up with the rest. If it is lost:
+When core keeps sessions, it has one more file, `<dataDir>/kigumi/sessions.json`. With a [`database`](../configuration/database.md) it is there instead. It holds the sessions, and what core knows of each user, such as when they were last active and their time zone. Back it up with the rest. If it is lost:
 
 - everyone signs in again
 - API tokens wait until their owners sign in

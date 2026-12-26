@@ -106,6 +106,10 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	reauth := r.URL.Query().Get("reauth") == "1" && e.Manifest.Reauth()
 	id, secret, err := s.pending.Start(e.Name, localPath(r.URL.Query().Get("next")), reauth)
+	if err != nil && !errors.Is(err, session.ErrTooManyLogins) {
+		s.sessionsFailed(w, r, "start a sign-in", err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "too_many_logins", "too many sign-ins in progress; try again shortly")
 		return
@@ -134,8 +138,8 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 // such as alice, when the session is the provider's own: a sign-in to prove
 // again who they are can fill it in. Empty otherwise.
 func (s *server) loginHint(r *http.Request, e *registry.Entry) string {
-	x, ok := s.sessions.Lookup(sessionToken(r))
-	if !ok || x.Provider != e.Name {
+	x, ok, err := s.sessions.Lookup(sessionToken(r))
+	if err != nil || !ok || x.Provider != e.Name {
 		return ""
 	}
 	theirs, err := s.settings().IdentityPrefixes.lane(e.Name).toPlugin(x.Identity.Subject)
@@ -207,6 +211,11 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		authTime = *in.AuthTime
 	}
 	ticket, err := s.pending.Ticket(in.Login, caller.Name, id, in.ExternalID, notAfter, authTime)
+	if err != nil && !errors.Is(err, session.ErrNoLogin) {
+		s.signin(caller.Name, signinError)
+		s.sessionsFailed(w, nil, "take a sign-in", err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "login_not_found", "no sign-in through this plugin with that login id is in progress; it may have expired")
 		return
@@ -244,12 +253,18 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.SetCookie(w, expireCookie(r, loginCookie, loginPath))
 	var secret string
 	if c, err := r.Cookie(loginCookie); err == nil {
 		secret = c.Value
 	}
 	x, err := s.pending.Redeem(r.URL.Query().Get("ticket"), secret)
+	if err != nil && !errors.Is(err, session.ErrBadTicket) {
+		// The browser keeps its cookie: opening the page again goes on.
+		s.signin("", signinError)
+		s.sessionsFailed(w, r, "finish a sign-in", err)
+		return
+	}
+	http.SetCookie(w, expireCookie(r, loginCookie, loginPath))
 	if err == nil {
 		if _, ok := s.coreSessionProvider(x.Provider); !ok {
 			err = errors.New("the auth plugin no longer hands sign-ins to core")
@@ -268,8 +283,7 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 	token, sess, err := s.sessions.Create(x.Provider, x.Identity, x.ExternalID, x.NotAfter, x.AuthTime, clientIP(r), truncateUA(r.UserAgent()), sessionToken(r))
 	if err != nil {
 		s.signin(x.Provider, signinError)
-		s.log.Error("start session", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		s.sessionsFailed(w, r, "start a session", err)
 		return
 	}
 	// One sign-in per browser: the auth plugins' own sessions end.
@@ -316,7 +330,11 @@ func (s *server) handleReauth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var x *session.Session
 	if s.sessions != nil {
-		x, _ = s.sessions.Lookup(sessionToken(r))
+		var err error
+		if x, _, err = s.sessions.Lookup(sessionToken(r)); err != nil {
+			s.sessionsFailed(w, r, "read a session", err)
+			return
+		}
 	}
 	if x == nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
@@ -342,7 +360,9 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	target := "/"
 	if s.sessions != nil {
 		if x, err := s.sessions.Delete(sessionToken(r)); err != nil {
-			s.log.Error("end session", "error", err)
+			// Not signed out: saying so would leave the session in use.
+			s.sessionsFailed(w, r, "end a session", err)
+			return
 		} else if x != nil {
 			actor := sessionActor(*x)
 			noteAuditActor(r, &actor, nil)
@@ -455,8 +475,7 @@ func (s *server) handleSessionsEnd(w http.ResponseWriter, r *http.Request) {
 	}
 	ended, err := s.sessions.EndExternal(caller.Name, in.ExternalID)
 	if err != nil {
-		s.log.Error("end sessions", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		s.sessionsFailed(w, nil, "end sessions", err)
 		return
 	}
 	for _, x := range ended {

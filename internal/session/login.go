@@ -42,9 +42,25 @@ type Login struct {
 	expires time.Time
 }
 
-// Logins holds sign-ins in progress, in memory: a restart only makes the
-// ones under way start again.
-type Logins struct {
+// Logins holds sign-ins in progress.
+type Logins interface {
+	// Start begins a sign-in through provider for a browser, returning the
+	// login id the provider is given and the secret the browser keeps in a
+	// cookie.
+	Start(provider, next string, reauth bool) (id, secret string, err error)
+	// Ticket records who signed in for login id, which provider must have
+	// been started for, and returns the ticket the browser brings to core. A
+	// login gets one ticket.
+	Ticket(id, provider string, who Identity, externalID string, notAfter, authTime time.Time) (string, error)
+	// Redeem ends the sign-in of ticket, which the browser holding secret
+	// brings, and returns it. A ticket is redeemed once, whatever the
+	// outcome.
+	Redeem(ticket, secret string) (*Login, error)
+}
+
+// MemoryLogins holds sign-ins in progress in memory: a restart only makes
+// the ones under way start again.
+type MemoryLogins struct {
 	now func() time.Time
 
 	mu       sync.Mutex
@@ -52,12 +68,12 @@ type Logins struct {
 	byTicket map[string]string // ticket hash to login id
 }
 
-// NewLogins returns an empty Logins.
-func NewLogins() *Logins {
-	return &Logins{now: time.Now, byID: map[string]*Login{}, byTicket: map[string]string{}}
+// NewLogins returns an empty MemoryLogins.
+func NewLogins() *MemoryLogins {
+	return &MemoryLogins{now: time.Now, byID: map[string]*Login{}, byTicket: map[string]string{}}
 }
 
-func (l *Logins) expireLocked(now time.Time) {
+func (l *MemoryLogins) expireLocked(now time.Time) {
 	for id, x := range l.byID {
 		if !now.Before(x.expires) {
 			delete(l.byID, id)
@@ -69,7 +85,7 @@ func (l *Logins) expireLocked(now time.Time) {
 // Start begins a sign-in through provider for a browser, returning the
 // login id the provider is given and the secret the browser keeps in a
 // cookie.
-func (l *Logins) Start(provider, next string, reauth bool) (id, secret string, err error) {
+func (l *MemoryLogins) Start(provider, next string, reauth bool) (id, secret string, err error) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -87,7 +103,7 @@ func (l *Logins) Start(provider, next string, reauth bool) (id, secret string, e
 // Ticket records who signed in for login id, which provider must have been
 // started for, and returns the ticket the browser brings to core. A login
 // gets one ticket.
-func (l *Logins) Ticket(id, provider string, who Identity, externalID string, notAfter, authTime time.Time) (string, error) {
+func (l *MemoryLogins) Ticket(id, provider string, who Identity, externalID string, notAfter, authTime time.Time) (string, error) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -105,7 +121,7 @@ func (l *Logins) Ticket(id, provider string, who Identity, externalID string, no
 
 // Redeem ends the sign-in of ticket, which the browser holding secret
 // brings, and returns it. A ticket is redeemed once, whatever the outcome.
-func (l *Logins) Redeem(ticket, secret string) (*Login, error) {
+func (l *MemoryLogins) Redeem(ticket, secret string) (*Login, error) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()

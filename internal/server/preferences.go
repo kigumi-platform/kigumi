@@ -37,7 +37,10 @@ func (s *server) myPreferences(sub string, guest bool) *preferences {
 	if guest || s.sessions == nil {
 		return nil
 	}
-	u, _ := s.sessions.User(sub)
+	u, _, err := s.sessions.User(sub)
+	if err != nil {
+		return nil // the page then follows the device
+	}
 	return &preferences{Timezone: u.Timezone, Theme: u.Theme}
 }
 
@@ -83,8 +86,7 @@ func (s *server) handlePutMyPreferences(w http.ResponseWriter, r *http.Request) 
 	}
 	known, err := s.sessions.SetPreferences(id.Subject, req.Timezone, req.Theme)
 	if err != nil {
-		s.log.Error("save preferences", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		s.sessionsFailed(w, nil, "save preferences", err)
 		return
 	}
 	if !known {
@@ -128,7 +130,12 @@ func (s *server) handleUserPreferences(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[sub] = true
-		if u, ok := s.sessions.User(sub); ok && u.Timezone != "" {
+		u, ok, err := s.sessions.User(sub)
+		if err != nil {
+			s.sessionsFailed(w, nil, "read preferences", err)
+			return
+		}
+		if ok && u.Timezone != "" {
 			items = append(items, item{User: sub, Preferences: preferences{Timezone: u.Timezone}})
 		}
 	}

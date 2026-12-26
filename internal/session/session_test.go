@@ -21,7 +21,7 @@ func newClock() *clock               { return &clock{time.Date(2026, 1, 2, 3, 4,
 func alice() Identity {
 	return Identity{Subject: "user:default/alice", Groups: []string{"group:default/dev"}}
 }
-func open(t *testing.T, path string) *Store {
+func open(t *testing.T, path string) *File {
 	t.Helper()
 	s, err := Open(path, policy)
 	if err != nil {
@@ -47,24 +47,24 @@ func TestStore(t *testing.T) {
 	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", st.Mode())
 	}
-	if got, ok := s.Lookup(tok); !ok || got.Identity.Subject != "user:default/alice" || got.Provider != "basic" || got.ExternalID != "ext-1" {
+	if got, ok, _ := s.Lookup(tok); !ok || got.Identity.Subject != "user:default/alice" || got.Provider != "basic" || got.ExternalID != "ext-1" {
 		t.Fatalf("%+v %v", got, ok)
 	}
-	if _, ok := s.Lookup("nope"); ok {
+	if _, ok, _ := s.Lookup("nope"); ok {
 		t.Error("unknown token found")
 	}
 
 	// Use keeps it alive; idleness ends it.
 	c.add(50 * time.Minute)
-	if _, ok := s.Lookup(tok); !ok {
+	if _, ok, _ := s.Lookup(tok); !ok {
 		t.Fatal("ended while in use")
 	}
 	c.add(50 * time.Minute)
-	if _, ok := s.Lookup(tok); !ok {
+	if _, ok, _ := s.Lookup(tok); !ok {
 		t.Fatal("ended within the idle timeout of its last use")
 	}
 	c.add(time.Hour)
-	if _, ok := s.Lookup(tok); ok {
+	if _, ok, _ := s.Lookup(tok); ok {
 		t.Error("alive after the idle timeout")
 	}
 
@@ -74,7 +74,7 @@ func TestStore(t *testing.T) {
 		c.add(59 * time.Minute)
 		s.Lookup(tok)
 	}
-	if _, ok := s.Lookup(tok); ok {
+	if _, ok, _ := s.Lookup(tok); ok {
 		t.Error("alive after MaxAge")
 	}
 	tok, x, _ = s.Create("oidc", alice(), "", c.t.Add(10*time.Minute), time.Time{}, "", "", "")
@@ -82,7 +82,7 @@ func TestStore(t *testing.T) {
 		t.Errorf("notAfter: %v", x.Expires)
 	}
 	c.add(11 * time.Minute)
-	if _, ok := s.Lookup(tok); ok {
+	if _, ok, _ := s.Lookup(tok); ok {
 		t.Error("alive after notAfter")
 	}
 }
@@ -94,7 +94,7 @@ func TestStoreReplaceAndLimit(t *testing.T) {
 	old, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	c.add(time.Second)
 	tok, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", old)
-	if _, ok := s.Lookup(old); ok {
+	if _, ok, _ := s.Lookup(old); ok {
 		t.Error("the replaced token still signs in")
 	}
 	// MaxPerUser 2: a third session ends the oldest.
@@ -105,14 +105,14 @@ func TestStoreReplaceAndLimit(t *testing.T) {
 	c.add(time.Second)
 	third, _, _ := s.Create("basic", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	for t2, want := range map[string]bool{tok: false, second: true, third: true, bob: true} {
-		if _, ok := s.Lookup(t2); ok != want {
+		if _, ok, _ := s.Lookup(t2); ok != want {
 			t.Errorf("alive %v, want %v", ok, want)
 		}
 	}
 	if x, err := s.Delete(third); err != nil || x == nil {
 		t.Fatal(x, err)
 	}
-	if _, ok := s.Lookup(third); ok {
+	if _, ok, _ := s.Lookup(third); ok {
 		t.Error("alive after Delete")
 	}
 	if x, err := s.Delete(third); x != nil || err != nil {
@@ -127,10 +127,10 @@ func TestStorePersists(t *testing.T) {
 	gone, _, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, time.Time{}, "", "", "")
 	s.Delete(gone)
 	s2 := open(t, path)
-	if x, ok := s2.Lookup(tok); !ok || x.Identity.Groups[0] != "group:default/dev" {
+	if x, ok, _ := s2.Lookup(tok); !ok || x.Identity.Groups[0] != "group:default/dev" {
 		t.Errorf("after reopening: %+v %v", x, ok)
 	}
-	if _, ok := s2.Lookup(gone); ok {
+	if _, ok, _ := s2.Lookup(gone); ok {
 		t.Error("a deleted session came back")
 	}
 
@@ -145,7 +145,7 @@ func TestStorePersists(t *testing.T) {
 	if err := s2.Flush(); err != nil || s2.dirty {
 		t.Fatal(err)
 	}
-	if x, _ := open(t, path).Lookup(tok); !x.LastSeen.Equal(c.t) {
+	if x, _, _ := open(t, path).Lookup(tok); !x.LastSeen.Equal(c.t) {
 		t.Errorf("LastSeen %v, want %v", x.LastSeen, c.t)
 	}
 
@@ -245,13 +245,13 @@ func TestStoreChecks(t *testing.T) {
 	}
 	ops := Identity{Subject: "user:default/alice", Groups: []string{"group:default/ops"}}
 	s.EndCheck(tok, true, &ops)
-	if x, _ := s.Lookup(tok); x.Identity.Groups[0] != "group:default/ops" || !x.Checked.Equal(c.t) {
+	if x, _, _ := s.Lookup(tok); x.Identity.Groups[0] != "group:default/ops" || !x.Checked.Equal(c.t) {
 		t.Errorf("after the check: %+v", x)
 	}
 	c.add(time.Minute)
 	s.StartCheck(tok, time.Minute)
 	s.EndCheck(tok, true, nil)
-	if _, ok := s.Lookup(tok); ok {
+	if _, ok, _ := s.Lookup(tok); ok {
 		t.Error("alive after the provider ended it")
 	}
 	if s.StartCheck("nope", 0) {
@@ -268,7 +268,7 @@ func TestStoreEndExternal(t *testing.T) {
 		t.Fatal(x, err)
 	}
 	for tok, want := range map[string]bool{a: false, b: true, other: true} {
-		if _, ok := s.Lookup(tok); ok != want {
+		if _, ok, _ := s.Lookup(tok); ok != want {
 			t.Errorf("alive %v, want %v", ok, want)
 		}
 	}
@@ -285,24 +285,24 @@ func TestStoreListAndDelete(t *testing.T) {
 	c.add(2 * time.Minute)
 	_, b, _ := s.Create("oidc", alice(), "", time.Time{}, time.Time{}, "", "", "")
 	_, bob, _ := s.Create("basic", Identity{Subject: "user:default/bob"}, "", time.Time{}, time.Time{}, "", "", "")
-	if l := s.List("user:default/alice"); len(l) != 2 || l[0].ID != b.ID || l[1].ID != a.ID {
+	if l, _ := s.List("user:default/alice"); len(l) != 2 || l[0].ID != b.ID || l[1].ID != a.ID {
 		t.Fatalf("list %+v", l)
 	}
 	c.add(2 * time.Minute)
 	s.Lookup(old) // used last, so first
-	if l := s.List("user:default/alice"); l[0].ID != a.ID {
+	if l, _ := s.List("user:default/alice"); l[0].ID != a.ID {
 		t.Errorf("not by last use: %+v", l)
 	}
-	if x, ok := s.Get(bob.ID); !ok || x.Identity.Subject != "user:default/bob" {
+	if x, ok, _ := s.Get(bob.ID); !ok || x.Identity.Subject != "user:default/bob" {
 		t.Errorf("get %+v %v", x, ok)
 	}
-	if _, ok := s.Get("nope"); ok {
+	if _, ok, _ := s.Get("nope"); ok {
 		t.Error("unknown id found")
 	}
 	if x, err := s.DeleteID(a.ID); err != nil || x == nil || x.ID != a.ID {
 		t.Fatal(x, err)
 	}
-	if _, ok := s.Lookup(old); ok {
+	if _, ok, _ := s.Lookup(old); ok {
 		t.Error("alive after DeleteID")
 	}
 	if x, _ := s.DeleteID(a.ID); x != nil {
@@ -311,10 +311,10 @@ func TestStoreListAndDelete(t *testing.T) {
 	if x, err := s.DeleteUser("user:default/alice"); err != nil || len(x) != 1 || x[0].ID != b.ID {
 		t.Fatal(x, err)
 	}
-	if l := s.List("user:default/alice"); len(l) != 0 {
+	if l, _ := s.List("user:default/alice"); len(l) != 0 {
 		t.Errorf("left %+v", l)
 	}
-	if l := s.List("user:default/bob"); len(l) != 1 {
+	if l, _ := s.List("user:default/bob"); len(l) != 1 {
 		t.Errorf("bob's ended too: %+v", l)
 	}
 }
@@ -330,21 +330,21 @@ func TestUsers(t *testing.T) {
 	// The same identity moves Seen on at most every touchEvery, written
 	// with the next flush.
 	s.SeenUser("basic", alice, t0.Add(30*time.Second))
-	if u, _ := s.User(alice.Subject); !u.Seen.Equal(t0) {
+	if u, _, _ := s.User(alice.Subject); !u.Seen.Equal(t0) {
 		t.Errorf("seen %v, want %v", u.Seen, t0)
 	}
 	s.SeenUser("basic", alice, t0.Add(2*time.Minute))
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if u, ok := open(t, path).User(alice.Subject); !ok || !u.Seen.Equal(t0.Add(2*time.Minute)) || u.Provider != "basic" {
+	if u, ok, _ := open(t, path).User(alice.Subject); !ok || !u.Seen.Equal(t0.Add(2*time.Minute)) || u.Provider != "basic" {
 		t.Errorf("reopened %+v %v", u, ok)
 	}
 	// A change of groups is written at once.
 	ops := alice
 	ops.Groups = []string{"group:default/ops"}
 	s.SeenUser("basic", ops, t0.Add(3*time.Minute))
-	if u, _ := open(t, path).User(alice.Subject); !slices.Equal(u.Identity.Groups, ops.Groups) {
+	if u, _, _ := open(t, path).User(alice.Subject); !slices.Equal(u.Identity.Groups, ops.Groups) {
 		t.Errorf("reopened %+v", u)
 	}
 	if !s.StartUserLookup(alice.Subject) || s.StartUserLookup(alice.Subject) {
@@ -357,7 +357,7 @@ func TestUsers(t *testing.T) {
 	if err := s.ForgetUser(alice.Subject); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := open(t, path).User(alice.Subject); ok {
+	if _, ok, _ := open(t, path).User(alice.Subject); ok {
 		t.Error("forgotten user still known")
 	}
 }
@@ -385,7 +385,7 @@ func TestEnded(t *testing.T) {
 	}
 	idle := create("idle")
 	c.add(2 * time.Hour)
-	if _, ok := s.Lookup(idle); ok {
+	if _, ok, _ := s.Lookup(idle); ok {
 		t.Fatal("idle session alive")
 	}
 	create("first")

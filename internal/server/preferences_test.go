@@ -62,7 +62,7 @@ func TestMyPreferences(t *testing.T) {
 	}
 	// A new sign-in, even by another provider, keeps what they chose.
 	e.store.SeenUser("other", session.Identity{Subject: "user:default/alice", Name: "Alice"}, time.Now())
-	if u, _ := e.store.User("user:default/alice"); u.Timezone != "Asia/Tokyo" || u.Theme != "dark" {
+	if u, _, _ := e.store.User("user:default/alice"); u.Timezone != "Asia/Tokyo" || u.Theme != "dark" {
 		t.Errorf("lost on sign-in: %+v", u)
 	}
 	// Plugins read it with their token; people cannot.

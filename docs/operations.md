@@ -71,11 +71,8 @@ This doesn't let them restart plugins. That needs a [permission of its own](oper
 
 ## Single host and HA
 
-Today, all shared state lives in core's memory or on its disk: sessions, rate limits, the event window, and entity status in the catalog. That is right for one host. When core restarts, plugins come back, watchers list everything again, and plugins report their status again.
+Without a [`database`](configuration/database.md), all shared state lives in core's memory or on its disk: sessions, rate limits, the event window, and entity status in the catalog. That is right for one host. When core restarts, plugins come back, watchers list everything again, and plugins report their status again.
 
-**You can't run several cores for high availability yet.** The plan:
+**You can't run several cores for high availability yet.** With a database, they share sessions, sign-ins and the keys they sign with. Rate limits, events and entity status are still each core's own.
 
-- A Redis-compatible store (Valkey, Redis or Dragonfly) holds what the cores share: sessions, rate limits and the event window, as a Redis Stream.
-- The store also holds leases, so that a background job, such as resuming a paused schedule, runs on one replica only.
-- Lasting data, such as API tokens, goes to a database rather than Redis.
-- While the store is down, rate limits let requests through, background jobs wait and pages poll.
+Two cores never share a data directory. The second one refuses to start.

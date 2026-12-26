@@ -18,7 +18,7 @@ func TestDelegatedCredentialOwner(t *testing.T) {
 		auth  PluginAuth
 		env   *multiEnv
 		clock time.Time
-		store *session.Store
+		store *session.File
 		mu    sync.Mutex
 		user  string // the basic provider's answer to auth.v1 user; "" answers 500
 		calls int
@@ -95,7 +95,7 @@ func TestDelegatedCredentialOwner(t *testing.T) {
 		if err != nil || !slices.Equal(groups, []string{"group:default/dev"}) || name != "Alice" {
 			t.Fatalf("%v %q %v", groups, name, err)
 		}
-		if u, _ := g.store.User("user:default/alice"); u.Provider != "basic" {
+		if u, _, _ := g.store.User("user:default/alice"); u.Provider != "basic" {
 			t.Errorf("token use counted as a sign-in: %+v", u)
 		}
 	})
@@ -139,7 +139,7 @@ func TestDelegatedCredentialOwner(t *testing.T) {
 		if _, _, err := token(g); code(err) != "reauthentication_required" {
 			t.Fatalf("err %v", err)
 		}
-		if _, ok := g.store.User("user:default/alice"); ok {
+		if _, ok, _ := g.store.User("user:default/alice"); ok {
 			t.Error("gone owner still known")
 		}
 		if _, _, err := token(g); code(err) != "reauthentication_required" {

@@ -19,6 +19,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"kigumi.sadman.xyz/kigumi/internal/store"
 )
 
 // Defaults of Policy.
@@ -85,9 +87,73 @@ type Session struct {
 	UserAgent string    `json:"userAgent,omitempty"`
 }
 
-// Store holds sessions in memory and in a file, written on every sign-in and
+// ErrUnavailable is a store that cannot answer now: answer 503, never that
+// nobody is signed in.
+var ErrUnavailable = store.ErrUnavailable
+
+// Store keeps the sessions and what core knows of the people who had one:
+// File for one copy of core, Postgres for any number.
+type Store interface {
+	// Create starts a session for id, signed in through provider, and
+	// returns the token the browser holds. notAfter, when not zero, ends it
+	// sooner than MaxAge. authTime is when the user proved who they are;
+	// zero, or later than now, is now. replaces, a token the browser held
+	// before, is ended, so a sign-in never keeps an older session's token.
+	Create(provider string, id Identity, externalID string, notAfter, authTime time.Time, ip, userAgent, replaces string) (string, *Session, error)
+	// Lookup returns the session of token when it is in force, marking it
+	// used.
+	Lookup(token string) (*Session, bool, error)
+	// Delete ends the session of token, reporting the session it ended.
+	Delete(token string) (*Session, error)
+	// Active is how many sessions are in force.
+	Active() (int, error)
+	// List returns subject's sessions in force, most recently used first.
+	List(subject string) ([]Session, error)
+	// Get returns the session in force with the public id.
+	Get(id string) (*Session, bool, error)
+	// DeleteID ends the session with the public id, reporting it.
+	DeleteID(id string) (*Session, error)
+	// DeleteUser ends all of subject's sessions, reporting them.
+	DeleteUser(subject string) ([]*Session, error)
+	// EndExternal ends the sessions provider started with externalID,
+	// reporting them.
+	EndExternal(provider, externalID string) ([]*Session, error)
+	// StartCheck reports whether the session of token is due a
+	// revalidation, last checked every or longer ago, and no other is under
+	// way; it then marks one under way, which EndCheck ends.
+	StartCheck(token string, every time.Duration) bool
+	// EndCheck ends the revalidation StartCheck began. answered false means
+	// the provider could not say, which changes nothing. Otherwise id is who
+	// the session is now, or nil when it no longer stands, which ends it.
+	EndCheck(token string, answered bool, id *Identity) error
+
+	// SeenUser notes that a user made a signed-in request through provider
+	// as id at now, or that provider confirmed them.
+	SeenUser(provider string, id Identity, now time.Time) error
+	// CheckedUser notes that core asked sub's provider who they are at now.
+	CheckedUser(sub string, now time.Time)
+	// User answers what core knows of sub.
+	User(sub string) (User, bool, error)
+	// SetPreferences records the zone and theme sub chose, "" to clear one.
+	// It is false when core does not know sub.
+	SetPreferences(sub, zone, theme string) (bool, error)
+	// ForgetUser drops what core knows of sub, as when their provider says
+	// they are gone.
+	ForgetUser(sub string) error
+	// StartUserLookup reports whether the caller should ask sub's provider
+	// who they are now: false while another lookup for sub is under way. A
+	// true answer must be followed by EndUserLookup.
+	StartUserLookup(sub string) bool
+	// EndUserLookup ends a lookup StartUserLookup began.
+	EndUserLookup(sub string)
+
+	// Run keeps the store until stop is closed.
+	Run(stop <-chan struct{}, logErr func(error))
+}
+
+// File holds sessions in memory and in a file, written on every sign-in and
 // sign-out and, for LastSeen, at most every touchEvery.
-type Store struct {
+type File struct {
 	path   string
 	policy Policy
 	now    func() time.Time
@@ -110,7 +176,7 @@ type endedSession struct {
 
 // unlock lets go of the lock, then tells Policy.Ended of the sessions that
 // ended while it was held.
-func (s *Store) unlock() {
+func (s *File) unlock() {
 	ended := s.ended
 	s.ended = nil
 	s.mu.Unlock()
@@ -122,7 +188,7 @@ func (s *Store) unlock() {
 }
 
 // endLocked drops the session at h, which ended by itself.
-func (s *Store) endLocked(h, why string) {
+func (s *File) endLocked(h, why string) {
 	if x, ok := s.byHash[h]; ok {
 		s.ended = append(s.ended, endedSession{*x, why})
 		delete(s.byHash, h)
@@ -130,7 +196,7 @@ func (s *Store) endLocked(h, why string) {
 }
 
 // whyEnded says why x, no longer live at now, ended.
-func (s *Store) whyEnded(x *Session, now time.Time) string {
+func (s *File) whyEnded(x *Session, now time.Time) string {
 	if now.Before(x.Expires) {
 		return EndIdle
 	}
@@ -145,8 +211,8 @@ type file struct {
 
 // Open loads the store at path, creating it on first use, and drops the
 // sessions that ended while core was down.
-func Open(path string, policy Policy) (*Store, error) {
-	s := &Store{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}, checking: map[string]bool{},
+func Open(path string, policy Policy) (*File, error) {
+	s := &File{path: path, policy: policy, now: time.Now, byHash: map[string]*Session{}, checking: map[string]bool{},
 		users: map[string]*User{}, looking: map[string]bool{}}
 	b, err := os.ReadFile(path)
 	switch {
@@ -184,12 +250,12 @@ func random(n int) string {
 }
 
 // live reports whether x is still in force at now.
-func (s *Store) live(x *Session, now time.Time) bool {
+func (s *File) live(x *Session, now time.Time) bool {
 	return now.Before(x.Expires) && now.Sub(x.LastSeen) < s.policy.IdleTimeout
 }
 
 // expireLocked drops the sessions that ended.
-func (s *Store) expireLocked() {
+func (s *File) expireLocked() {
 	now := s.now()
 	for h, x := range s.byHash {
 		if !s.live(x, now) {
@@ -203,7 +269,7 @@ func (s *Store) expireLocked() {
 // MaxAge. authTime is when the user proved who they are; zero, or later
 // than now, is now. replaces, a token the browser held before, is ended, so
 // a sign-in never keeps an older session's token.
-func (s *Store) Create(provider string, id Identity, externalID string, notAfter, authTime time.Time, ip, userAgent, replaces string) (string, *Session, error) {
+func (s *File) Create(provider string, id Identity, externalID string, notAfter, authTime time.Time, ip, userAgent, replaces string) (string, *Session, error) {
 	now := s.now()
 	if authTime.IsZero() || authTime.After(now) {
 		authTime = now
@@ -245,9 +311,9 @@ func (s *Store) Create(provider string, id Identity, externalID string, notAfter
 }
 
 // Lookup returns the session of token when it is in force, marking it used.
-func (s *Store) Lookup(token string) (*Session, bool) {
+func (s *File) Lookup(token string) (*Session, bool, error) {
 	if token == "" {
-		return nil, false
+		return nil, false, nil
 	}
 	h := Hash(token)
 	now := s.now()
@@ -255,23 +321,23 @@ func (s *Store) Lookup(token string) (*Session, bool) {
 	defer s.unlock()
 	x, ok := s.byHash[h]
 	if !ok {
-		return nil, false
+		return nil, false, nil
 	}
 	if !s.live(x, now) {
 		s.endLocked(h, s.whyEnded(x, now))
 		s.dirty = true
-		return nil, false
+		return nil, false, nil
 	}
 	if now.Sub(x.LastSeen) >= touchEvery {
 		x.LastSeen = now
 		s.dirty = true
 	}
 	out := *x
-	return &out, true
+	return &out, true, nil
 }
 
 // Delete ends the session of token, reporting the session it ended.
-func (s *Store) Delete(token string) (*Session, error) {
+func (s *File) Delete(token string) (*Session, error) {
 	if token == "" {
 		return nil, nil
 	}
@@ -287,7 +353,7 @@ func (s *Store) Delete(token string) (*Session, error) {
 }
 
 // Active is how many sessions are in force.
-func (s *Store) Active() int {
+func (s *File) Active() (int, error) {
 	now := s.now()
 	s.mu.Lock()
 	defer s.unlock()
@@ -297,11 +363,11 @@ func (s *Store) Active() int {
 			n++
 		}
 	}
-	return n
+	return n, nil
 }
 
 // List returns subject's sessions in force, most recently used first.
-func (s *Store) List(subject string) []Session {
+func (s *File) List(subject string) ([]Session, error) {
 	now := s.now()
 	s.mu.Lock()
 	defer s.unlock()
@@ -317,26 +383,26 @@ func (s *Store) List(subject string) []Session {
 		}
 		return b.Created.Compare(a.Created)
 	})
-	return out
+	return out, nil
 }
 
 // Get returns the session in force with the public id.
-func (s *Store) Get(id string) (*Session, bool) {
+func (s *File) Get(id string) (*Session, bool, error) {
 	now := s.now()
 	s.mu.Lock()
 	defer s.unlock()
 	for _, x := range s.byHash {
 		if x.ID == id && s.live(x, now) {
 			out := *x
-			return &out, true
+			return &out, true, nil
 		}
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 // DeleteID ends the session with the public id, reporting the session it
 // ended.
-func (s *Store) DeleteID(id string) (*Session, error) {
+func (s *File) DeleteID(id string) (*Session, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -352,7 +418,7 @@ func (s *Store) DeleteID(id string) (*Session, error) {
 }
 
 // DeleteUser ends all of subject's sessions, reporting those it ended.
-func (s *Store) DeleteUser(subject string) ([]*Session, error) {
+func (s *File) DeleteUser(subject string) ([]*Session, error) {
 	s.mu.Lock()
 	defer s.unlock()
 	var out []*Session
@@ -370,7 +436,7 @@ func (s *Store) DeleteUser(subject string) ([]*Session, error) {
 
 // EndExternal ends the sessions provider started with externalID, reporting
 // those it ended.
-func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {
+func (s *File) EndExternal(provider, externalID string) ([]*Session, error) {
 	if externalID == "" {
 		return nil, nil
 	}
@@ -392,7 +458,7 @@ func (s *Store) EndExternal(provider, externalID string) ([]*Session, error) {
 // StartCheck reports whether the session of token is due a revalidation,
 // last checked every or longer ago, and no other is under way; it then
 // marks one under way, which EndCheck ends.
-func (s *Store) StartCheck(token string, every time.Duration) bool {
+func (s *File) StartCheck(token string, every time.Duration) bool {
 	h := Hash(token)
 	s.mu.Lock()
 	defer s.unlock()
@@ -407,7 +473,7 @@ func (s *Store) StartCheck(token string, every time.Duration) bool {
 // EndCheck ends the revalidation StartCheck began. answered false means the
 // provider could not say, which changes nothing. Otherwise id is who the
 // session is now, or nil when it no longer stands, which ends it.
-func (s *Store) EndCheck(token string, answered bool, id *Identity) error {
+func (s *File) EndCheck(token string, answered bool, id *Identity) error {
 	h := Hash(token)
 	s.mu.Lock()
 	defer s.unlock()
@@ -426,7 +492,7 @@ func (s *Store) EndCheck(token string, answered bool, id *Identity) error {
 }
 
 // Flush writes the LastSeen changes not written yet.
-func (s *Store) Flush() error {
+func (s *File) Flush() error {
 	s.mu.Lock()
 	defer s.unlock()
 	if !s.dirty {
@@ -437,7 +503,7 @@ func (s *Store) Flush() error {
 }
 
 // Run flushes every touchEvery until stop is closed, then once more.
-func (s *Store) Run(stop <-chan struct{}, logErr func(error)) {
+func (s *File) Run(stop <-chan struct{}, logErr func(error)) {
 	t := time.NewTicker(touchEvery)
 	defer t.Stop()
 	for {
@@ -456,7 +522,7 @@ func (s *Store) Run(stop <-chan struct{}, logErr func(error)) {
 }
 
 // writeLocked replaces the file with the store, readable by core alone.
-func (s *Store) writeLocked() error {
+func (s *File) writeLocked() error {
 	b, err := json.Marshal(file{Sessions: s.byHash, Users: s.users})
 	if err != nil {
 		return err

@@ -124,7 +124,7 @@ func (s *server) proxy(w http.ResponseWriter, r *http.Request, e *registry.Entry
 
 	id, err := s.authenticate(r)
 	if err != nil {
-		s.authFailed(sw, err)
+		s.authFailedFor(sw, r, err)
 		return
 	}
 	isAuth := s.isAuthProvider(e.Name)
@@ -501,11 +501,19 @@ func isTimeout(err error) bool {
 }
 
 // authFailed answers a failed authentication; it fails closed.
-func (s *server) authFailed(w http.ResponseWriter, err error) {
+func (s *server) authFailed(w http.ResponseWriter, err error) { s.authFailedFor(w, nil, err) }
+
+// authFailedFor is authFailed for r, which a browser may open a page with:
+// it then gets words instead of the error body.
+func (s *server) authFailedFor(w http.ResponseWriter, r *http.Request, err error) {
 	if writeRateLimited(w, err) || writeCredentialError(w, err) {
 		return
 	}
 	s.log.Warn("authentication unavailable", "error", err)
+	if r != nil && opensPage(r) {
+		s.signinDown(w, r)
+		return
+	}
 	writeError(w, http.StatusServiceUnavailable, "auth_unavailable", "authentication unavailable")
 }
 

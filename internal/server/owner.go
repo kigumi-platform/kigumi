@@ -57,7 +57,10 @@ func (a PluginAuth) log() *slog.Logger {
 // provider no longer knows them, or who was neither seen nor confirmed for
 // OwnerMaxIdle is refused.
 func (a PluginAuth) owner(r *http.Request, id *identity.Identity) (*identity.Identity, error) {
-	u, known := a.Sessions.User(id.Subject)
+	u, known, err := a.Sessions.User(id.Subject)
+	if err != nil {
+		return nil, fmt.Errorf("%w: a credential's owner: %w", ErrAuthUnavailable, err)
+	}
 	if !known {
 		return nil, &credentialError{"reauthentication_required", "this credential's owner must sign in again before it works"}
 	}

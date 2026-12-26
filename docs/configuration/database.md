@@ -1,6 +1,6 @@
 # Database options
 
-Plugins keep records, such as API tokens and inboxes. By default each has a SQLite file in its [data directory](server.md), and there is nothing to set up. Use PostgreSQL to have all records in one database, with your usual backups, or to run several copies of a plugin:
+Plugins keep records, such as API tokens and inboxes. Core keeps who is signed in. By default these are files in the [data directory](server.md), SQLite for plugins, and there is nothing to set up. Use PostgreSQL to have everything in one database, with your usual backups, or to run several copies of a plugin:
 
 ```yaml
 database:
@@ -17,29 +17,35 @@ You need PostgreSQL 15 or later, and an empty database.
 | Key | Default | Meaning |
 |---|---|---|
 | `database.url` | | The server and database, with no user or password. |
-| `database.keyFile` | | A file with the [key](#the-key) that plugins' passwords come from. |
+| `database.keyFile` | | A file with the [key](#the-key) that the passwords of core and its plugins come from. |
 | `database.adminUrlFile` | none | A file with the URL of a user that [makes schemas and logins](#make-the-schemas-and-logins). |
 | `database.rolePrefix` | `kigumi_` | Starts the name of each schema and role. Change it when several kigumis share a server. |
-| `database.migrate` | `auto` | When plugins [change their schemas](#change-schemas-yourself): `auto` or `manual`. |
-| `database.maxConnections` | `10` | The most connections each copy of a plugin opens. |
+| `database.migrate` | `auto` | When core and plugins [change their schemas](#change-schemas-yourself): `auto` or `manual`. |
+| `database.maxConnections` | `10` | The most connections core opens, and each copy of a plugin. Core opens one more to hear of changes. |
 
-Core keeps nothing in the database. Its [audit trail](audit.md) stays in files, so it can record and be checked while the database is down.
+Core keeps these in the database:
+
+- sessions, and sign-ins in progress. A browser's cookie isn't there, only its hash.
+- what it knows of each person: their groups when they last signed in, and the time zone and theme they chose.
+- which copies of core run, and the public keys they sign with. Private keys stay in memory.
+
+Its [audit trail](audit.md) stays in files, so it can record and be checked while the database is down.
 
 ## Who can read what
 
-Each plugin has a schema and a login of its own, and can't read another plugin's records.
+Core and each plugin have a schema and a login of their own, and no plugin can read another's records or core's.
 
 The connection to another machine is encrypted, and the server's certificate is checked. For a private CA, add `?sslrootcert=/path/ca.pem` to the URL. `sslmode` changes the check, as in every PostgreSQL client. Keep `verify-full` in production.
 
 ## The key
 
-Core derives each plugin's password from the key, so you store one secret instead of one per plugin. Make it once:
+Core derives each password from the key, so you store one secret instead of one per plugin. Make it once:
 
 ```sh
 openssl rand -base64 48 > database.key
 ```
 
-Whoever has the key can read every plugin's records. Give it to core only. Every replica of core needs the same one.
+Whoever has the key can read every record. Give it to core only. Every replica of core needs the same one.
 
 ### Change the key
 
@@ -71,16 +77,16 @@ It makes only what is missing, so you can run it any time.
 
 ## Change schemas yourself
 
-A new version of a plugin can need a change to its schema. With `auto` it makes the change as it starts. If several copies start at once, one does it and the others wait.
+A new version of core or a plugin can need a change to its schema. With `auto` it makes the change as it starts. If several copies start at once, one does it and the others wait.
 
-With `manual` the plugin waits, answers `503` and says so on the Status page. Look first, then make the change:
+With `manual` it waits, answers `503` and says so on the Status page. Look first, then make the change:
 
 ```sh
 kigumi db status
 kigumi db migrate
 ```
 
-The version before keeps working on the new schema, unless the plugin's release notes say otherwise. To go back past such a change, restore a backup.
+The version before keeps working on the new schema, unless the release notes say otherwise. To go back past such a change, restore a backup.
 
 ## Move to PostgreSQL
 
@@ -98,17 +104,21 @@ The version before keeps working on the new schema, unless the plugin's release 
 
 The copy reads back what it wrote and compares it. Each plugin's records are copied whole or not at all. If a plugin fails, fix the cause and run `kigumi db copy <plugin>` for that one.
 
+People stay signed in: the copy brings the sessions along. If you skip it, core reads its own file, `sessions.json`, in at the first start and renames it to `sessions.json.imported`. Plugins start with no records.
+
 The SQLite files stay as they were. Delete them once you are happy with the move, as they hold password hashes too. To go back instead, run `kigumi db copy --to sqlite --replace` with kigumi stopped, then remove the `database` setting.
 
 Keys in files, such as `token.key` of auth-token, stay in the data directory. The records need them, so keep both.
 
 ## Export and import
 
-An export is one file with the records of every plugin, or of those you name:
+An export is one file with the records of core and every plugin, or of those you name. Core is `kigumi`:
 
 ```sh
 kigumi db export -o records.zip
 ```
+
+Of core it has what people chose, such as their time zone, and not their sessions: after an import, people sign in again.
 
 You can export from SQLite and import to PostgreSQL, or the other way round. A newer version of a plugin can import what an older one exported.
 
@@ -145,8 +155,9 @@ A plugin that runs elsewhere takes the same from its own environment, as `KIGUMI
 
 ## When the database is down
 
-Plugins that need it answer `503`, and go on by themselves once it is back. Meanwhile:
+Core and plugins that need it answer `503`, and go on by themselves once it is back. Meanwhile:
 
-- Nobody can sign in, and API tokens are refused.
-- People who are signed in can go on for about two minutes. Then their requests are refused until the database is back. Nobody has to sign in again.
+- Nobody can sign in or out, and API tokens are refused.
+- People who were active just before can go on: for about two minutes when their auth plugin needs the database too, else for five. Then their requests are refused until the database is back. Nobody has to sign in again.
+- A core that starts without its database takes no traffic: `/_kigumi/health` answers `503` until it is there.
 - Plugins that keep no records work as before.

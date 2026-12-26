@@ -111,7 +111,7 @@ Codes you can get from core:
 | 410 | `gone` |
 | 429 | `rate_limited`, with `Retry-After` |
 | 502 | `plugin_unreachable`, `provider_unreachable` |
-| 503 | `starting`, `auth_unavailable`, `permission_unavailable`, `plugin_unavailable`, `plugin_busy`, `provider_unavailable`, `account_unavailable`, `catalog_unavailable`, `audit_unavailable` |
+| 503 | `starting`, `auth_unavailable`, `sessions_unavailable`, `permission_unavailable`, `plugin_unavailable`, `plugin_busy`, `provider_unavailable`, `account_unavailable`, `catalog_unavailable`, `audit_unavailable` |
 | 504 | `plugin_timeout` |
 | 508 | `capability_loop`, `call_too_deep` |
 

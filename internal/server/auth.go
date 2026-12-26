@@ -72,7 +72,7 @@ type PluginAuth struct {
 	// Sessions, when set, holds the sign-ins of providers with
 	// auth.sessions: core. A request with a session in force is that
 	// session's user, whoever else it carries, and no provider is asked.
-	Sessions *session.Store
+	Sessions session.Store
 	// OwnerMaxIdle and OwnerRefresh bound delegated credentials (see
 	// config.Credentials); they need Sessions, where core keeps what it
 	// knows of each user. A zero OwnerMaxIdle is never.
@@ -453,7 +453,10 @@ func (a PluginAuth) fromSession(r *http.Request) (id *identity.Identity, ok bool
 		return nil, false, nil
 	}
 	token := sessionToken(r)
-	x, found := a.Sessions.Lookup(token)
+	x, found, err := a.Sessions.Lookup(token)
+	if err != nil {
+		return nil, true, fmt.Errorf("%w: sessions: %w", ErrAuthUnavailable, err)
+	}
 	if !found {
 		return nil, false, nil
 	}
