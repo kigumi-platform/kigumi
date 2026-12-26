@@ -139,6 +139,18 @@ These read `kigumi.yml` and run on core's machine. Name plugins to leave out the
 
 For a plugin in its own container, run its program there: `<plugin> db status`.
 
+## Run a plugin's own command
+
+Some plugins have commands of their own, such as adding a user:
+
+```sh
+kigumi plugins exec auth-basic users add alice
+```
+
+It runs the plugin's program with the data directory and database that `kigumi.yml` gives the plugin. kigumi can be running or not. Everything after the plugin's name goes to the program, `-h` too.
+
+For a plugin in its own container, run its program there: `auth-basic users add alice`.
+
 ## Look at a running kigumi
 
 | Command | What it does | Needs |

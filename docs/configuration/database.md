@@ -101,4 +101,8 @@ A plugin that runs elsewhere takes the same from its own environment, as `KIGUMI
 
 ## When the database is down
 
-Plugins that need it answer `503`, and go on by themselves once it is back. API tokens are refused meanwhile. Pages of other plugins keep working.
+Plugins that need it answer `503`, and go on by themselves once it is back. Meanwhile:
+
+- Nobody can sign in, and API tokens are refused.
+- People who are signed in can go on for about two minutes. Then their requests are refused until the database is back. Nobody has to sign in again.
+- Plugins that keep no records work as before.

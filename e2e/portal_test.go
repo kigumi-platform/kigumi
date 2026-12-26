@@ -115,6 +115,7 @@ func TestPortalGuides(t *testing.T) {
 	}
 	config = strings.Replace(config, listen, addr, 1)
 
+	write("kigumi.yml", config) // the commands that add people read it
 	const password = "correct horse"
 	users := docBlock(t, guide, "sh", "users add")
 	for _, line := range strings.Split(strings.TrimSpace(users), "\n") {

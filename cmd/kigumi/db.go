@@ -9,14 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
-	"kigumi.sadman.xyz/kigumi/internal/core"
 	"kigumi.sadman.xyz/kigumi/internal/database"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 )
@@ -240,14 +238,9 @@ func dbRun(ctx context.Context, cfg *config.Config, verb string, targets []dbPlu
 
 func dbExec(ctx context.Context, cfg *config.Config, verb string, ref config.PluginRef) (dbAnswer, error) {
 	a := dbAnswer{}
-	d, err := core.PluginDatabase(cfg, ref)
+	cmd, err := commandOf(ctx, cfg, ref, []string{"db", verb, "--json"})
 	if err != nil {
 		return a, err
-	}
-	cmd := exec.CommandContext(ctx, ref.Run, "db", verb, "--json")
-	cmd.Env = append(os.Environ(), "KIGUMI_PLUGIN_NAME="+ref.Name, "KIGUMI_DATA_DIR="+filepath.Join(cfg.Server.DataDir, ref.Name))
-	for k, v := range core.DatabaseEnv(d) {
-		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs

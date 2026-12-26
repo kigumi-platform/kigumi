@@ -59,6 +59,7 @@ commands:
   plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
   plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
   plugins restart   restart a plugin core runs, as after rebuilding it
+  plugins exec      run a command of a plugin's program, such as adding a user
   version           print version
 
 kigumi help <command>, or kigumi <command> --help, shows a command's flags.
@@ -144,6 +145,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			return restartCmd(ctx, args[2:], stdout, stderr)
+		}
+		if len(args) > 1 && args[1] == "exec" {
+			// Ctrl-C reaches the program too, which ends as it likes.
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+			defer stop()
+			signal.Ignore(os.Interrupt)
+			defer signal.Reset(os.Interrupt)
+			return execCmd(ctx, args[2:], os.Stdin, stdout, stderr)
 		}
 	}
 	fmt.Fprint(stderr, usage)
