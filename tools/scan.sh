@@ -61,6 +61,11 @@ code)
 	;;
 image)
 	image=${2:?scan.sh image needs an image}
+	# A machine can have both: docker first, as make image builds with it then.
+	engine=
+	for e in docker podman; do
+		if command -v $e >/dev/null && $e image inspect "$image" >/dev/null 2>&1; then engine=$e; break; fi; done
+	[ -n "$engine" ] || { echo "scan: no image $image here: build it first" >&2; exit 1; }
 	tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 	"$engine" save "$image" -o "$tmp/image.tar"
 	chmod 755 "$tmp"; chmod 644 "$tmp/image.tar"
