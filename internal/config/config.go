@@ -51,8 +51,12 @@ type Config struct {
 	// variables' names, never their values; Sections, of each top-level
 	// setting and each plugin (plugins.<name>), for the audit trail to say
 	// what changed.
-	Hash     string            `yaml:"-"`
-	Sections map[string]string `yaml:"-"`
+	Hash string `yaml:"-"`
+	// SharedHash is Hash without the variables that set what each replica
+	// of core has of its own (replicaOwn): replicas set up alike have the
+	// same one.
+	SharedHash string            `yaml:"-"`
+	Sections   map[string]string `yaml:"-"`
 
 	tree *yaml.Node            // the file with the environment over it, before defaults
 	env  map[string]envSetting // the paths KIGUMI__ variables set
@@ -1278,6 +1282,7 @@ func parse(data []byte, dir string, lookupEnv func(string) (string, bool), envir
 			}
 		}
 	}
+	cfg.SharedHash = cfg.Hash
 	if len(cfg.env) > 0 {
 		envHash(cfg.Sections, env.sections, func(path string) string {
 			var i int
@@ -1287,12 +1292,22 @@ func parse(data []byte, dir string, lookupEnv func(string) (string, bool), envir
 			}
 			return ""
 		})
-		names := make([]string, 0, len(cfg.env))
+		var names, shared []string
 		for path, s := range cfg.env {
 			names = append(names, path+"\x00"+s.name)
+			if !slices.Contains(replicaOwn, path) {
+				shared = append(shared, path+"\x00"+s.name)
+			}
 		}
-		slices.Sort(names)
-		cfg.Hash = sha256Hex([]byte(cfg.Hash + "\n" + strings.Join(names, "\n")))
+		file := cfg.Hash
+		with := func(names []string) string {
+			if len(names) == 0 {
+				return file
+			}
+			slices.Sort(names)
+			return sha256Hex([]byte(file + "\n" + strings.Join(names, "\n")))
+		}
+		cfg.Hash, cfg.SharedHash = with(names), with(shared)
 	}
 	cfg.applyDefaults()
 	errs = append(errs, cfg.validate()...)
@@ -1301,6 +1316,10 @@ func parse(data []byte, dir string, lookupEnv func(string) (string, bool), envir
 	}
 	return cfg, nil
 }
+
+// replicaOwn are the settings a replica of core may have of its own, set by
+// a KIGUMI__ variable.
+var replicaOwn = []string{"audit.dir", "audit.instance", "server.dataDir", "server.listen", "telemetry.metrics.listen"}
 
 // fromEnv names, in each of errs, the KIGUMI__ variable that set its
 // field, or the object it is in, so the error points at the variable, not

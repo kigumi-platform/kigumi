@@ -13,7 +13,8 @@ info:
     under its own name, the X-Kigumi-Caller core sets on the call, so it
     can change only its own; a plugin reports again each time what it
     observes changes and, as a controller, every so often anyway: the
-    provider keeps statuses in memory and forgets an entity's when the
+    provider may lose statuses, as one without a store does when it
+    restarts, and forgets an entity's when the
     entity goes. A status the entity changed after is marked stale, until
     the plugin reports again. People read statuses on the entity's page,
     and plugins with listEntityStatus, as a person (X-Kigumi-Identity: of

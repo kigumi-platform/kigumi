@@ -230,6 +230,28 @@ func TestEnvHashes(t *testing.T) {
 	}
 }
 
+// What a replica has of its own does not make its config another one.
+func TestSharedHash(t *testing.T) {
+	base := mustEnv(t, envFile)
+	if base.SharedHash != base.Hash {
+		t.Error("no variables, two hashes")
+	}
+	for _, path := range replicaOwn {
+		name := "KIGUMI__" + strings.ToUpper(strings.NewReplacer(".", "__", "dataDir", "data_dir").Replace(path))
+		v := "own"
+		if strings.HasSuffix(path, "listen") {
+			v = "127.0.0.1:9999"
+		}
+		c := mustEnv(t, envFile, name+"="+v)
+		if c.Hash == base.Hash || c.SharedHash != base.SharedHash {
+			t.Errorf("%s: another config", path)
+		}
+	}
+	if c := mustEnv(t, envFile, "KIGUMI__TIMEZONE=Asia/Tokyo", "KIGUMI__AUDIT__INSTANCE=own"); c.SharedHash == base.SharedHash || c.SharedHash != mustEnv(t, envFile, "KIGUMI__TIMEZONE=Asia/Tokyo").SharedHash {
+		t.Error("a shared setting is not told apart")
+	}
+}
+
 func TestShow(t *testing.T) {
 	file := envFile + "    config:\n      apiKey: k\n      region: ${REGION}\n  - name: b\n    url: http://b:8080\n    token: ${TOKEN}\n"
 	cfg, err := parse([]byte(file), t.TempDir(), env(map[string]string{"TOKEN": "t0ken", "REGION": "eu"}),

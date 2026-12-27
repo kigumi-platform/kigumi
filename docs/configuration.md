@@ -83,6 +83,7 @@ error: kigumi-1 rejected: its kigumi.yml has problems, so it goes on with the la
 ```
 
 - **Each replica reads its own `kigumi.yml`.** Put the new file on all of them first.
+- **Use the same file everywhere.** Set what a replica needs of its own, such as `audit.instance`, with a [`KIGUMI__` variable](configuration/environment.md). The [status](operations/monitoring.md#replicas) warns when the files differ.
 - **They take turns.** The next one starts once the plugins that restarted are ready again, so there is always a replica to take requests.
 - **It stops when a plugin isn't ready within a minute.** The rest keep their settings and are listed as `skipped`. Fix the file and reload again.
 - **When the first replica rejects its file,** nothing changes on any.

@@ -170,7 +170,7 @@ func (c *Core) openStore() (*store.DB, *store.Replicas, error) {
 		return nil, nil, err
 	}
 	self := store.Replica{Name: name, Version: c.version, KeyID: c.signer.KeyID(), PublicKey: c.signer.PublicKey()}
-	replicas := store.Join(db, self, func() string { return c.conf().Hash })
+	replicas := store.Join(db, self, func() string { return c.conf().SharedHash })
 	c.signer.SetPeers(replicas)
 	return db, replicas, nil
 }

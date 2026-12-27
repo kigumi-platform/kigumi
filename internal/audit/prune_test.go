@@ -143,7 +143,7 @@ func TestPruneStopsAtHeldFile(t *testing.T) {
 	hold := audit.Hold{ID: "matter-1", Reason: "Case 7", Actor: "user:default/bob"}
 	l := open(t, dir, func(o *Options) {
 		retained(o, c)
-		o.Holds = func() []audit.Hold { return []audit.Hold{hold} }
+		o.Holds = func() ([]audit.Hold, time.Time, error) { return []audit.Hold{hold}, time.Time{}, nil }
 	})
 	defer l.Close()
 	ctx := context.Background()
@@ -191,7 +191,12 @@ func TestPruneBlocked(t *testing.T) {
 		opt    func(*Options)
 	}{
 		{blockedHold, func(o *Options) {
-			o.Holds = func() []audit.Hold { return []audit.Hold{{ID: "matter-1", Reason: "Every event"}} }
+			o.Holds = func() ([]audit.Hold, time.Time, error) {
+				return []audit.Hold{{ID: "matter-1", Reason: "Every event"}}, time.Time{}, nil
+			}
+		}},
+		{blockedHoldsUnread, func(o *Options) {
+			o.Holds = func() ([]audit.Hold, time.Time, error) { return nil, time.Time{}, errors.New("no database") }
 		}},
 		{blockedSinkBehind, func(*Options) {}},
 		{blockedUnsigned, func(o *Options) { o.CheckpointEvery = 1000000 }},
@@ -228,7 +233,7 @@ func TestPruneBlocked(t *testing.T) {
 			}
 			// The conditions say so too, Held as no problem.
 			conds := conditionsOf(l)
-			want := map[string]string{blockedHold: "Held", blockedSinkBehind: "SinkBehind", blockedUnsigned: "Unsigned"}[tc.reason]
+			want := map[string]string{blockedHold: "Held", blockedHoldsUnread: "HoldsUnknown", blockedSinkBehind: "SinkBehind", blockedUnsigned: "Unsigned"}[tc.reason]
 			if p := conds[CondPruning]; p.Status != "False" || p.Reason != want || (p.Severity == "Info") != (tc.reason == blockedHold) {
 				t.Errorf("AuditPruning %+v, want False %s", p, want)
 			}

@@ -20,12 +20,13 @@ const pruneEvery = 10 * time.Minute
 
 // Why files past retention are kept, as kigumi_audit_prune_blocked says.
 const (
-	blockedHold       = "hold"        // a legal hold covers one of their events
-	blockedSinkBehind = "sink_behind" // a sink has not taken their events
-	blockedUnsigned   = "unsigned"    // no checkpoint signs them yet
+	blockedHold        = "hold"          // a legal hold covers one of their events
+	blockedSinkBehind  = "sink_behind"   // a sink has not taken their events
+	blockedUnsigned    = "unsigned"      // no checkpoint signs them yet
+	blockedHoldsUnread = "holds_unknown" // the legal holds cannot be read, so one may cover them
 )
 
-var blockedReasons = []string{blockedHold, blockedSinkBehind, blockedUnsigned}
+var blockedReasons = []string{blockedHold, blockedHoldsUnread, blockedSinkBehind, blockedUnsigned}
 
 // head is the first event of a file, as prune reads it.
 type head struct {
@@ -35,7 +36,8 @@ type head struct {
 
 // prune deletes the oldest files whose events are all older than
 // Options.Retention, as long as every sink took them, a checkpoint signs
-// them and no legal hold covers any of them. It deletes from the oldest on and stops at
+// them and no legal hold covers any of them, or could while they cannot be
+// read. It deletes from the oldest on and stops at
 // the first file it must keep, so the log stays one chain from its first
 // event; that chain then starts after a gap, which the core.audit.prune
 // event written before the deletion explains to Verify. The newest file,
@@ -52,8 +54,9 @@ func (l *Log) prune() {
 	cutoff := l.now().Add(-l.o.Retention)
 	shipped := l.shipped()
 	var holds []audit.Hold
+	var unread error
 	if l.o.Holds != nil {
-		holds = l.o.Holds()
+		holds, _, unread = l.o.Holds()
 	}
 	var (
 		del      []string
@@ -83,6 +86,8 @@ func (l *Log) prune() {
 			blocked = blockedSinkBehind
 		case last > l.signed:
 			blocked = blockedUnsigned
+		case unread != nil:
+			blocked = blockedHoldsUnread
 		}
 		if blocked == "" && len(holds) > 0 {
 			held, err := heldIn(segs[i], holds)

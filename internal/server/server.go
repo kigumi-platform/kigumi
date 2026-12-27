@@ -28,6 +28,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/plugin"
 	"kigumi.sadman.xyz/kigumi/internal/registry"
 	"kigumi.sadman.xyz/kigumi/internal/session"
+	"kigumi.sadman.xyz/kigumi/internal/store"
 	"kigumi.sadman.xyz/kigumi/internal/tracing"
 )
 
@@ -83,6 +84,8 @@ type Options struct {
 	Database DatabaseFunc
 	// Conditions are core's own conditions beside its audit log's.
 	Conditions func() []plugin.Condition
+	// Replicas are those of core that share its database, nil without one.
+	Replicas *store.Replicas
 
 	// RateLimits bound how often users and browsers may call core; zero
 	// rates are no limit.
@@ -181,6 +184,7 @@ type server struct {
 	recentSignIn   time.Duration
 	log            *slog.Logger
 	conditions     func() []plugin.Condition
+	replicas       *store.Replicas
 	live           func() *PluginSettings
 	reload         func(ctx context.Context, by string) (*Reload, error)
 	checker        *PermissionChecker // see perms
@@ -247,6 +251,7 @@ func New(opts Options) http.Handler {
 		checker:        opts.Permissions,
 		permissionsOn:  opts.PermissionsOn,
 		conditions:     opts.Conditions,
+		replicas:       opts.Replicas,
 		reload:         opts.Reload,
 
 		sessions: opts.Sessions,

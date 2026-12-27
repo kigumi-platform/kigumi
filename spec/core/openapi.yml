@@ -951,6 +951,12 @@ paths:
         health answer reported, its process's restarts (livenessRestarts:
         those core caused, after it stopped answering its health checks) and its circuit breaker. GET /_kigumi/plugins
         stays the short public answer.
+        With several replicas of core (they share a database) it is the
+        status over all of them, up to 10 seconds old for the others: a
+        plugin is ready when it is for every replica, and degraded when
+        some have it and others do not, which a condition then says.
+        Restarts and calls are added up. While the database is away it is
+        the status the answering replica sees.
       responses:
         "200":
           description: Every plugin's status, and whether the caller may restart the ones core runs.
@@ -972,8 +978,34 @@ paths:
                           (it takes events), AuditSinksCurrent (every sink
                           takes them), AuditSigned (checkpoints sign them in
                           time) and, with audit.retentionDays, AuditPruning
-                          (old files are deleted). Empty without one.
+                          (old files are deleted). Empty without one. With
+                          a database, each is the worst of any replica, and
+                          ReplicasCurrent says whether all replicas are
+                          there and run one version and config.
                         items: { $ref: "#/components/schemas/Condition" }
+                      replicas:
+                        type: array
+                        description: >
+                          The replicas of core, by name. Absent without a
+                          database, and while it is away.
+                        items:
+                          type: object
+                          required: [name, state, version, config, started, seen, conditions]
+                          properties:
+                            name: { type: string, description: "audit.instance, else the host name." }
+                            self: { type: boolean, description: It is the one that answers. }
+                            state:
+                              type: string
+                              enum: [ready, notReady, missing]
+                              description: "ready: it takes traffic. notReady: its health check says no. missing: it was not seen for 30 seconds and did not shut down; it leaves the list after an hour, or once another has its name."
+                            version: { type: string }
+                            config: { type: string, description: "Names its config: replicas with the same one have the same kigumi.yml, and KIGUMI__ variables of the same names, whose values are not compared. Those for what each has of its own, such as audit.instance, do not count." }
+                            started: { type: string, format: date-time }
+                            seen: { type: string, format: date-time, description: When it last said that it runs. }
+                            conditions:
+                              type: array
+                              description: Its own conditions, such as ConfigCurrent, which says whether it needs a restart.
+                              items: { $ref: "#/components/schemas/Condition" }
                   version:
                     type: string
                     examples: [v0.4.0, dev+b20082e]
@@ -1015,7 +1047,10 @@ paths:
                           description: >
                             The replicas of a plugin that runs elsewhere
                             (plugins[].url), by name, when its address is a
-                            name core looks up. Absent otherwise.
+                            name core looks up. Of a plugin core runs, the
+                            process beside each replica of core, by that
+                            replica's name, when there are several. Absent
+                            otherwise.
                           items:
                             type: object
                             required: [name, state]

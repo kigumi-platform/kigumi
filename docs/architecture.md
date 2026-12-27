@@ -436,7 +436,7 @@ flowchart LR
 - **`Ready` means the same for all.** Every plugin that acts on an entity reports whether it could. Other conditions are the plugin's own, such as `Scheduled` and `Suspend` of workflow-dagu, or `Admitted` of the run gate.
 - **A condition has a severity.** `Info` never raises an alarm.
 - **Old statuses are marked.** When the entity changed after the report, the page shows that the status may be out of date, until the plugin reports again.
-- **The catalog keeps statuses in memory.** Plugins report at once on a change, and again every 2 minutes, so statuses return after a restart.
+- **Statuses outlive a restart with a [database](configuration/database.md),** and every replica of the catalog has the same ones. Without one, the catalog keeps them in memory. Plugins report at once on a change, and again every 2 minutes, so they return soon after a restart.
 
 [Entity status](plugins/providing.md#entity-status) shows how to report one.
 

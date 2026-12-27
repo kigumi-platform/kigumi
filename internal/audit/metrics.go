@@ -71,7 +71,7 @@ func newMetrics() *metrics {
 		}),
 		blocked: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "kigumi_audit_prune_blocked",
-			Help: "1 when files of the audit log are past audit.retentionDays but kept, by why: hold (a legal hold covers one of their events), sink_behind (a sink has not taken them) or unsigned (no checkpoint signs them yet).",
+			Help: "1 when files of the audit log are past audit.retentionDays but kept, by why: hold (a legal hold covers one of their events), holds_unknown (the legal holds cannot be read), sink_behind (a sink has not taken them) or unsigned (no checkpoint signs them yet).",
 		}, []string{"reason"}),
 	}
 }

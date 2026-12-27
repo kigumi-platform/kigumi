@@ -114,6 +114,7 @@ A hold can cover one person's events, those on an entity or on what it owned, a 
 - **Not in `kigumi.yml`:** holds go through core's API. They take effect at once, record who placed them and why, and keep a case's name out of git.
 - **Recorded:** placing and releasing a hold are events too, with the reason. Core refuses both when it can't record them.
 - **Never deleted:** a released hold stays on record, in `<audit.dir>/holds.json`. A backup of the folder includes it.
+- **For every replica:** with a [database](../configuration/database.md), the holds are kept there and apply to the log of each replica. Each replica writes them to its `holds.json` too. While core can't read the holds, it deletes nothing.
 - **Only keeps more:** a hold never shortens a retention. After its release, the retention deletes what it kept, unless another hold covers it.
 
 **In core's log,** a hold keeps the file with the oldest event it covers and every later file, so that the chain stays whole. A hold on old events can therefore keep a lot. `kigumi_audit_prune_blocked{reason="hold"}` shows it.

@@ -168,6 +168,7 @@ A publish is refused for one of these reasons:
 `kigumi_audit_prune_blocked` has one of these reasons:
 
 - **`hold`:** a legal hold covers one of their events.
+- **`holds_unknown`:** core can't read the legal holds, as while its database is away. One may cover them.
 - **`sink_behind`:** a sink hasn't taken them. Look into it if it lasts.
 - **`unsigned`:** no checkpoint signs them yet.
 

@@ -66,6 +66,9 @@ type BatchLog struct {
 	// cover for, as core does. Each change is an event, so the batch that
 	// holds it brings the holds as they are after it.
 	Holds []audit.Hold `json:"holds"`
+	// HoldsAt is when they were read, by the clock of what replicas share:
+	// a sink keeps the latest it was sent.
+	HoldsAt time.Time `json:"holdsAt,omitzero"`
 }
 
 // Batches are at most shipBatch events and about shipBytes.
@@ -564,7 +567,11 @@ func (r *reader) lineAt(off int64) ([]byte, error) {
 func (r *reader) read(seq, last uint64, o Options) (Batch, time.Time, error) {
 	b := Batch{Instance: o.Instance, First: seq, Log: &BatchLog{RetentionDays: int(o.Retention / (24 * time.Hour)), Holds: []audit.Hold{}}}
 	if o.Holds != nil {
-		b.Log.Holds = append(b.Log.Holds, o.Holds()...)
+		if holds, at, err := o.Holds(); err != nil {
+			b.Log = nil // the sink goes on with those it has
+		} else {
+			b.Log.Holds, b.Log.HoldsAt = append(b.Log.Holds, holds...), at.UTC()
+		}
 	}
 	var oldest time.Time
 	size := 0

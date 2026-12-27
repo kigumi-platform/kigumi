@@ -39,11 +39,11 @@ func TestHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := h.List()
+	list, _ := h.List()
 	if len(list) != 2 || list[0].ID != a.ID || list[1].ReleasedBy != "user:default/carol" || list[1].ReleaseReason != "Settled" {
 		t.Errorf("list %+v", list)
 	}
-	if act := h.Active(); len(act) != 1 || act[0].ID != a.ID {
+	if act, _, _ := h.Active(); len(act) != 1 || act[0].ID != a.ID {
 		t.Errorf("active %+v", act)
 	}
 }

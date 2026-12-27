@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,5 +167,54 @@ func TestStatusCore(t *testing.T) {
 	body = strings.Replace(body, `"severity":"Info"`, `"severity":"Warning"`, 1)
 	if code := statusCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 1 {
 		t.Errorf("exit %d with a core warning", code)
+	}
+}
+
+// Replicas show as how many are ready, and each in full for one plugin and
+// core; kigumi status counts over all of them.
+func TestStatusReplicas(t *testing.T) {
+	answer := `{"items":[{"name":"docs","status":"degraded","breaker":{"state":"closed"},"conditions":[],"replicas":[
+		{"name":"kigumi-0","state":"ready","version":"1.0"},{"name":"kigumi-1","state":"notReady","version":"1.0","message":"It is starting"}]},
+		{"name":"search","status":"ready","breaker":{"state":"closed"},"conditions":[]}],
+		"core":{"conditions":[{"type":"ReplicasCurrent","status":"False","reason":"ReplicaMissing","severity":"Warning","message":"kigumi-1 stopped"}],
+		"replicas":[{"name":"kigumi-0","state":"ready","version":"v1","config":"abc","seen":"2026-01-01T00:00:00Z","conditions":[{"type":"ConfigCurrent","status":"False","severity":"Info","message":"restart core to apply server"}]},
+		{"name":"kigumi-1","state":"missing","version":"v1","config":"abc","conditions":[]}]}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_kigumi/status":
+			w.Write([]byte(answer))
+		case "/_kigumi/plugins":
+			w.Write([]byte(`[{"name":"docs","status":"ready"},{"name":"search","status":"ready"}]`))
+		case "/_kigumi/me":
+			w.Write([]byte(`{"user":{"sub":"user:default/alice"}}`))
+		default:
+			w.Write([]byte(`{"status":"ok"}`))
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	for _, tc := range []struct {
+		run  func(io.Writer) int
+		want []string
+	}{
+		{func(w io.Writer) int { return overviewCmd(t.Context(), []string{"--server", srv.URL}, w, io.Discard) },
+			[]string{"replicas: 1 of 2 ready, not kigumi-1 (missing)", "plugins:  1 of 2 ready", "docs (degraded)"}},
+		{func(w io.Writer) int { return statusCmd(t.Context(), []string{"--server", srv.URL}, w, io.Discard) }, []string{"REPLICAS", "1/2"}},
+		{func(w io.Writer) int {
+			return statusCmd(t.Context(), []string{"--server", srv.URL, "docs"}, w, io.Discard)
+		}, []string{"kigumi-1", "not ready", "It is starting"}},
+		{func(w io.Writer) int {
+			return statusCmd(t.Context(), []string{"--server", srv.URL, "core"}, w, io.Discard)
+		}, []string{"missing", "restart core to apply server", "ReplicaMissing"}},
+	} {
+		var out bytes.Buffer
+		if code := tc.run(&out); code != 1 {
+			t.Errorf("exit %d", code)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("no %q in\n%s", want, out.String())
+			}
+		}
 	}
 }

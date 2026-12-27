@@ -63,6 +63,16 @@ By default, it reads `/_kigumi/status` and notifies:
 - again while it lasts
 - when it is over
 
+## Replicas
+
+With [several replicas of core](../configuration.md#with-several-replicas), each shares what it sees. The Status page, `kigumi status` and the notifications then cover all of them, whichever one answers:
+
+- **Core's replicas** are listed with their state, version, config and when they were last seen. One that stops without shutting down shows as missing after 30 seconds. It leaves the list after an hour, or when it starts again under the same name.
+- **A plugin** is ready when every replica of core has it. When only some do, it is degraded, and its condition `ReplicasReady` names the others. For a plugin that runs elsewhere, that condition is `Reachable`.
+- **Core's conditions** show the worst of any replica, and name it.
+
+What the other replicas see can be up to 10 seconds old. While the database is away, the status is only that of the replica that answers.
+
 ## Core's conditions
 
 Core reports conditions of its own, as plugins do. They are on the Status page and in `kigumi plugins status core`.
@@ -72,6 +82,8 @@ Core reports conditions of its own, as plugins do. They are on the Status page a
 | `PluginsComplete` | `ProviderMissing` | kigumi.yml counts on something no plugin provides, such as sign-in | Error |
 | `ConfigCurrent` | `Rejected` | The last `kigumi reload` found a problem, so core goes on with the settings it had | Warning |
 | | `RestartNeeded` | Some changed settings wait for a restart of core | Info |
+| `ReplicasCurrent` | `ReplicaMissing` | A [replica](#replicas) of core stopped responding without shutting down | Warning |
+| | `VersionsDiffer`, `ConfigsDiffer` | Replicas run different versions or configs. For the first 10 minutes, as during an upgrade, it is `Info` | Warning |
 | `DatabaseReady` | `Unavailable` | Core can't use its database, so [nobody can sign in](../configuration/database.md#when-the-database-is-down). Only with `database` | Error |
 | | `SchemaPending` | Core waits for [`kigumi db migrate`](../configuration/database.md#change-schemas-yourself) | Error |
 | `DatabaseSetUp` | `SetupFailed` | Core couldn't make a [place in the database](../configuration/database.md#make-the-schemas-and-logins). Only with `database.adminUrlFile` | Error |
@@ -82,6 +94,7 @@ Core reports conditions of its own, as plugins do. They are on the Status page a
 | | `PastMaxDelay` | A sink is past its `maxDelay`, so core takes no events | Error |
 | `AuditSigned` | `CheckpointLate` | Events have waited for a checkpoint for twice `audit.checkpoint.interval`, and at least 5 minutes | Warning |
 | `AuditPruning` | `Held` | A legal hold keeps files past `audit.retentionDays` | Info |
+| | `HoldsUnknown` | Core can't read the legal holds, so it deletes nothing | Warning |
 | | `SinkBehind` | A sink that is behind keeps them | Warning |
 | | `Unsigned` | They wait for a checkpoint | Warning |
 

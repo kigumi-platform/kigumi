@@ -412,5 +412,6 @@ Look for `audit checkpoint not written` in core's log, and check the signing key
 
 Files past `audit.retentionDays` have been kept for a day. A legal hold doesn't cause this alert. `kigumi_audit_prune_blocked` shows the reason:
 
+- **`holds_unknown`:** core can't read the legal holds. They are in its database, so look at the `DatabaseReady` condition.
 - **`sink_behind`:** follow [KigumiAuditSinkBehind](#kigumiauditsinkbehind).
 - **`unsigned`:** follow [KigumiAuditUnsigned](#kigumiauditunsigned).

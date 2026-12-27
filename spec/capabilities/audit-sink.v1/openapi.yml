@@ -101,7 +101,10 @@ components:
           additionalProperties: { type: string }
         log:
           type: object
-          description: How core keeps its own log, for a sink to show, such as next to its own legal holds.
+          description: >
+            How core keeps its own log, for a sink to show, such as next to
+            its own legal holds. Absent while core cannot read its legal
+            holds: go on with those you have.
           required: [retentionDays, holds]
           additionalProperties: false
           properties:
@@ -114,3 +117,10 @@ components:
                 says. Each placing and release is an event, so the batch that
                 holds it brings the holds as they are after it.
               items: { type: object }
+            holdsAt:
+              type: string
+              format: date-time
+              description: >
+                When core read the holds. Its replicas share them and each
+                sends its own log, so batches can arrive out of order: keep
+                the holds of the latest holdsAt.

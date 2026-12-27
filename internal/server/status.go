@@ -33,7 +33,7 @@ type pluginStatus struct {
 
 // handleStatus serves GET /_kigumi/status: every plugin's status, since
 // when, the conditions it reports, its restarts and its circuit breaker,
-// for plugins and users with core.status.read. GET /_kigumi/plugins stays
+// over all replicas of core, for plugins and users with core.status.read. GET /_kigumi/plugins stays
 // the short, public answer.
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	restart := false
@@ -68,6 +68,19 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			restart, _ = s.granted(r.Context(), *id, pluginsRestart)
 		}
 	}
+	items, conds, replicas := s.everyStatus()
+	w.Header().Set("Cache-Control", "no-store")
+	core := map[string]any{"conditions": conds}
+	if replicas != nil {
+		core["replicas"] = replicas
+	}
+	// The version is for admins even with server.hideVersion, which keeps
+	// it from users.
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart, "version": s.version, "core": core})
+}
+
+// pluginStatuses are the plugins as this replica sees them.
+func (s *server) pluginStatuses() []pluginStatus {
 	details := s.reg.Details()
 	items := make([]pluginStatus, 0, len(details))
 	for _, d := range details {
@@ -81,11 +94,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		ps.Withheld = s.pluginWithheld(d.Name)
 		items = append(items, ps)
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	// The version is for admins even with server.hideVersion, which keeps
-	// it from users.
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "restart": restart, "version": s.version,
-		"core": map[string]any{"conditions": s.coreConditions()}})
+	return items
 }
 
 // coreConditions are core's own conditions, as a plugin reports its own:

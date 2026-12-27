@@ -56,9 +56,11 @@ type Options struct {
 	// older, every sink took them and a checkpoint signs them, unless a
 	// legal hold Holds answers covers one of their events.
 	Retention time.Duration
-	// Holds answers the active legal holds; nil is none. Sinks get them
-	// with each batch.
-	Holds func() []audit.Hold
+	// Holds answers the active legal holds and when they were read; nil is
+	// none. Sinks get them with each batch, and retention keeps the files
+	// they cover. While it fails, retention deletes nothing, and batches
+	// say nothing of holds.
+	Holds func() ([]audit.Hold, time.Time, error)
 	// Logger takes core's own warnings about the log; nil discards them.
 	Logger *slog.Logger
 	// Now is the clock; nil is time.Now.

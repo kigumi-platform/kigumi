@@ -10,6 +10,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/audit"
 	"kigumi.sadman.xyz/kigumi/internal/identity"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
+	"kigumi.sadman.xyz/kigumi/internal/store"
 	specaudit "kigumi.sadman.xyz/kigumi/spec/audit"
 )
 
@@ -86,7 +87,24 @@ func (s *server) handleHolds(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": s.holds.List(), "manage": may})
+	items, err := s.holds.List()
+	if err != nil {
+		s.holdsFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "manage": may})
+}
+
+// holdsFailed answers a request that could not read or change holds: 503
+// while the database is away.
+func (s *server) holdsFailed(w http.ResponseWriter, err error) {
+	if !errors.Is(err, store.ErrUnavailable) {
+		s.log.Error("cannot read or change legal holds", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	s.log.Warn("cannot read or change legal holds", "error", err)
+	writeError(w, http.StatusServiceUnavailable, "holds_unavailable", "legal holds can't be read or changed right now; try again shortly. Nothing is deleted meanwhile.")
 }
 
 // readHold decodes a hold request's body into v, answering when it cannot.
@@ -139,6 +157,9 @@ func (s *server) handlePlaceHold(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, audit.ErrTooManyHolds):
 		writeError(w, http.StatusConflict, "too_many_holds", err.Error())
 		return
+	case errors.Is(err, store.ErrUnavailable):
+		s.holdsFailed(w, err)
+		return
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -163,6 +184,9 @@ func (s *server) handleReleaseHold(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, audit.ErrHoldNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	case errors.Is(err, store.ErrUnavailable):
+		s.holdsFailed(w, err)
 		return
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())

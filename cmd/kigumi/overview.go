@@ -20,7 +20,7 @@ its plugins are ready and which are not, who you are signed in as, and
 its version when it tells you: to signed-in users who are not guests, and
 with server.hideVersion only to admins with core.status.read. Admins with
 core.status.read also see core's own problems, such as an audit sink
-behind.
+behind, and its replicas when it has several.
 It reads what core answers anyone (GET /_kigumi/health and
 /_kigumi/plugins), and /_kigumi/me and /_kigumi/status with your token;
 kigumi plugins status [PLUGIN] shows the plugins in detail. With no kigumi
@@ -45,11 +45,24 @@ type overview struct {
 	// CoreProblems are core's own conditions that are problems, such as
 	// its audit log's, for those who may read the status.
 	CoreProblems []statusCondition `json:"coreProblems,omitempty"`
+	// Replicas are core's, for the same people, when it has several.
+	Replicas []statusReplica `json:"replicas,omitempty"`
 }
 
 type overviewPlugin struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+}
+
+func (o *overview) count(ps []overviewPlugin) {
+	o.Plugins, o.Ready, o.NotReady = len(ps), 0, []overviewPlugin{}
+	for _, p := range ps {
+		if p.Status == "ready" {
+			o.Ready++
+		} else {
+			o.NotReady = append(o.NotReady, p)
+		}
+	}
 }
 
 func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -107,16 +120,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "error: cannot read the plugins: %d %v\n", resp.StatusCode, err)
 		return 1
 	}
-	o.Plugins = len(ps)
-	for _, p := range ps {
-		if p.Status == "ready" {
-			o.Ready++
-		} else {
-			o.NotReady = append(o.NotReady, p)
-		}
-	}
-	// Core's own answer is whether it can take traffic, plugins down or not.
-	o.Healthy = o.Healthy && len(o.NotReady) == 0
+	o.count(ps)
 	if token != "" {
 		if resp, err = get("/_kigumi/me", true); err == nil {
 			var me struct {
@@ -135,10 +139,16 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			if resp, err = get("/_kigumi/status", true); err == nil {
 				var st struct {
 					Version string `json:"version"`
-					Core    struct{ Conditions []statusCondition }
+					Items   []overviewPlugin
+					Core    statusCoreAnswer
 				}
 				if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&st) == nil {
 					o.Version = cmp.Or(o.Version, st.Version)
+					if len(st.Core.Replicas) > 1 {
+						// The status is over all of them.
+						o.Replicas = st.Core.Replicas
+						o.count(st.Items)
+					}
 					for _, c := range st.Core.Conditions {
 						if c.problem() {
 							o.CoreProblems = append(o.CoreProblems, c)
@@ -149,6 +159,8 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			}
 		}
 	}
+	// Core's own answer is whether it can take traffic, plugins down or not.
+	o.Healthy = o.Healthy && len(o.NotReady) == 0
 	code := 0
 	if !o.Healthy || len(o.CoreProblems) > 0 {
 		code = 1
@@ -167,6 +179,21 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stdout, "kigumi:   %s %s, %s\n", o.Server, o.Version, health)
 	} else {
 		fmt.Fprintf(stdout, "kigumi:   %s, %s\n", o.Server, health)
+	}
+	if len(o.Replicas) > 0 {
+		ready, not := 0, []string{}
+		for _, r := range o.Replicas {
+			if r.State == "ready" {
+				ready++
+			} else {
+				not = append(not, r.Name+" ("+r.stateWords()+")")
+			}
+		}
+		fmt.Fprintf(stdout, "replicas: %d of %d ready", ready, len(o.Replicas))
+		if len(not) > 0 {
+			fmt.Fprintf(stdout, ", not %s", strings.Join(not, ", "))
+		}
+		fmt.Fprintln(stdout)
 	}
 	fmt.Fprintf(stdout, "plugins:  %d of %d ready\n", o.Ready, o.Plugins)
 	if len(o.NotReady) > 0 {

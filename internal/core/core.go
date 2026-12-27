@@ -458,7 +458,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		opts.Collectors = append(opts.Collectors, c.store.Collectors()...)
 		opts.LimitSync = c.limitSync
-		opts.First = c.replicas.First
+		opts.First, opts.Replicas = c.replicas.First, c.replicas
 		opts.Collectors = append(opts.Collectors, c.commandResults)
 		select { // the plugins ask core who calls: better with its database
 		case <-joined:
@@ -497,6 +497,9 @@ func (c *Core) boot(ctx context.Context) error {
 	}
 	h := server.New(opts)
 	c.handler.Store(&h)
+	if c.replicas != nil {
+		c.replicas.Share(server.Report(h))
+	}
 	mh := server.Metrics(h)
 	c.metrics.Store(&mh)
 	if c.conf().Telemetry.Metrics.Listen == "" && metricsToken == "" {
@@ -748,6 +751,12 @@ func (c *Core) statusChanged(name string, from, to registry.Status) {
 		log = c.logger.Warn
 	}
 	log("plugin status changed", "plugin", name, "from", from, "to", to)
+	c.mu.Lock()
+	replicas := c.replicas
+	c.mu.Unlock()
+	if replicas != nil {
+		replicas.Touch()
+	}
 	c.events().PublishCore(server.PluginStatusChanged, "plugin:"+name, map[string]string{"plugin": name, "from": string(from), "to": string(to)})
 }
 
@@ -939,11 +948,13 @@ func (c *Core) openAudit() error {
 	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
 		return fmt.Errorf("audit: %w", err)
 	}
-	// The holds are kept beside the instances' logs, for every core that
-	// shares the audit directory.
+	// Without a database the holds are kept beside the log.
 	holds, err := audit.OpenHolds(a.Dir, nil)
 	if err != nil {
 		return fmt.Errorf("audit: legal holds: %w", err)
+	}
+	if c.conf().Database != nil {
+		holds.Wait() // until openSessions
 	}
 	l, err := audit.Open(audit.Options{
 		Dir: a.Dir, Instance: instance, SegmentSize: a.SegmentBytes(), MaxSize: a.MaxBytes(), KeyFile: a.SigningKeyFile,
@@ -999,6 +1010,9 @@ func (c *Core) openSessions() error {
 	if db != nil {
 		c.limitSync = server.NewLimitSync(db, c.logger)
 		hub.Share(db, c.logger)
+		if c.holds != nil {
+			c.holds.Share(db)
+		}
 		c.commands, c.commandResults = store.NewCommands(db, replicas, c.commandOptions), newCommandResults()
 		replicas.OnSettled(c.configSettled)
 		c.store, c.replicas, c.stopStore = db, replicas, runStore(db, replicas, c.limitSync, hub)

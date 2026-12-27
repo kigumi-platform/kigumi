@@ -275,7 +275,9 @@ func TestReaderSkipsUnacknowledged(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, fmt.Sprintf("%020d.jsonl", 6)), []byte(b.String()), 0o600)
 	r := &reader{dir: dir}
 	defer r.close()
-	batch, _, err := r.read(1, 8, Options{Instance: "i", Retention: 400 * 24 * time.Hour, Holds: func() []audit.Hold { return []audit.Hold{{ID: "matter-1", Reason: "r"}} }})
+	batch, _, err := r.read(1, 8, Options{Instance: "i", Retention: 400 * 24 * time.Hour, Holds: func() ([]audit.Hold, time.Time, error) {
+		return []audit.Hold{{ID: "matter-1", Reason: "r"}}, time.Unix(5, 0), nil
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

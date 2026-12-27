@@ -158,10 +158,10 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 
 | Command | What it does | Needs |
 |---|---|---|
-| `kigumi status` | Is it healthy, how many plugins are ready, and who you are. | Nothing |
+| `kigumi status` | Is it healthy, how many plugins and [replicas](operations/monitoring.md#replicas) are ready, and who you are. | Nothing |
 | `kigumi plugins list` | The plugins, with their status. | Nothing |
 | `kigumi plugins health` | The same for probes. Exits 1 while kigumi can't take traffic: sign-in, permissions or the catalog is down. | Nothing |
-| `kigumi plugins status` | Every plugin in detail. With a name, that one in full: conditions, restarts and circuit breaker. | `core.status.read` |
+| `kigumi plugins status` | Every plugin in detail. With a name, that one in full: replicas, conditions, restarts and circuit breaker. | `core.status.read` |
 | `kigumi reload` | Applies a [changed kigumi.yml](configuration.md#applying-a-change). Exits 1 if the file has a problem, a changed plugin can't run or a [replica](configuration.md#with-several-replicas) didn't reload. | `core.config.reload` |
 | `kigumi plugins restart PLUGIN` | Restarts a plugin core runs, and waits until it is ready. | `core.plugins.restart` |
 | `kigumi events watch` | Events for you, as they happen. `--all` shows every event with its data. | `core.events.watch` for `--all` |

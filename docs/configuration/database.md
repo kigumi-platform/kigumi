@@ -30,7 +30,8 @@ Core keeps these in the database:
 - how much each caller has left of its [rate limit](server.md#rate-limits).
 - the latest [events](server.md#events), so that every replica hands out the same ones.
 - reloads and plugin restarts on their way to the other [replicas](../configuration.md#with-several-replicas), with who asked. They go after a day.
-- which replicas of core run, and the public keys they sign with. Private keys stay in memory.
+- which replicas of core run, [what they report](../operations/monitoring.md#replicas), and the public keys they sign with. Private keys stay in memory.
+- the [legal holds](../operations/audit.md#legal-holds). The audit log itself stays in files, one log for each replica.
 
 Its [audit trail](audit.md) stays in files, so it can record and be checked while the database is down.
 

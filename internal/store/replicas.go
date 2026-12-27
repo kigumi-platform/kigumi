@@ -35,6 +35,8 @@ type Replica struct {
 	PublicKey  ed25519.PublicKey
 	Started    time.Time
 	Seen       time.Time
+	// ConfigSince is when it took this config.
+	ConfigSince time.Time
 	// Alive is false for one that was not seen for a while.
 	Alive bool
 }
@@ -50,6 +52,7 @@ type Replicas struct {
 	behind  atomic.Bool // an older replica runs
 	mixed   bool        // the replicas that run had different configs
 	settled func()      // see OnSettled
+	report  atomic.Pointer[func() []byte]
 
 	mu      sync.Mutex // held while reading, so a reader never gets an answer older than its question
 	keys    map[string]ed25519.PublicKey
@@ -112,9 +115,54 @@ func (c *Replicas) ID() string { return c.self.ID }
 
 func (c *Replicas) say(ctx context.Context, q Conn) error {
 	s := c.self
-	_, err := q.Exec(ctx, `INSERT INTO replicas (id, name, version, config_hash, key_id, public_key) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (id) DO UPDATE SET seen = now(), config_hash = excluded.config_hash`, s.ID, s.Name, s.Version, c.hash(), s.KeyID, []byte(s.PublicKey))
+	var report *string
+	if f := c.report.Load(); f != nil {
+		r := string((*f)())
+		report = &r
+	}
+	_, err := q.Exec(ctx, `INSERT INTO replicas AS r (id, name, version, config_hash, key_id, public_key, report) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (id) DO UPDATE SET seen = now(), config_hash = excluded.config_hash, report = excluded.report,
+			config_since = CASE WHEN r.config_hash = excluded.config_hash THEN r.config_since ELSE now() END`, s.ID, s.Name, s.Version, c.hash(), s.KeyID, []byte(s.PublicKey), report)
 	return err
+}
+
+// Share has f's JSON kept with this replica, for the others' Reports.
+func (c *Replicas) Share(f func() []byte) {
+	c.report.Store(&f)
+	c.Touch()
+}
+
+// Touch has this replica share what changed now, not at its next turn.
+func (c *Replicas) Touch() {
+	select {
+	case c.back <- struct{}{}:
+	default:
+	}
+}
+
+// Reported is a replica and what it shares, nil for nothing yet.
+type Reported struct {
+	Replica
+	Report []byte
+}
+
+// Reports is List with what each replica shares, and the database's time.
+func (c *Replicas) Reports() (out []Reported, now time.Time, err error) {
+	err = c.db.Do(func(ctx context.Context, q Conn) error {
+		if err := q.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+			return err
+		}
+		rows, err := q.Query(ctx, `SELECT id, name, version, config_hash, config_since, started, seen, seen > now() - $1::interval, report FROM replicas WHERE stopped IS NULL ORDER BY started, id`, AliveFor)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (x Reported, err error) {
+			err = r.Scan(&x.ID, &x.Name, &x.Version, &x.ConfigHash, &x.ConfigSince, &x.Started, &x.Seen, &x.Alive, &x.Report)
+			return x, err
+		})
+		return err
+	})
+	return out, now, err
 }
 
 // Run says that this replica runs until ctx ends, then that it stopped, and

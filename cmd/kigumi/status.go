@@ -15,8 +15,8 @@ import (
 const statusUsage = `usage: kigumi plugins status [--server URL] [--json] [PLUGIN]
 
 Prints every plugin's status in a running kigumi, as core's health monitor
-sees it: since when, the conditions it reports, its restarts and its
-circuit breaker, after core's own conditions (its audit log's); with
+sees it: how many of its replicas are ready, since when, the conditions
+it reports, its restarts and its circuit breaker, after core's own conditions (its audit log's); with
 PLUGIN, a plugin's name as kigumi.yml names it (or core), that plugin's in
 full, each condition with its message and severity and its last restart
 with why. Needs core.status.read. It exits 1 when a plugin is not ready or
@@ -30,7 +30,35 @@ type statusCondition struct{ Type, Status, Reason, Message, Severity string }
 // problem says whether c is one to tell people of: False, not Info.
 func (c statusCondition) problem() bool { return c.Status == "False" && c.Severity != "Info" }
 
+// statusReplica is a replica of core, or of a plugin, as core's status
+// answers it.
+type statusReplica struct {
+	Name       string            `json:"name"`
+	State      string            `json:"state"`
+	Version    string            `json:"version,omitempty"`
+	Config     string            `json:"config,omitempty"`
+	Reason     string            `json:"reason,omitempty"`
+	Message    string            `json:"message,omitempty"`
+	Started    time.Time         `json:"started,omitzero"`
+	Seen       time.Time         `json:"seen,omitzero"`
+	Conditions []statusCondition `json:"conditions,omitempty"`
+}
+
+func (r statusReplica) stateWords() string {
+	if r.State == "notReady" {
+		return "not ready"
+	}
+	return r.State
+}
+
+// statusCoreAnswer is core itself in its status.
+type statusCoreAnswer struct {
+	Conditions []statusCondition
+	Replicas   []statusReplica
+}
+
 type statusItem struct {
+	Replicas              []statusReplica
 	Name, Status, Message string
 	Since                 time.Time
 	Conditions            []statusCondition
@@ -71,7 +99,7 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	var out struct {
 		Items []statusItem
-		Core  struct{ Conditions []statusCondition }
+		Core  statusCoreAnswer
 	}
 	var raw json.RawMessage
 	if err := doJSON(r, &raw); err != nil {
@@ -83,7 +111,7 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	if name == "core" {
-		return statusCore(out.Core.Conditions, raw, *asJSON, stdout)
+		return statusCore(out.Core, raw, *asJSON, stdout)
 	}
 	if name != "" {
 		return statusOne(out.Items, raw, name, *asJSON, stdout, stderr)
@@ -104,9 +132,9 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return code
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PLUGIN\tSTATUS\tSINCE\tRESTARTS\tBREAKER\tCONDITIONS")
+	fmt.Fprintln(tw, "PLUGIN\tSTATUS\tREPLICAS\tSINCE\tRESTARTS\tBREAKER\tCONDITIONS")
 	if len(out.Core.Conditions) > 0 {
-		fmt.Fprintf(tw, "core\t-\t-\t-\t-\t%s\n", conditionsCell(out.Core.Conditions))
+		fmt.Fprintf(tw, "core\t-\t%s\t-\t-\t-\t%s\n", replicasCell(out.Core.Replicas), conditionsCell(out.Core.Conditions))
 	}
 	for _, it := range out.Items {
 		since := "-"
@@ -125,10 +153,65 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if it.Message != "" && it.Status != "ready" {
 			conds = strings.TrimPrefix(conds+" "+fmt.Sprintf("%q", it.Message), "- ")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, since, restarts, br, conds)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, replicasCell(it.Replicas), since, restarts, br, conds)
 	}
 	tw.Flush()
 	return code
+}
+
+// replicasCell is how many replicas are ready, "-" when core tells none
+// apart.
+func replicasCell(rs []statusReplica) string {
+	if len(rs) == 0 {
+		return "-"
+	}
+	ready := 0
+	for _, r := range rs {
+		if r.State == "ready" {
+			ready++
+		}
+	}
+	return fmt.Sprintf("%d/%d", ready, len(rs))
+}
+
+// printReplicas prints replicas as a table, under Replicas:; those of core
+// with what names their config.
+func printReplicas(stdout io.Writer, rs []statusReplica, core bool) {
+	if len(rs) == 0 {
+		return
+	}
+	fmt.Fprintln(stdout, "Replicas:")
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	last := "MESSAGE"
+	if core {
+		last = "SEEN\tCONFIG\tMESSAGE"
+	}
+	fmt.Fprintln(tw, "  NAME\tSTATE\tVERSION\tSTARTED\t"+last)
+	age := func(t time.Time) string {
+		if t.IsZero() {
+			return "-"
+		}
+		return ago(max(0, time.Since(t)))
+	}
+	for _, r := range rs {
+		msg := strings.TrimPrefix(r.Reason+": "+r.Message, ": ")
+		if r.Message == "" {
+			msg = r.Reason
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t", r.Name, r.stateWords(), or(r.Version, "-"), age(r.Started))
+		if core {
+			var ps []string
+			for _, c := range r.Conditions {
+				if c.Status == "False" {
+					ps = append(ps, or(c.Message, c.Type))
+				}
+			}
+			msg = strings.Join(ps, "; ")
+			fmt.Fprintf(tw, "%s\t%s\t", age(r.Seen), or(r.Config, "-"))
+		}
+		fmt.Fprintln(tw, or(msg, "-"))
+	}
+	tw.Flush()
 }
 
 // conditionsCell is conditions in one cell: Type=Status/Reason each.
@@ -144,10 +227,10 @@ func conditionsCell(cs []statusCondition) string {
 	return or(strings.Join(out, " "), "-")
 }
 
-// statusCore prints core's own conditions in full; 1 when one is a
+// statusCore prints core's replicas and its own conditions in full; 1 when one is a
 // problem.
-func statusCore(cs []statusCondition, raw json.RawMessage, asJSON bool, stdout io.Writer) int {
-	code := 0
+func statusCore(core statusCoreAnswer, raw json.RawMessage, asJSON bool, stdout io.Writer) int {
+	code, cs := 0, core.Conditions
 	for _, c := range cs {
 		if c.problem() {
 			code = 1
@@ -163,6 +246,7 @@ func statusCore(cs []statusCondition, raw json.RawMessage, asJSON bool, stdout i
 		fmt.Fprintln(stdout, "Core reports no conditions: it keeps no audit log.")
 		return code
 	}
+	printReplicas(stdout, core.Replicas, true)
 	printConditions(stdout, cs)
 	return code
 }
@@ -223,6 +307,7 @@ func statusOne(items []statusItem, raw json.RawMessage, name string, asJSON bool
 	fmt.Fprintf(tw, "Restarts:\t%s\n", restarts)
 	fmt.Fprintf(tw, "Breaker:\t%s, %d failing, %d in flight, %d streams, %d trips\n", it.Breaker.State, it.Breaker.Failures, it.Breaker.InFlight, it.Breaker.Streams, it.Breaker.Trips)
 	tw.Flush()
+	printReplicas(stdout, it.Replicas, false)
 	if len(it.Conditions) > 0 {
 		printConditions(stdout, it.Conditions)
 	}

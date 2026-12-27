@@ -106,6 +106,9 @@ func (l *Log) Conditions() []Condition {
 		case "hold":
 			p = Condition{Type: CondPruning, Status: "False", Reason: "Held", Severity: "Info",
 				Message: "A legal hold keeps files past retention"}
+		case blockedHoldsUnread:
+			p = Condition{Type: CondPruning, Status: "False", Reason: "HoldsUnknown", Severity: "Warning",
+				Message: "The legal holds can't be read, so files past retention are kept"}
 		case "sink_behind":
 			p = Condition{Type: CondPruning, Status: "False", Reason: "SinkBehind", Severity: "Warning",
 				Message: "A sink has not taken files past retention, so they are kept"}

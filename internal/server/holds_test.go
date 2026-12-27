@@ -91,7 +91,7 @@ func TestHoldsAPI(t *testing.T) {
 	if rec := doBody(e, "POST", release, `{"reason":"Settled"}`, as("admin")); rec.Code != 200 {
 		t.Fatalf("release: %d %s", rec.Code, rec.Body)
 	}
-	if len(holds.Active()) != 0 {
+	if active, _, _ := holds.Active(); len(active) != 0 {
 		t.Error("still active")
 	}
 
