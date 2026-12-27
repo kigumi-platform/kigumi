@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="72">
+
 # kigumi
 
 A self-hosted developer portal that you put together from plugins.
