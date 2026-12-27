@@ -14,6 +14,7 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 | `internal/` | Core: server, routing, identity, plugin supervision, events, sessions |
 | `spec/` | Its own Go module: the contracts. `spec/core`, `spec/plugin` and `spec/capabilities/*` are OpenAPI files; `spec/catalog` holds the entity kinds and their schemas |
 | `monitoring/` | Its own Go module: dashboards and alerts |
+| `charts/` | The Helm chart, `charts/kigumi`, and its tests, which need helm. `values.yaml` makes the values table of `docs/kubernetes.md`, and `charts/kigumi/files` holds copies from `monitoring/`: `go test ./charts -update` writes both |
 | `docs/` | Human docs, `docs/plugins/` for plugin authors. Some are generated (see below) |
 | `tools/` | Checks `make test` runs, such as `tools/docslint` |
 | `e2e/` | End-to-end test |

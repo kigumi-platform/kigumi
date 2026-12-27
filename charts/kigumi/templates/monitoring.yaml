@@ -1,0 +1,55 @@
+{{- $full := include "kigumi.fullname" . }}
+{{- $core := dict "root" . "component" "core" }}
+{{- with .Values.monitoring.serviceMonitor }}
+{{- if .enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kigumi.selector" $core | nindent 6 }}
+      kigumi.sadman.xyz/scrape: "true"
+  endpoints:
+    - {port: metrics, path: /_kigumi/metrics, interval: {{ .interval }}}
+{{- end }}
+{{- end }}
+{{- with .Values.monitoring.prometheusRule }}
+{{- if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $.Files.Get "files/kigumi-rules.yml" | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with .Values.monitoring.dashboard }}
+{{- if .enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-dashboard
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  kigumi.json: |
+    {{- $.Files.Get "files/kigumi.json" | nindent 4 }}
+{{- end }}
+{{- end }}

@@ -19,6 +19,7 @@ You set kigumi up and keep it running.
 - [Getting started](getting-started.md): from an empty folder to a working portal
 - [Configuration](configuration.md): `kigumi.yml`, from a small file to every option
 - [Running in containers](containers.md)
+- [kigumi on Kubernetes](kubernetes.md)
 - [Operations](operations.md): high availability, backup, alerts, failures, metrics, logs and the audit log
 - [Observability](observability.md): traces, metrics and logs with OpenTelemetry and Grafana
 - [Troubleshooting](troubleshooting.md): what an error means, and what to do

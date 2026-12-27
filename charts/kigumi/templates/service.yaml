@@ -1,0 +1,55 @@
+{{- $full := include "kigumi.fullname" . }}
+{{- $core := dict "root" . "component" "core" }}
+# What people and tools open: only replicas that are ready.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "kigumi.selector" $core | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.service.port }}, targetPort: http}
+---
+# Each replica by name, for metrics.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-replicas
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+    kigumi.sadman.xyz/scrape: "true"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "kigumi.selector" $core | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: metrics, port: 9100, targetPort: metrics}
+{{- $early := false }}
+{{- range $_, $p := include "kigumi.plugins" . | fromJson }}{{ if $p.trustRoot }}{{ $early = true }}{{ end }}{{ end }}
+{{- if $early }}
+---
+# Core before it is ready, for the sign-in, permission and catalog plugins
+# that run apart: core is ready only once they are, and they need core first.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-early
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+spec:
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "kigumi.selector" $core | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+{{- end }}

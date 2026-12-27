@@ -1,0 +1,24 @@
+{{- $full := include "kigumi.fullname" . -}}
+kigumi {{ .Chart.AppVersion }} is starting, with {{ .Values.replicas }} replica(s) of core.
+
+1. Wait until it is ready:
+
+   kubectl -n {{ .Release.Namespace }} rollout status statefulset/{{ $full }}
+
+2. With auth-basic, add an admin. You choose the password at the prompt:
+
+   kubectl -n {{ .Release.Namespace }} exec -it {{ $full }}-0 -- kigumi plugins exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
+
+3. Open it:
+{{ if (.Values.config.server | default dict).baseUrl }}
+   {{ .Values.config.server.baseUrl }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward service/{{ $full }} 8080:{{ .Values.service.port }}
+   http://localhost:8080
+
+   Set config.server.baseUrl to the address people will open before you share it.
+{{- end }}
+{{- if not (include "kigumi.hasDatabase" .) }}
+
+It keeps its data on one volume per pod, so it runs as one replica. Set config.database to run more.
+{{- end }}

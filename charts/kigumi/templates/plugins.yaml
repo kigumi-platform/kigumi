@@ -1,0 +1,219 @@
+{{- $full := include "kigumi.fullname" . }}
+{{- $db := include "kigumi.hasDatabase" . }}
+{{- range $name, $p := include "kigumi.plugins" . | fromJson }}
+{{- $id := include "kigumi.pluginName" (dict "root" $ "name" $name) }}
+{{- $c := dict "root" $ "component" $name }}
+{{- /* A first-party plugin is in core's image, so their versions match. */}}
+{{- $own := not (empty ($p.image | default dict).repository) }}
+{{- $image := $own | ternary $p.image (mergeOverwrite (deepCopy $.Values.image) ($p.image | default dict)) }}
+{{- $command := $p.command | default (list ($own | ternary "/usr/local/bin/kigumi-plugin" (printf "/usr/lib/kigumi/plugins/%s/%s" $name $name))) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+spec:
+  replicas: {{ $p.replicas }}
+  # A volume can be mounted by one pod at a time, so the old one stops first.
+  strategy: {{ if $p.persistence.enabled }}{type: Recreate}{{ else }}{type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}{{ end }}
+  selector:
+    matchLabels:
+      {{- include "kigumi.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- with $p.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "kigumi.labels" $c | nindent 8 }}
+      {{- with $p.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ if ($p.serviceAccount | default dict).name }}{{ $p.serviceAccount.name }}{{ else if $.Values.serviceAccount.create }}{{ $id }}{{ else }}default{{ end }}
+      automountServiceAccountToken: {{ dig "serviceAccount" "automountToken" false $p }}
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $p.terminationGracePeriodSeconds }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        {{- include "kigumi.spread" $c | nindent 8 }}
+      {{- with $p.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $p.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $p.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: plugin
+          image: {{ include "kigumi.image" (dict "root" $ "image" $image) | quote }}
+          imagePullPolicy: {{ default $.Values.image.pullPolicy $image.pullPolicy }}
+          command: {{ toJson $command }}
+          args: []
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          env:
+            - {name: KIGUMI_PLUGIN_NAME, value: {{ $name | quote }}}
+            - {name: KIGUMI_LISTEN, value: ":8080"}
+            - {name: KIGUMI_DATA_DIR, value: /data}
+            - {name: KIGUMI_CORE, value: "http://{{ $full }}{{ if $p.trustRoot }}-early:80{{ else }}:{{ $.Values.service.port }}{{ end }}"}
+            - {name: KIGUMI_TOKEN_FILE, value: /etc/kigumi/token/token}
+            {{- if $db }}
+            - {name: KIGUMI_DATABASE, value: core}
+            {{- end }}
+            {{- with $p.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $p.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec: {command: {{ toJson (append $command "-probe") }}}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+          volumeMounts:
+            - {name: token, mountPath: /etc/kigumi/token, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- range $i, $s := $p.secrets }}
+            - {name: secret-{{ $i }}, mountPath: /etc/kigumi/secrets/{{ $s }}, readOnly: true}
+            {{- end }}
+            {{- with $p.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: token
+          secret:
+            secretName: {{ $.Values.pluginTokens.secretName | quote }}
+            defaultMode: 0440
+            items: [{key: {{ $name }}, path: token}]
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if $p.persistence.enabled }}
+          persistentVolumeClaim: {claimName: {{ default $id $p.persistence.existingClaim }}}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- range $i, $s := $p.secrets }}
+        - name: secret-{{ $i }}
+          secret: {secretName: {{ $s | quote }}, defaultMode: 0440}
+        {{- end }}
+        {{- with $p.volumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+---
+# Every replica's address: core sends each one its config, ready or not.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "kigumi.selector" $c | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- if and $p.persistence.enabled (not $p.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $p.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.persistence.size | quote }}
+{{- end }}
+{{- if and $.Values.serviceAccount.create (not ($p.serviceAccount | default dict).name) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+  {{- with ($p.serviceAccount | default dict).annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if and $.Values.podDisruptionBudget.enabled (gt (int $p.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "kigumi.selector" $c | nindent 6 }}
+{{- end }}
+{{- if $.Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $id }}
+  labels:
+    {{- include "kigumi.labels" $c | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kigumi.selector" $c | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kigumi.selector" (dict "root" $ "component" "core") | nindent 14 }}
+      ports: [{port: http}]
+{{- end }}
+{{- end }}

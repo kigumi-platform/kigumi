@@ -9,6 +9,7 @@ build:
 test: fmt agents docs-lint
 	go test -race $$(go list ./... | grep -v /e2e$$)
 	go test -count=1 ./e2e # never cached: go does not see that the plugins it builds changed
+	go test -count=1 ./charts # never cached: it reads the chart and docs
 	cd spec && go test -race -count=1 ./...
 	cd monitoring && go test -race -count=1 ./...
 

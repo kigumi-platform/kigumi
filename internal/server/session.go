@@ -168,7 +168,7 @@ type ticketRequest struct {
 func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {
@@ -453,7 +453,7 @@ func logoutTarget(raw string) (string, bool) {
 func (s *server) handleSessionsEnd(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {

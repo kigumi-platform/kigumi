@@ -201,7 +201,7 @@ const (
 func (s *server) handleServiceIdentity(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	a, ok := s.auth.(PluginAuth)

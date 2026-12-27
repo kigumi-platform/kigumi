@@ -1,0 +1,15 @@
+{{- /* Mistakes a schema can't see. */}}
+{{- if and (gt (int .Values.replicas) 1) (not (include "kigumi.hasDatabase" .)) }}
+{{- fail "replicas is more than 1, so config.database is needed: replicas share their state there" }}
+{{- end }}
+{{- if and (gt (int .Values.replicas) 1) (not .Values.persistence.enabled) (not (.Values.config.audit | default dict).sinks) }}
+{{- fail "persistence.enabled is false, so set config.audit.sinks: a replica's audit log would go with its pod" }}
+{{- end }}
+{{- $names := dict }}
+{{- range .Values.config.plugins }}
+{{- if hasKey $names .name }}{{ fail (printf "config.plugins: %s is there twice" .name) }}{{ end }}
+{{- $_ := set $names .name true }}
+{{- end }}
+{{- if and .Values.httpRoute.enabled (not .Values.httpRoute.parentRefs) }}
+{{- fail "httpRoute.enabled needs httpRoute.parentRefs, the Gateway it belongs to" }}
+{{- end }}

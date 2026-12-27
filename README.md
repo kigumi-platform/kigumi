@@ -109,6 +109,7 @@ Next steps:
 - [Getting started](docs/getting-started.md) builds this up one step at a time.
 - [Configuration](docs/configuration.md) explains the file and every option.
 - [Running in containers](docs/containers.md) has the images and how to run them safely.
+- [kigumi on Kubernetes](docs/kubernetes.md) has the Helm chart.
 - [Operations](docs/operations.md) covers alerts, failures and backup.
 
 ## How it works

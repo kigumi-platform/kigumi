@@ -1,0 +1,32 @@
+# helm test: kigumi answers through its Service and takes traffic.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "kigumi.fullname" . }}-test
+  labels:
+    {{- include "kigumi.labels" (dict "root" . "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  containers:
+    - name: health
+      image: {{ include "kigumi.image" (dict "root" . "image" .Values.image) | quote }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args: [plugins, health]
+      env:
+        - {name: KIGUMI_SERVER, value: "http://{{ include "kigumi.fullname" . }}:{{ .Values.service.port }}"}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}

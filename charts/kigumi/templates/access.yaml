@@ -1,0 +1,115 @@
+{{- $full := include "kigumi.fullname" . }}
+{{- $core := dict "root" . "component" "core" }}
+{{- if and .Values.serviceAccount.create (not .Values.serviceAccount.name) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "kigumi.selector" $core | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kigumi.selector" $core | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- if .Values.networkPolicy.coreFrom }}
+    - from:
+        {{- toYaml .Values.networkPolicy.coreFrom | nindent 8 }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name | quote }}
+              app.kubernetes.io/part-of: kigumi
+      ports: [{port: http}]
+    {{- else }}
+    - ports: [{port: http}]
+    {{- end }}
+    {{- if .Values.networkPolicy.metricsFrom }}
+    - from:
+        {{- toYaml .Values.networkPolicy.metricsFrom | nindent 8 }}
+      ports: [{port: metrics}]
+    {{- else if .Values.monitoring.serviceMonitor.enabled }}
+    - from: [{namespaceSelector: {}}]
+      ports: [{port: metrics}]
+    {{- end }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tlsSecretName }}
+  tls:
+    - {hosts: [{{ include "kigumi.host" $ | quote }}], secretName: {{ . | quote }}}
+  {{- end }}
+  rules:
+    - host: {{ include "kigumi.host" . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ $full }}, port: {name: http}}
+{{- end }}
+{{- if .Values.httpRoute.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "kigumi.labels" $core | nindent 4 }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
+  hostnames: [{{ include "kigumi.host" . | quote }}]
+  rules:
+    # No time limit: event streams stay open.
+    - timeouts: {request: 0s}
+      backendRefs:
+        - {name: {{ $full }}, port: {{ .Values.service.port }}}
+{{- end }}

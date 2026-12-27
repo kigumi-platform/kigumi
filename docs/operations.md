@@ -5,6 +5,7 @@ Got an alert? Go to [Alerts](operations/alerts.md) and find it by name.
 | You want to | Read |
 |---|---|
 | Run it from container images | [Running in containers](containers.md) |
+| Run it on Kubernetes with Helm | [kigumi on Kubernetes](kubernetes.md) |
 | Decide how much memory to give it | [How much memory kigumi needs](operations/sizing.md) |
 | Run it so that no single failure stops it | [High availability](operations/high-availability.md) |
 | Back up kigumi, or bring it back | [Backup and restore](operations/backup.md) |

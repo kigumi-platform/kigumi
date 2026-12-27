@@ -31,7 +31,7 @@ type userActivity struct {
 // delegated credentials do not work until they sign in.
 func (s *server) handleUserActivity(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.callerFromToken(r); !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	users := r.URL.Query()["user"]

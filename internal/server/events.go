@@ -928,7 +928,7 @@ var traceParent = regexp.MustCompile(`^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-
 func (s *server) handlePublishEvents(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	var in struct {

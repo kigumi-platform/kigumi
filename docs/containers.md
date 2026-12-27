@@ -86,7 +86,7 @@ The image also has it at `/etc/kigumi/plugin.yml`.
 
 CPU, memory and what a process may do on the host are your platform's to enforce, not kigumi's. So `kigumi.yml` has no settings for them. Set them on each container.
 
-On Kubernetes, for core and for every plugin:
+On Kubernetes, the [Helm chart](kubernetes.md) sets all of this. Without it, for core and for every plugin:
 
 ```yaml
 spec:

@@ -19,6 +19,15 @@ type errorDetail struct {
 	Message string `json:"message"`
 }
 
+// refusePluginToken answers a call without a token of a plugin this core
+// knows, and ends its connection. While core's replicas get a new
+// kigumi.yml one by one, an old one doesn't know a plugin the new one waits
+// for: on a kept connection, the plugin would ask only the old one, forever.
+func refusePluginToken(w http.ResponseWriter) {
+	w.Header().Set("Connection", "close")
+	writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+}
+
 // writeError writes the standard core error body.
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorBody{errorDetail{code, message}})

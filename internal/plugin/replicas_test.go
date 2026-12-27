@@ -286,6 +286,11 @@ func TestReplicaFails(t *testing.T) {
 	hs[1].handle.Store(&echo)
 	hs[0].srv.CloseClientConnections()
 	hs[0].srv.Close()
+	// A write on a connection it had open may have arrived, so it isn't
+	// repeated; this is about new ones.
+	for _, r := range c.set.list {
+		r.base.CloseIdleConnections()
+	}
 	for range 4 {
 		if b, err := call(t, c, "POST", "hello"); err != nil || b != "hello" {
 			t.Errorf("write to a replica that is gone: %q, %v", b, err)

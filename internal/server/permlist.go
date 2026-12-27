@@ -131,7 +131,7 @@ func (set permissionSet) grants(held, want string) bool {
 // provider can list them and check its policies name only those.
 func (s *server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.callerFromToken(r); !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	writeList(w, r, s.declaredPermissions(), "cannot list permissions")
@@ -150,7 +150,7 @@ type declaredTopic struct {
 // they hear of each.
 func (s *server) handleTopics(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.callerFromToken(r); !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	items := []declaredTopic{}

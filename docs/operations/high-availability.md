@@ -76,6 +76,8 @@ In Kubernetes, a Service with the [readiness probe](../containers.md#health-chec
 
 ### On Kubernetes
 
+The [Helm chart](../kubernetes.md#high-availability) does this for you. In manifests of your own:
+
 - **Spread the replicas** over nodes and zones, with `topologySpreadConstraints`.
 - **Keep one running** while nodes are drained, with a PodDisruptionBudget of `maxUnavailable: 1`.
 - **Give core time to stop:** `terminationGracePeriodSeconds: 90`.

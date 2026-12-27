@@ -99,7 +99,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(sw, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(sw)
 		return
 	}
 	capability, at, outPath, ok := splitCapability(r.URL.Path, pluginCapPrefix)
@@ -297,7 +297,7 @@ type providerItem struct {
 func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "plugin token required")
+		refusePluginToken(w)
 		return
 	}
 	capability := r.PathValue("capability")

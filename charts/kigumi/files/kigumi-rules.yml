@@ -1,0 +1,627 @@
+# kigumi's Prometheus rules: alerts, and the SLOs' recording rules and
+# burn-rate alerts. Load it as is (rule_files:) and route on severity: page
+# wakes someone, ticket waits for working hours. Each alert's runbook is its
+# anchor in docs/operations/alerts.md; prefix runbook with where you publish them.
+# monitoring/ checks every expression against core's and the plugins' metrics.
+groups:
+  - name: kigumi-plugins # Plugins as core runs and reaches them
+    rules:
+      - alert: KigumiPluginDown
+        expr: kigumi_plugin_up == 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi plugins status shows why"
+          runbook: operations/alerts.md#kigumiplugindown
+      - alert: KigumiPluginConditionFalse
+        expr: kigumi_plugin_condition{status="False", severity!="Info"} == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} reports {{ $labels.type }} False: kigumi plugins status shows the reason"
+          runbook: operations/alerts.md#kigumipluginconditionfalse
+      - alert: KigumiPluginRestarting
+        expr: increase(kigumi_plugin_restarts_total{reason!="Requested"}[15m]) > 3
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} restarted {{ $value }} times in 15 minutes ({{ $labels.reason }}): its log says why"
+          runbook: operations/alerts.md#kigumipluginrestarting
+      - alert: KigumiPluginMemory
+        expr: kigumi_plugin_resident_memory_bytes > 1e9
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} holds over 1 GB"
+          runbook: operations/alerts.md#kigumipluginmemory
+      - alert: KigumiPluginFlapping
+        expr: increase(kigumi_plugin_breaker_trips_total[15m]) > 3
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} keeps failing requests; its breaker opened {{ $value }} times"
+          runbook: operations/alerts.md#kigumipluginflapping
+      - alert: KigumiPluginBreakerOpen
+        expr: kigumi_plugin_breaker_state{state="open"} == 1
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core has stopped calling {{ $labels.plugin }}: its breaker opened after failures in a row"
+          runbook: operations/alerts.md#kigumipluginbreakeropen
+      - alert: KigumiPluginBusy
+        expr: rate(kigumi_plugin_requests_refused_total{reason="busy"}[5m]) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} has too many requests in flight"
+          runbook: operations/alerts.md#kigumipluginbusy
+      - alert: KigumiPluginMetricsMissing
+        expr: rate(kigumi_plugin_scrape_errors_total[10m]) > 0 or rate(kigumi_plugin_scrape_dropped_total[10m]) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s own metrics cannot be read or are dropped ({{ $labels.reason }}): core's log says why"
+          runbook: operations/alerts.md#kigumipluginmetricsmissing
+      - alert: KigumiContractViolations
+        # A violation's series starts at its first, as its document is known
+        # only then: unless offset sees that one too.
+        expr: >-
+          increase(kigumi_contract_violations_total[1h]) > 0
+          or (kigumi_contract_violations_total unless kigumi_contract_violations_total offset 1h)
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} answers outside its contract ({{ $labels.document }})"
+          runbook: operations/alerts.md#kigumicontractviolations
+      - alert: KigumiCapabilityErrors
+        expr: sum by (caller, capability, provider) (rate(kigumi_cap_requests_total{code=~"5.."}[5m])) > 0.1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.caller }}'s calls to {{ $labels.capability }} at {{ $labels.provider }} keep failing"
+          runbook: operations/alerts.md#kigumicapabilityerrors
+  - name: kigumi-core # Core itself
+    rules:
+      - alert: KigumiDatabaseDown
+        expr: kigumi_database_up == 0
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "core at {{ $labels.instance }} can't use its database: nobody can sign in, and it soon refuses requests"
+          runbook: operations/alerts.md#kigumidatabasedown
+      - alert: KigumiCoreConditionFalse
+        # Every replica of core serves the same; the database has its own alert.
+        expr: max by (type) (kigumi_core_condition{status="False", severity!="Info", type!="DatabaseReady"}) == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core reports {{ $labels.type }} False: kigumi plugins status core shows the reason"
+          runbook: operations/alerts.md#kigumicoreconditionfalse
+      - alert: KigumiJobWithoutReplica
+        expr: max by (plugin, lease) (store_lease_held) == 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "no replica of {{ $labels.plugin }} does its job {{ $labels.lease }}: its log says why"
+          runbook: operations/alerts.md#kigumijobwithoutreplica
+      - alert: KigumiSignInsFailing
+        expr: sum by (provider) (rate(kigumi_auth_signins_total{result!="success"}[10m])) / sum by (provider) (rate(kigumi_auth_signins_total[10m])) > 0.5
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "most sign-ins through {{ $labels.provider }} fail: core's log says why"
+          runbook: operations/alerts.md#kigumisigninsfailing
+      - alert: KigumiFileDescriptors
+        expr: process_open_fds{job="kigumi"} / process_max_fds{job="kigumi"} > 0.8
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core has used over 80% of its file descriptors: raise LimitNOFILE"
+          runbook: operations/alerts.md#kigumifiledescriptors
+      - alert: KigumiEventsRelisting
+        expr: increase(kigumi_events_gone_total[1h]) > 50 or increase(kigumi_events_watchers_dropped_total[1h]) > 10
+        labels: {severity: ticket}
+        annotations:
+          summary: "watchers keep falling out of the event window: raise server.events.retention or look for a slow plugin"
+          runbook: operations/alerts.md#kigumieventsrelisting
+  - name: kigumi-telemetry # Telemetry leaving core
+    rules:
+      - alert: KigumiTracingLost
+        expr: increase(kigumi_tracing_spans_failed_total[15m]) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core cannot send spans to the collector"
+          runbook: operations/alerts.md#kigumitracinglost
+      - alert: KigumiTelemetryLost
+        expr: increase(kigumi_log_records_dropped_total[15m]) > 0 or increase(kigumi_metrics_exports_failed_total[15m]) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core cannot send its logs ({{ $labels.reason }}) or metrics to the collector"
+          runbook: operations/alerts.md#kigumitelemetrylost
+  - name: kigumi-browser # What users' pages see (telemetry.browser)
+    rules:
+      - alert: KigumiBrowserSlowInteraction
+        expr: >-
+          histogram_quantile(0.75, sum by (job, plugin, le) (rate(kigumi_browser_web_vital_seconds_bucket{vital="INP"}[1h]))) > 0.5
+          and sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="INP"}[1h])) > 0.005
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s pages answer clicks and keys slowly: INP p75 over 500 ms"
+          runbook: operations/alerts.md#kigumibrowserslowinteraction
+      - alert: KigumiBrowserErrors
+        expr: >-
+          sum by (job, plugin) (rate(kigumi_browser_errors_total[30m]))
+            / sum by (job, plugin) (rate(kigumi_browser_page_loads_total[30m])) > 0.1
+          and sum by (job, plugin) (rate(kigumi_browser_page_loads_total[30m])) > 0.005
+        for: 30m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s pages throw script errors on over one load in ten"
+          runbook: operations/alerts.md#kigumibrowsererrors
+      - alert: KigumiBrowserTelemetryDropped
+        expr: sum by (job) (rate(kigumi_browser_dropped_total{reason=~"queue_full|export_failed"}[15m])) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core cannot pass the pages' telemetry on to the collector: its log says why"
+          runbook: operations/alerts.md#kigumibrowsertelemetrydropped
+  - name: kigumi-sdk # What every Go plugin serves through the SDK
+    rules:
+      - alert: KigumiPluginUpstreamErrors
+        expr: sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count{error_type!=""}[5m])) / sum by (plugin, server_address) (rate(http_client_request_duration_seconds_count[5m])) > 0.1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "over 10% of {{ $labels.plugin }}'s calls to {{ $labels.server_address }} fail"
+          runbook: operations/alerts.md#kigumipluginupstreamerrors
+      - alert: KigumiPluginCacheStale
+        expr: informer_watching == 0 or time() - informer_last_sync_timestamp_seconds > 3600
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s {{ $labels.informer }} cache is not watching or has not listed for an hour: it acts on what it last saw"
+          runbook: operations/alerts.md#kigumiplugincachestale
+      - alert: KigumiPluginReconcileErrors
+        expr: sum by (plugin, controller) (rate(controller_reconcile_total{result="error"}[10m])) > 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }}'s {{ $labels.controller }} keeps failing to reconcile"
+          runbook: operations/alerts.md#kigumipluginreconcileerrors
+      - alert: KigumiWorkflowRunsFailing
+        expr: sum by (plugin) (rate(workflow_runs_finished_total{result="failed"}[30m])) / sum by (plugin) (rate(workflow_runs_finished_total{result!="skipped"}[30m])) > 0.2
+        for: 30m
+        labels: {severity: ticket}
+        annotations:
+          summary: "over 20% of the runs {{ $labels.plugin }} finished failed"
+          runbook: operations/alerts.md#kigumiworkflowrunsfailing
+  - name: kigumi-domain # Plugins' own work
+    rules:
+      - alert: KigumiCatalogSourceDown
+        expr: catalog_source_up == 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "catalog source {{ $labels.source }} has not answered well for 15 minutes: the catalog shows its last good documents"
+          runbook: operations/alerts.md#kigumicatalogsourcedown
+      - alert: KigumiGitSourceStale
+        expr: time() - catalog_source_git_last_fetch_success_timestamp_seconds > 3600
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} has not fetched its repository for an hour: the catalog serves an old commit"
+          runbook: operations/alerts.md#kigumigitsourcestale
+      - alert: KigumiPolicyReloadRejected
+        expr: permission_rbac_policy_problems > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.plugin }} rejected a policy change: the set before is still in force"
+          runbook: operations/alerts.md#kigumipolicyreloadrejected
+      - alert: KigumiNotificationsStuck
+        expr: notifications_delivery_oldest_pending_seconds > 1800
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "a {{ $labels.channel }} delivery has waited over 30 minutes: its channel is down or refusing"
+          runbook: operations/alerts.md#kiguminotificationsstuck
+      - alert: KigumiAuditNotRecording
+        expr: kigumi_audit_condition{type="AuditRecording", status="False", severity="Error"} == 1
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "core's audit log cannot write: kigumi plugins status core says why"
+          runbook: operations/alerts.md#kigumiauditnotrecording
+      - alert: KigumiAuditLogFilling
+        expr: kigumi_audit_condition{type="AuditRecording", status="False", severity="Warning"} == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core's audit log holds over 80% of audit.maxSize; past it, it takes no events"
+          runbook: operations/alerts.md#kigumiauditlogfilling
+      - alert: KigumiAuditActionsRefused
+        expr: increase(kigumi_audit_actions_refused_total[5m]) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "core refuses actions because its audit log cannot take their events"
+          runbook: operations/alerts.md#kigumiauditactionsrefused
+      - alert: KigumiAuditSinkBehind
+        expr: kigumi_audit_condition{type="AuditSinksCurrent", status="False"} == 1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "an audit sink does not take events: kigumi plugins status core names it"
+          runbook: operations/alerts.md#kigumiauditsinkbehind
+      - alert: KigumiAuditUnsigned
+        expr: kigumi_audit_condition{type="AuditSigned", status="False"} == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "audit events wait for a checkpoint to sign them"
+          runbook: operations/alerts.md#kigumiauditunsigned
+      - alert: KigumiAuditPruneBlocked
+        expr: kigumi_audit_condition{type="AuditPruning", status="False", severity!="Info"} == 1
+        for: 1d
+        labels: {severity: ticket}
+        annotations:
+          summary: "audit log files past retention are kept: a sink is behind or they are unsigned"
+          runbook: operations/alerts.md#kigumiauditpruneblocked
+      - alert: KigumiAuditChainBroken
+        expr: kigumi_plugin_condition{type="ChainIntact", status="False"} == 1
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.plugin }} found audit events changed, removed or forged: treat it as a security incident"
+          runbook: operations/alerts.md#kigumiauditchainbroken
+      - alert: KigumiPasswordGuessing
+        expr: sum(rate(auth_basic_password_checks_total{result=~"wrong_password|unknown_user"}[10m])) > 1 or increase(auth_basic_lockouts_total{by="address"}[1h]) > 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "failed sign-ins at auth-basic are high, or an address was locked out: someone may be guessing passwords"
+          runbook: operations/alerts.md#kigumipasswordguessing
+      - alert: KigumiTokenExchangeAbuse
+        expr: sum by (issuer) (increase(auth_token_exchanges_total{result=~"replay|issuer_claims"}[15m])) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "a {{ $labels.issuer }} token was exchanged twice, or one of another organisation was sent: someone may hold a stolen CI token"
+          runbook: operations/alerts.md#kigumitokenexchangeabuse
+      - alert: KigumiTokenIssuerUnavailable
+        expr: sum by (issuer) (rate(auth_token_exchanges_total{result="unavailable"}[15m])) > 0 and sum by (issuer) (rate(auth_token_exchanges_total{result="ok"}[15m])) == 0
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "auth-token cannot read {{ $labels.issuer }}'s keys: its CI jobs cannot get tokens"
+          runbook: operations/alerts.md#kigumitokenissuerunavailable
+      - alert: KigumiDiagramsSaturated
+        expr: rate(diagram_d2_renders_total{result=~"busy|timeout"}[15m]) > 0.05
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "diagrams are refused as busy or time out: more are asked for than {{ $labels.plugin }} can draw"
+          runbook: operations/alerts.md#kigumidiagramssaturated
+  # The SLOs: of what core answers, 99.9% not a 5xx and 99% within 1 s,
+  # over 30 days, for core as a whole and for each plugin's traffic. A
+  # 5xx core answers itself, a plugin not ready or its breaker open, counts
+  # against core's; streams are not timed. Change 0.001 (the availability
+  # budget) and 0.01 (the latency one) below to set other objectives.
+  - name: kigumi-slo-ratios # the error and slow ratios, over each window the alerts read
+    rules:
+      - record: job:kigumi_http_requests_errors:ratio_rate5m
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[5m]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[5m])))
+            / sum by (job) (rate(kigumi_http_requests_total[5m]))
+      - record: job:kigumi_http_requests_errors:ratio_rate30m
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[30m]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[30m])))
+            / sum by (job) (rate(kigumi_http_requests_total[30m]))
+      - record: job:kigumi_http_requests_errors:ratio_rate1h
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[1h])))
+            / sum by (job) (rate(kigumi_http_requests_total[1h]))
+      - record: job:kigumi_http_requests_errors:ratio_rate2h
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[2h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[2h])))
+            / sum by (job) (rate(kigumi_http_requests_total[2h]))
+      - record: job:kigumi_http_requests_errors:ratio_rate6h
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[6h]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[6h])))
+            / sum by (job) (rate(kigumi_http_requests_total[6h]))
+      - record: job:kigumi_http_requests_errors:ratio_rate1d
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[1d]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[1d])))
+            / sum by (job) (rate(kigumi_http_requests_total[1d]))
+      - record: job:kigumi_http_requests_errors:ratio_rate3d
+        expr: >-
+          (sum by (job) (rate(kigumi_http_requests_total{code=~"5.."}[3d]))
+              or 0 * sum by (job) (rate(kigumi_http_requests_total[3d])))
+            / sum by (job) (rate(kigumi_http_requests_total[3d]))
+      - record: job:kigumi_http_requests_slow:ratio_rate5m
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[5m]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[5m]))
+      - record: job:kigumi_http_requests_slow:ratio_rate30m
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[30m]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[30m]))
+      - record: job:kigumi_http_requests_slow:ratio_rate1h
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1h]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[1h]))
+      - record: job:kigumi_http_requests_slow:ratio_rate2h
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[2h]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[2h]))
+      - record: job:kigumi_http_requests_slow:ratio_rate6h
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[6h]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[6h]))
+      - record: job:kigumi_http_requests_slow:ratio_rate1d
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1d]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[1d]))
+      - record: job:kigumi_http_requests_slow:ratio_rate3d
+        expr: >-
+          1 - sum by (job) (rate(kigumi_http_request_duration_seconds_bucket{le=~"1(\\.0)?"}[3d]))
+            / sum by (job) (rate(kigumi_http_request_duration_seconds_count[3d]))
+      - record: plugin:kigumi_requests_errors:ratio_rate5m
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[5m]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[5m])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[5m]))
+      - record: plugin:kigumi_requests_errors:ratio_rate30m
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[30m]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[30m])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[30m]))
+      - record: plugin:kigumi_requests_errors:ratio_rate1h
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[1h])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[1h]))
+      - record: plugin:kigumi_requests_errors:ratio_rate2h
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[2h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[2h])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[2h]))
+      - record: plugin:kigumi_requests_errors:ratio_rate6h
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[6h]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[6h])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[6h]))
+      - record: plugin:kigumi_requests_errors:ratio_rate1d
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[1d]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[1d])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[1d]))
+      - record: plugin:kigumi_requests_errors:ratio_rate3d
+        expr: >-
+          (sum by (job, plugin) (rate(kigumi_requests_total{code=~"5.."}[3d]))
+              or 0 * sum by (job, plugin) (rate(kigumi_requests_total[3d])))
+            / sum by (job, plugin) (rate(kigumi_requests_total[3d]))
+      - record: plugin:kigumi_requests_slow:ratio_rate5m
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[5m]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[5m]))
+      - record: plugin:kigumi_requests_slow:ratio_rate30m
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[30m]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[30m]))
+      - record: plugin:kigumi_requests_slow:ratio_rate1h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1h]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[1h]))
+      - record: plugin:kigumi_requests_slow:ratio_rate2h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[2h]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[2h]))
+      - record: plugin:kigumi_requests_slow:ratio_rate6h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[6h]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[6h]))
+      - record: plugin:kigumi_requests_slow:ratio_rate1d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[1d]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[1d]))
+      - record: plugin:kigumi_requests_slow:ratio_rate3d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_request_duration_seconds_bucket{le=~"1(\\.0)?"}[3d]))
+            / sum by (job, plugin) (rate(kigumi_request_duration_seconds_count[3d]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate30m
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[30m]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[30m]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate2h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[2h]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[2h]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate6h
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[6h]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[6h]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate1d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[1d]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[1d]))
+      - record: plugin:kigumi_browser_lcp_slow:ratio_rate3d
+        expr: >-
+          1 - sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_bucket{vital="LCP",le=~"2\\.5"}[3d]))
+            / sum by (job, plugin) (rate(kigumi_browser_web_vital_seconds_count{vital="LCP"}[3d]))
+  - name: kigumi-slo-alerts # multi-window, multi-burn-rate: a long window to be sure, a short one to stop once it is over
+    rules:
+      - alert: KigumiAvailabilityBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_errors:ratio_rate1h > (14.4 * 0.001)
+          and job:kigumi_http_requests_errors:ratio_rate5m > (14.4 * 0.001)
+        for: 2m
+        labels: {long_window: 1h, short_window: 5m, severity: page}
+        annotations:
+          summary: "kigumi answers too many 5xx: burning 2% of the 30-day budget in an hour"
+          runbook: operations/alerts.md#kigumiavailabilitybudgetburn
+      - alert: KigumiAvailabilityBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_errors:ratio_rate6h > (6 * 0.001)
+          and job:kigumi_http_requests_errors:ratio_rate30m > (6 * 0.001)
+        for: 2m
+        labels: {long_window: 6h, short_window: 30m, severity: page}
+        annotations:
+          summary: "kigumi answers too many 5xx: burning 5% of the budget in 6 hours"
+          runbook: operations/alerts.md#kigumiavailabilitybudgetburn
+      - alert: KigumiAvailabilityBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_errors:ratio_rate1d > (3 * 0.001)
+          and job:kigumi_http_requests_errors:ratio_rate2h > (3 * 0.001)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "kigumi answers too many 5xx: burning 10% of the budget in a day"
+          runbook: operations/alerts.md#kigumiavailabilitybudgetburn
+      - alert: KigumiAvailabilityBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_errors:ratio_rate3d > (1 * 0.001)
+          and job:kigumi_http_requests_errors:ratio_rate6h > (1 * 0.001)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "kigumi answers too many 5xx: burning 10% of the budget in 3 days"
+          runbook: operations/alerts.md#kigumiavailabilitybudgetburn
+      - alert: KigumiLatencyBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_slow:ratio_rate1h > (14.4 * 0.01)
+          and job:kigumi_http_requests_slow:ratio_rate5m > (14.4 * 0.01)
+        for: 2m
+        labels: {long_window: 1h, short_window: 5m, severity: page}
+        annotations:
+          summary: "too many of kigumi's answers take over 1 s: burning 2% of the 30-day budget in an hour"
+          runbook: operations/alerts.md#kigumilatencybudgetburn
+      - alert: KigumiLatencyBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_slow:ratio_rate6h > (6 * 0.01)
+          and job:kigumi_http_requests_slow:ratio_rate30m > (6 * 0.01)
+        for: 2m
+        labels: {long_window: 6h, short_window: 30m, severity: page}
+        annotations:
+          summary: "too many of kigumi's answers take over 1 s: burning 5% of the budget in 6 hours"
+          runbook: operations/alerts.md#kigumilatencybudgetburn
+      - alert: KigumiLatencyBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_slow:ratio_rate1d > (3 * 0.01)
+          and job:kigumi_http_requests_slow:ratio_rate2h > (3 * 0.01)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "too many of kigumi's answers take over 1 s: burning 10% of the budget in a day"
+          runbook: operations/alerts.md#kigumilatencybudgetburn
+      - alert: KigumiLatencyBudgetBurn
+        expr: >-
+          job:kigumi_http_requests_slow:ratio_rate3d > (1 * 0.01)
+          and job:kigumi_http_requests_slow:ratio_rate6h > (1 * 0.01)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "too many of kigumi's answers take over 1 s: burning 10% of the budget in 3 days"
+          runbook: operations/alerts.md#kigumilatencybudgetburn
+      - alert: KigumiPluginAvailabilityBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_errors:ratio_rate1h > (14.4 * 0.001)
+          and plugin:kigumi_requests_errors:ratio_rate5m > (14.4 * 0.001)
+        for: 2m
+        labels: {long_window: 1h, short_window: 5m, severity: page}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests answer 5xx: burning 2% of the 30-day budget in an hour"
+          runbook: operations/alerts.md#kigumipluginavailabilitybudgetburn
+      - alert: KigumiPluginAvailabilityBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_errors:ratio_rate6h > (6 * 0.001)
+          and plugin:kigumi_requests_errors:ratio_rate30m > (6 * 0.001)
+        for: 2m
+        labels: {long_window: 6h, short_window: 30m, severity: page}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests answer 5xx: burning 5% of the budget in 6 hours"
+          runbook: operations/alerts.md#kigumipluginavailabilitybudgetburn
+      - alert: KigumiPluginAvailabilityBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_errors:ratio_rate1d > (3 * 0.001)
+          and plugin:kigumi_requests_errors:ratio_rate2h > (3 * 0.001)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests answer 5xx: burning 10% of the budget in a day"
+          runbook: operations/alerts.md#kigumipluginavailabilitybudgetburn
+      - alert: KigumiPluginAvailabilityBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_errors:ratio_rate3d > (1 * 0.001)
+          and plugin:kigumi_requests_errors:ratio_rate6h > (1 * 0.001)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests answer 5xx: burning 10% of the budget in 3 days"
+          runbook: operations/alerts.md#kigumipluginavailabilitybudgetburn
+      - alert: KigumiPluginLatencyBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_slow:ratio_rate1h > (14.4 * 0.01)
+          and plugin:kigumi_requests_slow:ratio_rate5m > (14.4 * 0.01)
+        for: 2m
+        labels: {long_window: 1h, short_window: 5m, severity: page}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests take over 1 s: burning 2% of the 30-day budget in an hour"
+          runbook: operations/alerts.md#kigumipluginlatencybudgetburn
+      - alert: KigumiPluginLatencyBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_slow:ratio_rate6h > (6 * 0.01)
+          and plugin:kigumi_requests_slow:ratio_rate30m > (6 * 0.01)
+        for: 2m
+        labels: {long_window: 6h, short_window: 30m, severity: page}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests take over 1 s: burning 5% of the budget in 6 hours"
+          runbook: operations/alerts.md#kigumipluginlatencybudgetburn
+      - alert: KigumiPluginLatencyBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_slow:ratio_rate1d > (3 * 0.01)
+          and plugin:kigumi_requests_slow:ratio_rate2h > (3 * 0.01)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests take over 1 s: burning 10% of the budget in a day"
+          runbook: operations/alerts.md#kigumipluginlatencybudgetburn
+      - alert: KigumiPluginLatencyBudgetBurn
+        expr: >-
+          plugin:kigumi_requests_slow:ratio_rate3d > (1 * 0.01)
+          and plugin:kigumi_requests_slow:ratio_rate6h > (1 * 0.01)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s requests take over 1 s: burning 10% of the budget in 3 days"
+          runbook: operations/alerts.md#kigumipluginlatencybudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate6h > (6 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate30m > (6 * 0.1)
+        for: 15m
+        labels: {long_window: 6h, short_window: 30m, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 5% of the 30-day budget in 6 hours"
+          runbook: operations/alerts.md#kigumibrowserloadbudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate1d > (3 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate2h > (3 * 0.1)
+        for: 1h
+        labels: {long_window: 1d, short_window: 2h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 10% of the budget in a day"
+          runbook: operations/alerts.md#kigumibrowserloadbudgetburn
+      - alert: KigumiBrowserLoadBudgetBurn
+        expr: >-
+          plugin:kigumi_browser_lcp_slow:ratio_rate3d > (1 * 0.1)
+          and plugin:kigumi_browser_lcp_slow:ratio_rate6h > (1 * 0.1)
+        for: 3h
+        labels: {long_window: 3d, short_window: 6h, severity: ticket}
+        annotations:
+          summary: "too many of {{ $labels.plugin }}'s pages take over 2.5 s to draw (LCP): burning 10% of the budget in 3 days"
+          runbook: operations/alerts.md#kigumibrowserloadbudgetburn
