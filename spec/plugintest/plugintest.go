@@ -271,6 +271,8 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 		return
 	}
 	path := r.URL.Path
+	// Clean only tells whether the path has dots in it.
+	// nosemgrep: go.lang.security.filepath-clean-misuse.filepath-clean-misuse
 	if c := pathpkg.Clean(path); c != path && c+"/" != path {
 		return // a traversal probe: net/http redirects it before a plugin sees it
 	}

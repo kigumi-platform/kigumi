@@ -16,7 +16,8 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 | `monitoring/` | Its own Go module: dashboards and alerts |
 | `charts/` | The Helm chart, `charts/kigumi`, and its tests, which need helm. `values.yaml` makes the values table of `docs/kubernetes.md`, and `charts/kigumi/files` holds copies from `monitoring/`: `go test ./charts -update` writes both |
 | `docs/` | Human docs, `docs/plugins/` for plugin authors. Some are generated (see below) |
-| `tools/` | Checks `make test` runs, such as `tools/docslint` |
+| `tools/` | Checks `make test` runs, such as `tools/docslint`; `tools/scan.sh`, the security scans of both repositories |
+| `.github/workflows` | CI, and the release a version tag starts. Actions are pinned by commit |
 | `e2e/` | End-to-end test |
 | `examples/` | A commented example config, `examples/kigumi.yml` |
 
@@ -29,6 +30,9 @@ make docs-lint # links, and docs that are hard to read; docs/STYLE.md says what 
 make vet
 make demo      # the full demo from ../kigumi-plugins, http://127.0.0.1:8080
 make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports 8080, 8090 and 5556 free)
+make scan      # known vulnerabilities, secrets in the history and insecure code, as CI does (podman or docker)
+make scan-image IMAGE=<image>  # the same for an image built here
+make dist      # the command line for every system, as a release has it
 make image     # core's container image for this machine (docker buildx, else podman); see docs/containers.md
 ```
 

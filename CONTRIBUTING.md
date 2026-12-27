@@ -39,17 +39,28 @@ make demo     # every plugin with sample data, http://127.0.0.1:8080
 make test     # formatting, docs and every module's tests
 make vet
 make smoke    # runs the demo and drives every plugin
+make scan     # known vulnerabilities, secrets and insecure code; needs podman or docker
 ```
 
 `make smoke` needs the ports 8080, 8090 and 5556 free, so stop the demo first.
 
-[AGENTS.md](AGENTS.md) has the layout of the code, the generated files and the rules a change follows.
+The file `AGENTS.md` has the layout of the code, the generated files and the rules a change follows.
 
 ## Commit
 
 Start the message with a sentence that says what changes, such as "Add server.dataDir". Leave a blank line, then write the reason. Sign your commits: [GitHub's guide](https://docs.github.com/en/authentication/managing-commit-signature-verification) shows how.
 
 If a change needs both repositories, open a pull request in each and link them. The one here is merged first.
+
+## Release
+
+For maintainers. Both repositories have the same version.
+
+1. Check that CI passes on `main` in both.
+2. Tag kigumi, such as `git tag -s v1.2.3 -m v1.2.3`, and push the tag. This publishes the image and the command line.
+3. When that is done, tag kigumi-plugins with the same version and push it. This publishes the bundle, the plugins and the Helm chart.
+
+A version with a dash, such as `v1.2.3-rc.1`, is marked as a pre-release. The tests and scans run first, and nothing is published when one fails. [Containers](docs/containers.md#check-who-built-an-image) shows how to check the signatures.
 
 ## License
 

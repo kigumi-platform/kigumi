@@ -1,4 +1,4 @@
-.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push
+.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push scan scan-vuln scan-secrets scan-code scan-image dist
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
@@ -95,3 +95,25 @@ else
 	podman build --format docker --source-date-epoch $(SOURCE_DATE_EPOCH) --rewrite-timestamp --platform $(PLATFORMS) --manifest $(IMAGE) $(IMAGE_ARGS) .
 	podman manifest push --all $(IMAGE) docker://$(IMAGE)
 endif
+
+# scan looks for security problems: known vulnerabilities, secrets in the
+# history and insecure code. scan-image checks an image built here. They need
+# podman or docker; tools/scan.sh says what each does.
+scan: scan-vuln scan-secrets scan-code
+
+scan-vuln scan-secrets scan-code:
+	tools/scan.sh $(@:scan-%=%)
+
+scan-image:
+	tools/scan.sh image $(IMAGE)
+
+# dist builds the command line for every system into dist/, with checksums,
+# as a release has it: make dist VERSION=1.2.3
+dist:
+	rm -rf dist && mkdir dist
+	@set -e; for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+		n=kigumi_$(VERSION)_$$(echo $$t | tr / _); echo "$$n"; mkdir dist/$$n; \
+		CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go build -trimpath -ldflags "-s -w -buildid= -X main.version=$(VERSION)" -o dist/$$n/kigumi ./cmd/kigumi; \
+		cp LICENSE NOTICE dist/$$n/; \
+		tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(SOURCE_DATE_EPOCH) -cf - $$n | gzip -n > dist/$$n.tar.gz; rm -r dist/$$n; done
+	cd dist && sha256sum *.tar.gz > checksums.txt

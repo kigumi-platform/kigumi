@@ -1,0 +1,7 @@
+# What make scan leaves out: tests, and files Semgrep can't read.
+*_test.go
+testdata/
+/charts/kigumi/templates/
+/bin/
+/data/
+.worktrees/

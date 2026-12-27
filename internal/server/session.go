@@ -131,6 +131,8 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			target += "&loginHint=" + url.QueryEscape(hint)
 		}
 	}
+	// target is the auth plugin's page, under its mount.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
@@ -305,6 +307,8 @@ func (s *server) handleLoginComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "recent_sign_in_failed", "your sign-in provider did not ask you to sign in again, so this action cannot go ahead; sign out, then sign in again")
 		return
 	}
+	// Next went through localPath when the sign-in began.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, x.Next, http.StatusSeeOther)
 }
 
@@ -346,6 +350,8 @@ func (s *server) handleReauth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := url.Values{"provider": {e.Name}, "next": {localPath(r.URL.Query().Get("next"))}, "reauth": {"1"}}
+	// A path of core's.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, loginPath+"?"+q.Encode(), http.StatusFound)
 }
 

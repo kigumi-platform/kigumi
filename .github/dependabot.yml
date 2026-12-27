@@ -1,0 +1,15 @@
+# Weekly pull requests with newer actions, Go libraries and base images.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups: {actions: {patterns: ["*"]}}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+    groups: {images: {patterns: ["*"]}}
+  - package-ecosystem: gomod
+    directories: [/, /spec, /monitoring]
+    schedule: {interval: weekly}
+    groups: {go: {patterns: ["*"]}}

@@ -529,6 +529,8 @@ func (s *server) requireIdentity(w http.ResponseWriter, r *http.Request, id *ide
 	}
 	if r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/_kigumi/") {
 		if login := s.loginTarget(s.logins()); login != nil {
+			// login is the sign-in page of a plugin or core.
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 			http.Redirect(w, r, withNext(*login, r.URL.RequestURI()), http.StatusFound)
 			return nil, false
 		}

@@ -157,6 +157,18 @@ readinessProbe: {exec: {command: [/usr/local/bin/kigumi-plugin, -probe]}}
 - **Reproducible.** The same commit gives the same binaries: they are built with `-trimpath`, no build ids and the commit's time.
 - **Labelled.** OCI labels hold the version, commit, creation time, source and licence (`Apache-2.0`). The licence files are in `/usr/share/licenses/kigumi`.
 
+## Check who built an image
+
+Release images and the Helm chart are signed with [cosign](https://docs.sigstore.dev/cosign/). There is no key to fetch: the signature names the workflow that built them. Put your registry's organisation in place of `acme`:
+
+```sh
+cosign verify ghcr.io/acme/kigumi:1.2.3 \
+  --certificate-identity-regexp '^https://github.com/acme/kigumi/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The bundle, the plugins and the chart are built in `kigumi-plugins`, so use that name in the address of their workflow.
+
 ## Building
 
 You need docker with buildx, or podman. kigumi-plugins also needs core's repository next to it, or its path in `KIGUMI_DIR`.
@@ -176,7 +188,17 @@ make image-push REGISTRY=ghcr.io/acme
 
 In kigumi-plugins, add `PLUGIN=<name>` or `BUNDLE=1`. The Go build cross-compiles, so you need no emulation. With buildx, the pushed image also gets an SBOM and SLSA provenance.
 
+### Check an image
+
+```sh
+make scan-image IMAGE=localhost/kigumi-bundle:local
+```
+
+It fails when the image has a serious vulnerability that has a fix, a secret or an unsafe setting. Every pull request and every release runs it.
+
 ### Tags
+
+A release tags every image with its version, such as `1.2.3`. Other builds have these tags:
 
 | Image | Tag |
 |---|---|

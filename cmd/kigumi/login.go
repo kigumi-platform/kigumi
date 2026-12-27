@@ -460,6 +460,8 @@ func loopbackLogin(ctx context.Context, server string, req loginStart, verifier 
 		case <-r.Context().Done():
 			return
 		}
+		// authorize is the server's page this sign-in began at.
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, withResult(authorize, outcome), http.StatusSeeOther)
 	})}
 	go srv.Serve(ln)

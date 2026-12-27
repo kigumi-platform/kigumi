@@ -360,3 +360,23 @@ func same(t *testing.T, path, want string) {
 		t.Errorf("%s is out of date: go test ./charts -update", path)
 	}
 }
+
+// A release's chart names its version, registry and the bundle's digest,
+// and still renders.
+func TestPackage(t *testing.T) {
+	dir, digest := t.TempDir(), "sha256:"+strings.Repeat("ab", 32)
+	out, err := exec.Command("./package.sh", "1.2.3-rc.1", "ghcr.io/acme", digest, dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("package.sh: %v\n%s", err, out)
+	}
+	got, err := exec.Command("helm", "template", "x", filepath.Join(dir, "kigumi-1.2.3-rc.1.tgz")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, got)
+	}
+	if want := "ghcr.io/acme/kigumi-bundle@" + digest; !strings.Contains(string(got), want) {
+		t.Errorf("the packaged chart does not run %s", want)
+	}
+	if out, err := exec.Command("./package.sh", "1.2.3", "ghcr.io/acme", "latest", dir).CombinedOutput(); err == nil {
+		t.Errorf("package.sh took a tag for a digest: %s", out)
+	}
+}

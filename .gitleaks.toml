@@ -1,0 +1,13 @@
+# Examples and code that look like secrets to make scan. Add the exact text
+# of a new one here, never a whole file.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "examples in the docs and tests"
+regexTarget = "line"
+regexes = [
+  '''idp-group\.auth-oidc: 3f2b9''',
+  '''name: a, description: "use glpat-''',
+  '''strings\.HasPrefix\(key, "Deployment/"\)''',
+]
