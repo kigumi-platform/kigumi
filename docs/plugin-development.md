@@ -187,15 +187,15 @@ To change the plugin, build it again, stop kigumi with Ctrl-C and start it again
 |---|---|
 | Declare what my plugin has and needs | [Manifest](plugins/manifest.md) |
 | Run it, change it, write logs, deploy it apart from core | [Running a plugin](plugins/running.md) |
+| Report health, and survive failures | [Health](plugins/health.md) |
 | Handle requests, see who is asking, answer errors | [Requests](plugins/requests.md) |
 | Use another plugin, such as the catalog | [Calling capabilities](plugins/capabilities.md) |
 | Connect a tool, such as a git host, registry or deploy tool | [Providing capabilities](plugins/providing.md) |
-| Sign people in | [Sign-in plugins](plugins/sign-in.md) |
 | Decide who can do what | [Permissions](plugins/permissions.md) |
+| Sign people in | [Sign-in plugins](plugins/sign-in.md) |
 | React to changes, or tell others about mine | [Events](plugins/events.md) |
-| Record who did what | [Audit events](plugins/audit.md) |
+| Record who did what | [Recording audit events](plugins/audit.md) |
 | Show a count beside a menu item or tab | [Badges](plugins/badges.md) |
-| Report health, and survive failures | [Health](plugins/health.md) |
 | Serve metrics and traces | [Metrics and traces](plugins/telemetry.md) |
 | Test it against the contracts | [Testing](plugins/testing.md) |
 

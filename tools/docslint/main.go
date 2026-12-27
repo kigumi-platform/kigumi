@@ -2,6 +2,7 @@
 // that lead somewhere, and sentences, table cells and paragraphs short enough
 // to read. Files listed in docs/lint-floors.txt may have as many long ones as
 // it says and no more; -update lowers those numbers and never raises them.
+// Mermaid diagrams must fit a page and use the colours of docs/STYLE.md.
 // Where there is a mkdocs.yml, every page must be in its nav.
 package main
 
@@ -77,7 +78,7 @@ func run(out io.Writer, floorsFile string, update bool, files []string) bool {
 			fmt.Fprintln(out, err)
 			return false
 		}
-		for _, p := range brokenLinks(f, string(src)) {
+		for _, p := range append(brokenLinks(f, string(src)), diagrams(string(src))...) {
 			fmt.Fprintf(out, "%s:%d: %s\n", f, p.line, p.text)
 			ok = false
 		}

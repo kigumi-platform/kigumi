@@ -151,6 +151,8 @@ Then start `kigumi.yml` with this line. The YAML extensions of VS Code and JetBr
 | [Telemetry](configuration/telemetry.md) | `telemetry` | Logs, metrics, traces and browser monitoring. |
 | [Plugins](configuration/plugins.md) | `plugins` | Running plugins, their sidebar entries, accounts and trust. |
 | [Pickers](configuration/pickers.md) | `pickers` | Where pages look up users, groups and other things. |
+| [Time zones](time-zones.md) | `timezone` | Which zone people, groups and messages use. |
+| [Environment variables](configuration/environment.md) | Any key | Setting keys without changing the file. |
 
 [`examples/kigumi.yml`](../examples/kigumi.yml) sets every option, with a comment on each.
 

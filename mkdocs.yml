@@ -9,61 +9,64 @@ nav:
   - Overview: README.md
   - All documentation: docs/README.md
   - Getting started: docs/getting-started.md
-  - Concepts: docs/concepts.md
   - Using kigumi: docs/using-kigumi.md
+  - Concepts: docs/concepts.md
+  - Architecture: docs/architecture.md
   - Configuration:
       - Overview: docs/configuration.md
       - Server: docs/configuration/server.md
       - Sign-in: docs/configuration/sign-in.md
       - Permissions: docs/configuration/permissions.md
-      - Plugins: docs/configuration/plugins.md
-      - Pickers: docs/configuration/pickers.md
       - Database: docs/configuration/database.md
       - Audit: docs/configuration/audit.md
       - Telemetry: docs/configuration/telemetry.md
-      - Environment variables: docs/configuration/environment.md
+      - Plugins: docs/configuration/plugins.md
+      - Pickers: docs/configuration/pickers.md
       - Time zones: docs/time-zones.md
+      - Environment variables: docs/configuration/environment.md
   - Operations:
       - Overview: docs/operations.md
       - Containers: docs/containers.md
-      - High availability: docs/operations/high-availability.md
       - Memory: docs/operations/sizing.md
-      - Monitoring: docs/operations/monitoring.md
-      - Alerts: docs/operations/alerts.md
-      - Failures and recovery: docs/operations/failures.md
-      - Logs: docs/operations/logs.md
-      - Metrics: docs/operations/metrics.md
-      - Traces and browser telemetry: docs/operations/telemetry.md
-      - Observability stack: docs/observability.md
-      - Audit log: docs/operations/audit.md
-      - Audit sinks: docs/operations/audit-sinks.md
-      - Privacy: docs/operations/privacy.md
+      - High availability: docs/operations/high-availability.md
       - Backup: docs/operations/backup.md
       - Trusting plugins: docs/operations/trusting-plugins.md
-      - Compliance: docs/compliance.md
+      - Failures and recovery: docs/operations/failures.md
+      - Monitoring:
+          - Setting up monitoring: docs/operations/monitoring.md
+          - Alerts: docs/operations/alerts.md
+          - Metrics: docs/operations/metrics.md
+          - Logs: docs/operations/logs.md
+          - Telemetry: docs/operations/telemetry.md
+          - Collector and Grafana: docs/observability.md
+      - Audit and compliance:
+          - Audit log: docs/operations/audit.md
+          - Audit sinks: docs/operations/audit-sinks.md
+          - Privacy: docs/operations/privacy.md
+          - Compliance: docs/compliance.md
   - Troubleshooting: docs/troubleshooting.md
   - Writing plugins:
       - Your first plugin: docs/plugin-development.md
       - A plugin for your portal: docs/plugins/tutorial.md
       - Manifest: docs/plugins/manifest.md
       - Running a plugin: docs/plugins/running.md
+      - Health: docs/plugins/health.md
       - Requests: docs/plugins/requests.md
       - Calling capabilities: docs/plugins/capabilities.md
       - Providing capabilities: docs/plugins/providing.md
-      - Sign-in plugins: docs/plugins/sign-in.md
       - Permissions: docs/plugins/permissions.md
+      - Sign-in plugins: docs/plugins/sign-in.md
       - Events: docs/plugins/events.md
-      - Audit events: docs/plugins/audit.md
+      - Recording audit events: docs/plugins/audit.md
       - Badges: docs/plugins/badges.md
-      - Health: docs/plugins/health.md
       - Metrics and traces: docs/plugins/telemetry.md
       - Testing: docs/plugins/testing.md
-      - Architecture: docs/architecture.md
   - Reference:
       - Command line: docs/cli.md
-      - Catalog entities: docs/catalog-entities.md
-      - Workflow: docs/catalog-entities/workflow.md
-      - Entity selectors: docs/catalog-entities/selectors.md
-      - Other kinds: docs/catalog-entities/other-kinds.md
+      - Catalog entities:
+          - Overview: docs/catalog-entities.md
+          - Workflow: docs/catalog-entities/workflow.md
+          - Entity selectors: docs/catalog-entities/selectors.md
+          - Other kinds: docs/catalog-entities/other-kinds.md
       - Audit events: docs/audit-events.md
   - Writing docs: docs/STYLE.md

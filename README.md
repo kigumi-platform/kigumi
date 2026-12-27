@@ -115,74 +115,30 @@ Next steps:
 
 ```mermaid
 flowchart TB
-    user(["Browser / CLI"]) --> core(["kigumi core<br/><small>routing · identity · capability proxy</small>"])
+    user(["Browser, CLI"]):::user --> core(["<b>kigumi core</b><br/>routing, identity,<br/>calls between plugins"]):::core
 
-    subgraph signin["Sign-in"]
-        direction LR
-        oidc("auth-oidc")
-        basic("auth-basic")
-        guest("auth-guest")
-    end
+    core -- "auth.v1" --> signin("<b>Sign-in</b><br/>auth-oidc<br/>auth-basic<br/>auth-guest"):::signin
+    core -- "permission.v1<br/>ui.v1" --> platform("<b>Platform</b><br/>permission-rbac<br/>ui-shell<br/>api-docs"):::platform
+    core -- "catalog.v1" --> catalog("<b>Catalog</b><br/>catalog<br/>catalog-api-docs"):::plugin
 
-    subgraph platform["Platform"]
-        direction LR
-        rbac("permission-rbac")
-        shell("ui-shell")
-        apiref("api-docs")
-    end
+    catalog -- "catalog-<br/>source.v1" --> sources("<b>Sources</b><br/>catalog-source-git<br/>catalog-source-fs"):::plugin
+    catalog -- "catalog-<br/>entity-ui.v1" --> workflows("<b>Workflows</b><br/>workflows"):::workflow
+    workflows -- "workflow.v1" --> engine("<b>Engines</b><br/>workflow-dagu"):::workflow
 
-    subgraph catalogArea["Software catalog"]
-        catalog("catalog")
-        srcgit("catalog-source-git")
-        srcfs("catalog-source-fs")
-        apidocs("catalog-api-docs")
-    end
-
-    subgraph wf["Workflows"]
-        workflows("workflows")
-        wfdagu("workflow-dagu")
-    end
-
-    subgraph external["External systems"]
-        direction LR
-        idp[("Identity provider")]
-        git[("Git")]
-        dagu[("Dagu")]
-    end
-
-    core -- "auth.v1" --> signin
-    core -- "permission.v1 · ui.v1" --> platform
-    core --> catalog
-    catalog -- "catalog-source.v1" --> srcgit & srcfs
-    catalog -- "catalog-entity-ui.v1" --> apidocs & workflows
-    workflows -- "workflow.v1" --> wfdagu
-    oidc --> idp
-    srcgit --> git
-    wfdagu --> dagu
+    signin --> idp[("Identity<br/>provider")]:::ext
+    sources --> git[("Git")]:::ext
+    engine --> dagu[("Dagu")]:::ext
 
     classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
-    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
     classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
-    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
-    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
     classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
-    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
-    linkStyle default stroke:#94a3b8,stroke-width:1.5px
-    class user user
-    class core core
-    class oidc,basic,guest signin
-    class catalog,srcgit,srcfs,apidocs catalog
-    class workflows,wfdagu workflow
-    class rbac,shell,apiref platform
-    class idp,git,dagu ext
-    style signin fill:#db27770a,stroke:#db277780,stroke-width:1px
-    style platform fill:#d977060a,stroke:#d9770680,stroke-width:1px
-    style catalogArea fill:#7c3aed0a,stroke:#7c3aed80,stroke-width:1px
-    style wf fill:#16a34a0a,stroke:#16a34a80,stroke-width:1px
-    style external fill:#64748b0a,stroke:#64748b80,stroke-width:1px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
 ```
 
-Each arrow is a contract, from the plugin that uses it to those that provide it. All calls go through core. Most plugins also use `catalog.v1` and `permission.v1`, which the picture leaves out.
+An arrow with a name is a contract, from what uses it to the plugins that provide it. All calls go through core. Most plugins also use `catalog.v1` and `permission.v1`, which the picture leaves out.
 
 1. A sign-in plugin tells core who is asking.
 2. Core finds the plugin that owns the path, and forwards the request with a signed identity.

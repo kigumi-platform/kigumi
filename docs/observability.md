@@ -12,18 +12,22 @@ Send kigumi's traces, metrics and logs to a collector, and link them in Grafana.
 ## What kigumi sends
 
 ```mermaid
-flowchart LR
-  browser["Users' browsers<br/>(every plugin's pages)"] -- "OTLP: spans, vitals, errors" --> core
-  plugins["Plugins"] -- "OTLP: their own spans" --> otel
-  plugins -- "metrics, log lines" --> core
-  core["kigumi core<br/>counts kigumi_browser_*"] -- "OTLP: spans, logs, pages' telemetry" --> otel["OpenTelemetry Collector<br/>(a pipe; stores nothing)"]
-  core -. "or: scraped /metrics, log files" .-> otel
-  otel -- "metrics (remote write)" --> prom[("Prometheus or Mimir<br/>stores metrics, runs alerts")]
-  otel -- traces --> tempo[("Tempo")]
-  otel -- logs --> loki[("Loki")]
-  prom --> grafana["Grafana"]
-  tempo --> grafana
-  loki --> grafana
+flowchart TB
+    browser(["<b>Browsers</b><br/>every plugin's pages"]):::user -- "spans, vitals,<br/>errors" --> core(["<b>kigumi core</b><br/>/metrics and log files"]):::core
+    plugins("<b>Plugins</b>"):::plugin -- "metrics,<br/>log lines" --> core
+    core -- "spans, logs,<br/>metrics" --> otel("<b>OpenTelemetry Collector</b><br/>passes on, stores nothing"):::platform
+    plugins -- "their spans" --> otel
+    otel -- "metrics" --> prom[("<b>Prometheus</b><br/>or Mimir,<br/>runs alerts")]:::data
+    otel -- "traces" --> tempo[("<b>Tempo</b>")]:::data
+    otel -- "logs" --> loki[("<b>Loki</b>")]:::data
+    prom & tempo & loki --> grafana("<b>Grafana</b>"):::ok
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
+    classDef ok fill:#16a34a2e,stroke:#16a34a,stroke-width:1.5px
 ```
 
 | Signal | How it leaves core | Setting |

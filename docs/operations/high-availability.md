@@ -8,24 +8,21 @@ A **replica** is one running copy of core, or of a plugin. There is no main one:
 
 ```mermaid
 flowchart TB
-    people["Browsers, CLI, API clients"] --> lb["Load balancer<br/>TLS, checks /_kigumi/health"]
-    subgraph zoneA["Machine or zone A"]
-        coreA["core kigumi-0<br/>+ sign-in, permissions, catalog"]
-        docsA["docs"]
-        diskA[("audit log")]
-    end
-    subgraph zoneB["Machine or zone B"]
-        coreB["core kigumi-1<br/>+ sign-in, permissions, catalog"]
-        docsB["docs"]
-        diskB[("audit log")]
-    end
-    lb --> coreA & coreB
-    coreA & coreB --> docsA & docsB
-    coreA --- diskA
-    coreB --- diskB
-    coreA & coreB & docsA & docsB --> pg[("PostgreSQL<br/>primary and standby")]
+    people(["Browsers, CLI, API clients"]):::user --> lb("Load balancer"):::ext
+    lb --> core0(["<b>kigumi-0</b><br/>core, sign-in,<br/>permissions, catalog"]):::core
+    lb --> core1(["<b>kigumi-1</b><br/>core, sign-in,<br/>permissions, catalog"]):::core
+    core0 & core1 --> apart("<b>Plugins that run apart</b><br/>two or more replicas of each"):::plugin
+    core0 & core1 --> pg[("<b>PostgreSQL</b><br/>primary and standby")]:::data
+    apart --> pg
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
+    classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
 ```
 
+- **Spread the replicas** over machines or zones, so one failure stops only one of each.
 - **Core and its trust root run together.** Each replica of core starts its own sign-in, permission and catalog plugins, with `run:`.
 - **Other plugins run apart,** each with as many replicas as you want, with [`url:`](../configuration/plugins.md#several-replicas). You can also let core run them. Then each replica of core has one.
 - **Replicas don't talk to each other.** They share what they know through the database: sessions, rate limits, events, entity statuses and legal holds.
@@ -100,23 +97,26 @@ Replicas don't need to reach each other. Nobody but core needs to reach a plugin
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser
-    participant L as Load balancer
-    participant A as core kigumi-0
-    participant C as core kigumi-1
-    participant D as PostgreSQL
-    B->>L: open a page
-    L->>A: forward
+    box rgba(14,165,233,0.1)
+        participant B as Browser
+    end
+    box rgba(59,130,246,0.1)
+        participant A as kigumi-0
+        participant C as kigumi-1
+    end
+    box rgba(100,116,139,0.1)
+        participant D as Database
+    end
+
+    B->>A: open a page
     Note over A: dies
-    L--xA: health check fails twice
-    B->>L: try again, same cookie
-    L->>C: forward
-    C->>D: whose session is this?
+    Note over B,C: load balancer switches to kigumi-1
+    B->>C: try again
+    C->>D: who is this?
     D-->>C: alice
     C-->>B: the page, still signed in
-    B->>L: event stream, after the last event it had
-    L->>C: forward
-    C->>D: events since then
+    B->>C: events after my last one
+    C->>D: what's new?
     C-->>B: nothing missed
 ```
 
@@ -139,8 +139,14 @@ A message can be sent twice when a replica dies in the second after sending it. 
 Old and new versions work side by side on the same database, so you replace one replica at a time.
 
 ```mermaid
-flowchart LR
-    read["Read the<br/>release notes"] --> back["Back up<br/>the database"] --> core["Core, one replica<br/>at a time"] --> plugins["Plugins that run apart,<br/>one replica at a time"] --> check["kigumi status:<br/>one version"]
+flowchart TB
+    read("Read the release notes"):::user --> back("Back up the database"):::data --> core("<b>Core</b><br/>one replica at a time"):::core --> plugins("<b>Plugins that run apart</b><br/>one replica at a time"):::plugin --> check(["Check that all have one version"]):::ok
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
+    classDef ok fill:#16a34a2e,stroke:#16a34a,stroke-width:1.5px
 ```
 
 1. Read the release notes. They name the rare change that needs every old replica stopped first.

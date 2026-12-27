@@ -1,4 +1,4 @@
-# Audit events
+# Recording audit events
 
 The audit trail records who did what. Core records most of it for you: when a call it passes on changes something, the capability's contract says what to record. You record what only your plugin sees, such as a token it made.
 

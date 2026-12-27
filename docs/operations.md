@@ -4,21 +4,34 @@ Got an alert? Go to [Alerts](operations/alerts.md) and find it by name.
 
 | You want to | Read |
 |---|---|
-| Find out what an alert means, and fix it | [Alerts](operations/alerts.md) |
-| See how kigumi recovers from a failure, and its fixed limits | [Failures and recovery](operations/failures.md) |
-| Run it so that no single failure stops it | [High availability](operations/high-availability.md) |
+| Run it from container images | [Running in containers](containers.md) |
 | Decide how much memory to give it | [How much memory kigumi needs](operations/sizing.md) |
+| Run it so that no single failure stops it | [High availability](operations/high-availability.md) |
+| Back up kigumi, or bring it back | [Backup and restore](operations/backup.md) |
+| Decide how to run a plugin you don't fully trust | [Trusting plugins](operations/trusting-plugins.md) |
+| See how kigumi recovers from a failure, and its fixed limits | [Failures and recovery](operations/failures.md) |
+
+**Monitoring**
+
+| You want to | Read |
+|---|---|
 | Set up alerts, SLOs and health notifications | [Setting up monitoring](operations/monitoring.md) |
+| Find out what an alert means, and fix it | [Alerts](operations/alerts.md) |
 | Scrape metrics, or look one up | [Metrics](operations/metrics.md) |
 | Collect logs, or look up a field | [Logs](operations/logs.md) |
 | Send logs, metrics and traces to a collector, and measure pages in browsers | [Telemetry](operations/telemetry.md) |
+| Set up a complete collector and Grafana | [Observability](observability.md) |
+
+**Audit and compliance**
+
+| You want to | Read |
+|---|---|
 | Record who did what, and keep that record safe | [Audit log](operations/audit.md) |
 | Copy the audit log to S3, syslog or a SIEM | [Audit sinks](operations/audit-sinks.md) |
 | Answer a request about someone's personal data | [Privacy](operations/privacy.md) |
-| Back up kigumi, or bring it back | [Backup and restore](operations/backup.md) |
-| Decide how to run a plugin you don't fully trust | [Trusting plugins](operations/trusting-plugins.md) |
+| See which SOC 2 and ISO 27001 controls kigumi supports | [Compliance](compliance.md) |
 
-Related pages: [Configuration](configuration.md) lists every setting, and [Architecture](architecture.md#health-and-self-healing) explains how kigumi works. [Observability](observability.md) has a complete collector and Grafana setup.
+Related pages: [Configuration](configuration.md) lists every setting, and [Architecture](architecture.md#health-and-self-healing) explains how kigumi works.
 
 These pages are for any number of replicas of core. [One replica or several](#one-replica-or-several) says what differs.
 

@@ -12,74 +12,30 @@ This page explains how the parts work together. To do something, go to:
 
 ```mermaid
 flowchart TB
-    user(["Browser / CLI"]) --> core(["kigumi core<br/><small>routing · identity · capability proxy</small>"])
+    user(["Browser, CLI"]):::user --> core(["<b>kigumi core</b><br/>routing, identity,<br/>calls between plugins"]):::core
 
-    subgraph signin["Sign-in"]
-        direction LR
-        oidc("auth-oidc")
-        basic("auth-basic")
-        guest("auth-guest")
-    end
+    core -- "auth.v1" --> signin("<b>Sign-in</b><br/>auth-oidc<br/>auth-basic<br/>auth-guest"):::signin
+    core -- "permission.v1<br/>ui.v1" --> platform("<b>Platform</b><br/>permission-rbac<br/>ui-shell<br/>api-docs"):::platform
+    core -- "catalog.v1" --> catalog("<b>Catalog</b><br/>catalog<br/>catalog-api-docs"):::plugin
 
-    subgraph platform["Platform"]
-        direction LR
-        rbac("permission-rbac")
-        shell("ui-shell")
-        apiref("api-docs")
-    end
+    catalog -- "catalog-<br/>source.v1" --> sources("<b>Sources</b><br/>catalog-source-git<br/>catalog-source-fs"):::plugin
+    catalog -- "catalog-<br/>entity-ui.v1" --> workflows("<b>Workflows</b><br/>workflows"):::workflow
+    workflows -- "workflow.v1" --> engine("<b>Engines</b><br/>workflow-dagu"):::workflow
 
-    subgraph catalogArea["Software catalog"]
-        catalog("catalog")
-        srcgit("catalog-source-git")
-        srcfs("catalog-source-fs")
-        apidocs("catalog-api-docs")
-    end
-
-    subgraph wf["Workflows"]
-        workflows("workflows")
-        wfdagu("workflow-dagu")
-    end
-
-    subgraph external["External systems"]
-        direction LR
-        idp[("Identity provider")]
-        git[("Git")]
-        dagu[("Dagu")]
-    end
-
-    core -- "auth.v1" --> signin
-    core -- "permission.v1 · ui.v1" --> platform
-    core --> catalog
-    catalog -- "catalog-source.v1" --> srcgit & srcfs
-    catalog -- "catalog-entity-ui.v1" --> apidocs & workflows
-    workflows -- "workflow.v1" --> wfdagu
-    oidc --> idp
-    srcgit --> git
-    wfdagu --> dagu
+    signin --> idp[("Identity<br/>provider")]:::ext
+    sources --> git[("Git")]:::ext
+    engine --> dagu[("Dagu")]:::ext
 
     classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
-    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
     classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
-    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
-    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
     classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
-    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
-    linkStyle default stroke:#94a3b8,stroke-width:1.5px
-    class user user
-    class core core
-    class oidc,basic,guest signin
-    class catalog,srcgit,srcfs,apidocs catalog
-    class workflows,wfdagu workflow
-    class rbac,shell,apiref platform
-    class idp,git,dagu ext
-    style signin fill:#db27770a,stroke:#db277780,stroke-width:1px
-    style platform fill:#d977060a,stroke:#d9770680,stroke-width:1px
-    style catalogArea fill:#7c3aed0a,stroke:#7c3aed80,stroke-width:1px
-    style wf fill:#16a34a0a,stroke:#16a34a80,stroke-width:1px
-    style external fill:#64748b0a,stroke:#64748b80,stroke-width:1px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
 ```
 
-Each arrow is a **contract**: it goes from the plugin that uses it to the plugins that provide it. Every call between plugins goes through core, never directly.
+An arrow with a name is a **contract**: it goes from what uses it to the plugins that provide it. Every call between plugins goes through core, never directly.
 
 To keep the picture readable, two contracts are left out. Most plugins also use `catalog.v1` for the catalog and `permission.v1` for permission checks.
 
@@ -88,31 +44,14 @@ To keep the picture readable, two contracts are left out. Most plugins also use 
 Plugins work with kigumi in two ways, both over HTTP: they call core, and through core they call each other.
 
 ```mermaid
-flowchart LR
-    a("Plugin A<br/><small>requires catalog.v1</small>")
+flowchart TB
+    a("<b>Plugin A</b><br/>requires catalog.v1"):::plugin
+    a -- "calls core" --> host(["<b>Host APIs</b><br/>providers, keys,<br/>permissions, menu"]):::core
+    a -- "calls a contract" --> proxy(["<b>Capability proxy</b><br/>checks requires,<br/>signs the identity again"]):::core
+    proxy -- "forwards the call" --> b("<b>Plugin B</b><br/>provides catalog.v1"):::plugin
 
-    subgraph core["kigumi core"]
-        host(["Host APIs<br/><small>providers · jwks · permissions · me · nav</small>"])
-        proxy(["Capability proxy<br/><small>checks requires, re-signs identity</small>"])
-    end
-
-    b("Plugin B<br/><small>provides catalog.v1</small>")
-
-    a -- "1 · host API call" --> host
-    a -- "2 · contract call<br/>/_kigumi/cap/catalog.v1/..." --> proxy
-    proxy -- "forwarded" --> b
-
-    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
-    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
-    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
-    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
-    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
-    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
-    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
-    linkStyle default stroke:#94a3b8,stroke-width:1.5px
-    class a,b catalog
-    class host,proxy core
-    style core fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
 ```
 
 ### Contracts
@@ -159,36 +98,16 @@ Two plugins add APIs for pages in the browser:
 ## Requests
 
 ```mermaid
-flowchart LR
-    B(["Browser / CLI"]) --> C
-
-    subgraph C["kigumi core"]
-        direction TB
-        CFG("Config")
-        LC("Lifecycle")
-        AU("Auth + identity")
-        RT("Router")
-        CP("Capability proxy")
-        RG("Registry")
-    end
-
-    C -- "unix socket" --> M1("Managed plugin")
-    C -- "unix socket" --> M2("Managed plugin")
-    C -- "HTTP + token" --> E1("Sidecar / remote plugin")
+flowchart TB
+    B(["Browser, CLI"]):::user --> C(["<b>kigumi core</b><br/>config, lifecycle, sign-in,<br/>router, capability proxy, registry"]):::core
+    C -- "Unix socket" --> M1("<b>Managed plugin</b><br/>core runs it"):::plugin
+    C -- "Unix socket" --> M2("<b>Managed plugin</b><br/>core runs it"):::plugin
+    C -- "HTTP and token" --> E1("<b>External plugin</b><br/>sidecar or remote"):::ext
 
     classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
-    classDef core fill:#2563eb2e,stroke:#2563eb,stroke-width:2px
-    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
-    classDef catalog fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
-    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
-    classDef platform fill:#d977061f,stroke:#d97706,stroke-width:1.5px
-    classDef ext fill:#64748b1a,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
-    linkStyle default stroke:#94a3b8,stroke-width:1.5px
-    class B user
-    class CFG,LC,AU,RT,CP,RG core
-    class M1,M2 catalog
-    class E1 ext
-    style C fill:#2563eb0a,stroke:#2563eb80,stroke-width:1px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
 ```
 
 Core has no features of its own. For each request, it:
@@ -207,36 +126,33 @@ Plugins run in one of two ways, and the protocol is the same for both:
 ```mermaid
 sequenceDiagram
     autonumber
-    box rgba(14,165,233,0.08) Client
+    box rgba(14,165,233,0.1)
         participant B as Browser
     end
-    box rgba(37,99,235,0.08) kigumi core
+    box rgba(59,130,246,0.1)
         participant K as core
     end
-    box rgba(219,39,119,0.08) Sign-in
-        participant A as Auth plugins
+    box rgba(219,39,119,0.1)
+        participant A as Sign-in
     end
-    box rgba(124,58,237,0.08) Plugins
-        participant C as catalog
-        participant P as Target plugin
+    box rgba(124,58,237,0.1)
+        participant P as Plugin
     end
 
-    B->>K: GET /catalog (session cookie)
-    K->>A: who is this? (plugins whose cookie it carries first)
-    A-->>K: user alice, or nobody, or guest
-    opt auth.users: catalog
-        K->>C: User entity alice
-        C-->>K: groups and profile
-    end
+    B->>K: GET /catalog
+    K->>A: who is this?
+    A-->>K: alice, guest<br/>or nobody
     alt recognised
-        K->>P: request + X-Kigumi-Identity (signed JWT)
+        K->>P: request, signed identity
         P-->>B: page
     else nobody
-        K-->>B: redirect to sign-in (chooser when there are several)
+        K-->>B: go to sign-in
     end
 ```
 
 Core asks the sign-in plugins in the order of `kigumi.yml` and takes the first answer. Plugins whose cookie the request carries come first.
+
+With `auth.users: catalog`, core then reads the person's `User` entity from the catalog, for their groups and profile.
 
 It signs the result as a short-lived JWT for the plugin that gets the request. The plugin verifies it with `/_kigumi/jwks`.
 
@@ -247,21 +163,21 @@ When nobody recognises an API call, the answer is `401` instead of a redirect.
 ```mermaid
 sequenceDiagram
     autonumber
-    box rgba(124,58,237,0.08) Plugin
+    box rgba(124,58,237,0.1)
         participant P as Any plugin
     end
-    box rgba(37,99,235,0.08) kigumi core
+    box rgba(59,130,246,0.1)
         participant K as core
     end
-    box rgba(217,119,6,0.08) Permissions
+    box rgba(217,119,6,0.1)
         participant R as permission-rbac
     end
 
-    P->>K: POST /_kigumi/cap/permission.v1/authorize<br/>user identity + checks
-    K->>R: forwarded, identity re-signed
-    R-->>K: allow / deny + reason, per check
+    P->>K: authorize: who,<br/>and which checks
+    K->>R: the same, with the<br/>identity signed again
+    R-->>K: allow or deny,<br/>with a reason
     K-->>P: results
-    Note over P: no provider (404): permissions off<br/>any other failure: deny
+    Note over P,R: No provider (404): permissions are off.<br/>Any other failure: deny.
 ```
 
 Core makes the same kind of check itself, for the permission `plugin.access`. It does so before it forwards a request to a plugin, and when it builds the navigation.
@@ -271,23 +187,23 @@ Core makes the same kind of check itself, for the permission `plugin.access`. It
 ```mermaid
 sequenceDiagram
     autonumber
-    box rgba(37,99,235,0.08) kigumi core
+    box rgba(59,130,246,0.1)
         participant K as core
     end
-    box rgba(124,58,237,0.08) Plugins
-        participant P as Plugins
+    box rgba(124,58,237,0.1)
+        participant P as Plugin
     end
 
-    K->>K: serve HTTP
+    Note over K: serves HTTP
     par each plugin on its own
         K->>P: start its process, if core runs it
         K->>P: GET /_kigumi/manifest
         P-->>K: manifest
-        Note over K: check it, give it its path and capabilities
+        Note over K: check it, give it its<br/>path and capabilities
         K->>P: PUT /_kigumi/config
         K->>P: GET /_kigumi/health until 200
     end
-    Note over K: ready once each plugin had its first try
+    Note over K: ready once each plugin<br/>had its first try
 ```
 
 **Plugins start side by side, in no order.** A plugin may be up before one it needs. Its calls then get `503` until the other is there. Two plugins may need each other.
@@ -309,21 +225,21 @@ Before it sends the config, core reads the plugin's manifest again. So an upgrad
 ```mermaid
 sequenceDiagram
     autonumber
-    box rgba(124,58,237,0.08) Caller
+    box rgba(124,58,237,0.1)
         participant A as Plugin A
     end
-    box rgba(37,99,235,0.08) kigumi core
+    box rgba(59,130,246,0.1)
         participant K as core
     end
-    box rgba(124,58,237,0.08) Provider
+    box rgba(124,58,237,0.1)
         participant B as Provider B
     end
 
-    A->>K: GET /_kigumi/cap/catalog.v1/entities<br/>Bearer token of A, X-Kigumi-Identity
-    Note over K: identify A by token, check A requires catalog.v1, verify identity
-    K->>B: GET /_kigumi/cap/catalog.v1/entities<br/>Bearer token of B, identity re-signed for B, X-Kigumi-Caller: A
-    B-->>K: response
-    K-->>A: response
+    A->>K: GET catalog.v1/entities<br/>token of A, identity
+    Note over K: A is known by its token<br/>and requires catalog.v1
+    K->>B: GET catalog.v1/entities<br/>token of B, identity for B
+    B-->>K: answer
+    K-->>A: answer
 ```
 
 Core does this for each call:
@@ -342,18 +258,24 @@ The owner of a thing keeps its state, and tells others when it changes. Core's e
 ```mermaid
 sequenceDiagram
     autonumber
-    participant O as Owner (catalog)
-    participant K as core hub
-    participant W as Watcher (rbac)
-    participant B as Browser tab
+    box rgba(124,58,237,0.1)
+        participant O as Owner
+    end
+    box rgba(59,130,246,0.1)
+        participant K as core
+    end
+    box rgba(14,165,233,0.1)
+        participant W as Watcher
+        participant B as Browser
+    end
 
-    O->>O: save the change
-    O->>K: POST /_kigumi/events<br/>catalog.entity.changed.v1, subject group:default/dev
-    K-->>W: SSE: the event, with a resourceVersion
-    K-->>B: SSE: browser-visible events addressed to the user, no data
-    W->>O: list or read the current state, as itself
-    B->>O: ask again, as the user
-    Note over W,K: missed some? the version left the window: 410, list again, watch on
+    Note over O: saves<br/>the change
+    O->>K: group:default/<br/>dev changed
+    K-->>W: event and version
+    K-->>B: event, without data
+    W->>O: read the current state, as itself
+    B->>O: read the current state, as the user
+    Note over K,W: Missed too many?<br/>410: list again, watch on.
 ```
 
 - **An event is a hint.** It is neither the state nor a command. It says that something changed at version N, with little or no data. Whoever hears it asks the owner for the current state, and the usual permission checks apply.
@@ -388,15 +310,34 @@ Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi event
 Nothing should need healing by hand. Each layer recovers on its own and reports what it is doing.
 
 ```mermaid
-flowchart LR
-    probe["core polls /_kigumi/health<br/>every 2 s"] -->|503| unready["unhealthy: core answers its routes<br/>503 plugin_unavailable, pushes config<br/>again unless it has it"]
-    probe -->|no answer 3 times| kill["core ends it (TERM, then KILL)"]
-    kill --> sup["supervisor starts it again<br/>backoff 0.5 s to 30 s"]
-    sup --> probe
-    proxy["every forwarded request"] --> breaker{"breaker"}
-    breaker -->|5 failures in a row| open["open: 503 at once, Retry-After<br/>5 s, doubling to 60 s"]
-    open -->|one probe request| breaker
-    proxy --> bulkhead{"256 in flight"} -->|over| busy["503 plugin_busy"]
+flowchart TB
+    probe("<b>Health check</b><br/>every 2 seconds"):::core
+    probe -- "503" --> unready("<b>Unhealthy</b><br/>gets no traffic,<br/>gets its config again"):::warn
+    probe -- "no answer,<br/>3 times" --> kill("<b>Core ends it</b><br/>TERM, then KILL"):::bad
+    kill --> sup("<b>Core starts it again</b><br/>after 0.5 to 30 seconds"):::ok
+    unready & sup --> probe
+
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef ok fill:#16a34a2e,stroke:#16a34a,stroke-width:1.5px
+    classDef warn fill:#d977062e,stroke:#d97706,stroke-width:1.5px
+    classDef bad fill:#dc26262e,stroke:#dc2626,stroke-width:1.5px
+```
+
+Core also guards every request it sends to a plugin:
+
+```mermaid
+flowchart TB
+    request(["Request to a plugin"]):::user --> bulkhead{"Over 256<br/>open?"}:::core
+    bulkhead -- "yes" --> busy("<b>503</b><br/>plugin_busy"):::bad
+    bulkhead -- "no" --> breaker{"Breaker<br/>open?"}:::core
+    breaker -- "no" --> plugin("<b>Plugin</b><br/>5 failures in a row<br/>open the breaker"):::ok
+    breaker -- "yes" --> open("<b>503 at once</b><br/>one request tries again<br/>after 5 to 60 seconds"):::warn
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef ok fill:#16a34a2e,stroke:#16a34a,stroke-width:1.5px
+    classDef warn fill:#d977062e,stroke:#d97706,stroke-width:1.5px
+    classDef bad fill:#dc26262e,stroke:#dc2626,stroke-width:1.5px
 ```
 
 | Layer | How it recovers |
@@ -425,11 +366,18 @@ The smoke test proves it. It crashes a plugin (SIGKILL), freezes another and Dag
 An entity is what people declared. Its **status** is what plugins found when they acted on it, like `status` of a Kubernetes object. It shows on the entity's page.
 
 ```mermaid
-flowchart LR
-    entity["Workflow receipts-backup<br/>(declared, in git)"] --> dagu["workflow-dagu<br/>(controller)"]
-    dagu -->|"PUT entity-status.v1<br/>Ready, Scheduled, LastRun"| catalog["catalog<br/>(keeps status per plugin)"]
-    workflows["workflows<br/>(run gate)"] -->|"Admitted"| catalog
-    catalog --> page["Status panel on the entity page"]
+flowchart TB
+    entity("<b>receipts-backup</b><br/>Workflow, declared in Git"):::data
+    entity --> dagu("<b>workflow-dagu</b><br/>runs it"):::workflow
+    entity --> gate("<b>workflows</b><br/>may it run?"):::workflow
+    dagu -- "Ready, Scheduled,<br/>LastRun" --> catalog("<b>catalog</b><br/>keeps status per plugin"):::plugin
+    gate -- "Admitted" --> catalog
+    catalog --> page(["Status on the entity's page"]):::user
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
 ```
 
 - **Each plugin reports its own conditions** through `entity-status.v1`. The catalog keeps them apart by plugin. Everyone who may read the entity can read them.
@@ -447,25 +395,25 @@ Core trusts no request, from outside or inside. A plugin must prove who it is on
 ```mermaid
 sequenceDiagram
     autonumber
-    box rgba(14,165,233,0.08) Outside
+    box rgba(14,165,233,0.1)
         participant U as Browser
     end
-    box rgba(37,99,235,0.08) kigumi core
+    box rgba(59,130,246,0.1)
         participant K as core
     end
-    box rgba(124,58,237,0.08) Plugins
+    box rgba(124,58,237,0.1)
         participant A as Plugin A
         participant B as Provider B
     end
 
-    U->>K: GET /a/page, session cookie, any X-Kigumi-* headers
-    Note over K: authenticate (auth.v1), drop client X-Kigumi-*,<br/>drop other plugins' cookies
-    K->>A: Bearer token of A, identity signed for A (jti 1)
-    Note over A: accept only core's token,<br/>verify identity with /_kigumi/jwks
-    A->>K: GET /_kigumi/cap/x.v1@B, Bearer token of A, identity (jti 1)
-    Note over K: caller = A by its token, A declares x.v1,<br/>identity is for A, x.v1 not yet in chain of jti 1
-    K->>B: Bearer token of B, identity re-signed for B (jti 2),<br/>X-Kigumi-Caller: A, chain [x.v1]
-    B-->>K: answer (a call to x.v1 from B now is 508 capability_loop)
+    U->>K: GET /a/page,<br/>session cookie
+    Note over U,K: signs the user in,<br/>drops X-Kigumi-*<br/>and other cookies
+    K->>A: token of A,<br/>identity for A
+    Note over A: checks both
+    A->>K: call x.v1,<br/>with both
+    Note over K,A: A is known by its token,<br/>declares x.v1,<br/>and isn't in a loop.
+    K->>B: token of B,<br/>identity for B,<br/>caller A
+    B-->>K: answer
     K-->>A: answer
     A-->>K: page
     K-->>U: page
