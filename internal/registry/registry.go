@@ -157,6 +157,8 @@ type Registry struct {
 	// draining are plugins on their way out: they get no new calls, and may
 	// make those their open requests need until Forget.
 	draining map[string]*Entry
+	// starting are the tokens of plugins that run, by name (see SetStarting).
+	starting map[string]string
 	// settled says every expected plugin had its first try (see Settle).
 	settled bool
 	entries map[string]*Entry
@@ -190,6 +192,7 @@ func New(g *graph.Graph) *Registry {
 
 		required: map[string]bool{},
 		draining: map[string]*Entry{},
+		starting: map[string]string{},
 	}
 }
 
@@ -211,6 +214,31 @@ func (r *Registry) SetKnown(name, mount string, provides []string) {
 	if x := r.expectedLocked(name); x != nil {
 		x.known, x.mount, x.provides = true, mount, provides
 	}
+}
+
+// SetStarting records the token a plugin has before core adds it: it runs,
+// and may call core, while core still reads its manifest.
+func (r *Registry) SetStarting(name, token string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.starting[name] = token
+}
+
+// Starting reports whether token is that of a plugin core knows but has not
+// added yet (see SetStarting), comparing in constant time.
+func (r *Registry) Starting(token string) bool {
+	if token == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	found := false
+	for _, t := range r.starting {
+		if t != "" && subtle.ConstantTimeCompare([]byte(token), []byte(t)) == 1 {
+			found = true
+		}
+	}
+	return found
 }
 
 // Known reports whether name is no plugin of kigumi.yml, or one whose
@@ -255,6 +283,7 @@ func (r *Registry) Forget(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.draining, name)
+	delete(r.starting, name)
 	delete(r.health, name)
 	if r.expectedLocked(name) != nil {
 		r.health[name] = &health{}

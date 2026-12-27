@@ -170,7 +170,7 @@ type ticketRequest struct {
 func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {
@@ -459,7 +459,7 @@ func logoutTarget(raw string) (string, bool) {
 func (s *server) handleSessionsEnd(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	if _, ok := s.coreSessionProvider(caller.Name); !ok || s.sessions == nil {

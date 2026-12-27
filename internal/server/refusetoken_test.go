@@ -1,25 +1,57 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kigumi.sadman.xyz/kigumi/internal/graph"
+	"kigumi.sadman.xyz/kigumi/internal/identity"
+	"kigumi.sadman.xyz/kigumi/internal/registry"
 )
 
-// A refused plugin must reach another replica on its next try.
-func TestRefusedPluginTokenEndsTheConnection(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { refusePluginToken(w) }))
-	defer srv.Close()
-	resp, err := http.Get(srv.URL)
+// A refused plugin must reach another replica on its next try. One that core
+// still reads the manifest of has the right token, so it is told to wait.
+func TestRefusedPluginToken(t *testing.T) {
+	reg := registry.New(&graph.Graph{})
+	reg.SetStarting("late", "tok-late")
+	signer, err := identity.GenerateSigner()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized || !resp.Close {
-		t.Errorf("status %d, connection closed: %v; want 401 on a closed connection", resp.StatusCode, resp.Close)
+	srv := httptest.NewServer(New(Options{Registry: reg, Signer: signer}))
+	defer srv.Close()
+	for token, want := range map[string]struct {
+		status int
+		code   string
+	}{
+		"tok-late": {http.StatusServiceUnavailable, "starting"},
+		"tok-lat":  {http.StatusUnauthorized, "unauthenticated"},
+		"":         {http.StatusUnauthorized, "unauthenticated"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/_kigumi/permissions", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body errorBody
+		err = json.NewDecoder(resp.Body).Decode(&body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != want.status || body.Error.Code != want.code || !resp.Close {
+			t.Errorf("token %q: %d %q (%v), connection closed: %v; want %d %q on a closed connection", token, resp.StatusCode, body.Error.Code, err, resp.Close, want.status, want.code)
+		}
+	}
+	reg.Forget("late")
+	if reg.Starting("tok-late") {
+		t.Error("the token of a plugin that is gone still counts")
 	}
 }
 

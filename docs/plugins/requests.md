@@ -115,7 +115,7 @@ Codes you can get from core:
 | 504 | `plugin_timeout` |
 | 508 | `capability_loop`, `call_too_deep` |
 
-`account_not_found` means the service account that kigumi.yml binds to your plugin is gone. `starting` means the plugin is not registered yet, while core boots.
+`account_not_found` means the service account that kigumi.yml binds to your plugin is gone. `starting` means that plugin, or yours, is not registered yet: core still reads its manifest. Try again in a moment.
 
 ## Core's own endpoints
 

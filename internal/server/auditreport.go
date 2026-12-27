@@ -61,7 +61,7 @@ type reportedActor struct {
 func (s *server) handleAuditReport(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	var in struct {

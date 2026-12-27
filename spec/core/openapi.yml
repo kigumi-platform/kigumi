@@ -694,6 +694,7 @@ paths:
         "304":
           description: Unchanged since the ETag sent in If-None-Match.
         "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/notification-topics:
     get:
       operationId: listNotificationTopics
@@ -729,6 +730,7 @@ paths:
         "304":
           description: Unchanged since the ETag sent in If-None-Match.
         "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/events:
     get:
       operationId: watchEvents
@@ -1342,6 +1344,7 @@ paths:
                         until: { type: string, format: date-time, description: Absent when ownerMaxIdle is 0. }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/me/preferences:
     put:
       operationId: putMyPreferences
@@ -1414,6 +1417,7 @@ paths:
                         preferences: { $ref: "#/components/schemas/Preferences" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/pickers:
     get:
       operationId: listNamedPickers
@@ -2031,6 +2035,7 @@ paths:
                   ended: { type: integer, minimum: 0 }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /_kigumi/sessions:
     get:

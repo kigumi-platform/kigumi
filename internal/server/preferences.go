@@ -105,7 +105,7 @@ func (s *server) handlePutMyPreferences(w http.ResponseWriter, r *http.Request) 
 // The theme is for pages only and is not told.
 func (s *server) handleUserPreferences(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.callerFromToken(r); !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	users := r.URL.Query()["user"]

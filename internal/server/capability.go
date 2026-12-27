@@ -99,7 +99,7 @@ func (s *server) pluginCapability(w http.ResponseWriter, r *http.Request) {
 
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(sw)
+		s.refusePluginToken(sw, r)
 		return
 	}
 	capability, at, outPath, ok := splitCapability(r.URL.Path, pluginCapPrefix)
@@ -297,7 +297,7 @@ type providerItem struct {
 func (s *server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	capability := r.PathValue("capability")

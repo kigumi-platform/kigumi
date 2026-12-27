@@ -22,7 +22,7 @@ func (s *server) handleDatabase(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	caller, ok := s.callerFromToken(r)
 	if !ok {
-		refusePluginToken(w)
+		s.refusePluginToken(w, r)
 		return
 	}
 	var d *PluginDatabase

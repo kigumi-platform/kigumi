@@ -212,6 +212,7 @@ func (c *Core) bringUp(ctx context.Context, reg *registry.Registry, u *unit) *pr
 			return &problem{problemStart, startMessage(err), err}
 		}
 	}
+	reg.SetStarting(name, u.token)
 
 	mctx, cancel := context.WithTimeout(ctx, c.startupTimeout)
 	defer cancel()
