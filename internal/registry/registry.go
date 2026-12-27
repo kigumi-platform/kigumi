@@ -803,6 +803,10 @@ type Hooks struct {
 	// than the polls are apart would never end. It runs in its own
 	// goroutine, one at a time per plugin.
 	Resync func(name string)
+	// Replicas is called in place of Resync, after each poll, for a plugin
+	// whose replicas core tells apart: new ones need their config. It must
+	// not wait for them.
+	Replicas func(name string)
 	// Kill ends a plugin's process, which stopped answering
 	// (LivenessMisses); its supervisor starts it again.
 	Kill func(name string)
@@ -900,6 +904,12 @@ func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, h Hooks) 
 			if r.SetProbe(e.Name, p) && h.Kill != nil {
 				h.Kill(e.Name)
 			}
+			if e.Client.Replicated() {
+				if h.Replicas != nil && r.wasHealthy(e.Name) {
+					h.Replicas(e.Name)
+				}
+				return
+			}
 			if h.Resync == nil {
 				return
 			}
@@ -908,7 +918,7 @@ func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, h Hooks) 
 			if !p.Answered || !p.Ready && !r.wasHealthy(e.Name) {
 				return
 			}
-			if r.wasRestarted(e.Name) || !p.Ready && !configured(p) {
+			if r.wasRestarted(e.Name) || !p.Ready && !p.Configured() {
 				if r.resync(e.Name, h.Resync) {
 					r.clearRestarted(e.Name)
 				}
@@ -916,11 +926,6 @@ func (r *Registry) pollAll(ctx context.Context, timeout time.Duration, h Hooks) 
 		}()
 	}
 	wg.Wait()
-}
-
-// configured reports whether a plugin's answer says it has its config.
-func configured(p plugin.Probe) bool {
-	return slices.ContainsFunc(p.Conditions, func(c plugin.Condition) bool { return c.Type == "Configured" && c.Status == "True" })
 }
 
 // resync runs resync for name in the background, one at a time per
@@ -1065,6 +1070,9 @@ type PluginDetail struct {
 	LivenessRestarts  int       `json:"livenessRestarts"`
 	LastRestart       time.Time `json:"lastRestart,omitzero"`
 	LastRestartReason string    `json:"lastRestartReason,omitempty"`
+	// Replicas are those of a plugin that runs elsewhere, when core tells
+	// them apart.
+	Replicas []plugin.ReplicaView `json:"replicas,omitempty"`
 }
 
 // Details returns every plugin's detail, in States' order.
@@ -1084,6 +1092,9 @@ func (r *Registry) Details() []PluginDetail {
 			d.Conditions = append(append(d.Conditions, r.coreConditionsLocked(st.Name)...), h.conditions...)
 			d.Restarts, d.LivenessRestarts = h.restarts, h.livenessKills
 			d.LastRestart, d.LastRestartReason = h.lastRestart, h.lastRestartReason
+		}
+		if e := r.entries[st.Name]; e != nil && e.Client != nil {
+			d.Replicas = e.Client.Views()
 		}
 		out = append(out, d)
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -61,11 +62,22 @@ type Probe struct {
 	Ready      bool
 	Status     string
 	Conditions []Condition
-	Err        error
+	// Replica is what the one that answered says of itself.
+	Replica ReplicaInfo
+	Err     error
 }
 
-// Probe polls the plugin's /_kigumi/health.
+// Configured reports whether the answer says the plugin has its config.
+func (p Probe) Configured() bool {
+	return slices.ContainsFunc(p.Conditions, func(c Condition) bool { return c.Type == "Configured" && c.Status == "True" })
+}
+
+// Probe polls the plugin's /_kigumi/health, each replica's when it has
+// several.
 func (c *Client) Probe(ctx context.Context) Probe {
+	if c.set != nil {
+		return c.probeAll(ctx)
+	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.target.String()+"/_kigumi/health", nil)
@@ -85,10 +97,16 @@ func (c *Client) Probe(ctx context.Context) Probe {
 	var body struct {
 		Status     string            `json:"status"`
 		Conditions []json.RawMessage `json:"conditions"`
+		Replica    json.RawMessage   `json:"replica"`
 	}
 	if json.Unmarshal(b, &body) == nil {
 		p.Status = clip(body.Status, 200)
 		p.Conditions = conditions(body.Conditions)
+		if json.Unmarshal(body.Replica, &p.Replica) == nil {
+			p.Replica.ID, p.Replica.Name = clip(p.Replica.ID, 64), clip(p.Replica.Name, 253)
+		} else {
+			p.Replica = ReplicaInfo{}
+		}
 	}
 	if !p.Ready {
 		p.Err = &StatusError{Code: resp.StatusCode, msg: fmt.Sprintf("plugin %s: GET /_kigumi/health: status %d: %s", c.name, resp.StatusCode, strings.TrimSpace(clip(string(b), maxErrorBody)))}

@@ -69,6 +69,42 @@ plugins:
 - **Some plugins need files core shares with them** (`runtime.localFs` in the manifest). Core refuses those with `url`, unless you set `sharedFs: true`.
 - **`env`, `telemetry.log` and `telemetry.tracing` aren't allowed.** Set those where the plugin runs.
 
+### Several replicas
+
+Core finds the replicas of a plugin through DNS. Set `url` to a name that lists every replica's IP address, and core looks it up again every 5 seconds:
+
+```yaml
+plugins:
+  - name: docs
+    url: http://docs-replicas:8080
+    tokenFile: /etc/kigumi/tokens/docs
+```
+
+In Kubernetes, that name is a headless Service. Set `publishNotReadyAddresses`, because a new replica only gets ready once core has sent its config:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: docs-replicas
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: docs }
+  ports: [{ port: 8080 }]
+```
+
+Behind any other Service or load balancer, core sees one address. It then can't give each replica its config, and warns with the condition `ReplicasReady`.
+
+- **Every replica gets the same token** and its own config, health checks and connections.
+- **A request goes to a ready replica,** the least busy first. If core can't reach it, it tries another one once, unless the request may already have changed something.
+- **A replica that keeps failing** gets no requests for 5 seconds, then twice as long each time, up to a minute.
+- **A plugin that keeps its records in SQLite runs as one replica.** Core uses the oldest and reports the others. Give the plugin [a PostgreSQL database](database.md) to use them all.
+
+**During an upgrade,** old and new replicas work side by side if the new version still offers everything the old one does, at the same path, and requires nothing more. If not, the new ones wait until the last old one is gone.
+
+An IP address, `localhost` or an address behind an HTTP proxy counts as one replica.
+
 ### Keep a copy of the manifest
 
 `kigumi validate` and `kigumi schema` don't call the plugin. They read its manifest from a file. Write that file from the plugin itself:

@@ -172,6 +172,49 @@ func TestReplicas(t *testing.T) {
 	eventually(t, "b joins again", store.SeenEvery+2*time.Second, func() bool { _, ok := b.Keys()["key-b"]; return ok })
 }
 
+// TestReplicasFirst: the oldest that runs is the first, and each hears when
+// all have one config again.
+func TestReplicasFirst(t *testing.T) {
+	raw := storetest.URL(t)
+	hashes := [2]string{"old", "old"}
+	settled := [2]int{}
+	var rs [2]*store.Replicas
+	look := func() {
+		t.Helper()
+		for range 2 { // the second time, each sees what the other said
+			for _, r := range rs {
+				if err := r.Look(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for i := range rs {
+		d := storetest.New(t, raw)
+		rs[i] = store.Join(d, store.Replica{Name: string(rune('a' + i)), KeyID: string(rune('a' + i)), PublicKey: make(ed25519.PublicKey, ed25519.PublicKeySize)}, func() string { return hashes[i] })
+		rs[i].OnSettled(func() { settled[i]++ })
+		storetest.Run(t, d)
+	}
+	look()
+	if !rs[0].First() || rs[1].First() || settled != [2]int{} {
+		t.Errorf("first %v, %v; settled %v", rs[0].First(), rs[1].First(), settled)
+	}
+	hashes[0] = "new"
+	look()
+	if settled != [2]int{} {
+		t.Errorf("settled while they differ: %v", settled)
+	}
+	hashes[1] = "new"
+	look()
+	if settled != [2]int{1, 1} {
+		t.Errorf("settled %v, want once each", settled)
+	}
+	storetest.Exec(t, raw, `UPDATE replicas SET stopped = now() WHERE name = 'a'`)
+	if err := rs[1].Look(); err != nil || !rs[1].First() {
+		t.Error("the one left is not the first", err)
+	}
+}
+
 func TestNotes(t *testing.T) {
 	raw := storetest.URL(t)
 	a, b := storetest.New(t, raw), storetest.New(t, raw)

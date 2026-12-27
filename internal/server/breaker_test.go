@@ -28,7 +28,7 @@ func (c *clock) now() time.Time { return c.t }
 // refusal's status, or 0 when it was let through.
 func call(b *breakers, failed bool) int {
 	rec := httptest.NewRecorder()
-	a := b.admit(rec, nil, "p", false)
+	a := b.admit(rec, nil, "p", false, 1)
 	if a == nil {
 		return rec.Code
 	}
@@ -58,7 +58,7 @@ func TestBreaker(t *testing.T) {
 	}
 	call(b, true)
 	rec := httptest.NewRecorder()
-	if b.admit(rec, nil, "p", false) != nil || rec.Code != 503 || rec.Header().Get("Retry-After") != "5" {
+	if b.admit(rec, nil, "p", false, 1) != nil || rec.Code != 503 || rec.Header().Get("Retry-After") != "5" {
 		t.Fatalf("open: %d %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 	if v := b.view("p"); v.State != breakerOpen || v.Trips != 1 || !v.Until.Equal(c.t.Add(breakerMinCool)) {
@@ -68,7 +68,7 @@ func TestBreaker(t *testing.T) {
 		t.Errorf("kigumi_plugin_breaker_state says %q, want open", got)
 	}
 	c.t = c.t.Add(breakerMinCool)
-	probe := b.admit(httptest.NewRecorder(), nil, "p", false)
+	probe := b.admit(httptest.NewRecorder(), nil, "p", false, 1)
 	if probe == nil {
 		t.Fatal("no probe after the cool-down")
 	}
@@ -105,7 +105,7 @@ func TestBreakerCanceledProbe(t *testing.T) {
 		call(b, true)
 	}
 	c.t = c.t.Add(breakerMinCool)
-	a := b.admit(httptest.NewRecorder(), nil, "p", false)
+	a := b.admit(httptest.NewRecorder(), nil, "p", false, 1)
 	a.release()
 	if v := b.view("p"); v.State != breakerOpen || !v.Until.Equal(c.t.Add(breakerMinCool)) {
 		t.Fatalf("%+v", v)
@@ -118,18 +118,18 @@ func TestBulkhead(t *testing.T) {
 	b := newBreakers(nil)
 	var held []*admission
 	for range maxInFlight {
-		held = append(held, b.admit(httptest.NewRecorder(), nil, "p", false))
+		held = append(held, b.admit(httptest.NewRecorder(), nil, "p", false, 1))
 	}
 	rec := httptest.NewRecorder()
-	if b.admit(rec, nil, "p", false) != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+	if b.admit(rec, nil, "p", false, 1) != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 		t.Fatalf("over the cap: %d", rec.Code)
 	}
-	if s := b.admit(httptest.NewRecorder(), nil, "p", true); s == nil {
+	if s := b.admit(httptest.NewRecorder(), nil, "p", true, 1); s == nil {
 		t.Fatal("a stream was refused for want of room for requests")
 	} else {
 		s.release()
 	}
-	if b.admit(httptest.NewRecorder(), nil, "q", false) == nil {
+	if b.admit(httptest.NewRecorder(), nil, "q", false, 1) == nil {
 		t.Fatal("another plugin was refused")
 	}
 	held[0].release()
@@ -137,15 +137,15 @@ func TestBulkhead(t *testing.T) {
 	if v := b.view("p"); v.InFlight != maxInFlight-1 || v.Streams != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if b.admit(httptest.NewRecorder(), nil, "p", false) == nil {
+	if b.admit(httptest.NewRecorder(), nil, "p", false, 1) == nil {
 		t.Fatal("refused after one ended")
 	}
 	for range maxStreamsEach {
-		if b.admit(httptest.NewRecorder(), nil, "p", true) == nil {
+		if b.admit(httptest.NewRecorder(), nil, "p", true, 1) == nil {
 			t.Fatal("stream refused under its cap")
 		}
 	}
-	if rec := httptest.NewRecorder(); b.admit(rec, nil, "p", true) != nil || rec.Code != http.StatusServiceUnavailable {
+	if rec := httptest.NewRecorder(); b.admit(rec, nil, "p", true, 1) != nil || rec.Code != http.StatusServiceUnavailable {
 		t.Fatal("streams past their cap")
 	}
 }

@@ -102,6 +102,8 @@ var (
 	upDesc     = prometheus.NewDesc("kigumi_plugin_up", "1 when the plugin is ready.", []string{"plugin"}, nil)
 	statusDesc = prometheus.NewDesc("kigumi_plugin_status",
 		"1 for the plugin's status, 0 for the others: starting, ready, degraded, unhealthy or stopped.", []string{"plugin", "status"}, nil)
+	replicasDesc = prometheus.NewDesc("kigumi_plugin_replicas",
+		"Replicas of a plugin that runs elsewhere, by state: ready (it takes traffic), notReady, unreachable or waiting (it answers and takes none yet).", []string{"plugin", "state"}, nil)
 	conditionDesc = prometheus.NewDesc("kigumi_plugin_condition",
 		"1 for the status of each condition the plugin reports of itself (its health answer), 0 for the others: True, False or Unknown; severity is how bad False is: Error, Warning or Info.", []string{"plugin", "type", "status", "severity"}, nil)
 )
@@ -116,6 +118,7 @@ func (c *upCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- upDesc
 	ch <- statusDesc
 	ch <- conditionDesc
+	ch <- replicasDesc
 }
 
 func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
@@ -130,6 +133,15 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 		oneHot(upDesc, d.Status == registry.StatusReady, d.Name)
 		for _, s := range pluginStatuses {
 			oneHot(statusDesc, d.Status == s, d.Name, string(s))
+		}
+		if d.Replicas != nil {
+			n := map[string]int{}
+			for _, r := range d.Replicas {
+				n[r.State]++
+			}
+			for _, s := range plugin.ReplicaStates {
+				ch <- prometheus.MustNewConstMetric(replicasDesc, prometheus.GaugeValue, float64(n[s]), d.Name, s)
+			}
 		}
 		for _, cond := range d.Conditions {
 			for _, s := range conditionStatuses {

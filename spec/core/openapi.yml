@@ -1010,6 +1010,41 @@ paths:
                         livenessRestarts: { type: integer, minimum: 0 }
                         lastRestart: { type: string, format: date-time }
                         lastRestartReason: { type: string, enum: [Exited, LivenessFailed, Requested] }
+                        replicas:
+                          type: array
+                          description: >
+                            The replicas of a plugin that runs elsewhere
+                            (plugins[].url), by name, when its address is a
+                            name core looks up. Absent otherwise.
+                          items:
+                            type: object
+                            required: [name, state]
+                            properties:
+                              name: { type: string, description: "What it calls itself, else its IP address." }
+                              state:
+                                type: string
+                                enum: [ready, notReady, unreachable, waiting]
+                                description: "ready: it takes traffic. notReady: its health check says no. unreachable: it does not answer. waiting: it answers but takes no traffic, see reason."
+                              version: { type: string }
+                              since: { type: string, format: date-time, description: When it moved to this state. }
+                              started: { type: string, format: date-time }
+                              reason:
+                                type: string
+                                enum: [New, OtherVersion, RecordsNotShared, NotUsable, ConnectionFailing]
+                                description: >
+                                  Why it waits. New: core has not sent its
+                                  config yet. OtherVersion: it can't stand in
+                                  for the version that runs, and takes over
+                                  once that is gone. RecordsNotShared: it keeps
+                                  its records in a file of its own, and is not
+                                  the oldest replica. NotUsable: it is another
+                                  plugin, or the config does not fit it.
+                                  ConnectionFailing: calls to it failed, so it
+                                  gets none for 5 seconds up to a minute.
+                              message: { type: string }
+                              conditions:
+                                type: array
+                                items: { $ref: "#/components/schemas/Condition" }
                         managed: { type: boolean, description: "Whether core runs its process (plugins[].run), so it can restart it; false for one it calls at plugins[].url." }
                         actsAs:
                           type: string
@@ -1042,8 +1077,8 @@ paths:
                             answers 503 plugin_unavailable without calling it
                             until `until`; then half-open, one request through.
                             inFlight and streams are its requests and event
-                            streams in flight, capped at 256 and 2000 (503
-                            plugin_busy past them).
+                            streams in flight, capped at 256 and 2000 for each
+                            ready replica (503 plugin_busy past them).
                           required: [state, failures, inFlight, streams, trips]
                           properties:
                             state: { type: string, enum: [closed, open, half-open] }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,6 +46,10 @@ type Replicas struct {
 	self Replica
 	hash func() string // of the config, which a reload changes
 	back chan struct{} // the database is back: say at once that this replica runs
+
+	behind  atomic.Bool // an older replica runs
+	mixed   bool        // the replicas that run had different configs
+	settled func()      // see OnSettled
 
 	mu      sync.Mutex // held while reading, so a reader never gets an answer older than its question
 	keys    map[string]ed25519.PublicKey
@@ -138,7 +144,37 @@ func (c *Replicas) Run(ctx context.Context) {
 			_, err := q.Exec(ctx, `DELETE FROM replicas WHERE seen < now() - $1::interval`, keysFor)
 			return err
 		})
+		c.compare()
 	}
+}
+
+// First says whether this replica is the oldest that runs, as last seen: the
+// one that does what only one has to. For a moment two may be, or none, as
+// one stops.
+func (c *Replicas) First() bool { return !c.behind.Load() }
+
+// OnSettled has f called when the replicas that run have one config again,
+// after some had another, as in a rolling change of kigumi.yml. Call it
+// before Run.
+func (c *Replicas) OnSettled(f func()) { c.settled = f }
+
+// compare finds this replica's place among those that run. While the
+// database is away it stays.
+func (c *Replicas) compare() {
+	all, err := c.List()
+	if err != nil {
+		return
+	}
+	all = slices.DeleteFunc(all, func(x Replica) bool { return !x.Alive })
+	if len(all) == 0 {
+		return
+	}
+	c.behind.Store(all[0].ID != c.self.ID)
+	mixed := slices.ContainsFunc(all, func(x Replica) bool { return x.ConfigHash != all[0].ConfigHash })
+	if c.mixed && !mixed && c.settled != nil {
+		c.settled()
+	}
+	c.mixed = mixed
 }
 
 // List is the replicas that did not say they stopped, oldest first.

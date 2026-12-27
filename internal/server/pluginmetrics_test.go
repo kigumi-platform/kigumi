@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +17,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/graph"
@@ -183,7 +188,7 @@ func TestPluginMetricsShared(t *testing.T) {
 	c, _ := plugin.NewURLClient("slow", srv.URL, "t")
 	reg.Add(&registry.Entry{Name: "slow", Mount: "/slow", Client: c, Manifest: testManifest(true)})
 	reg.SetHealth("slow", true, nil)
-	p := newPluginMetrics(reg, slog.New(slog.DiscardHandler), nil)
+	p := newPluginMetrics(reg, slog.New(slog.DiscardHandler), nil, nil)
 
 	const scrapes = 3
 	got := make(chan int, scrapes)
@@ -304,5 +309,71 @@ func TestPluginMetricsExemplars(t *testing.T) {
 	want := `billing_run_seconds_bucket{op="charge",plugin="billing",le="1.0"} 1 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736"} 0.5`
 	if !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("no %s in:\n%s", want, rec.Body)
+	}
+}
+
+// TestPluginMetricsReplicas: each replica's series carry its name, one that
+// can't be read leaves the others, and only the first replica of core serves
+// those of plugins that run elsewhere.
+func TestPluginMetricsReplicas(t *testing.T) {
+	g, _ := graph.Resolve([]graph.Node{{Name: "many", Mount: "/many"}})
+	reg := registry.New(g)
+	port := "0"
+	var addrs []netip.Addr
+	for i := range 3 {
+		ip := fmt.Sprintf("127.0.0.%d", i+1)
+		ln, err := net.Listen("tcp", net.JoinHostPort(ip, port))
+		if err != nil {
+			t.Skipf("no %s here: %v", ip, err)
+		}
+		_, port, _ = net.SplitHostPort(ln.Addr().String())
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/_kigumi/health":
+				fmt.Fprintf(w, `{"status":"ok","replica":{"id":"id%d","name":"r%d"}}`, i, i)
+			case i == 2:
+				w.WriteHeader(http.StatusInternalServerError)
+			default:
+				text(fmt.Sprintf("many_x{replica=\"own\"} %d\n", i))(w, r)
+			}
+		}))
+		srv.Listener.Close()
+		srv.Listener = ln
+		srv.Start()
+		t.Cleanup(srv.Close)
+		addrs = append(addrs, netip.MustParseAddr(ip))
+	}
+	c, _ := plugin.NewURLClient("many", "http://many.example:"+port, "t")
+	c.SetLookup(func(context.Context, string) ([]netip.Addr, error) { return addrs, nil })
+	if p := c.Probe(t.Context()); !p.Ready {
+		t.Fatal(p.Err)
+	}
+	reg.Add(&registry.Entry{Name: "many", Mount: "/many", Client: c, Manifest: testManifest(true)})
+	reg.SetHealth("many", true, nil)
+	for _, first := range []bool{true, false} {
+		ch := make(chan prometheus.Metric, 100)
+		newPluginMetrics(reg, slog.New(slog.DiscardHandler), nil, func() bool { return first }).Collect(ch)
+		close(ch)
+		var got []string
+		for m := range ch {
+			var d dto.Metric
+			if m.Write(&d); !strings.Contains(m.Desc().String(), `"many_x"`) {
+				continue
+			}
+			var ls []string
+			for _, l := range d.Label {
+				ls = append(ls, l.GetName()+"="+l.GetValue())
+			}
+			slices.Sort(ls)
+			got = append(got, strings.Join(ls, ","))
+		}
+		slices.Sort(got)
+		want := []string{"exported_replica=own,plugin=many,replica=r0", "exported_replica=own,plugin=many,replica=r1"}
+		if !first {
+			want = nil
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("first %v: %q", first, got)
+		}
 	}
 }

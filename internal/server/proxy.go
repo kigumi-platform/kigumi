@@ -268,7 +268,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, f forwardSpec) 
 		defer s.chains.remove(jti)
 	}
 
-	adm := s.breakers.admit(w, r, e.Name, isStream(r))
+	adm := s.breakers.admit(w, r, e.Name, isStream(r), e.Client.ReadyReplicas())
 	if adm == nil {
 		return
 	}

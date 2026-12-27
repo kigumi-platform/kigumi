@@ -29,6 +29,8 @@ const (
 	// 202 and lets the caller poll.
 	HeaderTimeout = 60 * time.Second
 	dialTimeout   = 5 * time.Second
+	// socketHost stands for a plugin's unix socket in URLs.
+	socketHost = "plugin.local"
 	// CoreCaller is X-Kigumi-Caller on calls core makes on its own behalf.
 	CoreCaller = "kigumi"
 	// TrustRootHeader is "true" on a call from the trust root: core, or a
@@ -61,6 +63,7 @@ type Client struct {
 	target *url.URL
 	token  string
 	http   *http.Client
+	set    *replicaSet // nil when the plugin is one place to call
 }
 
 // NewUnixClient returns a client that dials the plugin's unix socket.
@@ -73,13 +76,14 @@ func NewUnixClient(name, socketPath, token string) *Client {
 	}
 	return &Client{
 		name:   name,
-		target: &url.URL{Scheme: "http", Host: "plugin.local"},
+		target: &url.URL{Scheme: "http", Host: socketHost},
 		token:  token,
 		http:   &http.Client{Transport: tr},
 	}
 }
 
-// NewURLClient returns a client for an externally hosted plugin.
+// NewURLClient returns a client for an externally hosted plugin, which may
+// run as several replicas.
 func NewURLClient(name, rawURL, token string) (*Client, error) {
 	u, err := url.Parse(strings.TrimRight(rawURL, "/"))
 	if err != nil {
@@ -88,12 +92,11 @@ func NewURLClient(name, rawURL, token string) (*Client, error) {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("plugin url %q must be an absolute http(s) URL", rawURL)
 	}
-	return &Client{
-		name:   name,
-		target: u,
-		token:  token,
-		http:   &http.Client{Transport: transport()},
-	}, nil
+	c := &Client{name: name, target: u, token: token, http: &http.Client{Transport: transport()}, set: newReplicaSet(name, u, token)}
+	if c.set != nil {
+		c.http.Transport = c.set
+	}
+	return c, nil
 }
 
 // Name returns the plugin name.
@@ -101,6 +104,10 @@ func (c *Client) Name() string { return c.name }
 
 // Target returns the base URL for proxying.
 func (c *Client) Target() *url.URL { u := *c.target; return &u }
+
+// Elsewhere says whether the plugin runs elsewhere (plugins[].url), where
+// other replicas of core call it too.
+func (c *Client) Elsewhere() bool { return c.target.Host != socketHost }
 
 // Transport returns the transport that reaches the plugin.
 func (c *Client) Transport() http.RoundTripper { return c.http.Transport }
@@ -110,6 +117,9 @@ func (c *Client) Transport() http.RoundTripper { return c.http.Transport }
 // client is used.
 func (c *Client) WrapTransport(wrap func(http.RoundTripper) http.RoundTripper) {
 	c.http.Transport = wrap(c.http.Transport)
+	if c.set != nil {
+		c.set.wraps = append(c.set.wraps, wrap) // for core's calls to one replica
+	}
 }
 
 // BadManifestError is a manifest the plugin served but core cannot use: it

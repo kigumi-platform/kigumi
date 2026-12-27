@@ -90,6 +90,10 @@ type Options struct {
 	// LimitSync has this replica of core count its limits, those of plugins
 	// too, together with the others. nil = it counts alone.
 	LimitSync *LimitSync
+	// First says whether this replica of core is the one that does what one
+	// has to for all, such as serve the metrics of plugins that run
+	// elsewhere, which every replica could read. nil = it is the only one.
+	First func() bool
 
 	// OwnerMaxIdle is Auth's, for GET /_kigumi/users/activity: how long
 	// after their owner was last active delegated credentials stop.
@@ -285,7 +289,7 @@ func New(opts Options) http.Handler {
 		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
 	promReg.MustRegister(breakerCollector{s.breakers, s.reg}, signinCollector{s})
-	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.Settings))
+	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.Settings, opts.First))
 	promReg.MustRegister(opts.Collectors...)
 	if b := opts.Browser; b != nil {
 		promReg.MustRegister(b.Sink.Collectors()...)

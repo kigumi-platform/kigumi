@@ -51,7 +51,10 @@ const (
 // unit is one plugin of kigumi.yml as its loop runs it.
 type unit struct {
 	name string
-	kick chan struct{} // holds one: try again now
+	// elsewhere is whether its url says where it runs; a reload that changes
+	// that makes another unit.
+	elsewhere bool
+	kick      chan struct{} // holds one: try again now
 	// next is what a reload changed; the loop takes it. stale says to read
 	// the manifest and admit the plugin again.
 	next  atomic.Pointer[refUpdate]
@@ -82,7 +85,7 @@ type refUpdate struct {
 // takes, so a later plugin that conflicts with it does not get in while it
 // starts.
 func newUnit(ref config.PluginRef) *unit {
-	u := &unit{name: ref.Name, ref: ref, kick: make(chan struct{}, 1), done: make(chan struct{}), stop: func() {}}
+	u := &unit{name: ref.Name, elsewhere: ref.URL != "", ref: ref, kick: make(chan struct{}, 1), done: make(chan struct{}), stop: func() {}}
 	if m := fileManifest(ref); m != nil {
 		u.node = nodeOf(ref, m)
 	}
@@ -264,7 +267,7 @@ func (c *Core) bringUp(ctx context.Context, reg *registry.Registry, u *unit) *pr
 	}
 	pctx, pcancel := context.WithTimeout(ctx, c.startupTimeout)
 	defer pcancel()
-	if err := u.client.PushConfig(pctx, resolved); err != nil {
+	if err := c.pushConfig(pctx, reg, u.client, name, resolved); err != nil {
 		return &problem{problemPush, "it did not take its config; core keeps trying", fmt.Errorf("push config: %w", err)}
 	}
 	reg.ClearProblem(name)
@@ -307,6 +310,9 @@ func (c *Core) connect(ctx context.Context, u *unit) error {
 	}
 	if err != nil {
 		return err
+	}
+	if c.lookup != nil {
+		client.SetLookup(c.lookup)
 	}
 	if c.contracts != nil {
 		client.WrapTransport(c.contracts.Wrap(u.ref.Name))

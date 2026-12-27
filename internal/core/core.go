@@ -87,6 +87,7 @@ type Core struct {
 	// other way round; commandResults counts how they did.
 	commands       *store.Commands
 	commandOptions store.CommandOptions // set by tests
+	lookup         plugin.LookupFunc    // finds plugins' replicas; set by tests
 	commandResults *prometheus.CounterVec
 	stopStore      func()
 	unlock         func() // lets go of the data directory
@@ -457,6 +458,7 @@ func (c *Core) boot(ctx context.Context) error {
 		}
 		opts.Collectors = append(opts.Collectors, c.store.Collectors()...)
 		opts.LimitSync = c.limitSync
+		opts.First = c.replicas.First
 		opts.Collectors = append(opts.Collectors, c.commandResults)
 		select { // the plugins ask core who calls: better with its database
 		case <-joined:
@@ -521,9 +523,10 @@ func (c *Core) boot(ctx context.Context) error {
 		defer close(done)
 		defer c.loops.Wait()
 		reg.Monitor(mon, c.monitorInterval, registry.Hooks{
-			Resync:  func(name string) { c.repush(mon, reg, name) },
-			Kill:    c.killUnresponsive,
-			Changed: c.statusChanged,
+			Resync:   func(name string) { c.repush(mon, reg, name) },
+			Replicas: func(name string) { c.tendReplicas(mon, reg, name) },
+			Kill:     c.killUnresponsive,
+			Changed:  c.statusChanged,
 			CapabilityChanged: func(capability string, providers []string) {
 				c.events().PublishCore(server.CapabilityChanged, "capability:"+capability, map[string]any{"capability": capability, "providers": providers})
 			},
@@ -784,15 +787,12 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	old := e.Manifest
-	next := *old
-	next.Version, next.Description, next.UI, next.API, next.Public, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.Public, m.ConfigSchema
-	next.Auth = withDisplay(old.Auth, m.Auth)
-	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, *old) {
+	next := adopt(e.Manifest, m)
+	if reflect.DeepEqual(cfg, e.Config) && reflect.DeepEqual(next, e.Manifest) {
 		return cfg, nil
 	}
 	updated := *e
-	updated.Manifest, updated.Config = &next, cfg
+	updated.Manifest, updated.Config = next, cfg
 	reg.Add(&updated)
 	c.mu.Lock()
 	p := c.procs[e.Name]
@@ -806,10 +806,18 @@ func (c *Core) reresolve(reg *registry.Registry, e *registry.Entry, m *manifest.
 }
 
 // rewired reports whether an upgraded plugin's manifest m changes its place
-// among the others, or what core lets it do, so it has to be admitted anew.
+// among the others, or what core lets it do, such as its permissions and
+// events, so it has to be admitted anew: anything reresolve does not take.
 func rewired(old, m *manifest.Manifest) bool {
-	return !slices.Equal(old.Provides, m.Provides) || !slices.Equal(old.Requires, m.Requires) || !slices.Equal(old.Optional, m.Optional) ||
-		old.Mount != m.Mount || old.Runtime != m.Runtime || !reflect.DeepEqual(withDisplay(old.Auth, m.Auth), m.Auth) || !reflect.DeepEqual(old.Delegation, m.Delegation)
+	return !reflect.DeepEqual(adopt(old, m), m)
+}
+
+// adopt is old with what of m does not change what the plugin may do.
+func adopt(old, m *manifest.Manifest) *manifest.Manifest {
+	next := *old
+	next.Version, next.Description, next.UI, next.API, next.Public, next.ConfigSchema = m.Version, m.Description, m.UI, m.API, m.Public, m.ConfigSchema
+	next.Auth = withDisplay(old.Auth, m.Auth)
+	return &next
 }
 
 // refresh has name's loop read its manifest and admit it again.
@@ -992,6 +1000,7 @@ func (c *Core) openSessions() error {
 		c.limitSync = server.NewLimitSync(db, c.logger)
 		hub.Share(db, c.logger)
 		c.commands, c.commandResults = store.NewCommands(db, replicas, c.commandOptions), newCommandResults()
+		replicas.OnSettled(c.configSettled)
 		c.store, c.replicas, c.stopStore = db, replicas, runStore(db, replicas, c.limitSync, hub)
 	}
 	go func() {

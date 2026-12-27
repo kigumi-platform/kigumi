@@ -107,6 +107,7 @@ Plugins that keep their own sessions count their own sign-ins.
 |---|---|---|---|
 | `kigumi_plugin_up` | gauge | `plugin` | 1 while the plugin is ready |
 | `kigumi_plugin_status` | gauge | `plugin`, `status` | 1 for the plugin's [status](../plugins/health.md#see-it), 0 for the others |
+| `kigumi_plugin_replicas` | gauge | `plugin`, `state` | [Replicas](../configuration/plugins.md#several-replicas) of a plugin that runs elsewhere, by state: `ready`, `notReady`, `unreachable` or `waiting` |
 | `kigumi_plugin_condition` | gauge | `plugin`, `type`, `status`, `severity` | 1 for the current status of each condition the plugin reports, 0 for the others. At most 16 conditions a plugin |
 | `kigumi_plugin_restarts_total` | counter | `plugin`, `reason` | Restarts of a plugin core runs: `Exited` (by itself), `LivenessFailed` (it didn't answer health checks) or `Requested` (someone asked) |
 | `kigumi_plugin_cpu_seconds_total` | counter | `plugin` | [CPU](#plugins-cpu-and-memory) the plugin's process used since it last started, user and system |
@@ -234,6 +235,8 @@ Core adds a `plugin` label to each metric a plugin serves. Each plugin's README 
 The README of the SDK in [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) lists them in full.
 
 **How core reads them.** On each scrape, core reads every plugin that is ready or degraded and declares metrics in its manifest. It waits at most 2 seconds. A slow or failing plugin is counted and left out, and never fails core's answer.
+
+**Replicas.** Core reads each [replica of a plugin](../configuration/plugins.md#several-replicas) and adds a `replica` label with its name. When core itself has replicas, only one of them serves the metrics of plugins that run elsewhere, so no series is counted twice.
 
 **What core drops.** `kigumi_plugin_scrape_dropped_total` counts it by reason:
 

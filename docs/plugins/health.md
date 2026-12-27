@@ -28,6 +28,8 @@ While you answer `503`, core sends your config again every 2 seconds, in case yo
 
 Core then waits for you to finish. After a restart it sends the config once more, whatever you answer.
 
+**Expect the same config more than once.** Every [replica of core](../configuration.md#with-several-replicas) sends it. If nothing changed, answer `204` and keep what you loaded. In Go, the SDK's `health.TakeConfig` does this for you.
+
 ## Say what is wrong
 
 Add conditions to the answer. Admins see them on the Status page:
@@ -56,12 +58,26 @@ Each condition is also a metric, `kigumi_plugin_condition`. The alert `KigumiPlu
 
 In Go, the SDK's `health` package sets these for you.
 
+## Say which replica you are
+
+A plugin that runs elsewhere can have [several replicas](../configuration/plugins.md#several-replicas). Core asks each for its health. Add `replica` to the answer so that admins can tell them apart:
+
+```json
+{"status": "ok", "replica": {"id": "K3QX7M", "name": "docs-6d9f7c-x2x9q", "started": "2026-01-02T15:04:05Z"}}
+```
+
+- **`id`:** random, and new each time you start. Core sends your config again when it changes.
+- **`name`:** what admins know the replica by, such as its pod's name.
+- **`ownRecords`:** `true` if you keep records where other replicas can't see them, such as in a SQLite file. Core then uses only the oldest replica.
+
+In Go, the SDK's `health` and `store` packages set these for you.
+
 ## When a plugin fails
 
 Core keeps one bad plugin from slowing the others:
 
 - **Circuit breaker:** after 5 failed requests in a row, core answers `503 plugin_unavailable` at once. After 5 seconds it lets one request through. If that works, traffic resumes. If not, it waits twice as long, up to a minute.
-- **Limit on open requests:** 256 at once, plus 2,000 event streams. Past that, core answers `503 plugin_busy`.
+- **Limit on open requests:** 256 at once, plus 2,000 event streams, for each ready replica. Past that, core answers `503 plugin_busy`.
 - **Timeout:** a request you don't answer in time gets `504 plugin_timeout`.
 
 A failed request is one that got no answer, or `502` or `504`. Your own `503` never counts. Core's two `503` answers carry `Retry-After`.

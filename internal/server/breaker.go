@@ -22,7 +22,9 @@ import (
 // to breakerMaxCool. A plugin's own 503 is its readiness, which the
 // health monitor sees, not a fault of the link. The bulkhead caps a
 // plugin's requests in flight, streams apart, past which core answers
-// 503 plugin_busy.
+// 503 plugin_busy; each replica of a plugin adds as many. A replica that
+// fails while others work is left out by the plugin's client, before the
+// breaker, which is about all of them.
 const (
 	breakerTrips    = 5
 	breakerMinCool  = 5 * time.Second
@@ -119,7 +121,9 @@ func (b *breakers) refusal(w http.ResponseWriter, r *http.Request, name string, 
 
 // admit lets r, a request to name, through, or writes the 503 and answers
 // nil. A stream (an event stream) counts against its own, larger cap.
-func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, stream bool) *admission {
+// The caps are for each of the plugin's replicas that take traffic.
+func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, stream bool, replicas int) *admission {
+	replicas = max(replicas, 1)
 	b.mu.Lock()
 	br := b.get(name)
 	now := b.now()
@@ -146,7 +150,7 @@ func (b *breakers) admit(w http.ResponseWriter, r *http.Request, name string, st
 		}
 		br.probing, probe = true, true
 	}
-	if stream && br.streams >= maxStreamsEach || !stream && br.inFlight >= maxInFlight {
+	if stream && br.streams >= maxStreamsEach*replicas || !stream && br.inFlight >= maxInFlight*replicas {
 		if probe {
 			br.probing = false
 		}

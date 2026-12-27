@@ -98,7 +98,9 @@ paths:
       description: >
         Core sends the plugin's kigumi.yml config, already validated against
         the manifest's configSchema with defaults filled in. The plugin
-        applies it and becomes ready.
+        applies it and becomes ready. The same config can come more than
+        once, such as from each replica of core: answer 204 without starting
+        over.
       requestBody:
         required: true
         content:
@@ -146,6 +148,24 @@ components:
           maxItems: 16
           description: Optional; shown to admins on core's status page.
           items: { $ref: "#/components/schemas/Condition" }
+        replica: { $ref: "#/components/schemas/Replica" }
+    Replica:
+      type: object
+      description: >
+        Optional; which replica of the plugin answers. Core tells the replicas
+        of a plugin that runs elsewhere apart by address, and names them by
+        this.
+      required: [id]
+      properties:
+        id: { type: string, maxLength: 64, description: Random; new each time the replica starts. }
+        name: { type: string, maxLength: 253, description: "What people know it by, such as its container's or pod's name.", examples: [catalog-6d9f7c-x2x9q] }
+        started: { type: string, format: date-time }
+        ownRecords:
+          type: boolean
+          description: >
+            True when it keeps its records where no other replica sees them, as
+            in a SQLite file. Core then sends traffic to the oldest replica
+            only.
     Condition:
       type: object
       description: >
