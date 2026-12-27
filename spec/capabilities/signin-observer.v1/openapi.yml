@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi signin-observer.v1
+  summary: Hear who signs in
   version: 1.0.0
   description: >
     Capability provided by plugins that want to hear of sign-ins, such as a
@@ -16,6 +17,7 @@ info:
     already have for the user. Core tells only of sign-ins to sessions it
     keeps (auth plugins with auth.sessions: core), not of requests other
     providers authenticate one by one, such as API tokens.
+x-kigumi-area: access
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/signin-observer.v1/signins:

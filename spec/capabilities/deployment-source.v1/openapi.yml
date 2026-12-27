@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi deployment-source.v1
+  summary: Tell what is deployed where
   version: 1.0.0
   description: >
     Capability provided by plugins that know what is deployed where: a
@@ -42,6 +43,7 @@ info:
     permission. A page hearing them still asks every few minutes in case
     one was lost, and every minute without them; whoever an event is not
     to sees the change at that pace.
+x-kigumi-area: delivery
 x-kigumi-providers: many
 x-kigumi-permissions:
   - name: deployment-source.history.read

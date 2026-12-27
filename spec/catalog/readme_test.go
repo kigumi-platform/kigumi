@@ -74,6 +74,7 @@ func entitiesPage(t *testing.T) string {
 		fmt.Fprintf(&b, "| [%s](#%s) | %s |\n", k, strings.ToLower(k), firstSentence(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
 	}
 	b.WriteString("\nA catalog can load more: see [other kinds](#other-kinds).\n")
+	b.WriteString(relationsSection(t))
 	for _, k := range kinds {
 		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n", k, catalog.Prose(load(t, "kinds/"+strings.ToLower(k)+".yml").Description))
 		if k == "Workflow" {
@@ -192,7 +193,7 @@ spec:
 This page is the reference of every field. Each kind starts with an example that has all of its fields.
 
 - [Every entity](#every-entity): the fields all kinds share
-- [Kinds](#kinds): what each kind is for, and its ` + "`" + `spec` + "`" + `
+- [Kinds](#kinds): what each kind is for, its ` + "`" + `spec` + "`" + `, and [how they connect](#how-kinds-connect)
 - [Workflow](catalog-entities/workflow.md): its form, triggers and deployments
 - [Entity selectors](catalog-entities/selectors.md): how to describe a set of entities
 - [Other kinds](catalog-entities/other-kinds.md): how to use or add a kind that is not built in

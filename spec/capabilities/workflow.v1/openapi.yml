@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi workflow.v1
+  summary: Start and follow workflow runs in an engine
   version: 1.0.0
   description: >
     Capability provided by workflow engines: describe the form of a catalog
@@ -45,6 +46,7 @@ info:
     Workflows and the entity it was started for, never its params or
     logs; ask the engine for the runs again, as the run's caller, with
     its usual checks.
+x-kigumi-area: delivery
 x-kigumi-providers: many
 x-kigumi-permissions:
   # Every engine checks these on the catalog entity a run is of, as the

@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi picker.v1
+  summary: Suggest values in a form field
   version: 1.0.0
   description: >
     Capability provided by plugins that suggest values for a form field as
@@ -17,6 +18,7 @@ info:
     answers `nextCursor`, and one that can name a stored value answers
     `lookup`; both are optional, and a caller that finds neither works with
     the first page and shows the raw value.
+x-kigumi-area: ui
 x-kigumi-browser: true
 x-kigumi-providers: many
 paths:

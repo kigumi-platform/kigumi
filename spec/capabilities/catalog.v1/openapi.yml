@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi catalog.v1
+  summary: Find and read catalog entities
   version: 1.0.0
   description: >
     The software catalog: services, APIs, resources, systems, domains, and the
@@ -31,6 +32,7 @@ info:
     again, and keeps reading it every so often anyway, in case an event
     was lost. What changed while a provider was stopped need not be told:
     consumers list then watch.
+x-kigumi-area: catalog
 # Browsers may call this capability at /api/_cap/catalog.v1 with their
 # session; core derives that document from this one (see /_kigumi/apis).
 x-kigumi-browser: true

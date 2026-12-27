@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi cdevents.v1
+  summary: Take in events from CI, deploy and test tools
   version: 1.0.0
   description: >
     Capability provided by the plugin that takes events into kigumi from
@@ -60,6 +61,7 @@ info:
     Component's. An event that matches no entity is not published
     (unmatched): an event about nothing in the catalog has no owner to
     check, nor anyone to tell.
+x-kigumi-area: delivery
 x-kigumi-providers: one
 x-kigumi-browser: true
 x-kigumi-permissions:

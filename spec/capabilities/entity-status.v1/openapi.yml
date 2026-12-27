@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi entity-status.v1
+  summary: Report how an entity is doing
   version: 1.0.0
   description: >
     What the plugins that act on catalog entities observe about each one,
@@ -29,6 +30,7 @@ info:
     for one to be, asks every plugin the same question; a plugin that
     only observes an entity, such as one that tells whether a schedule is
     on now, need not. Ready comes first on the entity's page.
+x-kigumi-area: catalog
 paths:
   /_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}:
     parameters:

@@ -19,7 +19,7 @@ Authorization: Bearer <your token>
 X-Kigumi-Identity: <the header of the request you are answering>
 ```
 
-Each capability's operations are in its [contract](../../spec/capabilities).
+[Contracts](contracts.md) lists every capability. Each one's contract has its operations.
 
 | Answer | Meaning |
 |---|---|

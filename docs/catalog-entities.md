@@ -16,7 +16,7 @@ spec:
 This page is the reference of every field. Each kind starts with an example that has all of its fields.
 
 - [Every entity](#every-entity): the fields all kinds share
-- [Kinds](#kinds): what each kind is for, and its `spec`
+- [Kinds](#kinds): what each kind is for, its `spec`, and [how they connect](#how-kinds-connect)
 - [Workflow](catalog-entities/workflow.md): its form, triggers and deployments
 - [Entity selectors](catalog-entities/selectors.md): how to describe a set of entities
 - [Other kinds](catalog-entities/other-kinds.md): how to use or add a kind that is not built in
@@ -160,6 +160,85 @@ Use it when the plugin's rule for the entity's kind doesn't fit, such as when th
 | [SecretStore](#secretstore) | A team's place in a secret backend, such as a folder in Vault. |
 
 A catalog can load more: see [other kinds](#other-kinds).
+
+### How kinds connect
+
+An arrow goes from the entity whose file has the field to the one it names. Software, and where it belongs:
+
+```mermaid
+flowchart TB
+    documentation("<b>Documentation</b>"):::docs
+    instance("<b>Instance</b><br/>as it runs"):::plugin
+    component("<b>Component</b><br/>software"):::plugin
+    environment("<b>Environment</b>"):::data
+    api("<b>API</b>"):::plugin
+    resource("<b>Resource</b><br/>such as a database"):::data
+    repository("<b>Repository</b>"):::ext
+    system("<b>System</b>"):::core
+    domain("<b>Domain</b>"):::core
+
+    documentation -- "documents" --> component
+    instance -- "instanceOf" --> component
+    instance -- "inEnvironment" --> environment
+    component -- "usesRepository" --> repository
+    component -- "providesApi<br/>consumesApi" --> api
+    component -- "dependsOn" --> resource
+    component -- "partOf" --> system
+    api -- "partOf" --> system
+    resource -- "partOf" --> system
+    system -- "partOf" --> domain
+
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef plugin fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+    classDef docs fill:#0d94881f,stroke:#0d9488,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
+    classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.5px,stroke-dasharray:4 3
+```
+
+People, and what runs for them. A group can own any entity except users and other groups:
+
+```mermaid
+flowchart TB
+    workflow("<b>Workflow</b>"):::workflow
+    user(["<b>User</b>"]):::user
+    serviceaccount("<b>ServiceAccount</b><br/>such as CI"):::signin
+    secretstore("<b>SecretStore</b>"):::data
+    group("<b>Group</b><br/>a team"):::core
+
+    workflow -- "runsAs" --> serviceaccount
+    workflow -- "usesSecretStore" --> secretstore
+    user -- "memberOf" --> group
+    serviceaccount -- "ownedBy<br/>memberOf" --> group
+    secretstore -- "ownedBy<br/>sharedWith" --> group
+
+    classDef user fill:#0ea5e91f,stroke:#0ea5e9,stroke-width:1.5px
+    classDef core fill:#3b82f62e,stroke:#3b82f6,stroke-width:2px
+    classDef signin fill:#db27771f,stroke:#db2777,stroke-width:1.5px
+    classDef workflow fill:#16a34a1f,stroke:#16a34a,stroke-width:1.5px
+    classDef data fill:#64748b1f,stroke:#64748b,stroke-width:1.5px
+```
+
+Every relation the built-in kinds make. Fill in the field on one side, and the catalog shows the relation on both. The last column is its name on the other entity.
+
+| Relation | From | Field | To | On the other side |
+|---|---|---|---|---|
+| `ownedBy` | All except Group, User | `owner` | Group, User | `ownerOf` |
+| `inEnvironment` | Component, Instance, Resource | `environment` | Environment | `environmentOf` |
+| `partOf` | Component, API, Resource, System, Domain | `system`, `subcomponentOf`, `domain`, `subsystemOf`, `subdomainOf` | System, Component, Domain | `hasPart` |
+| `dependsOn` | Component, Instance, Resource | `dependsOn` | Component, Resource, Instance | `dependencyOf` |
+| `providesApi` | Component | `providesApis` | API | `apiProvidedBy` |
+| `consumesApi` | Component | `consumesApis` | API | `apiConsumedBy` |
+| `usesRepository` | Component, Instance, API, Resource, System, Workflow, Documentation | `repositories[].repository` | Repository | `repositoryOf` |
+| `usesSecretStore` | Component, Instance, Workflow, Repository | `secretPaths[].store`, `secrets{}.store`, `credentials.read.store`, `credentials.write.store`, `credentials.webhook.store` | SecretStore | `secretStoreOf` |
+| `instanceOf` | Instance | `instanceOf` | Component, Resource | `hasInstance` |
+| `childOf` | Group | `parent` | Group | `parentOf` |
+| `hasMember` | Group | `members` | User | `memberOf` |
+| `memberOf` | User, ServiceAccount | `memberOf` | Group | `hasMember` |
+| `runsAs` | Workflow | `triggers[].serviceAccount` | ServiceAccount | `runsFor` |
+| `triggeredBy` | Workflow | `triggers[].workflowRun.workflow`, `triggers[].repository.ref` | Workflow, Repository | `triggers` |
+| `documents` | Documentation | `documents` | Any kind | `documentedBy` |
+| `linksTo` | Documentation | `siblings[].doc` | Documentation | `linkedFrom` |
+| `sharedWith` | SecretStore | `sharedWith` | Group | `usesSharedStore` |
 
 ### Component
 

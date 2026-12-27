@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi notify.v1
+  summary: Send notifications to people and teams
   version: 1.0.0
   description: >
     Capability provided by a notifications plugin: other plugins send
@@ -17,6 +18,7 @@ info:
     sends on another's. A plugin that requires nothing of it lists notify.v1
     under optional and sends nothing when it is not installed. Notifications
     are plain text: the provider never reads them as markup.
+x-kigumi-area: notifications
 paths:
   /_kigumi/cap/notify.v1/notifications:
     post:

@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi badge.v1
+  summary: Show a count beside a tab or menu item
   version: 1.0.0
   description: >
     Capability for badges: a count or a short word beside a sidebar item
@@ -31,6 +32,7 @@ info:
     without events. A provider whose badge changes with no such event
     publishes the contract's badge.changed.v1 (manifest events.provides),
     with the entity, or the user, as subject.
+x-kigumi-area: ui
 x-kigumi-browser: true
 x-kigumi-providers: many
 x-kigumi-events:

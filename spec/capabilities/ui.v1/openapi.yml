@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi ui.v1
+  summary: Give every page its look and navigation
   version: 1.0.0
   description: >
     Capability provided by a UI shell plugin: the static files (stylesheet,
@@ -17,6 +18,7 @@ info:
     Cache-Control, and adds X-Content-Type-Options nosniff. With no provider
     core answers 404 capability_not_found, with one that is not ready 503
     provider_unavailable, and with one it cannot reach 502 provider_unreachable.
+x-kigumi-area: ui
 paths:
   /_kigumi/cap/ui.v1/{file}:
     parameters:

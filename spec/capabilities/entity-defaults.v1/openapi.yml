@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi entity-defaults.v1
+  summary: Fill in fields that entities leave out
   version: 1.0.0
   description: >
     Capability provided by plugins that fill in catalog entity fields their
@@ -22,6 +23,7 @@ info:
     the provider receives the path without the @{plugin} suffix, as
     documented here. A field an earlier provider filled is not filled again.
     Only the catalog calls it, as itself, without X-Kigumi-Identity.
+x-kigumi-area: catalog
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/entity-defaults.v1/inputs:

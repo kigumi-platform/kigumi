@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi secret-store.v1
+  summary: Connect a secret backend, such as Vault
   version: 1.0.0
   description: >
     Capability provided by plugins that connect kigumi to a secret backend,
@@ -27,6 +28,7 @@ info:
     checks what a person can see, and that an entity's owner can use the
     store. A provider answers 403 forbidden to a call with an identity, so
     no page or person reaches it past those checks.
+x-kigumi-area: secrets
 x-kigumi-providers: many
 # Core refuses any other plugin.
 x-kigumi-callers: [secrets.v1]

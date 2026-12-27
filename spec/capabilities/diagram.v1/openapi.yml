@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi diagram.v1
+  summary: Draw diagrams from text
   version: 1.0.0
   description: >
     Capability provided by plugins that draw diagrams from text, such as D2
@@ -15,6 +16,7 @@ info:
     SVG it answers is drawn as an image (no scripts, no outside requests);
     callers should still show it only as an image, or as a file with a
     sandboxing Content-Security-Policy.
+x-kigumi-area: docs
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/diagram.v1/languages:

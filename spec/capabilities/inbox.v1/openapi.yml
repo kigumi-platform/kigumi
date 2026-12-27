@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi inbox.v1
+  summary: Show a person their latest notifications
   version: 1.0.0
   description: >
     Capability for the shell's notification bell: how many notifications
@@ -21,6 +22,7 @@ info:
     notification arrived, was read, dismissed or expired. A shell then
     asks for the inbox at once, and asks every few minutes anyway, in
     case an event was lost; without events it asks every minute or so.
+x-kigumi-area: notifications
 x-kigumi-browser: true
 paths:
   /_kigumi/cap/inbox.v1/inbox:

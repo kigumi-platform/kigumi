@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi docs-source.v1
+  summary: Fetch documentation pages
   version: 1.0.0
   description: >
     Capability provided by docs sources: plugins that fetch documentation
@@ -23,6 +24,7 @@ info:
     A file it does not serve is answered as missing, so callers cannot tell
     excluded files from absent ones. Sources do not check users: the caller
     does, and calls as itself (no X-Kigumi-Identity).
+x-kigumi-area: docs
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/docs-source.v1/info:

@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi scm.v1
+  summary: Connect git hosts
   version: 1.0.0
   description: >
     Capability provided by the plugin that connects kigumi to git hosts,
@@ -44,6 +45,7 @@ info:
     provider reads the host with its own read-only credential, so it
     answers only what a pull request or branch is, never contents.
     Reporting a commit status takes scm.status.create on the Repository.
+x-kigumi-area: delivery
 x-kigumi-browser: true
 x-kigumi-permissions:
   - name: scm.event.create

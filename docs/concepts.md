@@ -35,7 +35,7 @@ spec:
 - The **owner** is the group responsible for it. Much of kigumi follows ownership: who can read an entity, and who is told when something fails.
 - A **ref** is an entity's address: `component:default/receipts` is the kind, the namespace and the name. Where the kind is clear, `receipts` is enough.
 - A **namespace** keeps names apart. Without one, an entity is in `default`.
-- A **relation** links two entities, such as `ownedBy` or `dependsOn`. The catalog makes relations from the fields you fill in.
+- A **relation** links two entities, such as `ownedBy` or `dependsOn`. The catalog makes relations from the fields you fill in. [How kinds connect](catalog-entities.md#how-kinds-connect) draws them.
 - A **source** is a plugin that brings entities in, such as from git. The catalog merges all sources, and changes nothing in them.
 
 A **selector** describes a set of entities, such as "production services of the shop domain". You meet selectors in settings, policies and workflows, always in [the same form](catalog-entities/selectors.md).

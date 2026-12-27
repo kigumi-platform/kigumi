@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi notify-channel.v1
+  summary: Deliver notifications to a channel, such as email
   version: 1.0.0
   description: >
     Capability provided by channel plugins, such as email or webhooks: the
@@ -15,6 +16,7 @@ info:
     honoured). A delivery's id stays the same across tries, so a channel
     that already sent it answers 202 again without sending twice.
     Notifications are plain text: a channel never reads them as markup.
+x-kigumi-area: notifications
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/notify-channel.v1/channel:

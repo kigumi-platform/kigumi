@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi secrets.v1
+  summary: List the secrets a team has, never their values
   version: 1.0.0
   description: >
     Capability provided by the plugin that shows people their secrets, by
@@ -27,6 +28,7 @@ info:
     When a backend is down, the provider answers the last state it saw,
     marked stale with its time, or unavailable when it has none. It never
     answers missing for a secret it could not look up.
+x-kigumi-area: secrets
 x-kigumi-permissions:
   - name: secrets.secret.discover
     resource: catalog-entity

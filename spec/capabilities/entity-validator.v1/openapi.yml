@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi entity-validator.v1
+  summary: Check entities beyond their schema
   version: 1.0.0
   description: >
     Capability provided by plugins that own catalog kinds and check what
@@ -21,6 +22,7 @@ info:
     (listValidatedKinds' needsCaller). A validator checks with the same code it applies
     the entities with, so the problems it reports are exactly why it
     would not use an entity, or would use it differently than written.
+x-kigumi-area: catalog
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/entity-validator.v1/kinds:

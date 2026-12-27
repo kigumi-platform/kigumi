@@ -54,6 +54,7 @@ nav:
       - Requests: docs/plugins/requests.md
       - Calling capabilities: docs/plugins/capabilities.md
       - Providing capabilities: docs/plugins/providing.md
+      - Contracts: docs/plugins/contracts.md
       - Permissions: docs/plugins/permissions.md
       - Sign-in plugins: docs/plugins/sign-in.md
       - Events: docs/plugins/events.md

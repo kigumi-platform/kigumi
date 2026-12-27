@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi audit-sink.v1
+  summary: Send the audit log somewhere else as well
   version: 1.0.0
   description: >
     Capability provided by plugins that keep core's audit trail somewhere
@@ -22,6 +23,7 @@ info:
     never skipped. Events may therefore come more than once, and a batch
     may start before the last one taken ended; the same instance and seq
     is always the same event, so a sink may keep duplicates or drop them.
+x-kigumi-area: audit
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/audit-sink.v1/events:

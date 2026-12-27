@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi catalog-entity-ui.v1
+  summary: Add tabs and cards to entity pages
   version: 1.0.0
   description: >
     Tabs and cards that plugins add to catalog entity pages. Many providers: every
@@ -192,6 +193,7 @@ info:
     Content-Security-Policy that allows scripts from the site only, so
     markup rendered from entity data cannot run code even when it slips past
     sanitising.
+x-kigumi-area: catalog
 servers:
   - url: /
 x-kigumi-providers: many

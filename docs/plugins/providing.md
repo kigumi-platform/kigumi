@@ -28,7 +28,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 
 Two things you use rather than provide: [report an entity's status](#entity-status) and [send notifications](#notifications).
 
-The rest are in [spec/capabilities](../../spec/capabilities).
+[Contracts](contracts.md) lists every capability.
 
 ## Rules for every provider
 

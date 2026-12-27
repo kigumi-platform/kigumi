@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi permission.v1
+  summary: Decide who can do what
   version: 1.0.0
   description: >
     Capability provided by an authorization plugin. Plugins and core ask it
@@ -16,6 +17,7 @@ info:
     attributes are the caller's. Decisions are default deny; how policies are written is
     the provider's business. If the provider cannot answer, callers must treat
     the check as denied (core answers 503 permission_unavailable, fail closed).
+x-kigumi-area: access
 paths:
   /_kigumi/cap/permission.v1/authorize:
     post:

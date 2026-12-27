@@ -205,7 +205,7 @@ Writing in Go? The [Go SDK](https://kigumi.sadman.xyz/kigumi-plugins) does much 
 
 - **The plugin protocol:** [spec/plugin/openapi.yml](../spec/plugin/openapi.yml), every endpoint and manifest field.
 - **Core's own API:** [spec/core/openapi.yml](../spec/core/openapi.yml).
-- **The capabilities:** one contract each, in [spec/capabilities](../spec/capabilities).
+- **The capabilities:** one contract each, listed in [Contracts](plugins/contracts.md).
 
 ## Examples
 

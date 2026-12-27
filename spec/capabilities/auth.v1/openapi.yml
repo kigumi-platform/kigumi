@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
   title: kigumi auth.v1
+  summary: Sign people in
   version: 1.0.0
   description: >
     Capability provided by authentication plugins. It has many providers: any
@@ -24,6 +25,7 @@ info:
     document): a request carrying a core session in force is that session's
     user and no provider is asked. Such a provider still answers
     authenticate, for requests with an Authorization header.
+x-kigumi-area: access
 x-kigumi-providers: many
 paths:
   /_kigumi/cap/auth.v1/authenticate:

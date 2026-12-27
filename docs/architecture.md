@@ -56,7 +56,7 @@ flowchart TB
 
 ### Contracts
 
-A **capability** is a named, versioned interface, such as `catalog.v1`. Its contract is an OpenAPI file in [`spec/capabilities/`](../spec/capabilities).
+A **capability** is a named, versioned interface, such as `catalog.v1`. Its contract is an OpenAPI file in [`spec/capabilities/`](../spec/capabilities). [Contracts](plugins/contracts.md) lists them all.
 
 A plugin's manifest names the capabilities it `provides`, those it `requires`, and those it uses when present (`optional`). Core checks at startup that they fit, starts providers first, and passes each call to the provider.
 
