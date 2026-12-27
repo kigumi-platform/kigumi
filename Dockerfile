@@ -7,8 +7,8 @@
 
 # Base images are pinned by digest, so a build is the same build until the
 # pins are moved on purpose (make image-bases shows the current digests).
-ARG GO_IMAGE=docker.io/library/golang:1.27.2-bookworm@sha256:55395706e9703db746cc507abfc4eb2aea75918f8a8024e4848e2cb81004f5ad
-ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:52dcfbabb7457ea47c82f6e13af8c8a4a1d9f7b0145142b3ecab20f2b888411d
+ARG GO_IMAGE=docker.io/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 
 # The build runs on the builder's own platform and cross-compiles, so a
 # multi-platform image needs no emulation.
