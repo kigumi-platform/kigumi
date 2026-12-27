@@ -33,6 +33,7 @@ make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports
 make scan      # known vulnerabilities, secrets in the history and insecure code, as CI does (podman or docker)
 make scan-image IMAGE=<image>  # the same for an image built here
 make dist      # the command line for every system, as a release has it
+make release-check  # a release tried out: go install must work on it
 make image     # core's container image for this machine (docker buildx, else podman); see docs/containers.md
 ```
 

@@ -41,6 +41,8 @@ jobs:
       - run: which git jq node pkill setsid helm
       - run: make test vet
         working-directory: kigumi
+      - run: make release-check
+        working-directory: kigumi
 
   smoke:
     name: Demo, end to end

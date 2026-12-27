@@ -57,8 +57,12 @@ If a change needs both repositories, open a pull request in each and link them. 
 For maintainers. Both repositories have the same version.
 
 1. Check that CI passes on `main` in both.
-2. Tag kigumi, such as `git tag -s v1.2.3 -m v1.2.3`, and push the tag. This publishes the image and the command line.
-3. When that is done, tag kigumi-plugins with the same version and push it. This publishes the bundle, the plugins and the Helm chart.
+2. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
+3. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
+
+The commit is on top of `main` but not part of it. On `main`, each `go.mod` uses the folders next to it, so you can change several modules at once. Go can't install a module like that, so the release's commit names the released versions instead. A published version can't be changed: Go keeps it. To fix one, release the next.
+
+`make release-check` tries all this in a temporary folder. CI runs it on every change.
 
 A version with a dash, such as `v1.2.3-rc.1`, is marked as a pre-release. The tests and scans run first, and nothing is published when one fails. [Containers](docs/containers.md#check-who-built-an-image) shows how to check the signatures.
 
