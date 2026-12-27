@@ -173,18 +173,7 @@ Core restarts plugins that crash, reports their health, and has Prometheus metri
 
 ## Contributing
 
-Issues and pull requests are welcome.
-
-```sh
-make test     # core, its contracts and the end-to-end test (go test -short ./... skips it)
-make vet
-make smoke    # runs the demo and drives every plugin, holding each to its contracts
-make demo     # the demo, to try a change by hand
-```
-
-`make smoke` and `make demo` need [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) next to this repository. `make smoke` also needs the ports 8080, 8090 and 5556 free.
-
-A commit message starts with an imperative sentence that says what changes, such as "Add server.dataDir". A blank line and the reason follow. For docs, see the [style guide](docs/STYLE.md).
+Issues and pull requests are welcome. [Contributing](CONTRIBUTING.md) covers setting up, the checks to run and how commits are written. Report security problems [privately](SECURITY.md).
 
 ## License
 
