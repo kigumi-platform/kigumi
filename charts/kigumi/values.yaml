@@ -2,17 +2,17 @@
 
 # -- Used in place of the chart's name in resource names.
 nameOverride: ""
-# -- The whole name of core's resources, in place of <release>-kigumi.
+# -- The whole name of core's resources, in place of `<release>-kigumi`.
 fullnameOverride: ""
 
 image:
-  # -- The registry and path all images are in, such as ghcr.io/acme. An image's own `registry` wins.
+  # -- The registry and path all images are in, such as `ghcr.io/acme`. An image's own `registry` wins.
   registry: localhost
   # -- Core's image. It must hold the plugins that run beside core, as the bundle does.
   repository: kigumi-bundle
   # -- The tag. Empty is the chart's appVersion.
   tag: ""
-  # -- The digest, such as sha256:…. It wins over the tag.
+  # -- The digest, such as `sha256:…`. It wins over the tag.
   digest: ""
   # -- When nodes pull images.
   pullPolicy: IfNotPresent
@@ -22,7 +22,7 @@ imagePullSecrets: []
 # -- Replicas of core. More than one needs `config.database`.
 replicas: 1
 
-# -- kigumi.yml, as docs/configuration.md describes it. The chart adds where each plugin runs. Never put a secret here: name a file in a Secret from `secrets`.
+# -- `kigumi.yml`, with [every option](configuration.md) it has. The chart adds where each plugin runs. Never put a secret here: name a file in a Secret from `secrets`.
 config:
   apiVersion: kigumi/v1
   server:
@@ -52,9 +52,9 @@ config:
         path: /usr/lib/kigumi/plugins/catalog-source-fs/examples/catalog
     - name: ui-shell
 
-# -- Names of Secrets to mount in core. The keys of each are files in /etc/kigumi/secrets/<name>/.
+# -- Names of Secrets to mount in core. The keys of each are files in `/etc/kigumi/secrets/<name>/`.
 secrets: []
-# -- Files for core that aren't secret, by name, in /etc/kigumi/files/.
+# -- Files for core that aren't secret, by name, in `/etc/kigumi/files/`.
 files: {}
 # -- Environment variables for core, as in a container's `env`.
 env: []

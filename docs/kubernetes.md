@@ -258,68 +258,68 @@ Keep Secrets out of git. Name the ones that External Secrets or a similar tool m
 
 <!-- values: made from values.yaml -->
 
-| Value | Default | Meaning |
-|---|---|---|
-| `nameOverride` | none | Used in place of the chart's name in resource names. |
-| `fullnameOverride` | none | The whole name of core's resources, in place of <release>-kigumi. |
-| `image.registry` | `localhost` | The registry and path all images are in, such as ghcr.io/acme. An image's own `registry` wins. |
-| `image.repository` | `kigumi-bundle` | Core's image. It must hold the plugins that run beside core, as the bundle does. |
-| `image.tag` | none | The tag. Empty is the chart's appVersion. |
-| `image.digest` | none | The digest, such as sha256:…. It wins over the tag. |
-| `image.pullPolicy` | `IfNotPresent` | When nodes pull images. |
-| `imagePullSecrets` | none | Names of Secrets for a private registry, as `[{name: registry}]`. |
-| `replicas` | `1` | Replicas of core. More than one needs `config.database`. |
-| `config` | see values.yaml | kigumi.yml, as docs/configuration.md describes it. The chart adds where each plugin runs. Never put a secret here: name a file in a Secret from `secrets`. |
-| `secrets` | none | Names of Secrets to mount in core. The keys of each are files in /etc/kigumi/secrets/<name>/. |
-| `files` | none | Files for core that aren't secret, by name, in /etc/kigumi/files/. |
-| `env` | none | Environment variables for core, as in a container's `env`. |
-| `envFrom` | none | ConfigMaps and Secrets core takes environment variables from, as in a container's `envFrom`. |
-| `volumes` | none | More volumes for core's pods. |
-| `volumeMounts` | none | Where to mount them in core. |
-| `plugins` | none | Plugins that run in pods of their own, by name. Options for the plugin itself go in `config.plugins`. |
-| `pluginTokens.secretName` | `kigumi-plugin-tokens` | The Secret with the token core and each plugin in its own pods share. Its keys are the plugins' names. |
-| `pluginDefaults` | see values.yaml | What each plugin in its own pods has, unless its item in `plugins` says otherwise. |
-| `persistence.enabled` | `true` | Keep each replica's data, such as its audit log, on a volume of its own. |
-| `persistence.size` | `10Gi` | The volume's size. |
-| `persistence.storageClassName` | none | The StorageClass. Empty is the cluster's default. |
-| `persistence.accessModes` | `[ReadWriteOnce]` | How the volume is mounted. |
-| `persistence.whenDeleted` | `Retain` | What happens to the volumes when the release is removed: Retain or Delete. |
-| `persistence.whenScaled` | `Retain` | What happens to the volume of a replica that is scaled away: Retain or Delete. |
-| `resources` | see values.yaml | CPU and memory of core and the plugins beside it. |
-| `service.type` | `ClusterIP` | The type of the Service people and tools reach core through. |
-| `service.port` | `80` | Its port. |
-| `service.annotations` | none | Its annotations. |
-| `ingress.enabled` | `false` | Make an Ingress. It needs `config.server.baseUrl`, whose host it uses. |
-| `ingress.className` | none | The IngressClass. |
-| `ingress.annotations` | none | Annotations, such as for cert-manager. |
-| `ingress.tlsSecretName` | none | The Secret with the TLS certificate. Empty leaves TLS to the controller. |
-| `httpRoute.enabled` | `false` | Make a Gateway API HTTPRoute. It needs `config.server.baseUrl`, whose host it uses. |
-| `httpRoute.parentRefs` | none | The Gateways it belongs to. |
-| `httpRoute.annotations` | none | Its annotations. |
-| `networkPolicy.enabled` | `true` | Allow only core to reach plugins, and only `coreFrom`, plugins and `metricsFrom` to reach core. |
-| `networkPolicy.coreFrom` | none | Who may open kigumi, as NetworkPolicy peers. Empty is everyone, who then still has to sign in. |
-| `networkPolicy.metricsFrom` | none | Who may read metrics, as NetworkPolicy peers. Empty is nobody, unless `monitoring.serviceMonitor` is on: then every namespace. |
-| `monitoring.serviceMonitor.enabled` | `false` | Make a ServiceMonitor for the Prometheus Operator. It scrapes each replica of core. |
-| `monitoring.serviceMonitor.interval` | `30s` | How often. |
-| `monitoring.serviceMonitor.labels` | none | Labels your Prometheus looks for. |
-| `monitoring.prometheusRule.enabled` | `false` | Make a PrometheusRule with kigumi's alerts. |
-| `monitoring.prometheusRule.labels` | none | Labels your Prometheus looks for. |
-| `monitoring.dashboard.enabled` | `false` | Make a ConfigMap with kigumi's Grafana dashboard. |
-| `monitoring.dashboard.labels` | see values.yaml | Labels your Grafana looks for. |
-| `podDisruptionBudget.enabled` | `true` | Drain one replica at a time. Made only for core and plugins with more than one replica. |
-| `serviceAccount.create` | `true` | Make a ServiceAccount for core and one for each plugin in its own pods. |
-| `serviceAccount.name` | none | Core's ServiceAccount. Empty is the chart's name for it. |
-| `serviceAccount.annotations` | none | Annotations for core's, such as for a cloud identity. |
-| `commonLabels` | none | Labels for every resource. |
-| `podAnnotations` | none | Annotations for core's pods. |
-| `podLabels` | none | Labels for core's pods. |
-| `podSecurityContext` | see values.yaml | The security settings of every pod. |
-| `securityContext` | see values.yaml | The security settings of every container. |
-| `terminationGracePeriodSeconds` | `90` | How long core has to finish requests and stop its plugins. |
-| `priorityClassName` | none | The PriorityClass of every pod. |
-| `nodeSelector` | none | Which nodes core's pods may run on. |
-| `tolerations` | none | Tolerations of core's pods. |
-| `affinity` | none | Affinity of core's pods. |
-| `topologySpreadConstraints` | none | How core's replicas spread. Empty spreads them over nodes and zones where possible. |
+| Value | Meaning |
+|---|---|
+| `nameOverride` | Used in place of the chart's name in resource names. |
+| `fullnameOverride` | The whole name of core's resources, in place of `<release>-kigumi`. |
+| `image.registry` | The registry and path all images are in, such as `ghcr.io/acme`. An image's own `registry` wins. Default: `localhost`. |
+| `image.repository` | Core's image. It must hold the plugins that run beside core, as the bundle does. Default: `kigumi-bundle`. |
+| `image.tag` | The tag. Empty is the chart's appVersion. |
+| `image.digest` | The digest, such as `sha256:…`. It wins over the tag. |
+| `image.pullPolicy` | When nodes pull images. Default: `IfNotPresent`. |
+| `imagePullSecrets` | Names of Secrets for a private registry, as `[{name: registry}]`. |
+| `replicas` | Replicas of core. More than one needs `config.database`. Default: `1`. |
+| `config` | `kigumi.yml`, with [every option](configuration.md) it has. The chart adds where each plugin runs. Never put a secret here: name a file in a Secret from `secrets`. The default is in `values.yaml`. |
+| `secrets` | Names of Secrets to mount in core. The keys of each are files in `/etc/kigumi/secrets/<name>/`. |
+| `files` | Files for core that aren't secret, by name, in `/etc/kigumi/files/`. |
+| `env` | Environment variables for core, as in a container's `env`. |
+| `envFrom` | ConfigMaps and Secrets core takes environment variables from, as in a container's `envFrom`. |
+| `volumes` | More volumes for core's pods. |
+| `volumeMounts` | Where to mount them in core. |
+| `plugins` | Plugins that run in pods of their own, by name. Options for the plugin itself go in `config.plugins`. |
+| `pluginTokens.secretName` | The Secret with the token core and each plugin in its own pods share. Its keys are the plugins' names. Default: `kigumi-plugin-tokens`. |
+| `pluginDefaults` | What each plugin in its own pods has, unless its item in `plugins` says otherwise. The default is in `values.yaml`. |
+| `persistence.enabled` | Keep each replica's data, such as its audit log, on a volume of its own. Default: `true`. |
+| `persistence.size` | The volume's size. Default: `10Gi`. |
+| `persistence.storageClassName` | The StorageClass. Empty is the cluster's default. |
+| `persistence.accessModes` | How the volume is mounted. Default: `[ReadWriteOnce]`. |
+| `persistence.whenDeleted` | What happens to the volumes when the release is removed: Retain or Delete. Default: `Retain`. |
+| `persistence.whenScaled` | What happens to the volume of a replica that is scaled away: Retain or Delete. Default: `Retain`. |
+| `resources` | CPU and memory of core and the plugins beside it. The default is in `values.yaml`. |
+| `service.type` | The type of the Service people and tools reach core through. Default: `ClusterIP`. |
+| `service.port` | Its port. Default: `80`. |
+| `service.annotations` | Its annotations. |
+| `ingress.enabled` | Make an Ingress. It needs `config.server.baseUrl`, whose host it uses. Default: `false`. |
+| `ingress.className` | The IngressClass. |
+| `ingress.annotations` | Annotations, such as for cert-manager. |
+| `ingress.tlsSecretName` | The Secret with the TLS certificate. Empty leaves TLS to the controller. |
+| `httpRoute.enabled` | Make a Gateway API HTTPRoute. It needs `config.server.baseUrl`, whose host it uses. Default: `false`. |
+| `httpRoute.parentRefs` | The Gateways it belongs to. |
+| `httpRoute.annotations` | Its annotations. |
+| `networkPolicy.enabled` | Allow only core to reach plugins, and only `coreFrom`, plugins and `metricsFrom` to reach core. Default: `true`. |
+| `networkPolicy.coreFrom` | Who may open kigumi, as NetworkPolicy peers. Empty is everyone, who then still has to sign in. |
+| `networkPolicy.metricsFrom` | Who may read metrics, as NetworkPolicy peers. Empty is nobody, unless `monitoring.serviceMonitor` is on: then every namespace. |
+| `monitoring.serviceMonitor.enabled` | Make a ServiceMonitor for the Prometheus Operator. It scrapes each replica of core. Default: `false`. |
+| `monitoring.serviceMonitor.interval` | How often. Default: `30s`. |
+| `monitoring.serviceMonitor.labels` | Labels your Prometheus looks for. |
+| `monitoring.prometheusRule.enabled` | Make a PrometheusRule with kigumi's alerts. Default: `false`. |
+| `monitoring.prometheusRule.labels` | Labels your Prometheus looks for. |
+| `monitoring.dashboard.enabled` | Make a ConfigMap with kigumi's Grafana dashboard. Default: `false`. |
+| `monitoring.dashboard.labels` | Labels your Grafana looks for. The default is in `values.yaml`. |
+| `podDisruptionBudget.enabled` | Drain one replica at a time. Made only for core and plugins with more than one replica. Default: `true`. |
+| `serviceAccount.create` | Make a ServiceAccount for core and one for each plugin in its own pods. Default: `true`. |
+| `serviceAccount.name` | Core's ServiceAccount. Empty is the chart's name for it. |
+| `serviceAccount.annotations` | Annotations for core's, such as for a cloud identity. |
+| `commonLabels` | Labels for every resource. |
+| `podAnnotations` | Annotations for core's pods. |
+| `podLabels` | Labels for core's pods. |
+| `podSecurityContext` | The security settings of every pod. The default is in `values.yaml`. |
+| `securityContext` | The security settings of every container. The default is in `values.yaml`. |
+| `terminationGracePeriodSeconds` | How long core has to finish requests and stop its plugins. Default: `90`. |
+| `priorityClassName` | The PriorityClass of every pod. |
+| `nodeSelector` | Which nodes core's pods may run on. |
+| `tolerations` | Tolerations of core's pods. |
+| `affinity` | Affinity of core's pods. |
+| `topologySpreadConstraints` | How core's replicas spread. Empty spreads them over nodes and zones where possible. |
 
 <!-- /values -->

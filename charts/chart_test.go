@@ -291,14 +291,18 @@ func TestValuesTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	b.WriteString("| Value | Default | Meaning |\n|---|---|---|\n")
+	b.WriteString("| Value | Meaning |\n|---|---|\n")
 	var walk func(prefix string, n *yaml.Node)
 	walk = func(prefix string, n *yaml.Node) {
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			name := prefix + k.Value
 			if _, desc, ok := strings.Cut(k.HeadComment, "# -- "); ok {
-				b.WriteString("| `" + name + "` | " + defaultOf(v) + " | " + strings.ReplaceAll(desc, "\n# ", " ") + " |\n")
+				desc = strings.ReplaceAll(desc, "\n# ", " ")
+				if strings.Contains(regexp.MustCompile("`[^`]*`").ReplaceAllString(desc, ""), "<") {
+					t.Errorf("values.yaml: %s has a < outside code, which a browser takes for a tag", name)
+				}
+				b.WriteString("| `" + name + "` | " + desc + defaultOf(v) + " |\n")
 				continue
 			}
 			if v.Kind != yaml.MappingNode || len(v.Content) == 0 {
@@ -320,18 +324,19 @@ func TestValuesTable(t *testing.T) {
 	}))
 }
 
+// defaultOf is a sentence with n's default, empty when there is none.
 func defaultOf(n *yaml.Node) string {
 	switch {
 	case n.Kind == yaml.ScalarNode && n.Value == "":
-		return "none"
+		return ""
 	case n.Kind == yaml.ScalarNode:
-		return "`" + n.Value + "`"
+		return " Default: `" + n.Value + "`."
 	case len(n.Content) == 0:
-		return "none"
+		return ""
 	case n.Kind == yaml.SequenceNode && len(n.Content) == 1 && n.Content[0].Kind == yaml.ScalarNode:
-		return "`[" + n.Content[0].Value + "]`"
+		return " Default: `[" + n.Content[0].Value + "]`."
 	}
-	return "see values.yaml"
+	return " The default is in `values.yaml`."
 }
 
 func read(t *testing.T, path string) string {
