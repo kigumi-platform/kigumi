@@ -78,7 +78,7 @@ func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 	var busy *BusyError
 	switch {
 	case errors.As(err, &bad):
-		noteEveryReplica(r, bad.EveryReplica)
+		noteEveryReplica(r, bad.EveryReplica, nil)
 		writeJSON(w, http.StatusUnprocessableEntity, struct {
 			Error    map[string]string `json:"error"`
 			Problems []string          `json:"problems"`
@@ -89,7 +89,7 @@ func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	default:
-		noteEveryReplica(r, res.EveryReplica)
+		noteEveryReplica(r, res.EveryReplica, nil)
 		writeJSON(w, http.StatusOK, res)
 	}
 }

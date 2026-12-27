@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"kigumi.sadman.xyz/kigumi/internal/database"
 )
 
 const (
@@ -281,7 +283,7 @@ func (u *unavailable) Error() string {
 	case errors.As(u.err, &pg):
 		return ErrUnavailable.Error() + ": " + pg.Message
 	case errors.As(u.err, &c): // its text names the user and database
-		return ErrUnavailable.Error() + ": can't connect"
+		return ErrUnavailable.Error() + ": " + database.Reason(u.err)
 	case errors.Is(u.err, context.DeadlineExceeded):
 		return ErrUnavailable.Error() + ": it timed out"
 	}

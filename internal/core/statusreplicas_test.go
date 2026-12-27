@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"kigumi.sadman.xyz/kigumi/internal/store"
@@ -52,6 +53,21 @@ func TestStatusOverReplicas(t *testing.T) {
 		eventually(t, "both have it", func() bool { return one(read(r)) == "ready a:ready b:ready" })
 		if st := read(r); len(st.Core.Replicas) != 2 || st.Core.Replicas[0].State != "ready" || st.Core.Replicas[1].State != "ready" {
 			t.Errorf("replicas %+v", st.Core.Replicas)
+		}
+	}
+	// As metrics too, the same from each.
+	metrics := func(r *replica) string {
+		rec := httptest.NewRecorder()
+		r.MetricsHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+		return rec.Body.String()
+	}
+	for _, r := range rs {
+		m := metrics(r)
+		for _, want := range []string{`kigumi_replicas{state="ready"} 2`, `kigumi_replicas{state="missing"} 0`, `kigumi_core_condition{severity="Error",status="True",type="PluginsComplete"} 1`, // Info: the test gives each a file of its own
+			`kigumi_core_condition{severity="Info",status="False",type="ReplicasCurrent"} 1`} {
+			if !strings.Contains(m, want) {
+				t.Errorf("metrics lack %s", want)
+			}
 		}
 	}
 	rs[1].Core.mu.Lock()

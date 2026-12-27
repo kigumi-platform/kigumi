@@ -63,6 +63,17 @@ func Report(h http.Handler) func() []byte {
 	}
 }
 
+// NotReadyIn says whether report, what a replica shares, has its plugin name
+// taking no requests. One that can't be read counts as such; a plugin it does
+// not run does not.
+func NotReadyIn(report []byte, name string) bool {
+	var rep replicaReport
+	if json.Unmarshal(report, &rep) != nil {
+		return true
+	}
+	return slices.ContainsFunc(rep.Plugins, func(p pluginStatus) bool { return p.Name == name && !serving(p.Status) })
+}
+
 func (s *server) report() replicaReport {
 	rec := httptest.NewRecorder()
 	s.handleHealth(rec, nil)

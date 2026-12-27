@@ -19,10 +19,12 @@ import (
 )
 
 // A reload or a restart of a plugin reaches every replica of core that shares
-// the database, one replica at a time, this one first. The next replica has its
-// turn once the plugins that restarted are ready again, so there is always
-// a replica to take requests. When they are not ready in time the rest of the
-// replicas are left as they are: what broke here would break there.
+// the database, one replica at a time, this one first. A restart begins with
+// the replicas whose plugin is not ready, so it never takes down the only one
+// that is. The next replica has its turn once the plugins that restarted are
+// ready again, so there is always a replica to take requests. When they are not
+// ready in time the rest of the replicas are left as they are: what broke here
+// would break there.
 
 // turnWait is how long a reload or restart waits for one under way.
 const turnWait = 2 * time.Minute
@@ -83,19 +85,20 @@ func (c *Core) ReloadEveryReplica(ctx context.Context, by string) (*server.Reloa
 		// Most likely the others have the same file. "Nothing was changed"
 		// then holds for all of them.
 		self.Halt, self.Message = true, "its kigumi.yml has problems"
-		c.askOthers(t, &every, store.CommandReload, others, self)
+		c.askOthers(t, &every, store.CommandReload, others, c.noteSelf(&every, self))
 		bad.EveryReplica = every
 		return nil, err
 	case err != nil:
 		return nil, err
 	}
-	c.askOthers(t, &every, store.CommandReload, others, self)
+	c.askOthers(t, &every, store.CommandReload, others, c.noteSelf(&every, self))
 	res.EveryReplica = every
 	return res, nil
 }
 
-// restartEveryReplica is restartPlugin for this replica and then each other one.
-func (c *Core) restartEveryReplica(ctx context.Context, name, by string) (server.EveryReplica, error) {
+// restartEveryReplica is restartPlugin for each replica, those whose plugin is
+// not ready first. With onlyNotReady the others are left as they are.
+func (c *Core) restartEveryReplica(ctx context.Context, name, by string, onlyNotReady bool) (server.EveryReplica, error) {
 	if !c.managedPlugin(name) {
 		return server.EveryReplica{}, server.ErrNotManaged
 	}
@@ -104,18 +107,84 @@ func (c *Core) restartEveryReplica(ctx context.Context, name, by string) (server
 		return every, err
 	}
 	if t == nil {
+		if onlyNotReady && c.pluginServes(name) {
+			return every, noneToRestart(every)
+		}
 		return every, c.restartPlugin(name)
 	}
 	defer t.End()
-	others := c.otherReplicas(&every)
-	release := t.Hold()
-	self, err := c.restartSelf(name)
-	release()
-	if err != nil {
-		return server.EveryReplica{}, err
+	down, up := c.byPlugin(name, c.otherReplicas(&every), &every)
+	selfUp := c.pluginServes(name)
+	if onlyNotReady {
+		if up = nil; selfUp && len(down) == 0 {
+			return every, noneToRestart(every)
+		}
 	}
-	c.askOthers(t, &every, store.CommandRestart, others, self)
+	halted := ""
+	if selfUp {
+		halted = c.askOthers(t, &every, store.CommandRestart, down, "")
+	}
+	switch {
+	case onlyNotReady && selfUp:
+	case halted != "":
+		c.noteSelf(&every, did{ReplicaResult: server.ReplicaResult{State: server.ReplicaSkipped, Message: halted}})
+	default:
+		release := t.Hold()
+		self, err := c.restartSelf(name)
+		release()
+		if err != nil && len(every.Replicas) == 0 {
+			return server.EveryReplica{}, err
+		}
+		halted = c.noteSelf(&every, self)
+	}
+	if !selfUp {
+		halted = c.askOthers(t, &every, store.CommandRestart, down, halted)
+	}
+	c.askOthers(t, &every, store.CommandRestart, up, halted)
 	return every, nil
+}
+
+// noneToRestart is why a restart of the replicas that are not ready did none.
+func noneToRestart(every server.EveryReplica) error {
+	if every.ReplicasError != "" {
+		return server.ErrOthersUnknown
+	}
+	return server.ErrAllReady
+}
+
+// pluginServes says whether this replica's plugin name takes requests.
+func (c *Core) pluginServes(name string) bool {
+	c.mu.Lock()
+	reg := c.reg
+	c.mu.Unlock()
+	st := reg.Status(name)
+	return st == registry.StatusReady || st == registry.StatusDegraded
+}
+
+// byPlugin splits others by whether their plugin name takes requests, as each
+// last shared.
+func (c *Core) byPlugin(name string, others []store.Replica, every *server.EveryReplica) (down, up []store.Replica) {
+	if len(others) == 0 {
+		return nil, nil
+	}
+	all, _, err := c.replicas.Reports()
+	if err != nil {
+		c.logger.Error("the other replicas of core are not asked", "error", err)
+		every.ReplicasError = othersNotAsked
+		return nil, nil
+	}
+	reports := map[string][]byte{}
+	for _, r := range all {
+		reports[r.ID] = r.Report
+	}
+	for _, o := range others {
+		if server.NotReadyIn(reports[o.ID], name) {
+			down = append(down, o)
+		} else {
+			up = append(up, o)
+		}
+	}
+	return down, up
 }
 
 // beginEveryReplica waits for the turn to have every replica do something. It is
@@ -164,18 +233,24 @@ func (c *Core) otherReplicas(every *server.EveryReplica) []store.Replica {
 	return others
 }
 
-// askOthers has each of others do what t is for, one after the other, and
-// adds how this replica and they did to every.
-func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.CommandKind, others []store.Replica, self did) {
+// noteSelf adds how this replica did to every, and answers why the replicas
+// after it are not asked, if so.
+func (c *Core) noteSelf(every *server.EveryReplica, self did) (halted string) {
 	self.Name, self.Self = c.replicas.Name(), true
 	every.Replicas = append(every.Replicas, self.ReplicaResult)
+	if self.Halt {
+		return haltedBy(self)
+	}
+	return ""
+}
+
+// askOthers has each of others do what t is for, one after the other, and
+// adds how they did to every. None is asked when halted has a reason. It
+// answers the reason for those after them.
+func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.CommandKind, others []store.Replica, halted string) string {
 	c.mu.Lock()
 	mon := c.mon // whoever asked may be gone: only core stopping ends it
 	c.mu.Unlock()
-	halted := ""
-	if self.Halt {
-		halted = haltedBy(self)
-	}
 	for _, o := range others {
 		d := did{ReplicaResult: server.ReplicaResult{State: server.ReplicaSkipped, Message: halted}}
 		if halted == "" {
@@ -191,6 +266,7 @@ func (c *Core) askOthers(t *store.Turn, every *server.EveryReplica, kind store.C
 		}
 		every.Replicas = append(every.Replicas, d.ReplicaResult)
 	}
+	return halted
 }
 
 func haltedBy(d did) string { return "not asked, because of " + d.Name + ": " + d.Message }

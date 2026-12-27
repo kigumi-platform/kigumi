@@ -82,6 +82,7 @@ type Core struct {
 	logins    session.Logins
 	store     *store.DB // core's place in the database, nil without one
 	replicas  *store.Replicas
+	leaving   atomic.Bool // see Leave
 	limitSync *server.LimitSync
 	// commands has the other replicas do what this one was asked, and the
 	// other way round; commandResults counts how they did.
@@ -306,6 +307,33 @@ func (c *Core) Start(ctx context.Context) error {
 	return nil
 }
 
+// leaveFor is how long core goes on after it said that it stops: longer than
+// load balancers that check every second or two take to send no more.
+// A variable for tests.
+var leaveFor = 5 * time.Second
+
+// Leave has the load balancer send requests to the other replicas of core
+// before this one stops: its health check fails from now on while it still
+// answers everything else. It returns once they had time to notice, at once
+// without another replica, as then nobody could take over. Call it before
+// the HTTP server's shutdown.
+func (c *Core) Leave() {
+	c.mu.Lock()
+	replicas := c.replicas
+	c.mu.Unlock()
+	if replicas == nil {
+		return
+	}
+	all, err := replicas.List()
+	if err == nil && !slices.ContainsFunc(all, func(r store.Replica) bool { return r.Alive && r.ID != replicas.ID() }) {
+		return
+	}
+	c.leaving.Store(true)
+	replicas.Touch()
+	c.logger.Info("stopping: the other replicas take over", "after", leaveFor)
+	time.Sleep(leaveFor)
+}
+
 // CloseStreams ends the event streams, core's own and those it proxies to
 // plugins, which would otherwise hold the HTTP server's shutdown open until
 // its grace: register it with http.Server.RegisterOnShutdown. Watchers
@@ -445,7 +473,7 @@ func (c *Core) boot(ctx context.Context) error {
 	opts := server.Options{Settings: c.settings.Load, MetricsToken: metricsToken, MetricsElsewhere: c.conf().Telemetry.Metrics.Listen != "", Registry: reg, Signer: c.signer, Auth: auth, Logger: c.logger, Sessions: c.sessions, Logins: c.logins, Pickers: func() map[string]config.Picker { return namedPickers(c.conf().Pickers, reg) },
 		RateLimits: rateLimits(c.conf().Server.RateLimit), TrustedProxies: c.conf().Server.Proxies(), RecentSignIn: c.conf().Auth.Sessions.Recent(), OwnerMaxIdle: maxIdle, GroupMap: auth.GroupMap,
 		Observers: auth.Observers, Events: c.events(), Tracing: c.tracing, Collectors: c.tracing.Collectors(), Restart: c.restartEveryReplica, Managed: c.managedPlugin,
-		Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
+		Leaving: c.leaving.Load, Version: c.version, HideVersion: c.conf().Server.HideVersion, Timezone: c.conf().Timezone}
 	if c.store != nil {
 		joined := c.replicas.Joined()
 		opts.Joined = func() bool {
@@ -1015,7 +1043,7 @@ func (c *Core) openSessions() error {
 		}
 		c.commands, c.commandResults = store.NewCommands(db, replicas, c.commandOptions), newCommandResults()
 		replicas.OnSettled(c.configSettled)
-		c.store, c.replicas, c.stopStore = db, replicas, runStore(db, replicas, c.limitSync, hub)
+		c.store, c.replicas, c.stopStore = db, replicas, runStore(db, replicas, c.limitSync, hub, c.retrySetUps)
 	}
 	go func() {
 		defer close(c.sessionsDone)

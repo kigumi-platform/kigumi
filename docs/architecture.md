@@ -365,11 +365,11 @@ sequenceDiagram
 
 ### The window
 
-Core keeps recent events in memory: 15 minutes and 50,000 events by default. Each has a `resourceVersion` that only rises, so a watcher continues where it was.
+Core keeps recent events: 15 minutes and 50,000 events by default. Each has a `resourceVersion` that only rises, so a watcher continues where it was.
 
-A watcher that was away too long gets `410` and lists everything again. The same happens after core restarts, since the version includes when core started.
+A watcher that was away too long gets `410` and lists everything again.
 
-The window is one core's own.
+Without a [database](configuration/database.md), the window is in core's memory, and a restart of core empties it. With one, all [replicas of core](operations/high-availability.md) share the window, so a watcher can continue at any of them.
 
 ### Who publishes
 

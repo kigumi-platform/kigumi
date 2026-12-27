@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -205,7 +206,7 @@ func TestRestartEveryReplica(t *testing.T) {
 	var restarted, refused atomic.Int32
 	for _, r := range rs {
 		wg.Go(func() {
-			every, err := r.restartEveryReplica(context.Background(), "one", alice)
+			every, err := r.restartEveryReplica(context.Background(), "one", alice, false)
 			var busy *server.BusyError
 			switch {
 			case errors.As(err, &busy):
@@ -237,19 +238,71 @@ func TestRestartEveryReplica(t *testing.T) {
 	pb = b.pid()
 	os.Remove(a.bin)
 	os.WriteFile(a.bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
-	every, err := a.restartEveryReplica(context.Background(), "one", alice)
+	every, err := a.restartEveryReplica(context.Background(), "one", alice, false)
 	if err != nil || states(every.Replicas) != "a failed, b skipped" || b.pid() != pb || !strings.Contains(every.Replicas[1].Message, "because of a: plugin one is not ready") {
 		t.Errorf("%+v %v", every, err)
 	}
-	if _, err := a.restartEveryReplica(context.Background(), "nobody", alice); !errors.Is(err, server.ErrNotManaged) {
+	if _, err := a.restartEveryReplica(context.Background(), "nobody", alice, false); !errors.Is(err, server.ErrNotManaged) {
 		t.Error(err)
+	}
+}
+
+// A restart begins where the plugin is not ready, so it is never down on
+// every replica, and can leave the others as they are.
+func TestRestartNotReadyFirst(t *testing.T) {
+	rs, _ := replicas(t, store.CommandOptions{}, "a", "b")
+	a, b := rs[0], rs[1]
+	restart := func(r *replica, only bool, want string) {
+		t.Helper()
+		every, err := r.restartEveryReplica(context.Background(), "one", alice, only)
+		if err != nil || states(every.Replicas) != want {
+			t.Errorf("%s: %v, want %s", states(every.Replicas), err, want)
+		}
+	}
+	// hang has the plugin of b answer no health check, until it restarts.
+	hears := func(notReady int) {
+		t.Helper()
+		eventually(t, "a hears how b's is", func() bool {
+			var every server.EveryReplica
+			down, _ := a.byPlugin("one", a.otherReplicas(&every), &every)
+			return len(down) == notReady
+		})
+	}
+	hang := func() {
+		t.Helper()
+		syscall.Kill(b.pid(), syscall.SIGSTOP)
+		hears(1)
+	}
+	hears(0)
+	if _, err := a.restartEveryReplica(context.Background(), "one", alice, true); !errors.Is(err, server.ErrAllReady) {
+		t.Errorf("all ready: %v", err)
+	}
+	hang()
+	pa, pb := a.pid(), b.pid()
+	restart(a, true, "b done")
+	if a.pid() != pa || b.pid() == pb {
+		t.Error("a was restarted, or b was not")
+	}
+	hang()
+	restart(a, false, "b done, a done")
+	hang()
+	restart(b, true, "b done")
+
+	// One that stays down leaves the ready one alone.
+	os.Remove(b.bin)
+	os.WriteFile(b.bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	hang()
+	pa = a.pid()
+	restart(a, false, "b failed, a skipped")
+	if a.pid() != pa {
+		t.Error("the only ready one was restarted")
 	}
 }
 
 // Replicas work without notes, as behind a connection pooler.
 func TestEveryReplicaPolling(t *testing.T) {
 	rs, _ := replicas(t, store.CommandOptions{Deaf: true, Poll: 200 * time.Millisecond}, "a", "b")
-	every, err := rs[1].restartEveryReplica(context.Background(), "one", alice)
+	every, err := rs[1].restartEveryReplica(context.Background(), "one", alice, false)
 	if err != nil || states(every.Replicas) != "b done, a done" {
 		t.Errorf("%+v %v", every, err)
 	}
@@ -313,7 +366,7 @@ func TestEveryReplicaWithoutDatabase(t *testing.T) {
 		t.Errorf("%+v %v", res, err)
 	}
 	pid := a.pid()
-	every, err := a.restartEveryReplica(context.Background(), "one", alice)
+	every, err := a.restartEveryReplica(context.Background(), "one", alice, false)
 	if err != nil || every.ReplicasError == "" || len(every.Replicas) != 0 {
 		t.Errorf("%+v %v", every, err)
 	}

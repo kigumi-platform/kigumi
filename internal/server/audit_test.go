@@ -36,7 +36,7 @@ func auditSetup(t *testing.T, logOpts audit.Options, more ...func(*Audit)) (*eve
 		f(a)
 	}
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
-		o.Restart = func(_ context.Context, name, _ string) (EveryReplica, error) {
+		o.Restart = func(_ context.Context, name, _ string, _ bool) (EveryReplica, error) {
 			if name == "quiet" {
 				return EveryReplica{}, ErrNotManaged
 			}

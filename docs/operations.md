@@ -6,6 +6,7 @@ Got an alert? Go to [Alerts](operations/alerts.md) and find it by name.
 |---|---|
 | Find out what an alert means, and fix it | [Alerts](operations/alerts.md) |
 | See how kigumi recovers from a failure, and its fixed limits | [Failures and recovery](operations/failures.md) |
+| Run it so that no single failure stops it | [High availability](operations/high-availability.md) |
 | Decide how much memory to give it | [How much memory kigumi needs](operations/sizing.md) |
 | Set up alerts, SLOs and health notifications | [Setting up monitoring](operations/monitoring.md) |
 | Scrape metrics, or look one up | [Metrics](operations/metrics.md) |
@@ -19,7 +20,7 @@ Got an alert? Go to [Alerts](operations/alerts.md) and find it by name.
 
 Related pages: [Configuration](configuration.md) lists every setting, and [Architecture](architecture.md#health-and-self-healing) explains how kigumi works. [Observability](observability.md) has a complete collector and Grafana setup.
 
-These pages are for one core process that starts and supervises its plugins on the same host. For more than one, see [Single host and HA](#single-host-and-ha).
+These pages are for any number of replicas of core. [One replica or several](#one-replica-or-several) says what differs.
 
 ## Where to look
 
@@ -69,10 +70,10 @@ spec:
 
 This doesn't let them restart plugins. That needs a [permission of its own](operations/failures.md#restart-a-plugin).
 
-## Single host and HA
+## One replica or several
 
-Without a [`database`](configuration/database.md), all shared state lives in core's memory or on its disk: sessions, rate limits, the event window, and entity status in the catalog. That is right for one host. When core restarts, plugins come back, watchers list everything again, and plugins report their status again.
+Without a [`database`](configuration/database.md), all shared state lives in core's memory or on its disk: sessions, rate limits, recent events, and entity status in the catalog. That is right for one host. When core restarts, plugins come back, watchers list everything again, and plugins report their status again.
 
-**You can't run several cores for high availability yet.** With a database, they share sessions, sign-ins, rate limits, events and the keys they sign with. Entity status is still each core's own.
+With a database, several replicas of core share all of it. See [High availability](operations/high-availability.md).
 
 Two cores never share a data directory. The second one refuses to start.

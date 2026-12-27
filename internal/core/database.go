@@ -21,6 +21,9 @@ import (
 // databaseSetupTimeout bounds making one plugin's schema and login.
 const databaseSetupTimeout = 30 * time.Second
 
+// databaseSetupAgain is how often core tries again what failed.
+var databaseSetupAgain = 5 * time.Second
+
 // PluginDatabase is where the plugin ref keeps its records: nil for its
 // own SQLite file.
 func PluginDatabase(c *config.Config, ref config.PluginRef) (*server.PluginDatabase, error) {
@@ -84,7 +87,8 @@ func keepsRecords(ref config.PluginRef) bool {
 
 // databaseSetup is what core last knew of making plugins' schemas.
 type databaseSetup struct {
-	mu   sync.Mutex
+	turn sync.Mutex      // one plugin at a time: a waiting one's is quick once the first connected
+	mu   sync.Mutex      // of the maps
 	done map[string]bool // plugins with a schema and login
 	errs map[string]error
 }
@@ -108,9 +112,12 @@ func (c *Core) databaseFor(ctx context.Context, ref config.PluginRef) (*server.P
 func (c *Core) setUpDatabase(ctx context.Context, name string) error {
 	conf := c.conf()
 	s := &c.database
-	s.mu.Lock() // one at a time; a waiting plugin's is quick once the first connected
-	defer s.mu.Unlock()
-	if s.done[name] {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	s.mu.Lock()
+	done := s.done[name]
+	s.mu.Unlock()
+	if done {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, databaseSetupTimeout)
@@ -130,6 +137,8 @@ func (c *Core) setUpDatabase(ctx context.Context, name string) error {
 		}
 		return err
 	}()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.done == nil {
 		s.done, s.errs = map[string]bool{}, map[string]error{}
 	}
@@ -143,6 +152,37 @@ func (c *Core) setUpDatabase(ctx context.Context, name string) error {
 	s.done[name] = true
 	delete(s.errs, name)
 	return nil
+}
+
+// retrySetUps tries again what setUpDatabase failed at, until ctx ends: a
+// plugin whose schema and login are there already may never ask again.
+func (c *Core) retrySetUps(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(databaseSetupAgain):
+		}
+		wanted := map[string]bool{naming.ReservedPluginName: true}
+		for _, ref := range c.conf().Plugins {
+			wanted[ref.Name] = true
+		}
+		var failed []string
+		c.database.mu.Lock()
+		for name := range c.database.errs {
+			if wanted[name] {
+				failed = append(failed, name)
+			} else {
+				delete(c.database.errs, name)
+			}
+		}
+		c.database.mu.Unlock()
+		for _, name := range failed {
+			if c.setUpDatabase(ctx, name) != nil {
+				break // the others fail the same way
+			}
+		}
+	}
 }
 
 // openStore is core's own place in the database, nil without a database
@@ -179,9 +219,9 @@ func (c *Core) openStore() (*store.DB, *store.Replicas, error) {
 // plugins without it.
 const storeWait = 5 * time.Second
 
-// runStore keeps db, replicas, limits and events until the function it answers
+// runStore keeps db, replicas, limits, events and setUps until the function it answers
 // is called.
-func runStore(db *store.DB, replicas *store.Replicas, limits *server.LimitSync, events *server.EventHub) (stop func()) {
+func runStore(db *store.DB, replicas *store.Replicas, limits *server.LimitSync, events *server.EventHub, setUps func(context.Context)) (stop func()) {
 	said, stopSaying := context.WithCancel(context.Background())
 	run, stopRun := context.WithCancel(context.Background())
 	var saying, running sync.WaitGroup
@@ -189,6 +229,7 @@ func runStore(db *store.DB, replicas *store.Replicas, limits *server.LimitSync, 
 	saying.Go(func() { limits.Run(said) })
 	saying.Go(func() { events.Run(said) })
 	running.Go(func() { db.Run(run) })
+	running.Go(func() { setUps(run) })
 	return func() {
 		stopSaying() // says that it stopped, with the database still open
 		saying.Wait()

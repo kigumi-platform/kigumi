@@ -483,7 +483,9 @@ Someone restarted a plugin. Other replicas of core that restart it too record it
 | `askedBy` | string | On a replica of core that another replica asked, who asked for it there. |
 | `askedOn` | string | The replica of core that was asked first. Its event has the same correlationId. |
 | `notDone` | array of string | The replicas of core that did not do it. |
+| `onlyNotReady` | boolean | True when only replicas where the plugin was not ready were to restart it. |
 | `othersAsked` | boolean | False when the database was unavailable, so the other replicas were not asked. |
+| `replicas` | array of string | The replicas of core that were asked to restart it, when several share a database. |
 
 #### `core.preference.update`
 

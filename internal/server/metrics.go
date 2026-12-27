@@ -151,6 +151,48 @@ func (c *upCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
+// statusCollector reports, at scrape time, the replicas of core and core's
+// own conditions as the status shows them: over all replicas, so each
+// replica serves the same.
+type statusCollector struct{ s *server }
+
+var (
+	coreReplicasDesc = prometheus.NewDesc("kigumi_replicas",
+		"Replicas of core that share the database, by state: ready, notReady (it runs and takes no traffic) or missing (it stopped answering without shutting down). None without a database.", []string{"state"}, nil)
+	coreConditionDesc = prometheus.NewDesc("kigumi_core_condition",
+		"1 for the status of each of core's own conditions, as its status shows them, 0 for the others: True, False or Unknown; severity is how bad False is: Error, Warning or Info. The audit log's are in kigumi_audit_condition.", []string{"type", "status", "severity"}, nil)
+)
+
+func (c statusCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- coreReplicasDesc
+	ch <- coreConditionDesc
+}
+
+func (c statusCollector) Collect(ch chan<- prometheus.Metric) {
+	_, conds, replicas := c.s.everyStatus()
+	if replicas != nil {
+		n := map[string]int{}
+		for _, r := range replicas {
+			n[r.State]++
+		}
+		for _, s := range []string{replicaReady, replicaNotReady, replicaMissing} {
+			ch <- prometheus.MustNewConstMetric(coreReplicasDesc, prometheus.GaugeValue, float64(n[s]), s)
+		}
+	}
+	for _, cond := range conds {
+		if strings.HasPrefix(cond.Type, "Audit") {
+			continue
+		}
+		for _, s := range conditionStatuses {
+			v := 0.0
+			if cond.Status == s {
+				v = 1
+			}
+			ch <- prometheus.MustNewConstMetric(coreConditionDesc, prometheus.GaugeValue, v, cond.Type, s, cmp.Or(cond.Severity, plugin.SeverityError))
+		}
+	}
+}
+
 // The rate limits, for kigumi_rate_limited_total.
 const (
 	limitUser         = "user"

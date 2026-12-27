@@ -29,7 +29,7 @@ info:
     per kind instead, change many and no subject: list the kind again.
     Events are hints, never the entity: a consumer reads the catalog
     again, and keeps reading it every so often anyway, in case an event
-    was lost. Nothing is told for what a provider serves when it starts;
+    was lost. What changed while a provider was stopped need not be told:
     consumers list then watch.
 # Browsers may call this capability at /api/_cap/catalog.v1 with their
 # session; core derives that document from this one (see /_kigumi/apis).

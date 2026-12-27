@@ -25,7 +25,10 @@ func TestEveryReplicaAnswers(t *testing.T) {
 	e := eventsSetup(t, EventsOptions{}, func(o *Options) {
 		o.Audit = &Audit{Log: l}
 		o.Reload = func(_ context.Context, who string) (*Reload, error) { by = append(by, who); return reload, fail }
-		o.Restart = func(_ context.Context, _, who string) (EveryReplica, error) { by = append(by, who); return every, fail }
+		o.Restart = func(_ context.Context, _, who string, _ bool) (EveryReplica, error) {
+			by = append(by, who)
+			return every, fail
+		}
 	})
 	const reloadPath, restartPath = "/_kigumi/config/reload", "/_kigumi/plugins/sub/restart"
 	call := func(path string, code int, has ...string) {

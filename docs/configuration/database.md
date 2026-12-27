@@ -1,6 +1,6 @@
 # Database options
 
-Plugins keep records, such as API tokens and inboxes. Core keeps who is signed in. By default these are files in the [data directory](server.md), SQLite for plugins, and there is nothing to set up. Use PostgreSQL to have everything in one database, with your usual backups, or to run several replicas of a plugin:
+Plugins keep records, such as API tokens and inboxes. Core keeps who is signed in. By default these are files in the [data directory](server.md), SQLite for plugins, and there is nothing to set up. Use PostgreSQL to have everything in one database, with your usual backups, or to run [several replicas](../operations/high-availability.md):
 
 ```yaml
 database:
@@ -39,7 +39,7 @@ Its [audit trail](audit.md) stays in files, so it can record and be checked whil
 
 Core and each plugin have a schema and a login of their own, and no plugin can read another's records or core's.
 
-The connection to another machine is encrypted, and the server's certificate is checked. For a private CA, add `?sslrootcert=/path/ca.pem` to the URL. `sslmode` changes the check, as in every PostgreSQL client. Keep `verify-full` in production.
+The connection to another machine is encrypted, and the server's certificate is checked. For a private CA, add `?sslrootcert=/path/ca.pem` to the URL. `sslmode` changes the check, as in every PostgreSQL client. Keep `verify-full` in production. The user that makes schemas connects the same way, unless its own URL has an `sslmode`.
 
 ## The key
 

@@ -118,6 +118,8 @@ x-kigumi-audit-types:
         askedOn: { type: string, description: "The replica of core that was asked first. Its event has the same correlationId." }
         notDone: { type: array, items: { type: string }, description: "The replicas of core that did not do it." }
         othersAsked: { type: boolean, description: "False when the database was unavailable, so the other replicas were not asked." }
+        replicas: { type: array, items: { type: string }, description: "The replicas of core that were asked to restart it, when several share a database." }
+        onlyNotReady: { type: boolean, description: "True when only replicas where the plugin was not ready were to restart it." }
   - type: core.config.reload
     description: Someone had core read kigumi.yml again. Other replicas of core that do it too record it as the system.
     class: config_change
@@ -363,7 +365,10 @@ paths:
                     description: Each plugin's status, when degraded.
                     additionalProperties: { $ref: "#/components/schemas/PluginStatus" }
         "503":
-          description: Sign-in, permissions or the catalog is down.
+          description: >-
+            Sign-in, permissions or the catalog is down, core has not reached
+            its database yet, or this replica of core is about to stop and
+            others take over.
           x-kigumi-not-error: true
           content:
             application/json:
@@ -372,6 +377,7 @@ paths:
                 required: [status, plugins]
                 properties:
                   status: { const: unavailable }
+                  reason: { type: string, description: "Why, when it is not a plugin: core is stopping, or has not connected to its database yet." }
                   plugins:
                     type: object
                     additionalProperties: { $ref: "#/components/schemas/PluginStatus" }
@@ -407,17 +413,24 @@ paths:
         have changed. Its restart counts with reason Requested. Each restart
         is logged as an audit line with who asked. When core has a database,
         every replica of core that shares it restarts the plugin, one at a
-        time, this one first: the next has its turn once the plugin is ready
-        again, and the answer comes after the last. A replica whose plugin is
-        not ready within a minute ends it, and the rest are skipped.
+        time: first those whose plugin is not ready, then this one, then the
+        others. The next has its turn once the plugin is ready again, and the
+        answer comes after the last. A replica whose plugin is not ready
+        within a minute ends it, and the rest are skipped. With
+        only=notReady, replicas whose plugin is ready are left as they are
+        and out of the answer.
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
+        - name: only
+          in: query
+          description: "notReady: restart it only on the replicas of core where it is not ready."
+          schema: { type: string, enum: [notReady] }
       responses:
         "202":
           description: >
             The plugin is restarting; GET /_kigumi/status shows when it is
-            ready again. With replicas, each replica had its turn: 202 means that
-            this one restarted it, and replicas has how each one did.
+            ready again. With replicas, each replica had its turn, and
+            replicas has how each one did, in that order.
           content:
             application/json:
               schema:
@@ -428,6 +441,7 @@ paths:
                   restarting: { type: boolean, enum: [true] }
                   replicas: { $ref: "#/components/schemas/Replicas" }
                   replicasError: { $ref: "#/components/schemas/ReplicasError" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -435,7 +449,8 @@ paths:
           description: >
             not_managed: the plugin runs outside core (plugins[].url), so it
             is restarted where it is deployed; not_running: its process is
-            starting again already; busy: the replicas of core are restarting
+            starting again already; all_ready: only=notReady, and it is ready
+            on every replica; busy: the replicas of core are restarting
             it already, or another reload or restart is under way for longer
             than two minutes.
           content:

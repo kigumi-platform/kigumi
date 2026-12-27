@@ -66,6 +66,9 @@ type Options struct {
 	// Sessions keeps the sign-ins of auth providers with auth.sessions: core;
 	// the same store as Auth's. Nil turns core's sign-in endpoints off.
 	Sessions session.Store
+	// Leaving, when set, is true once core is about to stop and its load
+	// balancer should send requests elsewhere.
+	Leaving func() bool
 	// Joined, when set, is false until the other replicas of core can check
 	// what this one signs: it takes no traffic before.
 	Joined func() bool
@@ -116,8 +119,10 @@ type Options struct {
 	// Restart restarts a managed plugin's process (POST
 	// /_kigumi/plugins/{name}/restart): ErrNotManaged for one core does
 	// not run, a *BusyError while every replica does something else. by is who
-	// asked. Nil answers that core restarts none.
-	Restart func(ctx context.Context, name, by string) (EveryReplica, error)
+	// asked. With onlyNotReady it leaves the replicas whose plugin is ready:
+	// ErrAllReady when all are, ErrOthersUnknown when that can't be told. Nil
+	// answers that core restarts none.
+	Restart func(ctx context.Context, name, by string, onlyNotReady bool) (EveryReplica, error)
 	// CallTimeout is how long a plugin has to start its answer, what it
 	// calls meanwhile included; plugin.HeaderTimeout when zero.
 	CallTimeout time.Duration
@@ -193,13 +198,14 @@ type server struct {
 	sessions session.Store
 	pending  session.Logins
 	joined   func() bool
+	leaving  func() bool
 	metrics  *metrics
 	promH    http.Handler
 	jwksH    http.Handler
 	mux      *http.ServeMux
 
 	database     DatabaseFunc
-	restart      func(ctx context.Context, name, by string) (EveryReplica, error)
+	restart      func(ctx context.Context, name, by string, onlyNotReady bool) (EveryReplica, error)
 	managed      func(name string) bool
 	version      string // core's, see Options.Version
 	hideVersion  bool
@@ -257,6 +263,7 @@ func New(opts Options) http.Handler {
 		sessions: opts.Sessions,
 		pending:  opts.Logins,
 		joined:   opts.Joined,
+		leaving:  opts.Leaving,
 
 		pickers:      opts.Pickers,
 		pickerChecks: newPickerChecks(),
@@ -293,7 +300,7 @@ func New(opts Options) http.Handler {
 	promReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		&restartCollector{s.reg}, &sessionsCollector{s.sessions})
 	promReg.MustRegister(s.hub.collectors()...)
-	promReg.MustRegister(breakerCollector{s.breakers, s.reg}, signinCollector{s})
+	promReg.MustRegister(breakerCollector{s.breakers, s.reg}, signinCollector{s}, statusCollector{s})
 	promReg.MustRegister(newPluginMetrics(s.reg, s.log, opts.Settings, opts.First))
 	promReg.MustRegister(opts.Collectors...)
 	if b := opts.Browser; b != nil {
@@ -580,6 +587,10 @@ func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	}
 	if s.joined != nil && !s.joined() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "reason": "core has not connected to its database yet", "plugins": plugins})
+		return
+	}
+	if s.leaving != nil && s.leaving() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "reason": "core is stopping", "plugins": plugins})
 		return
 	}
 	if status == "ok" {

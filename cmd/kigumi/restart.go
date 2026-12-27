@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const restartUsage = `usage: kigumi plugins restart [--server URL] [--wait=false] [--timeout D] PLUGIN
+const restartUsage = `usage: kigumi plugins restart [--server URL] [--not-ready] [--wait=false] [--timeout D] PLUGIN
 
 Restarts PLUGIN, a plugin core runs, by its name in kigumi.yml, in a running kigumi: core ends
 its process gracefully and starts it again at once from its executable as
@@ -22,7 +22,8 @@ core.status.read too. A plugin core does not run (plugins[].url) is
 restarted where it is deployed. It exits 1 when the plugin did not
 restart, or was not ready again within --timeout.
 
-Replicas of core that share a database each restart it, one at a time. Core
+Replicas of core that share a database each restart it, one at a time, first
+those where it is not ready. --not-ready restarts it on those only. Core
 waits until it is ready on one, for up to a minute, before the next, so
 --wait and --timeout do not count then. It exits 1 when a replica did not
 restart it, and names it.
@@ -36,6 +37,7 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs := flag.NewFlagSet("plugins restart", flag.ContinueOnError)
 	server := serverFlag(fs)
 	wait := fs.Bool("wait", true, "wait until the plugin is ready again")
+	notReady := fs.Bool("not-ready", false, "restart it only on the replicas of core where it is not ready")
 	timeout := fs.Duration("timeout", time.Minute, "how long to wait for it")
 	if code, ok := parse(fs, args, restartUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
@@ -92,7 +94,15 @@ func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	var ae *apiError
 	blind := *wait && errors.As(err, &ae) && ae.Status == http.StatusForbidden
 	var every everyReplica
-	if err := call(http.MethodPost, "/_kigumi/plugins/"+url.PathEscape(name)+"/restart", http.StatusAccepted, reloadTimeout, &every); err != nil {
+	path := "/_kigumi/plugins/" + url.PathEscape(name) + "/restart"
+	if *notReady {
+		path += "?only=notReady"
+	}
+	if err := call(http.MethodPost, path, http.StatusAccepted, reloadTimeout, &every); err != nil {
+		if errors.As(err, &ae) && ae.Code == "all_ready" {
+			fmt.Fprintf(stdout, "%s: ready on every replica, nothing restarted\n", name)
+			return 0
+		}
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.As(err, &ae) && ae.Code == "insufficient_scope" {
 			// kigumi auth login's token only reads unless asked for more.

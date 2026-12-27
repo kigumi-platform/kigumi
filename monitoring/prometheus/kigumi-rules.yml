@@ -79,6 +79,28 @@ groups:
           runbook: operations/alerts.md#kigumicapabilityerrors
   - name: kigumi-core # Core itself
     rules:
+      - alert: KigumiDatabaseDown
+        expr: kigumi_database_up == 0
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "core at {{ $labels.instance }} can't use its database: nobody can sign in, and it soon refuses requests"
+          runbook: operations/alerts.md#kigumidatabasedown
+      - alert: KigumiCoreConditionFalse
+        # Every replica of core serves the same; the database has its own alert.
+        expr: max by (type) (kigumi_core_condition{status="False", severity!="Info", type!="DatabaseReady"}) == 1
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "core reports {{ $labels.type }} False: kigumi plugins status core shows the reason"
+          runbook: operations/alerts.md#kigumicoreconditionfalse
+      - alert: KigumiJobWithoutReplica
+        expr: max by (plugin, lease) (store_lease_held) == 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "no replica of {{ $labels.plugin }} does its job {{ $labels.lease }}: its log says why"
+          runbook: operations/alerts.md#kigumijobwithoutreplica
       - alert: KigumiSignInsFailing
         expr: sum by (provider) (rate(kigumi_auth_signins_total{result!="success"}[10m])) / sum by (provider) (rate(kigumi_auth_signins_total[10m])) > 0.5
         for: 15m

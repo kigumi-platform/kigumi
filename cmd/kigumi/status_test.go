@@ -145,6 +145,34 @@ func TestRestartCmdEveryReplica(t *testing.T) {
 	}
 }
 
+// --not-ready asks for the replicas that are not ready, and none is fine.
+func TestRestartCmdNotReady(t *testing.T) {
+	t.Setenv("KIGUMI_API_TOKEN", "tok")
+	ready := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method != "POST":
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Query().Get("only") != "notReady":
+			t.Errorf("asked %s", r.URL)
+		case ready:
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":{"code":"all_ready","message":"every replica is ready"}}`))
+		default:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"plugin":"catalog","restarting":true,"replicas":[{"name":"b","state":"done"}]}`))
+		}
+	}))
+	defer srv.Close()
+	for _, want := range []string{"b: catalog: restarted, ready\n", "catalog: ready on every replica, nothing restarted\n"} {
+		var out, errs bytes.Buffer
+		if code := restartCmd(context.Background(), []string{"--server", srv.URL, "--not-ready", "catalog"}, &out, &errs); code != 0 || out.String() != want || errs.Len() != 0 {
+			t.Errorf("exit %d: %s %s", code, out.String(), errs.String())
+		}
+		ready = true
+	}
+}
+
 // Core's own conditions come first in the list, and in full as core; a
 // problem among them exits 1, one of severity Info does not.
 func TestStatusCore(t *testing.T) {

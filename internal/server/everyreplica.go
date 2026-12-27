@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/http"
 )
 
@@ -60,8 +61,11 @@ func (e EveryReplica) auditData() map[string]any {
 	return data
 }
 
-func noteEveryReplica(r *http.Request, e EveryReplica) {
-	noteAuditActor(r, nil, e.auditData())
+// noteEveryReplica adds e, and more, to the request's audit event.
+func noteEveryReplica(r *http.Request, e EveryReplica, more map[string]any) {
+	data := e.auditData()
+	maps.Copy(data, more)
+	noteAuditActor(r, nil, data)
 	if a := access(r.Context()); a != nil && a.audit != nil {
 		a.audit.correlation = e.Command
 	}

@@ -16,7 +16,7 @@ A plugin's log is part of core's log, on the lines with `plugin=<name>`. An exte
 
 **These can page you:**
 
-- Users are affected: [KigumiPluginDown](#kigumiplugindown), [KigumiAvailabilityBudgetBurn](#kigumiavailabilitybudgetburn), [KigumiLatencyBudgetBurn](#kigumilatencybudgetburn), [KigumiPluginAvailabilityBudgetBurn](#kigumipluginavailabilitybudgetburn), [KigumiPluginLatencyBudgetBurn](#kigumipluginlatencybudgetburn), [KigumiNotificationsStuck](#kiguminotificationsstuck)
+- Users are affected: [KigumiDatabaseDown](#kigumidatabasedown), [KigumiPluginDown](#kigumiplugindown), [KigumiAvailabilityBudgetBurn](#kigumiavailabilitybudgetburn), [KigumiLatencyBudgetBurn](#kigumilatencybudgetburn), [KigumiPluginAvailabilityBudgetBurn](#kigumipluginavailabilitybudgetburn), [KigumiPluginLatencyBudgetBurn](#kigumipluginlatencybudgetburn), [KigumiNotificationsStuck](#kiguminotificationsstuck)
 - The audit log can't record: [KigumiAuditNotRecording](#kigumiauditnotrecording), [KigumiAuditActionsRefused](#kigumiauditactionsrefused)
 - Someone may be attacking: [KigumiAuditChainBroken](#kigumiauditchainbroken), [KigumiPasswordGuessing](#kigumipasswordguessing), [KigumiTokenExchangeAbuse](#kigumitokenexchangeabuse)
 
@@ -24,13 +24,25 @@ A plugin's log is part of core's log, on the lines with `plugin=<name>`. An exte
 
 - Plugins: [KigumiPluginConditionFalse](#kigumipluginconditionfalse), [KigumiPluginRestarting](#kigumipluginrestarting), [KigumiPluginMemory](#kigumipluginmemory), [KigumiPluginFlapping](#kigumipluginflapping), [KigumiPluginBreakerOpen](#kigumipluginbreakeropen), [KigumiPluginBusy](#kigumipluginbusy), [KigumiPluginMetricsMissing](#kigumipluginmetricsmissing), [KigumiContractViolations](#kigumicontractviolations), [KigumiCapabilityErrors](#kigumicapabilityerrors)
 - Plugins built with the Go SDK: [KigumiPluginUpstreamErrors](#kigumipluginupstreamerrors), [KigumiPluginCacheStale](#kigumiplugincachestale), [KigumiPluginReconcileErrors](#kigumipluginreconcileerrors)
-- Core: [KigumiSignInsFailing](#kigumisigninsfailing), [KigumiFileDescriptors](#kigumifiledescriptors), [KigumiEventsRelisting](#kigumieventsrelisting)
+- Core and its replicas: [KigumiCoreConditionFalse](#kigumicoreconditionfalse), [KigumiJobWithoutReplica](#kigumijobwithoutreplica), [KigumiSignInsFailing](#kigumisigninsfailing), [KigumiFileDescriptors](#kigumifiledescriptors), [KigumiEventsRelisting](#kigumieventsrelisting)
 - Telemetry: [KigumiTracingLost](#kigumitracinglost), [KigumiTelemetryLost](#kigumitelemetrylost), [KigumiBrowserTelemetryDropped](#kigumibrowsertelemetrydropped)
 - Pages in the browser: [KigumiBrowserSlowInteraction](#kigumibrowserslowinteraction), [KigumiBrowserErrors](#kigumibrowsererrors), [KigumiBrowserLoadBudgetBurn](#kigumibrowserloadbudgetburn)
 - Catalog, workflows, policies: [KigumiCatalogSourceDown](#kigumicatalogsourcedown), [KigumiGitSourceStale](#kigumigitsourcestale), [KigumiWorkflowRunsFailing](#kigumiworkflowrunsfailing), [KigumiPolicyReloadRejected](#kigumipolicyreloadrejected), [KigumiTokenIssuerUnavailable](#kigumitokenissuerunavailable), [KigumiDiagramsSaturated](#kigumidiagramssaturated)
 - Audit log: [KigumiAuditLogFilling](#kigumiauditlogfilling), [KigumiAuditSinkBehind](#kigumiauditsinkbehind), [KigumiAuditUnsigned](#kigumiauditunsigned), [KigumiAuditPruneBlocked](#kigumiauditpruneblocked)
 
 ## Users are affected
+
+### KigumiDatabaseDown
+
+**Severity:** page
+
+A core has not reached its [database](../configuration/database.md) for 2 minutes. Nobody can sign in, and within minutes requests are refused too.
+
+1. Check that the PostgreSQL server runs and takes connections. After a failover, check that the address in `database.url` leads to the new primary.
+2. If only one replica of core has the alert, look at the network between it and the server.
+3. Look for `too many connections` in PostgreSQL's log. [How many kigumi opens](high-availability.md#connections) shows what it needs.
+
+You don't have to restart anything: kigumi goes on by itself once the database is back.
 
 ### KigumiPluginDown
 
@@ -254,6 +266,26 @@ Check core's events and the plugin's log. The plugin lists again by itself once 
 A plugin's controller keeps failing. The plugin's log names the object and the error. The object's **Status** panel may show more.
 
 ## Core
+
+### KigumiCoreConditionFalse
+
+**Severity:** ticket
+
+Core has had a problem of its own for 15 minutes. Run `kigumi plugins status core` for the condition and its message. [Core's conditions](monitoring.md#cores-conditions) explains each.
+
+With several replicas it is often `ReplicasCurrent`:
+
+- **`ReplicaMissing`:** a replica stopped without shutting down, and none came back under its name. Read its last log lines, then start it again. If you removed it on purpose, the alert ends within an hour.
+- **`VersionsDiffer`** or **`ConfigsDiffer`:** an upgrade or a new `kigumi.yml` didn't reach every replica. Finish it, or go back on the others.
+
+### KigumiJobWithoutReplica
+
+**Severity:** ticket
+
+Some jobs of a plugin run on one replica at a time, such as sending notifications. For 5 minutes no replica has done this one, so its work waits. Nothing is lost.
+
+1. Run `kigumi plugins status <plugin>`. If its database is down, the job starts again once it is back.
+2. Otherwise search the plugin's log for `lease`, and restart the plugin.
 
 ### KigumiSignInsFailing
 

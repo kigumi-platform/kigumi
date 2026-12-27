@@ -77,6 +77,15 @@ With [`database`](../configuration/database.md), core keeps sessions there. Plug
 | `kigumi_database_failures_total` | counter | `reason` | Calls that failed: `unavailable` while the database is away, else `error` |
 | `kigumi_replica_commands_total` | counter | `kind`, `state` | What this core had the other replicas do: `reload` or `restart`, and how each did, such as `done` or `timeout` |
 
+Core's own state is also a metric, with or without a database:
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `kigumi_replicas` | gauge | `state` | [Replicas of core](high-availability.md) by state: `ready`, `notReady` or `missing`. Only with a database |
+| `kigumi_core_condition` | gauge | `type`, `status`, `severity` | 1 for the current status of each of [core's conditions](monitoring.md#cores-conditions), 0 for the others. The audit log's are in `kigumi_audit_condition` |
+
+Every replica reports the same for these two: use `max`, not `sum`.
+
 ### Permissions and sign-ins
 
 | Metric | Type | Labels | Meaning |
@@ -228,7 +237,7 @@ Core adds a `plugin` label to each metric a plugin serves. Each plugin's README 
 | `http_client_request_duration_seconds` | Each call the plugin makes, to core or to an engine, identity provider or webhook | Plugins built on the Go SDK |
 | `informer_*` | Its caches of the catalog or the events | The same |
 | `controller_reconcile_*`, `workqueue_*` | Its controllers, named as in Kubernetes | The same |
-| `store_*` | Its database: whether it can be used, its schema version, and how long calls take or fail | Plugins that keep records |
+| `store_*` | Its database: whether it can be used, its schema version, how long calls take or fail, and which jobs this replica does | Plugins that keep records |
 | `tracing_spans_*` | The spans it sent or lost | The same |
 | `workflow_runs_*` | Runs started by trigger, finished by result, how long they took, and how many are running | Every `workflow.v1` engine |
 | `notify_channel_*` | Deliveries by result, and how long sending takes | Every `notify-channel.v1` channel |

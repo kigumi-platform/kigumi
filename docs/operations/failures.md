@@ -39,6 +39,8 @@ Run `kigumi plugins status core` and look at `ConfigCurrent`:
 | `timeout` | It stopped or hangs. Check that it runs, then run the command again. |
 | `skipped` | It wasn't asked, because of the replica in the message. Fix that one and run the command again. |
 
+A restart begins with the replicas where the plugin isn't ready, so a ready one keeps serving until they are back. To leave the ready ones alone, use `kigumi plugins restart --not-ready PLUGIN`, or keep the option ticked when you restart it on the **Status** page.
+
 If the database is unavailable, only the replica you called does it, and the command says so. Run it again once the database is back. A replica that starts later reads the file as it is then.
 
 ### A plugin can't start
@@ -96,7 +98,7 @@ After 5 failures in a row, core opens the plugin's circuit breaker and answers `
 
 Core allows 256 open requests per plugin, and 2,000 event streams. More get `503 plugin_busy`. This keeps one plugin from taking core's connections from the others.
 
-**You do:** find what is slow, starting from its [traces](telemetry.md#tracing). Scaling out will help once plugins can have replicas.
+**You do:** find what is slow, starting from its [traces](telemetry.md#tracing). If it simply has too much to do, run it with [several replicas](../configuration/plugins.md#several-replicas).
 
 ### A required provider is down
 
@@ -190,6 +192,7 @@ The event window and the publish rate are settings: [`server.events`](../configu
 
 On SIGTERM or Ctrl-C:
 
-1. Event streams end at once. Their watchers reconnect to the next core.
-2. Other requests get 10 seconds to finish.
-3. The plugins then get 60 seconds to stop. [Audit sinks](audit-sinks.md#when-core-stops) stop last.
+1. If other [replicas of core](high-availability.md) run, `/_kigumi/health` answers `503` for 5 seconds, so that the load balancer sends requests to them. This one still answers everything else.
+2. Event streams end. Their watchers reconnect to the next core.
+3. Other requests get 10 seconds to finish.
+4. The plugins then get 60 seconds to stop. [Audit sinks](audit-sinks.md#when-core-stops) stop last.

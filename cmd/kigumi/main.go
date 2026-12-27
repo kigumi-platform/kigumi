@@ -376,6 +376,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	code := 0
 	select {
 	case <-ctx.Done():
+		srv.SetKeepAlivesEnabled(false) // a proxy opens its next connection elsewhere
+		c.Leave()
 		logger.Info("shutting down")
 	case err := <-serveErr:
 		fmt.Fprintln(stderr, "error:", err)

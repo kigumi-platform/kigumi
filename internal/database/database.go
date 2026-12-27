@@ -148,6 +148,41 @@ type Change struct {
 	Removed []string `json:"removed,omitempty"` // logins of keys no longer used
 }
 
+// admin is how to connect at adminURL, with the server checked as for the
+// others: as it says itself, else as database.url does, else as secured has
+// it.
+func (a *Access) admin(adminURL string) (*pgx.ConnConfig, error) {
+	bad := errors.New("the database admin URL is not a PostgreSQL URL") // the parser's error may show it
+	u, err := url.Parse(adminURL)
+	if err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return nil, bad
+	}
+	cfg, err := pgx.ParseConfig(adminURL)
+	if err != nil {
+		return nil, bad
+	}
+	if q := u.Query(); !q.Has("sslmode") && !strings.HasPrefix(cfg.Host, "/") { // else a socket
+		mode := a.url.Query().Get("sslmode")
+		if mode == "" {
+			mode = secured(&url.URL{Host: net.JoinHostPort(cfg.Host, "1")}).Query().Get("sslmode")
+		}
+		if ca := a.url.Query().Get("sslrootcert"); ca != "" && !q.Has("sslrootcert") {
+			q.Set("sslrootcert", ca)
+		}
+		if mode != "" {
+			q.Set("sslmode", mode)
+		}
+		u.RawQuery = q.Encode()
+		if cfg, err = pgx.ParseConfig(u.String()); err != nil {
+			return nil, fmt.Errorf("database.url: sslmode or sslrootcert: %w", errors.Unwrap(err))
+		}
+	}
+	if cfg.ConnectTimeout == 0 {
+		cfg.ConnectTimeout = 10 * time.Second
+	}
+	return cfg, nil
+}
+
 // SetupOptions change what Setup does.
 type SetupOptions struct {
 	// RemoveOldLogins drops the logins of other keys, once no plugin uses them.
@@ -160,12 +195,9 @@ type SetupOptions struct {
 // signs in a user with CREATEROLE, and CREATE on the database. It is one
 // transaction, and one core at a time does it.
 func (a *Access) Setup(ctx context.Context, adminURL string, plugins []string, o SetupOptions) ([]Change, error) {
-	cfg, err := pgx.ParseConfig(adminURL)
+	cfg, err := a.admin(adminURL)
 	if err != nil {
-		return nil, errors.New("the database admin URL is not a PostgreSQL URL") // err may show it
-	}
-	if cfg.ConnectTimeout == 0 {
-		cfg.ConnectTimeout = 10 * time.Second
+		return nil, err
 	}
 	c, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
@@ -173,7 +205,7 @@ func (a *Access) Setup(ctx context.Context, adminURL string, plugins []string, o
 		if errors.As(err, &pg) {
 			return nil, fmt.Errorf("signing in to the database as its admin: %s", pg.Message)
 		}
-		return nil, fmt.Errorf("can't connect to the database at %s:%d as its admin", cfg.Host, cfg.Port)
+		return nil, fmt.Errorf("can't connect to the database at %s:%d as its admin: %s", cfg.Host, cfg.Port, Reason(err))
 	}
 	defer c.Close(context.WithoutCancel(ctx))
 	var version int

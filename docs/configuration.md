@@ -74,7 +74,7 @@ Plugins you didn't change keep running. If a plugin restarts, its pages answer `
 
 ### With several replicas
 
-A replica is one running copy of core. Replicas that share a [`database`](configuration/database.md) all reload, whichever of them you call, and the command lists how each one did:
+A replica is one running copy of core. [High availability](operations/high-availability.md) shows how to run several. Replicas that share a [`database`](configuration/database.md) all reload, whichever of them you call, and the command lists how each one did:
 
 ```text
 kigumi-0: restarted: catalog

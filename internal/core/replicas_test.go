@@ -160,6 +160,30 @@ func TestTwoReplicas(t *testing.T) {
 		t.Error(err)
 	}
 
+	// One is about to stop: the load balancer hears of it while requests
+	// still get their answer. The last one has nobody to wait for.
+	leaving := leaveFor
+	leaveFor = 700 * time.Millisecond
+	t.Cleanup(func() { leaveFor = leaving })
+	left := make(chan struct{})
+	go func() { defer close(left); a.Leave() }()
+	eventually(t, "its health check fails", func() bool {
+		resp, body := do("GET", sa.URL+"/_kigumi/health", "", "")
+		return resp.StatusCode == http.StatusServiceUnavailable && strings.Contains(body, "stopping")
+	})
+	select {
+	case <-left:
+		t.Error("it did not wait")
+	default:
+	}
+	if !me(sa) {
+		t.Error("no answer while it leaves")
+	}
+	if resp, _ := do("GET", sb.URL+"/_kigumi/health", "", ""); resp.StatusCode != http.StatusOK {
+		t.Error("the other takes no traffic:", resp.StatusCode)
+	}
+	<-left
+
 	// One stops: nobody notices.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -174,6 +198,11 @@ func TestTwoReplicas(t *testing.T) {
 	}
 	if l, err := b.replicas.List(); err != nil || len(l) != 1 || l[0].Name != "b" {
 		t.Error(l, err)
+	}
+	leaveFor = time.Hour
+	b.Leave()
+	if resp, _ := do("GET", sb.URL+"/_kigumi/health", "", ""); resp.StatusCode != http.StatusOK {
+		t.Error("the last one leaves:", resp.StatusCode)
 	}
 	if resp, body := do("POST", sb.URL+"/_kigumi/logout", session, ""); resp.StatusCode >= 400 {
 		t.Error(resp.StatusCode, body)
@@ -197,7 +226,7 @@ func TestStartsWithoutDatabase(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "database") {
 		t.Error(rec.Code, rec.Body)
 	}
-	if cs := c.storeCondition(); len(cs) != 1 || cs[0].Status != "False" || cs[0].Reason != "Unavailable" || !strings.Contains(cs[0].Message, "can't connect") {
+	if cs := c.storeCondition(); len(cs) != 1 || cs[0].Status != "False" || cs[0].Reason != "Unavailable" || !strings.Contains(cs[0].Message, "refuses the connection") {
 		t.Errorf("%+v", cs)
 	}
 	req := httptest.NewRequest("GET", "/_kigumi/me", nil)
@@ -207,4 +236,30 @@ func TestStartsWithoutDatabase(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "auth_unavailable") || len(rec.Result().Cookies()) != 0 {
 		t.Errorf("a session that cannot be read: %d %s %v", rec.Code, rec.Body, rec.Result().Cookies())
 	}
+}
+
+// TestSetUpAgain: core tries again to make a plugin's place in the database,
+// though the plugin doesn't ask, and forgets one that isn't configured.
+func TestSetUpAgain(t *testing.T) {
+	plain, admin, prefix := storetest.Database(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "key"), []byte(strings.Repeat("k", 40)), 0o600)
+	c := newCore(t, parseConfig(t, dir, fmt.Sprintf("database: {url: %q, keyFile: key, adminUrlFile: admin, rolePrefix: %s}\n%s", plain, prefix, guestPlugins(t))))
+	name := c.conf().Plugins[0].Name
+	for _, n := range []string{name, "gone"} {
+		if c.setUpDatabase(t.Context(), n) == nil {
+			t.Fatal("set up without its admin's URL")
+		}
+	}
+	if cs := c.databaseCondition(); cs[0].Status != "False" || !strings.Contains(cs[0].Message, name) {
+		t.Fatalf("%+v", cs)
+	}
+	was := databaseSetupAgain
+	databaseSetupAgain = 20 * time.Millisecond
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); c.retrySetUps(ctx) }()
+	defer func() { stop(); <-done; databaseSetupAgain = was }()
+	os.WriteFile(filepath.Join(dir, "admin"), []byte(admin), 0o600)
+	eventually(t, "it is set up", func() bool { return c.databaseCondition()[0].Status == "True" })
 }

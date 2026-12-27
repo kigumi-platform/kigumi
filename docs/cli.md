@@ -170,7 +170,7 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 - **`kigumi status`** exits 1 when kigumi isn't healthy. With no kigumi to call, it prints its own version and how to name one.
 - **`kigumi plugins status`** exits 1 when a plugin isn't ready. [Health](plugins/health.md) explains what it shows.
 - **`kigumi plugins restart`** starts the program as it is on disk now, so it also loads a [plugin you just rebuilt](plugins/running.md#change-and-restart). Waiting needs `core.status.read` too. `--wait=false` doesn't wait.
-- **With several [replicas](configuration.md#with-several-replicas) of core,** each restarts the plugin in turn. The command lists how each one did and exits 1 when one failed. It always waits then, for up to a minute per replica.
+- **With several [replicas](configuration.md#with-several-replicas) of core,** each restarts the plugin in turn, starting with those where it isn't ready. `--not-ready` restarts it only on those. The command lists how each one did and exits 1 when one failed. It always waits then, for up to a minute per replica.
 - **`kigumi events watch`** connects again by itself, and tells you if it missed events. See [Events](plugins/events.md).
 
 ## Work with the catalog

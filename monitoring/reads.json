@@ -376,6 +376,24 @@
     ]
   },
   {
+    "metric": "kigumi_core_condition",
+    "labels": [
+      "severity",
+      "status",
+      "type"
+    ],
+    "where": [
+      "rule KigumiCoreConditionFalse"
+    ]
+  },
+  {
+    "metric": "kigumi_database_up",
+    "labels": [],
+    "where": [
+      "rule KigumiDatabaseDown"
+    ]
+  },
+  {
     "metric": "kigumi_events_gone_total",
     "labels": [],
     "where": [
@@ -808,6 +826,13 @@
     ],
     "where": [
       "rule KigumiFileDescriptors"
+    ]
+  },
+  {
+    "metric": "store_lease_held",
+    "labels": [],
+    "where": [
+      "rule KigumiJobWithoutReplica"
     ]
   },
   {

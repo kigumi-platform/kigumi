@@ -113,7 +113,7 @@ func TestURLStaysSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(t, d)
-	eventually(t, "it says why", 10*time.Second, func() bool { return strings.Contains(d.Err().Error(), "can't connect") })
+	eventually(t, "it says why", 10*time.Second, func() bool { return strings.Contains(d.Err().Error(), "refuses the connection") })
 	if s := d.Err().Error(); strings.Contains(s, "pw-word") || strings.Contains(s, "someone") {
 		t.Error(s)
 	}
