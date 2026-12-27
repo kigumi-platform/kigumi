@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -229,7 +230,11 @@ func (s *metricSink) Export(_ context.Context, rm *metricdata.ResourceMetrics) e
 		return s.err
 	}
 	s.sends++
-	s.rm = rm
+	// A copy: the reader empties rm for its next send once this returns.
+	s.rm = &metricdata.ResourceMetrics{Resource: rm.Resource}
+	for _, sm := range rm.ScopeMetrics {
+		s.rm.ScopeMetrics = append(s.rm.ScopeMetrics, metricdata.ScopeMetrics{Scope: sm.Scope, Metrics: slices.Clone(sm.Metrics)})
+	}
 	s.names = nil
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {

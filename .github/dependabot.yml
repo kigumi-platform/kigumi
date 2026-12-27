@@ -9,7 +9,8 @@ updates:
     directory: /
     schedule: {interval: weekly}
     groups: {images: {patterns: ["*"]}}
+  # Not /spec: every plugin builds with it, so its libraries change with theirs.
   - package-ecosystem: gomod
-    directories: [/, /spec, /monitoring]
+    directories: [/, /monitoring]
     schedule: {interval: weekly}
     groups: {go: {patterns: ["*"]}}
