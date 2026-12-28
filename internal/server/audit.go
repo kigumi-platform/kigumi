@@ -374,13 +374,35 @@ func (s *server) recordCall(r *http.Request, info *accessInfo, w *auditWriter) {
 	s.writeAudit(r.Context(), rec)
 }
 
-// writeAudit writes rec, telling the log of an event lost.
-func (s *server) writeAudit(ctx context.Context, rec audit.Record) {
-	if s.audit == nil {
+// writeAudit writes recs, telling the log of each event lost. They wait for
+// the disk once, together.
+func (s *server) writeAudit(ctx context.Context, recs ...audit.Record) {
+	if s.audit == nil || len(recs) == 0 {
 		return
 	}
-	if err := s.audit.Log.Write(ctx, rec); err != nil {
-		s.log.Error("audit event not recorded", "type", rec.Type, "outcome", rec.Outcome, "sub", rec.Actor.Sub, "error", err)
+	lost := func(err error, recs ...audit.Record) {
+		for _, rec := range recs {
+			s.log.Error("audit event not recorded", "type", rec.Type, "outcome", rec.Outcome, "sub", rec.Actor.Sub, "error", err)
+		}
+	}
+	if len(recs) > 1 {
+		// Events written together are written all or none, so one that is not
+		// valid goes on its own, where it is refused and counted.
+		recs = slices.DeleteFunc(recs, func(rec audit.Record) bool {
+			if s.audit.Log.Check(rec) == nil {
+				return false
+			}
+			if err := s.audit.Log.Write(ctx, rec); err != nil {
+				lost(err, rec)
+			}
+			return true
+		})
+		if len(recs) == 0 {
+			return
+		}
+	}
+	if err := s.audit.Log.WriteAll(ctx, recs...); err != nil {
+		lost(err, recs...)
 	}
 }
 
@@ -677,6 +699,7 @@ func (s *server) recordDecisions(ctx context.Context, id *identity.Identity, cal
 		}
 		groups[k].n++
 	}
+	var recs []audit.Record
 	for _, g := range groups {
 		key := []string{caller, g.c.Permission, strconvBool(g.allow), g.reason}
 		if id != nil {
@@ -708,8 +731,9 @@ func (s *server) recordDecisions(ctx context.Context, id *identity.Identity, cal
 			}
 			rec.Source = info.source
 		}
-		s.writeAudit(ctx, rec)
+		recs = append(recs, rec)
 	}
+	s.writeAudit(ctx, recs...)
 }
 
 // auditResource is the resource a permission check is about: a catalog

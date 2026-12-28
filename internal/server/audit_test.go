@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -336,6 +337,51 @@ func TestAuditDecisionBatches(t *testing.T) {
 	}
 	if a := got[3].Actor; a.Type != "plugin" || a.Sub != "plugin:default/notifications" || len(a.Via) != 1 || a.Via[0].Plugin != "catalog" {
 		t.Errorf("plugin for itself: actor %+v", a)
+	}
+}
+
+// The decisions of one call wait for the disk once, whatever their number:
+// a page waits for them. One that is not valid doesn't take the others along.
+func TestAuditDecisionsWaitOnce(t *testing.T) {
+	_, l := auditSetup(t, audit.Options{})
+	s := &server{audit: &Audit{Log: l}, decisions: newRepeats(), log: slog.New(slog.DiscardHandler)}
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(l.Collector())
+	writes := func() uint64 {
+		t.Helper()
+		fs, err := reg.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			if f.GetName() == "kigumi_audit_write_seconds" {
+				return f.GetMetric()[0].GetHistogram().GetSampleCount()
+			}
+		}
+		t.Fatal("no kigumi_audit_write_seconds")
+		return 0
+	}
+	const n = 20
+	checks, reasons := make([]check, n), make([]string, n)
+	for i := range n {
+		checks[i], reasons[i] = check{Permission: "catalog.entity.read"}, fmt.Sprintf("rule-%d", i)
+	}
+	before := writes()
+	s.recordDecisions(t.Context(), &identity.Identity{Subject: "user:default/bob"}, "catalog", checks, make([]bool, n), reasons, "rbac")
+	if got := writes() - before; got != 1 {
+		t.Errorf("%d decisions: %d writes, want 1", n, got)
+	}
+	if got := auditEvents(t, l, "core.permission.check"); len(got) != n {
+		t.Errorf("%d events, want %d", len(got), n)
+	}
+
+	rec := func(typ string) audit.Record {
+		return audit.Record{Type: typ, Outcome: "denied", Reason: "permission_denied", Actor: specaudit.Actor{Type: "user", Sub: "user:default/eve"},
+			Data: map[string]any{"permission": "catalog.entity.read", "provider": "rbac"}}
+	}
+	s.writeAudit(t.Context(), rec("core.permission.check"), rec("no.such.type"), rec("core.permission.check"))
+	if got := auditEvents(t, l, "core.permission.check"); len(got) != n+2 {
+		t.Errorf("with one that is not valid: %d events, want %d", len(got), n+2)
 	}
 }
 

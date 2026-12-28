@@ -45,6 +45,7 @@ type Postgres struct {
 
 	sessions remembered[Session]
 	people   remembered[User]
+	seeing   sync.Map // by subject: whose Seen is being saved
 }
 
 // remembered is what a replica last read, by key.
@@ -465,23 +466,34 @@ func (s *Postgres) StartCheck(token string, every time.Duration) bool {
 	return err == nil && n == 1
 }
 
-// EndCheck implements Store.
+// EndCheck implements Store. The other replicas hear only of a new identity:
+// the database commits notes one after another, and everyone who signed in at
+// the same time is checked at the same time.
 func (s *Postgres) EndCheck(token string, answered bool, id *Identity) error {
 	h := Hash(token)
 	if answered && id == nil {
 		_, err := s.endOnly(`hash = $1`, h)
 		return err
 	}
-	return s.db.Tx(func(ctx context.Context, tx pgx.Tx) error {
+	err := s.db.Tx(func(ctx context.Context, tx pgx.Tx) error {
 		if !answered {
 			_, err := tx.Exec(ctx, `UPDATE sessions SET checking_until = NULL WHERE hash = $1`, h)
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE sessions SET checking_until = NULL, checked = now(), identity = $2::text::jsonb WHERE hash = $1`, h, asJSON(id)); err != nil {
+		var changed bool
+		err := tx.QueryRow(ctx, `UPDATE sessions s SET checking_until = NULL, checked = now(), identity = $2::text::jsonb
+			FROM (SELECT hash, identity FROM sessions WHERE hash = $1 FOR UPDATE) old WHERE s.hash = old.hash
+			RETURNING s.identity <> old.identity`, h, asJSON(id)).Scan(&changed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // it ended meanwhile
+		}
+		if err != nil || !changed {
 			return err
 		}
 		return s.forgetAll(ctx, tx, []string{h})
 	})
+	s.sessions.forget(h) // Checked is new here
+	return err
 }
 
 // Run ends the sessions and sign-ins past their time, every minute until
@@ -508,25 +520,46 @@ func (s *Postgres) Run(stop <-chan struct{}, logErr func(error)) {
 	}
 }
 
-// SeenUser implements Store. While the database is away nothing is noted,
-// which only leaves Seen older.
+// SeenUser implements Store. It is called with every request, so it writes
+// only what is new, and Seen once every touchEvery. While the database is
+// away nothing is noted, which only leaves Seen older.
 func (s *Postgres) SeenUser(provider string, id Identity, _ time.Time) error {
 	now := s.now()
-	old, known := s.people.get(id.Subject, now, outageFor)
-	same := known && old.Provider == provider && sameIdentity(old.Identity, id)
-	if same && now.Sub(old.Seen) < touchEvery {
-		return nil
+	unchanged := func(u *User) bool { return u.Provider == provider && sameIdentity(u.Identity, id) }
+	if old, ok := s.people.get(id.Subject, now, outageFor); ok && unchanged(&old) {
+		if now.Sub(old.Seen) < touchEvery {
+			return nil
+		}
+		// Of their requests at this moment, one moves Seen on.
+		if _, busy := s.seeing.LoadOrStore(id.Subject, true); busy {
+			return nil
+		}
+		defer s.seeing.Delete(id.Subject)
 	}
 	gen := s.people.generation()
 	var u *User
-	err := s.db.Tx(func(ctx context.Context, tx pgx.Tx) (err error) {
-		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO people (subject, provider, identity, seen) VALUES ($1, $2, $3::text::jsonb, now())
-			ON CONFLICT (subject) DO UPDATE SET provider = excluded.provider, identity = excluded.identity, seen = excluded.seen RETURNING `+userColumns, id.Subject, provider, asJSON(id)))
-		if err == nil && !same {
-			err = store.Note(ctx, tx, peopleTopic, digest(id.Subject))
-		}
+	var recent bool
+	// Not remembered is not new: a note has the replica that sent it forget
+	// them too. Without this read, each save would lead to the next.
+	err := s.db.Do(func(ctx context.Context, q store.Conn) (err error) {
+		u, err = scanUser(q.QueryRow(ctx, `SELECT `+userColumns+`, seen > now() - $2::interval FROM people WHERE subject = $1`, id.Subject, touchEvery), &recent)
 		return err
 	})
+	if err == nil && unchanged(u) && recent {
+		s.people.keep(id.Subject, *u, now, gen)
+		return nil
+	}
+	if err == nil || errors.Is(err, pgx.ErrNoRows) {
+		changed := err != nil || !unchanged(u)
+		err = s.db.Tx(func(ctx context.Context, tx pgx.Tx) (err error) {
+			u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO people (subject, provider, identity, seen) VALUES ($1, $2, $3::text::jsonb, now())
+				ON CONFLICT (subject) DO UPDATE SET provider = excluded.provider, identity = excluded.identity, seen = excluded.seen RETURNING `+userColumns, id.Subject, provider, asJSON(id)))
+			if err == nil && changed {
+				err = store.Note(ctx, tx, peopleTopic, digest(id.Subject))
+			}
+			return err
+		})
+	}
 	switch {
 	case errors.Is(err, ErrUnavailable):
 		return nil

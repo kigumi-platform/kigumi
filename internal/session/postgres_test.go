@@ -245,6 +245,56 @@ func TestPostgresChecks(t *testing.T) {
 	}
 }
 
+// Only a check that found something new tells the other replicas: the
+// database commits those one after another, and all who signed in together
+// are checked together.
+func TestPostgresChecksTellWhatChanged(t *testing.T) {
+	c := twoReplicas(t, "")
+	tok, _ := signIn(t, c.a, alice(), "")
+	// told is how many notes b heard while do ran, a minute later. One more, sent after
+	// them, marks the end.
+	told := func(do func()) uint64 {
+		t.Helper()
+		mark := func() uint64 {
+			t.Helper()
+			d := digest(rand.Text())
+			if err := c.a.db.Do(func(ctx context.Context, q store.Conn) error { return store.Note(ctx, q, sessionsTopic, d) }); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the other replica hears a note", 5*time.Second, func() bool {
+				c.b.sessions.mu.Lock()
+				defer c.b.sessions.mu.Unlock()
+				return c.b.sessions.forgot[d] > 0
+			})
+			return c.b.sessions.generation()
+		}
+		c.pass(time.Minute)
+		before := mark()
+		do()
+		return mark() - before - 1
+	}
+	check := func(id Identity) {
+		t.Helper()
+		if !c.a.StartCheck(tok, 30*time.Second) {
+			t.Fatal("no check was due")
+		}
+		if err := c.a.EndCheck(tok, true, &id); err != nil {
+			t.Fatal(err)
+		}
+		if x, ok, err := c.a.Lookup(tok); err != nil || !ok || time.Since(x.Checked) > 30*time.Second || !slices.Equal(x.Identity.Groups, id.Groups) {
+			t.Fatalf("after the check: %+v, %v, %v", x, ok, err)
+		}
+	}
+	if n := told(func() { check(alice()) }); n != 0 {
+		t.Errorf("nothing changed: %d notes", n)
+	}
+	ops := alice()
+	ops.Groups = []string{"ops"}
+	if n := told(func() { check(ops) }); n != 1 {
+		t.Errorf("new groups: %d notes, want 1", n)
+	}
+}
+
 func TestPostgresPeople(t *testing.T) {
 	c := twoReplicas(t, "")
 	sub := alice().Subject
@@ -285,6 +335,66 @@ func TestPostgresPeople(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "forgotten at the other replica", rememberFor/2, func() bool { _, ok, _ := c.a.User(sub); return !ok })
+}
+
+// Requests of a person write nothing while nothing is new: a save has every
+// replica forget them, the one that saved too, and that must not have the
+// next request save again.
+func TestPostgresPeopleSavedOnce(t *testing.T) {
+	c := twoReplicas(t, "")
+	seen := func(s *Postgres, id Identity) {
+		t.Helper()
+		if err := s.SeenUser("basic", id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// saved names the write that made the person's row.
+	saved := func() (tx string) {
+		t.Helper()
+		if err := c.a.db.Do(func(ctx context.Context, q store.Conn) error {
+			return q.QueryRow(ctx, `SELECT xmin::text || '/' || xmax::text FROM people WHERE subject = $1`, alice().Subject).Scan(&tx)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	unknown := func(s *Postgres) func() bool {
+		return func() bool { _, ok := s.people.get(alice().Subject, s.now(), outageFor); return !ok }
+	}
+	requests := func(what string) {
+		t.Helper()
+		first := saved()
+		for i := range 5 {
+			for _, s := range []*Postgres{c.a, c.b} {
+				s.people.forget(alice().Subject) // as a note does, whenever it comes
+				seen(s, alice())
+			}
+			if now := saved(); now != first {
+				t.Fatalf("%s: request %d saved the person again", what, i+1)
+			}
+		}
+	}
+	seen(c.a, alice())
+	eventually(t, "the replica that saved hears its own note", 5*time.Second, unknown(c.a))
+	requests("after the first")
+
+	// A minute later Seen moves on, once.
+	before := saved()
+	c.pass(2 * touchEvery)
+	seen(c.b, alice())
+	if saved() == before {
+		t.Error("seen again after two minutes: not saved")
+	}
+	requests("after a minute")
+
+	// What changed is saved at once, and the other replica hears of it.
+	ops := alice()
+	ops.Groups = []string{"ops"}
+	seen(c.a, ops)
+	eventually(t, "the other replica has the new groups", 2*time.Second, func() bool {
+		u, ok, err := c.b.User(alice().Subject)
+		return err == nil && ok && slices.Equal(u.Identity.Groups, ops.Groups)
+	})
 }
 
 func TestPostgresLogins(t *testing.T) {

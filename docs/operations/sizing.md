@@ -16,8 +16,8 @@ A made-up company, with everyone opening pages, searching and following links. E
 
 | | 1,000 entities | 10,000 entities | 50,000 entities |
 |---|---|---|---|
-| 200 people, 95 of 100 | 9 ms | 11 ms | 30 ms |
-| 500 people, 95 of 100 | 8 ms | 14 ms | 0.9 s |
+| 200 people, 95 of 100 | 7 ms | 10 ms | 28 ms |
+| 500 people, 95 of 100 | 6 ms | 12 ms | 142 ms |
 | Requests that failed | 0 | 0 | 0 |
 | CPUs busy with 200 people | 0.4 | 0.6 | 1.3 |
 | The whole catalog is there after a start | 1 s | 2 s | 9 s |
@@ -29,13 +29,13 @@ A changed entity showed within 13 seconds at every size. The catalog reads its s
 
 | 1,000 entities | 10,000 entities | 50,000 entities |
 |---|---|---|
-| 15 ms | 61 ms | 3.9 s |
+| 13 ms | 41 ms | 4.0 s |
 
 The company of 1,000 entities has fewer people, so 60 opened their first page there. With 50,000 entities, more CPUs make this shorter.
 
-**The disk matters with many people.** Kigumi writes the audit log to disk before it answers, so that nothing goes unrecorded. The disk in this test took 1 to 2 ms for such a write. When it took 4 to 9 ms, 95 of 100 pages for 500 people took up to 2 s, with 10,000 entities. Use a fast SSD for core's data directory and PostgreSQL.
+**The disk matters with many people.** Kigumi writes the audit log to disk before it answers, so that nothing goes unrecorded. The disk in this test took 1 to 2 ms for such a write. When it took 4 to 9 ms, 95 of 100 pages for 500 people took about 40 ms instead of 12, with 10,000 entities. First pages wait the longest. Use a fast SSD for core's data directory and PostgreSQL.
 
-**Two replicas** met the same goals with 50,000 entities and 200 people. They shared the same four CPUs, so 95 of 100 took up to 92 ms. On machines of their own, each has its own CPUs.
+**Two replicas** met the same goals with 50,000 entities and 200 people. They shared the same four CPUs, so 95 of 100 took about 130 ms. On machines of their own, each has its own CPUs.
 
 It ran on a laptop with an Intel Core Ultra 7 258V, in performance mode with the charger connected. Kigumi and PostgreSQL had four of its CPUs, and the test had the others. There was no network in between, so add yours. To run it on your machine, see [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load).
 
