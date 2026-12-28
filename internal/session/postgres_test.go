@@ -58,6 +58,24 @@ func twoReplicas(t *testing.T, file string) *replicas {
 	return c
 }
 
+// listen waits until both replicas hear notes: one sent before that is lost.
+func (c *replicas) listen() {
+	c.t.Helper()
+	heard := func(s *Postgres, d string) bool {
+		s.sessions.mu.Lock()
+		defer s.sessions.mu.Unlock()
+		return s.sessions.forgot[d] > 0
+	}
+	eventually(c.t, "both replicas hear notes", 20*time.Second, func() bool {
+		d := digest(rand.Text())
+		if err := c.a.db.Do(func(ctx context.Context, q store.Conn) error { return store.Note(ctx, q, sessionsTopic, d) }); err != nil {
+			c.t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		return heard(c.a, d) && heard(c.b, d)
+	})
+}
+
 // pass lets d go by: every time the database keeps moves back.
 func (c *replicas) pass(d time.Duration) {
 	c.t.Helper()
@@ -250,6 +268,7 @@ func TestPostgresChecks(t *testing.T) {
 // are checked together.
 func TestPostgresChecksTellWhatChanged(t *testing.T) {
 	c := twoReplicas(t, "")
+	c.listen()
 	tok, _ := signIn(t, c.a, alice(), "")
 	// told is how many notes b heard while do ran, a minute later. One more, sent after
 	// them, marks the end.
@@ -342,6 +361,7 @@ func TestPostgresPeople(t *testing.T) {
 // next request save again.
 func TestPostgresPeopleSavedOnce(t *testing.T) {
 	c := twoReplicas(t, "")
+	c.listen()
 	seen := func(s *Postgres, id Identity) {
 		t.Helper()
 		if err := s.SeenUser("basic", id, time.Now()); err != nil {
