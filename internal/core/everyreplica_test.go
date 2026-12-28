@@ -42,6 +42,14 @@ func (r *replica) set(extra string) { r.mu.Lock(); defer r.mu.Unlock(); r.extra 
 
 func replicas(t *testing.T, o store.CommandOptions, names ...string) (rs []*replica, plain string) {
 	t.Helper()
+	return replicasChecking(t, 0, o, names...)
+}
+
+// replicasChecking is replicas that check their plugins' health every so
+// often, 0 for the usual. After registry.LivenessMisses checks they restart
+// one that hangs.
+func replicasChecking(t *testing.T, every time.Duration, o store.CommandOptions, names ...string) (rs []*replica, plain string) {
+	t.Helper()
 	plain, admin, prefix := storetest.Database(t)
 	guest := strings.TrimPrefix(guestPlugins(t), "plugins:\n")
 	echo, err := os.ReadFile(testplugin.Build(t))
@@ -62,6 +70,9 @@ func replicas(t *testing.T, o store.CommandOptions, names ...string) (rs []*repl
 		}
 		r.Core = newCore(t, parseConfig(t, r.dir, body()))
 		r.commandOptions, r.readyTimeout = o, 3*time.Second
+		if every > 0 {
+			r.monitorInterval = every
+		}
 		echoEnv(r.Core, map[string]string{"one": manifestYAML("one", nil, nil, "")})
 		r.SetLoader(func() (*config.Config, error) {
 			r.loads.Add(1)
@@ -76,10 +87,27 @@ func replicas(t *testing.T, o store.CommandOptions, names ...string) (rs []*repl
 		eventually(t, "one is ready", func() bool { return r.reg.Status("one") == registry.StatusReady })
 		rs = append(rs, r)
 	}
+	// Which goes first depends on what the others last shared.
+	for _, r := range rs {
+		r.replicas.Touch()
+	}
+	for _, r := range rs {
+		eventually(t, "each hears that the others are ready", func() bool {
+			var every server.EveryReplica
+			down, up := r.byPlugin("one", r.otherReplicas(&every), &every)
+			return len(down) == 0 && len(up) == len(rs)-1
+		})
+	}
 	return rs, plain
 }
 
 func (r *replica) pid() int { return r.pluginPIDs()["one"] }
+
+// breakPlugin has plugin one not come back from its next restart.
+func (r *replica) breakPlugin() {
+	os.Remove(r.bin)
+	os.WriteFile(r.bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+}
 
 // neverBothDown fails t if plugin one is ever down on every replica at once,
 // until the function it answers is called.
@@ -236,8 +264,7 @@ func TestRestartEveryReplica(t *testing.T) {
 
 	// A plugin that does not come back stays down on one replica only.
 	pb = b.pid()
-	os.Remove(a.bin)
-	os.WriteFile(a.bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	a.breakPlugin()
 	every, err := a.restartEveryReplica(context.Background(), "one", alice, false)
 	if err != nil || states(every.Replicas) != "a failed, b skipped" || b.pid() != pb || !strings.Contains(every.Replicas[1].Message, "because of a: plugin one is not ready") {
 		t.Errorf("%+v %v", every, err)
@@ -250,19 +277,21 @@ func TestRestartEveryReplica(t *testing.T) {
 // A restart begins where the plugin is not ready, so it is never down on
 // every replica, and can leave the others as they are.
 func TestRestartNotReadyFirst(t *testing.T) {
-	rs, _ := replicas(t, store.CommandOptions{}, "a", "b")
+	// Checking less often leaves time to restart what hangs before b does.
+	rs, _ := replicasChecking(t, 400*time.Millisecond, store.CommandOptions{}, "a", "b")
 	a, b := rs[0], rs[1]
 	restart := func(r *replica, only bool, want string) {
 		t.Helper()
 		every, err := r.restartEveryReplica(context.Background(), "one", alice, only)
 		if err != nil || states(every.Replicas) != want {
-			t.Errorf("%s: %v, want %s", states(every.Replicas), err, want)
+			t.Errorf("%+v %v, want %s", every.Replicas, err, want)
 		}
 	}
 	// hang has the plugin of b answer no health check, until it restarts.
 	hears := func(notReady int) {
 		t.Helper()
 		eventually(t, "a hears how b's is", func() bool {
+			b.replicas.Touch()
 			var every server.EveryReplica
 			down, _ := a.byPlugin("one", a.otherReplicas(&every), &every)
 			return len(down) == notReady
@@ -270,7 +299,10 @@ func TestRestartNotReadyFirst(t *testing.T) {
 	}
 	hang := func() {
 		t.Helper()
-		syscall.Kill(b.pid(), syscall.SIGSTOP)
+		pid := 0
+		// To pause process 0 is to pause this test and its make, for good.
+		eventually(t, "b's plugin runs", func() bool { pid = b.pid(); return pid > 0 })
+		syscall.Kill(pid, syscall.SIGSTOP)
 		hears(1)
 	}
 	hears(0)
@@ -289,8 +321,7 @@ func TestRestartNotReadyFirst(t *testing.T) {
 	restart(b, true, "b done")
 
 	// One that stays down leaves the ready one alone.
-	os.Remove(b.bin)
-	os.WriteFile(b.bin, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	b.breakPlugin()
 	hang()
 	pa = a.pid()
 	restart(a, false, "b failed, a skipped")

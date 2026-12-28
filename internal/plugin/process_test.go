@@ -200,6 +200,9 @@ func TestProcessKillEndsAStoppedProcessGracefully(t *testing.T) {
 	}
 	waitHealthy(t, c)
 	before := p.pid()
+	if before == 0 { // to pause process 0 is to pause this test and its make, for good
+		t.Fatal("not running")
+	}
 	syscall.Kill(before, syscall.SIGSTOP)
 	start := time.Now()
 	p.Kill()
