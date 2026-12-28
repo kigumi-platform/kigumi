@@ -818,7 +818,8 @@ func TestRequirerCallsProviderWhileConfiguring(t *testing.T) {
 	consumer.check = func() bool {
 		base, _ := coreURL.Load().(string)
 		if resp, err := http.Get(base + "/_kigumi/health"); err == nil {
-			healthDuringBoot.Store(int32(resp.StatusCode))
+			// The first check only: core checks again once it has started.
+			healthDuringBoot.CompareAndSwap(0, int32(resp.StatusCode))
 			resp.Body.Close()
 		}
 		req, _ := http.NewRequest("GET", base+"/_kigumi/cap/cap-a.v1/ping", nil)
