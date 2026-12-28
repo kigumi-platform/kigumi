@@ -218,7 +218,7 @@ The labels are the ones your Prometheus and Grafana look for. You get kigumi's [
 ## Upgrade
 
 1. Read the release notes and back up the database.
-2. Run `helm upgrade` with your values and the version you want:
+2. Run `helm upgrade` with your values and the version you want. Chart versions have no `v`:
 
    ```sh
    helm upgrade kigumi oci://ghcr.io/kigumi-platform/charts/kigumi --version 1.2.3 \

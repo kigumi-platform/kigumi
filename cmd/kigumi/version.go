@@ -23,11 +23,15 @@ func init() {
 // v0.0.0-20261122020307-b20082e843b7: a build of a commit, not a release.
 var pseudoVersion = regexp.MustCompile(`-(?:\d+\.)?\d{14}-[0-9a-f]{12}(?:\+|$)`)
 
-// buildVersion is stamped when the build set one; else the module's
+// buildVersion is stamped when the build set one, with the v a release
+// starts with, which image tags lack; else the module's
 // release version, as go install …@v1.4.0 records it; else dev and the
 // commit, such as dev+b20082e, with -dirty for uncommitted changes; else
 // dev.
 func buildVersion(stamped string, bi *debug.BuildInfo) string {
+	if stamped != "dev" && stamped != "" && stamped[0] >= '0' && stamped[0] <= '9' {
+		return "v" + stamped
+	}
 	if stamped != "dev" || bi == nil {
 		return stamped
 	}

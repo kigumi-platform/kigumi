@@ -3,7 +3,7 @@ name: kigumi
 description: "kigumi: a plugin-first internal developer platform, from one replica to high availability"
 type: application
 version: 0.1.0
-appVersion: "0.1.0"
+appVersion: "v0.1.0"
 kubeVersion: ">=1.29.0-0"
 home: https://kigumi.sadman.xyz
 sources: [https://kigumi.sadman.xyz/kigumi]

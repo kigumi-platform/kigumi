@@ -141,7 +141,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 func TestPluginsApart(t *testing.T) {
 	objects := mustRender(t, ha)
 	c := load(t, objects)
-	for name, image := range map[string]string{"notifications": "ghcr.io/kigumi-platform/kigumi-bundle:0.1.0", "scaffolder": "ghcr.io/acme/scaffolder:1.2.3"} {
+	for name, image := range map[string]string{"notifications": "ghcr.io/kigumi-platform/kigumi-bundle:v0.1.0", "scaffolder": "ghcr.io/acme/scaffolder:1.2.3"} {
 		i := slices.IndexFunc(c.Plugins, func(p config.PluginRef) bool { return p.Name == name })
 		if i < 0 || c.Plugins[i].URL != "http://idp-kigumi-"+name+":8080" {
 			t.Errorf("%s has no address in kigumi.yml: %+v", name, c.Plugins)
@@ -375,6 +375,9 @@ func TestPackage(t *testing.T) {
 	}
 	if want := "ghcr.io/acme/kigumi-bundle@" + digest; !strings.Contains(string(got), want) {
 		t.Errorf("the packaged chart does not run %s", want)
+	}
+	if want := `app.kubernetes.io/version: "v1.2.3-rc.1"`; !strings.Contains(string(got), want) {
+		t.Errorf("the packaged chart has no %s, the release's tag", want)
 	}
 	if out, err := exec.Command("./package.sh", "1.2.3", "ghcr.io/acme", "latest", dir).CombinedOutput(); err == nil {
 		t.Errorf("package.sh took a tag for a digest: %s", out)

@@ -14,7 +14,7 @@ Set `server.dataDir: /data` in the config. Core then keeps each managed plugin's
 
 `examples/compose` in kigumi-plugins is a complete setup for one host.
 
-`latest` is the newest release, which is good for trying kigumi. In production, name a version such as `1.2.3`, or better a digest. A restart can't bring a new version then, and all replicas run the same one.
+`latest` is the newest release, which is good for trying kigumi. In production, name a version such as `v1.2.3`, or better a digest. A restart can't bring a new version then, and all replicas run the same one.
 
 ## Which image
 
@@ -202,12 +202,11 @@ It fails when the image has a serious vulnerability that has a fix, a secret or 
 
 ### Tags
 
-A release tags every image with its version, such as `1.2.3`, and the newest one also with `latest`. A pre-release only gets `latest` while there is no other release. Other builds have these tags:
+A release tags every image with its version, such as `v1.2.3`, and the newest one also with `latest`. A pre-release only gets `latest` while there is no other release. Other builds have these tags:
 
 | Image | Tag |
 |---|---|
-| Core and the bundle | `dev-<commit>` |
-| A plugin | Its version and the commit, such as `0.1.0-1a2b3c4d5e6f` |
+| Core, a plugin or the bundle | `dev-<commit>` |
 | A plugin or the bundle, built for your own machine | Also `:local` |
 
 `-dirty` marks a build with changes that weren't committed.

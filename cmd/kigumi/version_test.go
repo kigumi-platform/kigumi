@@ -17,7 +17,9 @@ func TestBuildVersion(t *testing.T) {
 		bi            *debug.BuildInfo
 		want          string
 	}{
-		{"stamped wins", "1.4.0", info("v1.3.0", nil), "1.4.0"},
+		{"stamped wins", "1.4.0", info("v1.3.0", nil), "v1.4.0"},
+		{"stamped with v", "v1.4.0", nil, "v1.4.0"},
+		{"stamped with a commit", "dev-b20082e843b7", nil, "dev-b20082e843b7"},
 		{"release", "dev", info("v1.4.0", nil), "v1.4.0"},
 		{"dirty release", "dev", info("v1.4.0+dirty", vcs("b20082e843b7fae7", "true")), "v1.4.0+dirty"},
 		{"commit", "dev", info("v0.0.0-20261122020307-b20082e843b7", vcs("b20082e843b7fae7", "false")), "dev+b20082e"},

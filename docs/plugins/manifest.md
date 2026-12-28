@@ -24,7 +24,7 @@ Every field and limit is in the [protocol](../../spec/plugin/openapi.yml). This 
 | Field | What it is for |
 |---|---|
 | `name` | Must equal the name in kigumi.yml. Report `KIGUMI_PLUGIN_NAME` when it is set. |
-| `version` | Required. |
+| `version` | Required. Which build runs. Change it with every release: the Status page shows it, and warns when replicas run different versions. |
 | `title` | The plugin's name for people, where it has no nav label. At most 40 characters. |
 | `mount` | The path the plugin is served under. Default: `/<name>`. |
 | `provides` | Capabilities it implements. See [Providing capabilities](providing.md). |

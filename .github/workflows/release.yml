@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 30
     permissions: {contents: read, packages: write, id-token: write} # id-token: cosign signs as this workflow, without a key
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ github.ref_name }}
       REGISTRY: ${{ needs.version.outputs.registry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,8 +70,8 @@ jobs:
         run: |
           go run ./tools/changelog show "$TAG" "https://github.com/$GITHUB_REPOSITORY/blob/$TAG" > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" dist/* --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$([[ $VERSION == *-* ]] && echo true || echo false)"
-      - run: tools/latest.sh "$VERSION" "$REGISTRY/kigumi"
+      - run: tools/latest.sh "$GITHUB_REF_NAME" "$REGISTRY/kigumi"
         env: {GH_TOKEN: "${{ github.token }}"}
       # Last, so that the release is complete when a new package is still private.
       - if: ${{ !github.event.repository.private }}
-        run: tools/public-check.sh "$VERSION" "$REGISTRY/kigumi"
+        run: tools/public-check.sh "$REGISTRY/kigumi:$GITHUB_REF_NAME"
