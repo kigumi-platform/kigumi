@@ -34,6 +34,17 @@ SKIP=(
 
 engine=$(command -v podman || command -v docker) || { echo "scan: needs podman or docker" >&2; exit 1; }
 run() { "$engine" run --rm --security-opt label=disable "$@"; }
+# pull gets an image before it runs. Registries fail for a moment now and
+# then, and that says nothing about the code.
+pull() {
+	local wait
+	for wait in 5 15 30 60 0; do
+		if "$engine" image inspect "$1" >/dev/null 2>&1 || "$engine" pull -q "$1" >/dev/null; then return; fi
+		[ $wait = 0 ] || { echo "scan: no scanner image yet, trying again in ${wait}s" >&2; sleep $wait; }
+	done
+	echo "scan: could not download $1" >&2
+	return 1
+}
 
 case "${1:-}" in
 vuln)
@@ -44,6 +55,7 @@ vuln)
 		'out=$(cd "$1" && "$2" ./... 2>&1) || { printf "== %s\n%s\n" "$1" "$out"; exit 1; }' _ {} "$bin/govulncheck"
 	;;
 secrets)
+	pull "$GITLEAKS"
 	# A worktree's history is in the main checkout, so a bare clone is read.
 	tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 	git clone -q --bare --no-local . "$tmp/repo"
@@ -52,6 +64,7 @@ secrets)
 		git /repo --config /gitleaks.toml --redact=100 --no-banner --verbose
 	;;
 code)
+	pull "$SEMGREP"
 	# The files git has, without git: a worktree's points outside the folder.
 	tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 	git ls-files -z -co --exclude-standard | tar --null --ignore-failed-read -T - -cf - | tar -xf - -C "$tmp"
@@ -67,6 +80,7 @@ image)
 		if command -v $e >/dev/null && $e image inspect "$image" >/dev/null 2>&1; then engine=$e; break; fi; done
 	[ -n "$engine" ] || { echo "scan: no image $image here: build it first" >&2; exit 1; }
 	tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
+	pull "$TRIVY"
 	"$engine" save "$image" -o "$tmp/image.tar"
 	chmod 755 "$tmp"; chmod 644 "$tmp/image.tar"
 	run -v "$tmp:/scan:ro" -v kigumi-trivy:/root/.cache/trivy "$TRIVY" image --input /scan/image.tar --quiet \
