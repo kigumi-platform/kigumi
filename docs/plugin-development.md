@@ -177,9 +177,17 @@ $ curl -s http://127.0.0.1:8080/hello/
 3. The plugin answered its health check with `200`, so core began sending it traffic.
 4. Your request went to core, which checked who you are and passed it on.
 
-To change the plugin, build it again, stop kigumi with Ctrl-C and start it again. Once you use a real sign-in plugin, you can [restart one plugin alone](plugins/running.md#change-and-restart). A guest can't.
+### 5. Change it
 
-**Next:** [build a plugin for your portal](plugins/tutorial.md). It adds who is asking, the catalog and permissions.
+Stop kigumi with Ctrl-C and start it with `dev` instead of `run`:
+
+```sh
+./bin/kigumi dev
+```
+
+Now change the text in `hello/main.go` and save it. kigumi builds the plugin and restarts it, and the page has the new text a moment later. [Change and restart](plugins/running.md#change-and-restart) has the details.
+
+**Next:** [build a plugin for your portal](plugins/tutorial.md). It starts from `kigumi plugins new`, and adds who is asking, the catalog and permissions.
 
 ## Guides
 

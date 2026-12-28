@@ -92,7 +92,7 @@ func (w *accessWriter) Flush() {
 func (w *accessWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // quietRoutes are logged at debug: polled all the time, by machines.
-var quietRoutes = map[string]bool{"GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
+var quietRoutes = map[string]bool{"GET " + devPath: true, "GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
 
 // logAccess writes the access line of a request core took under its
 // route pattern, as telemetry.log.access.mode says.

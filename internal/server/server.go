@@ -138,6 +138,9 @@ type Options struct {
 	// in /_kigumi/status. "" tells it nobody.
 	Version     string
 	HideVersion bool
+	// Dev is what kigumi dev is doing, nil without it. Core then listens on
+	// this computer only, and tells its pages (GET /_kigumi/dev).
+	Dev *Dev
 	// Timezone is kigumi.yml's timezone, for /_kigumi/me.
 	Timezone string
 	// Browser takes the UI's pages' telemetry (telemetry.browser); nil
@@ -159,6 +162,7 @@ func (s *server) perms() *PermissionChecker {
 }
 
 type server struct {
+	dev        *Dev // see Options.Dev
 	accessLog  *slog.Logger
 	accessMode string
 
@@ -235,6 +239,7 @@ func New(opts Options) http.Handler {
 		opts.Logins = session.NewLogins()
 	}
 	s := &server{
+		dev:      opts.Dev,
 		database: opts.Database,
 		restart:  opts.Restart,
 		managed:  opts.Managed,
@@ -386,6 +391,7 @@ func (s *server) routes() []route {
 		}},
 		{pattern: "GET /_kigumi/nav", handler: s.handleNav},
 		{pattern: "GET /_kigumi/me", handler: s.handleMe},
+		{pattern: "GET " + devPath, handler: s.handleDev},
 		{pattern: "GET /_kigumi/apis", handler: s.handleAPIs},
 		{pattern: "GET /_kigumi/openapi/{name}", handler: s.handleOpenAPI},
 		{pattern: "GET /_kigumi/jwks", handler: func(w http.ResponseWriter, r *http.Request) { s.jwksH.ServeHTTP(w, r) }},
@@ -448,7 +454,7 @@ func (s *server) routes() []route {
 
 // untraced are the routes polled all the time, by load balancers and
 // scrapers, whose spans would bury the rest.
-var untraced = map[string]bool{"GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
+var untraced = map[string]bool{"GET " + devPath: true, "GET /_kigumi/health": true, "GET /_kigumi/metrics": true}
 
 // route rejects unclean paths and dispatches through the route table.
 func (s *server) route(w http.ResponseWriter, r *http.Request) {

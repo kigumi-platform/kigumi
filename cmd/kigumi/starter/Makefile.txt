@@ -1,0 +1,10 @@
+.PHONY: build test
+
+build:
+	go build -o bin/my-plugin .
+	# The manifest next to the program, for kigumi validate.
+	cp plugin.yml bin/plugin.yml
+
+test:
+	go vet ./...
+	go test ./...

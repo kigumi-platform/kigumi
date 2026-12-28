@@ -154,6 +154,16 @@ It runs the plugin's program with the data directory and database that `kigumi.y
 
 For a plugin in its own container, run its program there: `auth-basic users add alice`.
 
+## Write a plugin
+
+| Command | What it does |
+|---|---|
+| `kigumi plugins new NAME` | Writes a small working plugin in Go into a new folder: a page, its manifest and a test. |
+| `kigumi dev` | Starts kigumi like `kigumi run`, and builds and restarts a plugin [each time you save it](plugins/running.md#change-and-restart). |
+
+- **`kigumi plugins new`** never writes into a folder that has files. `--dir` names another folder, and `--module` another Go module than `example.com/NAME`.
+- **`kigumi dev`** watches every plugin whose source it finds. Name plugins to watch only those. It only listens on your computer.
+
 ## Look at a running kigumi
 
 | Command | What it does | Needs |

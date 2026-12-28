@@ -65,7 +65,7 @@ kigumi plugins status catalog
 
 **A change to `kigumi.yml` does nothing.** kigumi reads it when it starts. Restart it.
 
-**A plugin you rebuilt still acts like the old one.** Restart it with `kigumi plugins restart NAME`.
+**A plugin you rebuilt still acts like the old one.** Restart it with `kigumi plugins restart NAME`, or use [`kigumi dev`](plugins/running.md#change-and-restart), which does it for you. If `kigumi dev` lists the plugin as not watched, tell it [where the source is](plugins/running.md#where-the-source-is).
 
 ## Get more information
 

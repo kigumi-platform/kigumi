@@ -291,6 +291,14 @@ func (c *Config) validate() Errors {
 				add(field("database.maxConnections"), p.Line, "must be 1 to 1000, got %d", d.MaxConnections)
 			}
 		}
+		if d := p.Dev; d != nil {
+			switch {
+			case p.Run == "":
+				add(field("dev"), p.Line, "is for managed plugins (run): kigumi dev does not restart an external one")
+			case d.Dir == "":
+				add(field("dev.dir"), p.Line, "is required with dev: the folder of the plugin's source")
+			}
+		}
 		if p.Mount != "" {
 			if msg := naming.CheckMount(p.Mount); msg != "" {
 				add(field("mount"), p.Line, "%s", msg)

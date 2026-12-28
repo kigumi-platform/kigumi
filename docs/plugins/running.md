@@ -73,7 +73,51 @@ The Go SDK's `store` package does all of this, for both databases.
 
 ## Change and restart
 
-Build the plugin again and restart it. Core and the other plugins keep running:
+While you write a plugin, start kigumi with `kigumi dev` instead of `kigumi run`:
+
+```sh
+kigumi dev          # every plugin whose source it finds
+kigumi dev hello    # only this one
+```
+
+It is the same kigumi, with the same `kigumi.yml`. Sign-in and permissions work as in production, so you notice a missing permission right away.
+
+| You save | What happens |
+|---|---|
+| A plugin's code | That plugin is built and restarted. Open pages reload. |
+| Code that doesn't build | The version before runs on. The error is in the terminal and on your open pages. |
+| A Go module on your computer that plugins use, through `replace` or `go.work` | Every plugin that uses it is built and restarted. |
+| `kigumi.yml` | It is applied, as by [`kigumi reload`](../configuration.md#applying-a-change). With a problem in it, the settings from before stay. |
+
+A page where you typed something doesn't reload by itself. It offers a **Reload** button.
+
+**Never use `kigumi dev` in production.** Its pages show what builds print. It only listens on the computer it runs on, whatever `server.listen` says.
+
+### Where the source is
+
+For a program `bin/hello`, or `hello/bin/hello`, kigumi looks next to it:
+
+1. A folder `hello`, or the folder `bin` is in.
+2. A folder `cmd/hello`.
+
+It runs `make build` when there is a Makefile with that target for the program, else `go build`. Plugins without source there run as they are.
+
+For another place or another language, say it in `kigumi.yml`:
+
+```yaml
+plugins:
+  - name: reports
+    run: ./reports/start.sh
+    dev:
+      dir: ./reports
+      build: npm run build
+```
+
+Everything in `dir` is watched, except files git ignores. Without `build`, and with neither a Makefile nor Go, the plugin is only restarted.
+
+### Without `kigumi dev`
+
+Build the plugin and restart it. Core and the other plugins keep running:
 
 ```sh
 go build -o bin/hello ./hello && kigumi plugins restart hello
@@ -81,15 +125,7 @@ go build -o bin/hello ./hello && kigumi plugins restart hello
 
 The command waits until the plugin is ready; `--wait=false` skips that. You need the permission `core.plugins.restart`, and `core.status.read` to wait.
 
-To do it on every save, use any file watcher:
-
-```sh
-watchexec -e go -- 'go build -o bin/hello ./hello && kigumi plugins restart hello'
-```
-
-Core reads the manifest again after the restart, so changes to it apply too. If the new manifest conflicts with another plugin, such as by using its path, the plugin stays out and its status tells you why.
-
-To add or remove a plugin, or to change its settings, edit kigumi.yml and run [`kigumi reload`](../configuration.md#applying-a-change).
+Core reads the manifest again after a restart, so changes to it apply too. If the new manifest conflicts with another plugin, such as by using its path, the plugin stays out and its status tells you why.
 
 A restart you ask for never counts as a crash. `kigumi plugins status hello` shows the plugin's status, its conditions and why it last restarted. Over HTTP, a restart is `POST /_kigumi/plugins/<name>/restart`.
 

@@ -1,0 +1,40 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"kigumi.sadman.xyz/kigumi-plugins/sdk/go/identity"
+)
+
+// get opens path as core does, for a person called name; "" for nobody.
+func get(path, token, name string) *httptest.ResponseRecorder {
+	s := &server{token: "secret", verify: func(*http.Request) (identity.Identity, error) {
+		if name == "" {
+			return identity.Identity{}, identity.ErrInvalid
+		}
+		return identity.Identity{Name: name}, nil
+	}}
+	r := httptest.NewRequest("GET", path, nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	return w
+}
+
+func TestPage(t *testing.T) {
+	if w := get("/my-plugin/", "secret", "Alice"); w.Code != 200 || !strings.Contains(w.Body.String(), "Hello, Alice") {
+		t.Errorf("the page answered %d: %s", w.Code, w.Body)
+	}
+	if w := get("/my-plugin/", "secret", ""); w.Code != 401 {
+		t.Errorf("nobody signed in got %d, want 401", w.Code)
+	}
+}
+
+func TestOnlyCoreCalls(t *testing.T) {
+	if w := get("/my-plugin/", "wrong", "Alice"); w.Code != 401 {
+		t.Errorf("a wrong token got %d, want 401", w.Code)
+	}
+}

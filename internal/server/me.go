@@ -75,6 +75,8 @@ type meResponse struct {
 	// Telemetry is what the user's pages send of themselves, when they
 	// send anything.
 	Telemetry *meTelemetry `json:"telemetry,omitempty"`
+	// Dev is whether kigumi dev runs core, so pages follow /_kigumi/dev.
+	Dev bool `json:"dev,omitempty"`
 }
 
 type meHeaderItem struct {
@@ -107,7 +109,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.authFailed(w, err)
 		return
 	}
-	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}, Header: []meHeaderItem{}, Timezone: s.timezone}
+	resp := meResponse{Logins: s.logins(), Menu: []meMenuItem{}, Header: []meHeaderItem{}, Timezone: s.timezone, Dev: s.dev != nil}
 	resp.Login = s.loginTarget(resp.Logins)
 	if id != nil {
 		resp.User = newMeUser(*id)

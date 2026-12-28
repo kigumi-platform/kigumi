@@ -136,17 +136,18 @@ func TestPortalGuides(t *testing.T) {
 			}
 		}
 	})
-	restart := func() {
+	start := func(command string) {
 		t.Helper()
 		stop()
 		write("kigumi.yml", config)
-		running = exec.Command("sh", "-c", "exec "+strings.TrimSpace(docBlock(t, guide, "sh", "kigumi run")))
+		running = exec.Command("sh", "-c", "exec "+strings.TrimSpace(command))
 		running.Dir, running.Stderr = portal, &logs
-		running.Env = append(os.Environ(), "PWD="+portal)
+		running.Env = append(os.Environ(), "PWD="+portal, "GOWORK=off")
 		if err := running.Start(); err != nil {
 			t.Fatal(err)
 		}
 	}
+	restart := func() { t.Helper(); start(docBlock(t, guide, "sh", "kigumi run")) }
 	get := func(user, path string) (int, string) {
 		req, err := http.NewRequest("GET", "http://"+addr+path, nil)
 		if err != nil {
@@ -204,25 +205,60 @@ func TestPortalGuides(t *testing.T) {
 		t.Errorf("alice's Permissions page: %d", code)
 	}
 
-	// The plugin tutorial, in the same portal.
-	setup := local(docBlock(t, tutorial, "sh", "go mod init"), `go get kigumi\.sadman\.xyz/kigumi-plugins/sdk/go@latest`,
-		"go mod edit -replace 'kigumi.sadman.xyz/kigumi-plugins/sdk/go="+plugins+"/sdk/go' -replace 'kigumi.sadman.xyz/kigumi/spec="+core+"/spec'")
-	build := docBlock(t, tutorial, "sh", "go build")
-	write("my-services/main.go", docBlock(t, tutorial, "go", "package main"))
-	sh(portal, setup+build, "")
+	// The plugin tutorial, in the same portal, with kigumi dev running from
+	// its first page to its end.
+	stop()
+	create := exec.Command("sh", "-c", strings.TrimSpace(docBlock(t, tutorial, "sh", "plugins new")))
+	create.Dir = portal
+	create.Env = append(os.Environ(), "PWD="+portal, "GOPROXY=off", "GOWORK=off") // it gets the SDK of this checkout below
+	if out, _ := create.CombinedOutput(); !strings.Contains(string(out), "Created my-services.") {
+		t.Fatalf("kigumi plugins new: %s", out)
+	}
+	sh(portal, "go -C my-services mod edit -replace 'kigumi.sadman.xyz/kigumi-plugins/sdk/go="+plugins+"/sdk/go' -replace 'kigumi.sadman.xyz/kigumi/spec="+core+"/spec'", "")
+	sh(portal, "go -C my-services mod tidy", "")
+	sh(portal, "make -C my-services test", "")
 	config += docBlock(t, tutorial, "yaml", "name: my-services")
-	restart()
+	start(docBlock(t, tutorial, "sh", "kigumi dev"))
 	const page, list = "/my-services/", "/my-services/list.csv"
-	seen := strings.Split(strings.TrimSpace(docBlock(t, tutorial, "text", "Hello,")), "\n")
-	eventually(t, wait, "the page the tutorial shows bob", func() bool {
-		_, body := get("bob", page)
-		for _, line := range seen {
-			if !strings.Contains(body, line) {
-				return false
+	shows := func(what, block string, not ...string) {
+		t.Helper()
+		seen := strings.Split(strings.TrimSpace(docBlock(t, tutorial, "text", block)), "\n")
+		eventually(t, wait, what, func() bool {
+			_, body := get("bob", page)
+			for _, line := range seen {
+				if !strings.Contains(body, line) {
+					return false
+				}
 			}
-		}
-		return !strings.Contains(body, "Billing") && !strings.Contains(body, "Download")
+			for _, x := range not {
+				if strings.Contains(body, x) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	shows("the starter's page", "Hello, Bob")
+	devState := func() string {
+		_, body := get("bob", "/_kigumi/dev")
+		return body
+	}
+	write("my-services/plugin.yml", docBlock(t, tutorial, "yaml", "my-services.list.read"))
+	write("my-services/page.html", docBlock(t, tutorial, "html", "CanDownload"))
+	server := docBlock(t, tutorial, "go", "package main")
+	write("my-services/main.go", server)
+	eventually(t, wait, "the SDK's missing parts to be told", func() bool { return strings.Contains(devState(), "missing go.sum entry") })
+	write("my-services/main_test.go", docBlock(t, tutorial, "go", "TestDownloadNeedsPermission"))
+	sh(portal, docBlock(t, tutorial, "sh", "mod tidy"), "")
+	shows("the page the tutorial shows bob", "Shop", "Billing", "Download")
+	write("my-services/main.go", strings.Replace(server, "func main() {", "func main() { nope", 1))
+	eventually(t, wait, "a build that fails to be told", func() bool {
+		return strings.Contains(devState(), `"build-failed"`) && strings.Contains(devState(), "undefined: nope")
 	})
+	shows("the page as before while the plugin doesn't build", "Shop")
+	write("my-services/main.go", server)
+	eventually(t, wait, "a build that works to clear it", func() bool { return strings.Contains(devState(), `"plugins":[]`) })
+	sh(portal, docBlock(t, tutorial, "sh", "my-services test"), "")
 	if code, _ := get("bob", list); code != http.StatusForbidden {
 		t.Errorf("bob downloads before he may: %d", code)
 	}

@@ -193,6 +193,9 @@ plugins:                                # at least one auth plugin (auth.v1)
 
   - name: notify-webhook
     run: ./kigumi-plugins/notify-webhook/bin/notify-webhook
+    dev:                                # for kigumi dev only, when it doesn't find the source itself
+      dir: ./kigumi-plugins/notify-webhook # watched for changes, and where build runs
+      build: make build                 # default: make build or go build, whichever fits
     exportEvents: true                  # delivers the events teams subscribe (EventSubscription) to their webhooks
     assumeServiceAccounts: true         # checks each event as the subscription's account, if its entity's assumableBy names notify-webhook
 

@@ -65,6 +65,9 @@ type Process struct {
 	stopCh   chan struct{}
 	done     chan struct{} // closed when supervision has fully ended
 
+	// wake ends the wait before the next start; see StartNow.
+	wake chan struct{}
+
 	afterGroupKill func(pid int) // test hook: runs after the exit group kill, before reaping
 }
 
@@ -129,6 +132,7 @@ func NewProcess(opts ProcessOptions) *Process {
 		setEnv: map[string]string{},
 		stopCh: make(chan struct{}),
 		done:   make(chan struct{}),
+		wake:   make(chan struct{}, 1),
 	}
 }
 
@@ -255,6 +259,15 @@ func (p *Process) Restart() bool {
 	p.mu.Unlock()
 	go p.terminate(c)
 	return true
+}
+
+// StartNow has a process that is waiting for its next start, after it
+// crashed or could not start, start at once: its program was built again.
+func (p *Process) StartNow() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
 }
 
 // inheritedEnv names the variables of core's environment a managed plugin
@@ -470,6 +483,10 @@ func (p *Process) supervise(c *child) {
 				p.opts.OnExit()
 			}
 		}
+		select {
+		case <-p.wake: // from before this exit
+		default:
+		}
 		wait := backoff
 		switch {
 		case requested:
@@ -486,6 +503,9 @@ func (p *Process) supervise(c *child) {
 				t.Stop()
 				return
 			case <-t.C:
+			case <-p.wake:
+				t.Stop()
+				backoff = p.opts.BackoffMin
 			}
 			if wait = backoff; !requested {
 				backoff = min(backoff*2, p.opts.BackoffMax)

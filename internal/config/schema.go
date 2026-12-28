@@ -48,6 +48,10 @@ func Schema() map[string]any {
 			"urlFile":        str("A file holding a PostgreSQL URL for this plugin alone, user and password included, such as on a server apart. Managed plugins only: an external one gets KIGUMI_DATABASE_URL_FILE where it runs. Relative to this file"),
 			"maxConnections": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "The most connections each replica of this plugin opens; default database.maxConnections"},
 		}),
+		"dev": object("How kigumi dev builds this managed plugin, when it doesn't find out itself; nothing else reads it", map[string]any{
+			"dir":   str("The folder of the plugin's source, relative to this file: watched for changes, and where build runs. Required with dev"),
+			"build": str("The shell command that builds the plugin, such as npm run build; default make build or go build, whichever fits, else none: the plugin is only restarted"),
+		}),
 		"trustRoot": map[string]any{"type": "boolean", "default": false,
 			"description": "Confirms the plugin is in the trust root: it provides auth.v1, permission.v1 or catalog.v1, so its calls are not scoped by policy. Required on every such plugin and refused on any other"},
 		"delegation": map[string]any{"type": "object",

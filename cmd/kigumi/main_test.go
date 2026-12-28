@@ -368,7 +368,7 @@ func TestServe(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	var stderr bytes.Buffer
-	go func() { done <- serve(ctx, []string{"-c", path}, io.Discard, &stderr) }()
+	go func() { done <- runCmd(ctx, []string{"-c", path}, io.Discard, &stderr) }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -409,7 +409,7 @@ func TestServeBootError(t *testing.T) {
 	free.Close()
 	path := writeProject(t, "server:\n  listen: "+addr+"\nplugins:\n  - name: p\n    url: "+ext.URL+"\n    token: t\ntelemetry:\n  metrics:\n    tokenFile: "+filepath.Join(t.TempDir(), "none")+"\n", nil)
 	var stderr bytes.Buffer
-	if code := serve(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
+	if code := runCmd(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if !strings.Contains(stderr.String(), "telemetry.metrics.tokenFile") {
@@ -436,7 +436,7 @@ func TestServeListenErrorBeforeBoot(t *testing.T) {
 	defer busy.Close()
 	path := writeProject(t, fmt.Sprintf("server:\n  listen: %s\nplugins:\n  - name: p\n    url: %s\n    token: t\n", busy.Addr(), ext.URL), nil)
 	var stderr bytes.Buffer
-	if code := serve(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
+	if code := runCmd(context.Background(), []string{"-c", path}, io.Discard, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if manifestHits.Load() != 0 {

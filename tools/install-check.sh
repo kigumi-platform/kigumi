@@ -28,10 +28,11 @@ echo "$commands" | xargs -P"$(( ($(nproc) + 1) / 2 ))" -I{} bash -euo pipefail -
 if [ "$module" = kigumi.sadman.xyz/kigumi ]; then
 	grep -qx "kigumi v$version" kigumi.out || { echo "install-check: kigumi version says $(cat kigumi.out), not v$version" >&2; exit 1; }
 else
-	mkdir plugin && cd plugin
-	printf 'package main\n\nimport "%s/sdk/go/listener"\n\nvar _ = listener.Open\n\nfunc main() {}\n' "$module" > main.go
-	go mod init example.com/plugin 2> /dev/null
-	go get "$module/sdk/go@v$version" > ../sdk.log 2>&1 && go mod tidy >> ../sdk.log 2>&1 && go build -o plugin . 2>> ../sdk.log ||
+	# As a person starts one, with the kigumi of the same version. It asks for
+	# the newest SDK, which is another one in a dry run.
+	go run "kigumi.sadman.xyz/kigumi/cmd/kigumi@v$version" plugins new plugin > sdk.log 2>&1 || true
+	cd plugin
+	go get "$module/sdk/go@v$version" >> ../sdk.log 2>&1 && go mod tidy >> ../sdk.log 2>&1 && make test build >> ../sdk.log 2>&1 && [ -x bin/plugin ] ||
 		{ echo "install-check: a plugin with $module/sdk/go@v$version" >&2; cat ../sdk.log >&2; exit 1; }
 fi
 echo "install-check: ok, $(echo "$commands" | wc -l) installed"

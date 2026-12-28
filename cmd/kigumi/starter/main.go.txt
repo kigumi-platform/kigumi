@@ -1,0 +1,98 @@
+// Command my-plugin is a kigumi plugin.
+package main
+
+import (
+	"cmp"
+	_ "embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"kigumi.sadman.xyz/kigumi-plugins/sdk/go/identity"
+	"kigumi.sadman.xyz/kigumi-plugins/sdk/go/listener"
+	"kigumi.sadman.xyz/kigumi-plugins/sdk/go/logs"
+)
+
+// manifest tells kigumi what the plugin has and needs.
+//
+//go:embed plugin.yml
+var manifest string
+
+//go:embed page.html
+var pageHTML string
+
+var page = template.Must(template.New("page").Parse(pageHTML))
+
+type server struct {
+	token string
+	// verify checks who a request is for.
+	verify func(*http.Request) (identity.Identity, error)
+}
+
+func main() {
+	logs.Setup(os.Stderr, os.Getenv)
+	people := identity.NewVerifier(os.Getenv("KIGUMI_CORE"), os.Getenv("KIGUMI_PLUGIN_NAME"), nil)
+	s := &server{
+		token: os.Getenv("KIGUMI_TOKEN"),
+		verify: func(r *http.Request) (identity.Identity, error) {
+			return people.Verify(r.Context(), r.Header.Get(identity.Header))
+		},
+	}
+	addr, err := listener.Address("", os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ln, cleanup, err := listener.Open(addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer cleanup()
+	log.Fatal(http.Serve(ln, logs.Middleware(s.handler())))
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /_kigumi/manifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		fmt.Fprint(w, manifest)
+	})
+	// Core sends the plugin's config from kigumi.yml here. Describe it in
+	// plugin.yml (configSchema), then read it from the body.
+	mux.HandleFunc("PUT /_kigumi/config", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /_kigumi/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status": "ok"}`)
+	})
+	mux.HandleFunc("GET /my-plugin/{$}", s.handlePage)
+
+	// Only core has the token, so nobody else can call the plugin.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.token == "" || r.Header.Get("Authorization") != "Bearer "+s.token {
+			http.Error(w, "only core can call this plugin", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) handlePage(w http.ResponseWriter, r *http.Request) {
+	person, err := s.verify(r)
+	switch {
+	case errors.Is(err, identity.ErrUnavailable):
+		http.Error(w, "Couldn't check who you are. Try again.", http.StatusServiceUnavailable)
+		return
+	case err != nil:
+		http.Error(w, "Sign in to see this page.", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := page.Execute(w, map[string]any{"Name": cmp.Or(person.Name, person.Sub)}); err != nil {
+		slog.WarnContext(r.Context(), "page not written", "err", err)
+	}
+}

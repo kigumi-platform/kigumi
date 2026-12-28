@@ -563,6 +563,38 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/dev:
+    get:
+      operationId: getDev
+      summary: What kigumi dev is doing
+      description: >
+        For pages, while `kigumi dev` runs core: the plugins being built, the
+        ones that didn't build and why, and how long ago a plugin last came
+        back changed, so an open page can reload itself. Anyone who reaches
+        core may ask, and `kigumi dev` only listens on the computer it runs
+        on. With `kigumi run`, 404.
+      security: []
+      responses:
+        "200":
+          description: The plugins kigumi dev watches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [age, plugins]
+                properties:
+                  age:
+                    type: integer
+                    description: >
+                      Milliseconds since a plugin last came back changed, or
+                      since core started. A page opened longer ago than that is
+                      out of date.
+                  plugins:
+                    type: array
+                    description: Those being built or not running as changed; the others are fine.
+                    items: { $ref: "#/components/schemas/DevPlugin" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /_kigumi/apis:
     get:
       operationId: listAPIs
@@ -2452,6 +2484,27 @@ components:
               properties:
                 endpoint: { type: string, examples: [/_kigumi/telemetry/browser/v1] }
                 sampleRatio: { type: number, minimum: 0, maximum: 1, description: The share of page loads whose spans are sent and whose calls carry traceparent. }
+        dev:
+          type: boolean
+          description: True while `kigumi dev` runs core, so pages follow /_kigumi/dev; left out otherwise.
+    DevPlugin:
+      type: object
+      required: [name, state, since]
+      properties:
+        name: { type: string, description: "The plugin, or the config file's name.", examples: [my-services, kigumi.yml] }
+        state:
+          type: string
+          enum: [building, build-failed, not-ready, config-rejected, restart-needed]
+          description: >
+            building: it is being built or restarted. build-failed: it didn't
+            build, and the version before runs on. not-ready: it was built,
+            but doesn't run. For kigumi.yml, config-rejected: it has a
+            problem, and the one before stays in use; restart-needed: the
+            settings in output wait for kigumi dev to be started again.
+        since: { type: string, format: date-time }
+        output:
+          type: string
+          description: What the build printed, why the plugin doesn't run or what is wrong with kigumi.yml.
     NamedPicker:
       type: object
       required: [name, source, params]

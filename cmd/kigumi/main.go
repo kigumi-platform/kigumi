@@ -24,6 +24,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
 	"kigumi.sadman.xyz/kigumi/internal/database"
+	"kigumi.sadman.xyz/kigumi/internal/dev"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
 	"kigumi.sadman.xyz/kigumi/internal/memlimit"
@@ -35,6 +36,7 @@ const (
 
 commands:
   run               start the core (-c kigumi.yml, --log-level debug)
+  dev               the same while you write plugins: build and restart them on save (kigumi dev --help)
   validate          validate configuration (--strict: every plugin checked)
   schema            print the JSON Schema of kigumi.yml, with each plugin's config
   config show       print the config kigumi runs with: file, KIGUMI__ variables, defaults
@@ -64,6 +66,7 @@ commands:
   plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
   plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
   plugins restart   restart a plugin core runs, as after rebuilding it
+  plugins new       write a new plugin to start from, in Go
   plugins exec      run a command of a plugin's program, such as adding a user
   version           print version
 
@@ -104,7 +107,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		memlimit.Follow()
-		return serve(ctx, args[1:], stdout, stderr)
+		return runCmd(ctx, args[1:], stdout, stderr)
+	case "dev":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return devCmd(ctx, args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
 	case "schema":
@@ -151,6 +158,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			return restartCmd(ctx, args[2:], stdout, stderr)
+		}
+		if len(args) > 1 && args[1] == "new" {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return newPluginCmd(ctx, args[2:], stdout, stderr)
 		}
 		if len(args) > 1 && args[1] == "exec" {
 			// Ctrl-C reaches the program too, which ends as it likes.
@@ -236,24 +248,40 @@ func configFlag(fs *flag.FlagSet, value, help string) *string {
 	return p
 }
 
-// serve boots the core and serves HTTP until ctx is done.
-func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// serveFlags defines the flags of the commands that start core on fs.
+func serveFlags(fs *flag.FlagSet) (path, logLevel *string) {
+	return configFlag(fs, defaultConfig, "config file"),
+		fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: telemetry.log.level)")
+}
+
+func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	path := configFlag(fs, defaultConfig, "config file")
-	logLevel := fs.String("log-level", "", "log level for this run: debug, info, warn or error (default: telemetry.log.level)")
+	path, logLevel := serveFlags(fs)
 	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
 		return code
 	}
-	if *logLevel != "" && !config.ValidLogLevel(*logLevel) {
-		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", *logLevel)
+	return serve(ctx, *path, *logLevel, nil, stderr)
+}
+
+// serve boots the core and serves HTTP until ctx is done; for kigumi dev,
+// d is what it was asked for.
+func serve(ctx context.Context, path, logLevel string, d *devOptions, stderr io.Writer) int {
+	if logLevel != "" && !config.ValidLogLevel(logLevel) {
+		fmt.Fprintf(stderr, "error: --log-level must be debug, info, warn or error, got %q\n", logLevel)
 		return 2
 	}
 	load := func() (*config.Config, error) {
-		cfg, err := loadConfig(*path)
-		if err == nil && *logLevel != "" {
-			cfg.Telemetry.Log.Level = *logLevel
+		cfg, err := loadConfig(path)
+		if err != nil {
+			return nil, err
 		}
-		return cfg, err
+		if logLevel != "" {
+			cfg.Telemetry.Log.Level = logLevel
+		}
+		if d != nil {
+			forDev(cfg)
+		}
+		return cfg, nil
 	}
 	cfg, err := load()
 	if err != nil {
@@ -299,7 +327,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	logger := logs.Logger
 	logExport.SetLogger(logger)
 	if vars := cfg.EnvVariables(); cfg.FileLess() {
-		logger.Info("no config file: the environment's variables are the config", "path", *path, "variables", vars)
+		logger.Info("no config file: the environment's variables are the config", "path", path, "variables", vars)
 	} else if len(vars) > 0 {
 		logger.Info("config: environment variables set keys over the file", "variables", vars)
 	}
@@ -329,6 +357,16 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			logger.Info("log files opened again")
 		}
 	}()
+	var watcher *dev.Runner
+	if d != nil {
+		if watcher, err = d.prepare(ctx, path, cfg, load, logger, stderr); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		if ctx.Err() != nil {
+			return 0 // Ctrl-C during the first build
+		}
+	}
 	c, err := core.New(cfg, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -337,6 +375,10 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	c.SetLogs(logs)
 	c.SetLoader(load)
 	c.SetLogExport(logExport)
+	if d != nil {
+		d.core = c
+		c.SetDev(watcher.State)
+	}
 	// Listen before Start so a busy port fails fast and plugins can reach
 	// core while they are configured; the handler answers 503 until ready.
 	ln, err := net.Listen("tcp", cfg.Server.Listen)
@@ -372,6 +414,12 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	logger.Info("ready")
+	if watcher != nil {
+		wctx, stop := context.WithCancel(ctx)
+		watching := make(chan struct{})
+		go func() { defer close(watching); watcher.Run(wctx) }()
+		defer func() { stop(); <-watching }()
+	}
 
 	code := 0
 	select {

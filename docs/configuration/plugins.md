@@ -35,6 +35,9 @@ You need at least one plugin, and one of them must be a sign-in plugin.
 | `plugins[].manifest` | `plugin.yml` next to `run` | [A copy of its manifest](#keep-a-copy-of-the-manifest). |
 | `plugins[].sharedFs` | `false` | With `url`: accept a plugin that [needs local files](#plugins-that-run-elsewhere). |
 | `plugins[].env` | none | With `run`: [environment variables](#environment-variables). |
+| `plugins[].dev` | found by itself | With `run`: how [`kigumi dev`](../plugins/running.md#where-the-source-is) builds it. |
+| `plugins[].dev.dir` | next to `run` | The folder of its source. |
+| `plugins[].dev.build` | `make build` or `go build` | The command that builds it. |
 | `plugins[].nav` | the manifest's | [Its sidebar entry](#change-the-sidebar). |
 | `plugins[].telemetry` | | [Its logs, metrics and traces](#a-plugins-own-telemetry). |
 | `plugins[].trustRoot` | `false` | [Confirm](#confirm-what-you-trust) a sign-in, permission or catalog plugin. |
@@ -52,6 +55,21 @@ Core checks `config` against the manifest's schema and fills in its defaults. A 
 With `run`, core starts the plugin, gives it a new token each time, and restarts it when it fails.
 
 **The plugin runs as core's user.** It can read every other plugin's files, so use `run` only for plugins you trust as much as core.
+
+### Where its source is
+
+Only [`kigumi dev`](../plugins/running.md#change-and-restart) reads `dev`. It finds most plugins' source by itself. For another place or another language, name the folder and the command:
+
+```yaml
+plugins:
+  - name: reports
+    run: ./reports/start.sh
+    dev:
+      dir: ./reports
+      build: npm run build
+```
+
+`dir` is required with `dev`. Both do nothing with `kigumi run`, so the same file works in production.
 
 ## Plugins that run elsewhere
 

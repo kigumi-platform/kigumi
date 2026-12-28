@@ -10,8 +10,8 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 
 | Path | What is there |
 |---|---|
-| `cmd/kigumi` | The CLI and `kigumi run` |
-| `internal/` | Core: server, routing, identity, plugin supervision, events, sessions |
+| `cmd/kigumi` | The CLI, `kigumi run` and `kigumi dev`. `cmd/kigumi/starter` is the plugin `kigumi plugins new` writes |
+| `internal/` | Core: server, routing, identity, plugin supervision, events, sessions. `internal/dev` watches and builds for `kigumi dev` |
 | `spec/` | Its own Go module: the contracts. `spec/core`, `spec/plugin` and `spec/capabilities/*` are OpenAPI files; `spec/catalog` holds the entity kinds and their schemas |
 | `monitoring/` | Its own Go module: dashboards and alerts |
 | `charts/` | The Helm chart, `charts/kigumi`, and its tests, which need helm. `values.yaml` makes the values table of `docs/kubernetes.md`, and `charts/kigumi/files` holds copies from `monitoring/`: `go test ./charts -update` writes both |
@@ -39,7 +39,7 @@ make image     # core's container image for this machine (docker buildx, else po
 ```
 
 - Tests live in three modules; `go test ./...` at the root does not reach `spec/` or `monitoring/`. Use `make test`.
-- `e2e/portal_test.go` follows docs/getting-started.md and docs/plugins/tutorial.md word for word. It needs `../kigumi-plugins`, or `KIGUMI_PLUGINS` in a worktree, and is skipped without.
+- `e2e/portal_test.go` follows docs/getting-started.md and docs/plugins/tutorial.md word for word, the tutorial with `kigumi plugins new` and `kigumi dev`. It needs `../kigumi-plugins`, or `KIGUMI_PLUGINS` in a worktree, and is skipped without.
 - Judge test results by exit code, not by grepping output.
 - Generated docs: `docs/catalog-entities.md` and the pages in `docs/catalog-entities/` are built from the entity schemas and the text in `spec/catalog/readme_test.go`; run `go test ./catalog -update` in `spec/` after changing either. `docs/audit-events.md` is built from `spec/audit` and the contracts' audit keywords; run `go test -run TestAuditReference -update` in `spec/`. `docs/plugins/contracts.md` is built from the contracts: `go test -run TestContractsPage -update` in `spec/`. Commit the result. Never hand-edit a generated file.
 - A new contract operation that is not a GET needs `x-kigumi-audit` or `x-kigumi-audit-exempt` (see docs/plugins/audit.md).

@@ -1,0 +1,9 @@
+apiVersion: kigumi/v1
+name: my-plugin
+version: 0.1.0
+description: My plugin
+ui:
+  entry: /
+  nav:
+    label: My plugin
+    icon: box

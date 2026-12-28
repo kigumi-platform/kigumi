@@ -97,6 +97,16 @@ const (
 // DatabaseRolePrefix is what a role prefix may be.
 var DatabaseRolePrefix = regexp.MustCompile(`^[a-z][a-z0-9_]{0,19}$`)
 
+// PluginDev is how kigumi dev builds a plugin.
+type PluginDev struct {
+	// Dir is the folder of the plugin's source, watched for changes and
+	// where Build runs; relative to the config file.
+	Dir string `yaml:"dir"`
+	// Build is the shell command that builds the plugin; "" for make build
+	// or go build, whichever fits Dir, and nothing when neither does.
+	Build string `yaml:"build"`
+}
+
 // PluginDatabase puts one plugin's records elsewhere.
 type PluginDatabase struct {
 	// URLFile holds the plugin's own PostgreSQL URL, user and password
@@ -869,6 +879,9 @@ type PluginRef struct {
 	// Database puts the plugin's records elsewhere than the database
 	// setting says, nil for as it says.
 	Database *PluginDatabase `yaml:"database"`
+	// Dev says how kigumi dev builds a managed plugin, nil for as it finds
+	// out itself. Nothing else reads it.
+	Dev *PluginDev `yaml:"dev"`
 	// Env is a managed plugin's environment variables, set over what core
 	// sets from telemetry.tracing and Telemetry.Tracing; KIGUMI_* are
 	// core's and refused. Values are never logged.
@@ -1074,7 +1087,7 @@ var (
 	// pluginObjects are the keys of each object under a plugins[] item, by
 	// its dotted path there.
 	pluginObjects = map[string][]string{
-		"nav": navKeys, "identity": identKeys, "database": keysOf[PluginDatabase](),
+		"nav": navKeys, "identity": identKeys, "database": keysOf[PluginDatabase](), "dev": keysOf[PluginDev](),
 		"telemetry": keysOf[PluginTelemetry](), "telemetry.log": pluginLog, "telemetry.metrics": keysOf[PluginMetrics](), "telemetry.tracing": keysOf[PluginTracing](),
 	}
 	pickerKeys = keysOf[Picker]()
@@ -1481,6 +1494,9 @@ func (c *Config) applyDefaults() {
 		p := &c.Plugins[i]
 		if d := p.Database; d != nil && d.URLFile != "" && !filepath.IsAbs(d.URLFile) {
 			d.URLFile = filepath.Join(c.Dir, d.URLFile)
+		}
+		if d := p.Dev; d != nil && d.Dir != "" && !filepath.IsAbs(d.Dir) {
+			d.Dir = filepath.Join(c.Dir, d.Dir)
 		}
 		if p.TokenFile != "" && !filepath.IsAbs(p.TokenFile) {
 			p.TokenFile = filepath.Join(c.Dir, p.TokenFile)

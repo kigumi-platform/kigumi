@@ -91,7 +91,8 @@ type Core struct {
 	lookup         plugin.LookupFunc    // finds plugins' replicas; set by tests
 	commandResults *prometheus.CounterVec
 	stopStore      func()
-	unlock         func() // lets go of the data directory
+	unlock         func()                 // lets go of the data directory
+	dev            func() server.DevState // see SetDev
 	stopSessions   chan struct{}
 	sessionsDone   chan struct{}
 
@@ -517,6 +518,9 @@ func (c *Core) boot(ctx context.Context) error {
 		return append([]plugin.Condition{c.configCondition(reg), c.reloadCondition()}, append(c.storeCondition(), c.databaseCondition()...)...)
 	}
 	opts.Database = c.externalDatabase
+	if c.dev != nil {
+		opts.Dev = &server.Dev{State: c.dev, BaseURL: c.conf().Server.BaseURL}
+	}
 	if c.load != nil {
 		opts.Reload = c.ReloadEveryReplica
 	}

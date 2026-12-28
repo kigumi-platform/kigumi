@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My plugin</title>
+<link rel="stylesheet" href="/_kigumi/ui/kit.css">
+<script type="module" blocking="render" src="/_kigumi/ui/shell.js"></script>
+</head>
+<body>
+<kigumi-shell>
+<h1>Hello, {{.Name}}</h1>
+<p>Edit <code>page.html</code> and save it to change this page.</p>
+</kigumi-shell>
+</body>
+</html>
