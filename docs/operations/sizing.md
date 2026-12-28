@@ -33,9 +33,11 @@ A changed entity showed within 13 seconds at every size. The catalog reads its s
 
 The company of 1,000 entities has fewer people, so 60 opened their first page there. With 50,000 entities, more CPUs make this shorter.
 
+**The disk matters with many people.** Kigumi writes the audit log to disk before it answers, so that nothing goes unrecorded. The disk in this test took 1 to 2 ms for such a write. When it took 4 to 9 ms, 95 of 100 pages for 500 people took up to 2 s, with 10,000 entities. Use a fast SSD for core's data directory and PostgreSQL.
+
 **Two replicas** met the same goals with 50,000 entities and 200 people. They shared the same four CPUs, so 95 of 100 took up to 92 ms. On machines of their own, each has its own CPUs.
 
-It ran on a laptop with an Intel Core Ultra 7 258V. Kigumi and PostgreSQL had four of its CPUs, and the test had the others. There was no network in between, so add yours. To run it on your machine, see [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load).
+It ran on a laptop with an Intel Core Ultra 7 258V, in performance mode with the charger connected. Kigumi and PostgreSQL had four of its CPUs, and the test had the others. There was no network in between, so add yours. To run it on your machine, see [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load).
 
 ## The catalog
 

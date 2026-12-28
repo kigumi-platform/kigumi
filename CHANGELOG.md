@@ -4,6 +4,21 @@ What changed in each version of kigumi core: the server, the command line, the c
 
 **Before you upgrade,** read "Action needed" in every version after yours. Until v0.1.0, any version can change config and contracts.
 
+## v0.1.0-alpha.5 - 2026-12-28
+
+### Action needed
+
+- **Images:** tags start with `v`, as versions do everywhere else: `ghcr.io/kigumi-platform/kigumi:v0.1.0-alpha.5`. Change the tag where you name one. Older images keep their tags, and Helm chart versions still have no `v`.
+
+### Added
+
+- **Contracts:** a deployment source can tell whether what is live is what git asks for, with the optional `sync` in `deployment-source.v1`.
+- **Contracts:** the annotation `kigumi/app.<plugin>` names an entity's application in a deploy tool, when it differs from the entity's name.
+
+### Changed
+
+- **Command line:** `kigumi version` prints a release as `v0.1.0-alpha.5`.
+
 ## v0.1.0-alpha.4 - 2026-12-28
 
 ### Added
