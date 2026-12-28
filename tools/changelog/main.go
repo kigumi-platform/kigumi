@@ -77,6 +77,9 @@ func run(out io.Writer, args []string, now time.Time) error {
 // note is what a file of changes/ adds, by heading.
 type note map[string][]string
 
+// goodItem is how every item reads: what it is about, then a sentence.
+var goodItem = regexp.MustCompile(`(?s)^- \*\*[^*:]+:\*\* .*[.)]$`)
+
 // parseNote reads the headings of a note and the list items under them.
 func parseNote(name, src string) (note, error) {
 	n, kind := note{}, ""
@@ -102,7 +105,51 @@ func parseNote(name, src string) (note, error) {
 	if len(n) == 0 {
 		return nil, fmt.Errorf("%s: no list item", name)
 	}
+	for _, k := range kinds {
+		for _, it := range n[k] {
+			if !goodItem.MatchString(it) {
+				return nil, fmt.Errorf("%s: %q: want \"- **Part:** What is different.\", with a plugin's name or a part such as Images", name, it)
+			}
+		}
+	}
 	return n, nil
+}
+
+// byPart orders items by the part they are about, whatever its case.
+func byPart(a, b string) int {
+	part := func(it string) string { p, _, _ := strings.Cut(it, ":**"); return strings.ToLower(p) }
+	return strings.Compare(part(a), part(b))
+}
+
+// checkVersion holds a version of CHANGELOG.md to the pattern release writes:
+// a few words when needed, then the headings in order, each with its items by
+// part.
+func checkVersion(p part) error {
+	name := file + ": " + p.version
+	_, rest, ok := strings.Cut("\n"+p.text, "\n### ")
+	if !ok {
+		return nil // words only
+	}
+	n, err := parseNote(name, "### "+rest)
+	if err != nil {
+		return err
+	}
+	var got, want []string
+	for _, m := range regexp.MustCompile(`(?m)^### (.*)$`).FindAllStringSubmatch(p.text, -1) {
+		got = append(got, m[1])
+	}
+	for _, k := range kinds {
+		if len(n[k]) > 0 {
+			want = append(want, k)
+		}
+		if !slices.IsSortedFunc(n[k], byPart) {
+			return fmt.Errorf("%s: sort the items of %q by part", name, k)
+		}
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Errorf("%s: has the headings %s, want %s", name, strings.Join(got, ", "), strings.Join(want, ", "))
+	}
+	return nil
 }
 
 // notes are the files of changes/, but for its README.md.
@@ -140,6 +187,9 @@ func merged() (note, []string, error) {
 				all[k] = append(all[k], up.ReplaceAllString(it, "]("))
 			}
 		}
+	}
+	for _, items := range all {
+		slices.SortStableFunc(items, byPart)
 	}
 	return all, files, errors.Join(bad...)
 }
@@ -187,9 +237,13 @@ func check() error {
 	if err != nil {
 		return err
 	}
-	_, bad := parts(string(src))
+	all, err := parts(string(src))
+	bad := []error{err}
+	for _, p := range all {
+		bad = append(bad, checkVersion(p))
+	}
 	_, _, err = merged()
-	return errors.Join(bad, err)
+	return errors.Join(append(bad, err)...)
 }
 
 func show(version string) (string, error) {

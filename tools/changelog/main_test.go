@@ -26,14 +26,14 @@ func TestRelease(t *testing.T) {
 	repo(t, map[string]string{
 		file:                old,
 		"changes/README.md": "How to write one.\n",
-		"changes/b.md":      "### Fixed\n\n- B is right.\n",
-		"changes/a.md":      "### Fixed\n\n- A is right,\n  see [A](../docs/a.md).\n\n### Action needed\n\n- Do this.\n",
+		"changes/b.md":      "### Fixed\n\n- **catalog:** B is right.\n",
+		"changes/a.md":      "### Fixed\n\n- **docs:** A is right,\n  see [A](../docs/a.md).\n\n### Action needed\n\n- **Images:** Do this.\n",
 	})
 	now := time.Date(2027, 2, 3, 23, 0, 0, 0, time.UTC)
 	if err := run(nil, []string{"release", "1.1.0"}, now); err != nil {
 		t.Fatal(err)
 	}
-	const part = "### Action needed\n\n- Do this.\n\n### Fixed\n\n- A is right,\n  see [A](docs/a.md).\n- B is right.\n"
+	const part = "### Action needed\n\n- **Images:** Do this.\n\n### Fixed\n\n- **catalog:** B is right.\n- **docs:** A is right,\n  see [A](docs/a.md).\n"
 	want := strings.Replace(old, "## v1.0.0", "## v1.1.0 - 2027-02-03\n\n"+part+"\n## v1.0.0", 1)
 	if got, _ := os.ReadFile(file); string(got) != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
@@ -67,13 +67,19 @@ func TestRelease(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"unknown heading":   {file: old, "changes/a.md": "### New\n\n- A.\n"},
-		"no heading":        {file: old, "changes/a.md": "- A.\n"},
+		"unknown heading":   {file: old, "changes/a.md": "### New\n\n- **docs:** A.\n"},
+		"no heading":        {file: old, "changes/a.md": "- **docs:** A.\n"},
 		"no item":           {file: old, "changes/a.md": "### Added\n"},
+		"no part":           {file: old, "changes/a.md": "### Added\n\n- A.\n"},
+		"no sentence":       {file: old, "changes/a.md": "### Added\n\n- **docs:** A\n"},
 		"prose":             {file: old, "changes/a.md": "### Added\n\nA.\n"},
 		"no day":            {file: old + "\n## v0.9.0\n"},
 		"version twice":     {file: old + "\n## v1.0.0 - 2027-01-01\n"},
 		"newest not on top": {file: old + "\n## v1.1.0 - 2027-02-01\n"},
+		"headings order":    {file: old + "\n### Fixed\n\n- **a:** A.\n\n### Added\n\n- **a:** A.\n"},
+		"heading twice":     {file: old + "\n### Added\n\n- **a:** A.\n\n### Added\n\n- **b:** B.\n"},
+		"items order":       {file: old + "\n### Added\n\n- **b:** B.\n- **a:** A.\n"},
+		"item without part": {file: old + "\n### Added\n\n- A.\n"},
 		"no changelog":      {},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -123,7 +129,7 @@ func TestCommits(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	commit("Start")
-	os.WriteFile("changes/b.md", []byte("### Added\n\n- B.\n"), 0o644)
+	os.WriteFile("changes/b.md", []byte("### Added\n\n- **docs:** B.\n"), 0o644)
 	os.WriteFile("b.go", []byte("package a\n"), 0o644)
 	commit("Add b")
 	if err := commits("HEAD~1..HEAD"); err != nil {
