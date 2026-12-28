@@ -138,6 +138,18 @@ components:
           properties:
             status: { type: string, enum: [healthy, progressing, degraded, unknown] }
             message: { type: string, maxLength: 1000 }
+        sync:
+          type: object
+          required: [status]
+          description: >
+            Whether what is live is what is declared, for a tool that
+            compares them, such as Argo CD with git. out_of_sync says they
+            differ, as when a change waits to be deployed or someone changed
+            the cluster by hand; unknown that the tool could not compare
+            them. Left out by a tool that does not compare.
+          properties:
+            status: { type: string, enum: [synced, out_of_sync, unknown] }
+            message: { type: string, maxLength: 1000 }
         items:
           type: array
           maxItems: 100

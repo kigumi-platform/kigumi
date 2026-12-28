@@ -128,6 +128,7 @@ Annotations are free-form text. Keys that start with `kigumi/` are kigumi's own:
 | `kigumi/synced-at.<plugin>` | time (RFC 3339) | When the plugin `<plugin>` last synced the entity. |
 | `kigumi/idp-subject.<plugin>` | text | The account's id at the identity provider of the auth plugin `<plugin>`. |
 | `kigumi/labels.<plugin>` | text | Labels that identify the entity's runs in the workflow engine plugin `<plugin>`, as comma-separated pairs such as `service=legacy-receipts`. |
+| `kigumi/app.<plugin>` | text | What the deploy tool of the plugin `<plugin>` calls the entity, such as an Argo CD application's name. |
 
 **`kigumi/managed-by`**
 
@@ -138,6 +139,10 @@ Annotations are free-form text. Keys that start with `kigumi/` are kigumi's own:
 The plugin finds the entity's runs by them and adds them to the runs it starts for it.
 
 Use it when the plugin's rule for the entity's kind doesn't fit, such as when the engine has another name for it. Only the keys you give replace those of the rule.
+
+**`kigumi/app.<plugin>`**
+
+Use it when the plugin's rule for the entity's kind doesn't fit, such as for an application named before the rule was made. It never reaches further than the rule allows.
 
 ## Kinds
 

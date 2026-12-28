@@ -83,6 +83,7 @@ You answer `GET deployments?entity=` with:
 
 - **`current`:** what is live now, the last deployment that succeeded.
 - **`health`:** when your tool watches it.
+- **`sync`:** when your tool compares what is live with what is declared, such as in git.
 - **`items`:** the entity's deployments, newest first.
 
 Before you answer:
@@ -92,7 +93,9 @@ Before you answer:
 
 Pass on what a deployment is, never the tool's logs or parameters. Your access to the tool is often wider than the person's.
 
-Let the operator say how an entity maps to the tool: a rule for each kind, and an annotation for exceptions.
+Let the operator say how an entity maps to the tool: a rule for each kind, and the annotation [`kigumi/app.<plugin>`](../catalog-entities.md#metadataannotations) for exceptions.
+
+Teams choose their entities' names and annotations. So let the operator also say what each team may reach in the tool, and answer nothing for the rest. `deployment-source-argocd` does this with Argo CD projects.
 
 Are your deploys workflow runs? Then you need no provider. `deployment-source-workflows` reads them from any `workflow.v1` engine, for Workflows with `spec.deployment`.
 

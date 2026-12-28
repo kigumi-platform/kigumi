@@ -269,3 +269,14 @@ $defs:
           give replace those of the rule.
         type: string
         maxLength: 1000
+      "^kigumi/app\\.[a-z0-9-]+$":
+        description: >
+          What the deploy tool of the plugin `<plugin>` calls the entity, such
+          as an Argo CD application's name.
+
+          Use it when the plugin's rule for the entity's kind doesn't fit,
+          such as for an application named before the rule was made. It never
+          reaches further than the rule allows.
+        type: string
+        minLength: 1
+        maxLength: 320
