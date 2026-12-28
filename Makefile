@@ -108,13 +108,14 @@ scan-image:
 	tools/scan.sh image $(IMAGE)
 
 # release-check makes a release in a temporary folder and installs it with go
-# install, which refuses what a build here accepts. release VERSION=1.2.3 makes
-# the real commit and tags, and prints what to push. See CONTRIBUTING.md.
+# install, which refuses what a build here accepts. RUN="make smoke" runs that
+# in it. release VERSION=1.2.3 makes the real commit and tags, and prints what to
+# push. See CONTRIBUTING.md.
 release:
 	@tools/release.sh "$(VERSION)"
 
 release-check:
-	@tools/release.sh --check
+	@tools/release.sh --check $(RUN)
 
 # dist builds the command line for every system into dist/, with checksums,
 # as a release has it: make dist VERSION=1.2.3

@@ -4,6 +4,7 @@
 #   tools/release.sh 1.2.3            in kigumi; in kigumi-plugins,
 #   ../kigumi/tools/release.sh 1.2.3  after kigumi's
 #   tools/release.sh --check          tries it all out in a temporary folder
+#   tools/release.sh --check make x   and runs a command in that release
 #
 # On main, go.mod files find kigumi's other modules in the folders next to
 # them (replace), so a change to one is used at once. Go installs no module
@@ -15,6 +16,7 @@ base=kigumi.sadman.xyz github=https://github.com/kigumi-platform
 tools=$(cd "$(dirname "$0")" && pwd)
 version=${1:?release.sh needs a version, such as 1.2.3, or --check}
 check=
+shift
 if [ "$version" = --check ]; then check=1 version=0.0.0-check; fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "release: $version is not a version such as 1.2.3" >&2; exit 1; }
 tag=v$version here=$PWD
@@ -80,7 +82,7 @@ if [ -f go.mod ]; then repo=kigumi; else repo=kigumi-plugins; fi
 if [ -z "$check" ]; then
 	[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "release: commit your changes first" >&2; exit 1; }
 	! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "release: $tag is there already" >&2; exit 1; }
-	git fetch -q origin main
+	GIT_CONFIG_COUNT=0 git fetch -q origin main # the real one, not the copy
 	[ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || { echo "release: release what is on main at origin, where CI ran" >&2; exit 1; }
 fi
 if [ $repo = kigumi-plugins ]; then
@@ -96,7 +98,13 @@ prepare "$here" $repo
 rm -rf "$GOMODCACHE"
 (cd "$work/$repo" && "$tools/install-check.sh" "$version")
 
-if [ -n "$check" ]; then echo "release-check: ok"; exit; fi
+if [ -n "$check" ]; then
+	# Tests can pass on main and fail on a release, whose modules are not in
+	# the folders next to each other.
+	[ $# = 0 ] || (cd "$work/$repo" && unset KIGUMI_DIR && "$@")
+	echo "release-check: ok"
+	exit
+fi
 git fetch -q "$work/$repo" "refs/tags/*:refs/tags/*"
 cat <<EOF
 Release $version is made, and nothing is pushed. To publish it, push the
