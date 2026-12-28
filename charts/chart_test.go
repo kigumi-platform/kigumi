@@ -141,7 +141,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 func TestPluginsApart(t *testing.T) {
 	objects := mustRender(t, ha)
 	c := load(t, objects)
-	for name, image := range map[string]string{"notifications": "localhost/kigumi-bundle:0.1.0", "scaffolder": "ghcr.io/acme/scaffolder:1.2.3"} {
+	for name, image := range map[string]string{"notifications": "ghcr.io/kigumi-platform/kigumi-bundle:0.1.0", "scaffolder": "ghcr.io/acme/scaffolder:1.2.3"} {
 		i := slices.IndexFunc(c.Plugins, func(p config.PluginRef) bool { return p.Name == name })
 		if i < 0 || c.Plugins[i].URL != "http://idp-kigumi-"+name+":8080" {
 			t.Errorf("%s has no address in kigumi.yml: %+v", name, c.Plugins)

@@ -1,6 +1,6 @@
 # kigumi on Kubernetes
 
-The Helm chart in [`charts/kigumi`](https://kigumi.sadman.xyz/kigumi) runs kigumi on Kubernetes, from one replica to [high availability](operations/high-availability.md). You need Kubernetes 1.29 or later, Helm 3.14 or later, and a StorageClass whose volumes a user that isn't root can write to.
+The Helm chart runs kigumi on Kubernetes, from one replica to [high availability](operations/high-availability.md). You need Kubernetes 1.29 or later, Helm 3.14 or later, and a StorageClass whose volumes a user that isn't root can write to.
 
 ```mermaid
 flowchart TB
@@ -20,22 +20,23 @@ flowchart TB
 
 ## Try it
 
-1. [Build the images](containers.md#building) and push them to a registry your cluster can pull from.
-2. Install the chart with one replica:
+1. Install the chart with one replica:
 
    ```sh
-   helm install kigumi charts/kigumi -n kigumi --create-namespace \
-     --set image.registry=registry.example.com/kigumi --set image.tag=<tag>
+   helm install kigumi oci://ghcr.io/kigumi-platform/charts/kigumi --devel \
+     -n kigumi --create-namespace
    ```
 
-3. Add an admin. You choose the password at the prompt:
+   This takes the newest release. `--devel` includes pre-releases, which is all there is for now.
+
+2. Add an admin. You choose the password at the prompt:
 
    ```sh
    kubectl -n kigumi exec -it kigumi-0 -- \
      kigumi plugins exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
    ```
 
-4. Open it at <http://localhost:8080>:
+3. Open it at <http://localhost:8080>:
 
    ```sh
    kubectl -n kigumi port-forward service/kigumi 8080:80
@@ -65,6 +66,7 @@ secrets: [kigumi]
 - **The chart adds where a plugin runs.** Leave out `run` and `url`. A plugin runs beside core, unless you [give it pods of its own](#plugins-in-pods-of-their-own).
 - **A list replaces the default one.** If you set `config.plugins`, name every plugin you want.
 - **A change restarts core** one replica at a time.
+- **A chart version always installs the same image,** named by its digest. In production, name the version with `--version`.
 - **Mistakes stop the install.** Helm checks the values, and core checks `kigumi.yml`. A replica with a wrong file doesn't start, and the others go on.
 
 ### Secrets
@@ -216,7 +218,13 @@ The labels are the ones your Prometheus and Grafana look for. You get kigumi's [
 ## Upgrade
 
 1. Read the release notes and back up the database.
-2. Run `helm upgrade` with your values.
+2. Run `helm upgrade` with your values and the version you want:
+
+   ```sh
+   helm upgrade kigumi oci://ghcr.io/kigumi-platform/charts/kigumi --version 1.2.3 \
+     -n kigumi -f values.yaml
+   ```
+
 3. Wait for `kubectl -n kigumi rollout status statefulset/kigumi`.
 
 Core and plugins restart at the same time, each one replica at a time. That is safe: [old and new versions work side by side](operations/high-availability.md#upgrade). With one replica, kigumi is away for a moment.
@@ -239,9 +247,9 @@ spec:
   project: default
   destination: {server: https://kubernetes.default.svc, namespace: kigumi}
   source:
-    repoURL: https://git.example.com/platform/kigumi.git
-    path: charts/kigumi
-    targetRevision: <version>
+    repoURL: ghcr.io/kigumi-platform/charts
+    chart: kigumi
+    targetRevision: 1.2.3
     helm:
       valuesObject:
         replicas: 2
@@ -262,7 +270,7 @@ Keep Secrets out of git. Name the ones that External Secrets or a similar tool m
 |---|---|
 | `nameOverride` | Used in place of the chart's name in resource names. |
 | `fullnameOverride` | The whole name of core's resources, in place of `<release>-kigumi`. |
-| `image.registry` | The registry and path all images are in, such as `ghcr.io/acme`. An image's own `registry` wins. Default: `localhost`. |
+| `image.registry` | The registry and path all images are in, such as `ghcr.io/acme`. An image's own `registry` wins. Default: `ghcr.io/kigumi-platform`. |
 | `image.repository` | Core's image. It must hold the plugins that run beside core, as the bundle does. Default: `kigumi-bundle`. |
 | `image.tag` | The tag. Empty is the chart's appVersion. |
 | `image.digest` | The digest, such as `sha256:…`. It wins over the tag. |

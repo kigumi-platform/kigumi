@@ -54,7 +54,8 @@ func TestPortalGuides(t *testing.T) {
 	}
 	guide, tutorial := read("../docs/getting-started.md"), read("../docs/plugins/tutorial.md")
 
-	// kigumi, kigumi-plugins and my-portal side by side, as the guide has them.
+	// The pages install the released versions. The test takes the same modules
+	// and files from this checkout and the plugins' instead.
 	root, err := os.MkdirTemp("", "kgpor") // short path: unix socket limit
 	if err != nil {
 		t.Fatal(err)
@@ -65,21 +66,18 @@ func TestPortalGuides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{portal, filepath.Join(root, "kigumi"), filepath.Join(root, "kigumi-plugins")} {
-		if err := os.Mkdir(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(portal, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	link := func(from, to string) {
+	// local replaces every match of re in script, and fails without one.
+	local := func(script, re, with string) string {
 		t.Helper()
-		if err := os.Symlink(from, to); err != nil {
-			t.Fatal(err)
+		r := regexp.MustCompile(re)
+		if !r.MatchString(script) {
+			t.Fatalf("no %s in\n%s", re, script)
 		}
+		return r.ReplaceAllString(script, with)
 	}
-	link(filepath.Join(core, "spec"), filepath.Join(root, "kigumi", "spec"))
-	link(filepath.Join(plugins, "sdk"), filepath.Join(root, "kigumi-plugins", "sdk"))
-	kigumi := filepath.Join(root, "kigumi", "bin", "kigumi")
-	goBuild(t, kigumi, "./cmd/kigumi")
 	sh := func(dir, script, stdin string) {
 		t.Helper()
 		cmd := exec.Command("sh", "-ec", script)
@@ -89,13 +87,10 @@ func TestPortalGuides(t *testing.T) {
 			t.Fatalf("%s\n%v\n%s", script, err, out)
 		}
 	}
-	for _, m := range regexp.MustCompile(`build/([a-z-]+)`).FindAllStringSubmatch(docBlock(t, guide, "sh", "make -C kigumi-plugins"), -1) {
-		to := filepath.Join(root, "kigumi-plugins", m[1])
-		sh(filepath.Join(plugins, m[1]), "go build -o '"+to+"/bin/"+m[1]+"' .", "")
-		if _, err := os.Stat(filepath.Join(plugins, m[1], "examples")); err == nil {
-			link(filepath.Join(plugins, m[1], "examples"), filepath.Join(to, "examples"))
-		}
-	}
+	install := docBlock(t, guide, "sh", "go install")
+	install = local(install, `go install kigumi\.sadman\.xyz/kigumi/cmd/kigumi@latest`, "go -C '"+core+"' install ./cmd/kigumi")
+	install = local(install, `go install kigumi\.sadman\.xyz/kigumi-plugins/([a-z-]+)@latest`, "go -C '"+plugins+"/$1' install .")
+	sh(portal, install, "")
 
 	write := func(name, content string) {
 		t.Helper()
@@ -194,7 +189,7 @@ func TestPortalGuides(t *testing.T) {
 	})
 
 	// 3. Policies: bob reads what dev owns, and only finds the rest.
-	sh(portal, docBlock(t, guide, "sh", "examples/policies"), "")
+	sh(portal, local(docBlock(t, guide, "sh", "examples/policies"), `https://raw\.githubusercontent\.com/kigumi-platform/kigumi-plugins/main/`, "file://"+plugins+"/"), "")
 	config += docBlock(t, guide, "yaml", "name: permission-rbac")
 	restart()
 	eventually(t, wait, "bob to read shop and only find billing, and alice to read both", func() bool {
@@ -210,7 +205,8 @@ func TestPortalGuides(t *testing.T) {
 	}
 
 	// The plugin tutorial, in the same portal.
-	setup := docBlock(t, tutorial, "sh", "go mod init")
+	setup := local(docBlock(t, tutorial, "sh", "go mod init"), `go get kigumi\.sadman\.xyz/kigumi-plugins/sdk/go@latest`,
+		"go mod edit -replace 'kigumi.sadman.xyz/kigumi-plugins/sdk/go="+plugins+"/sdk/go' -replace 'kigumi.sadman.xyz/kigumi/spec="+core+"/spec'")
 	build := docBlock(t, tutorial, "sh", "go build")
 	write("my-services/main.go", docBlock(t, tutorial, "go", "package main"))
 	sh(portal, setup+build, "")

@@ -50,7 +50,7 @@ jobs:
     needs: [version, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions: {contents: write, id-token: write}
+    permissions: {contents: write, packages: write, id-token: write}
     env:
       VERSION: ${{ needs.version.outputs.version }}
       REGISTRY: ${{ needs.version.outputs.registry }}
@@ -63,9 +63,13 @@ jobs:
       # The modules' tags are pushed before this one: anyone can install them.
       - run: tools/install-check.sh "$VERSION"
       - run: make dist
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}"}
       - run: cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
       - env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}"}
         run: gh release create "$TAG" dist/* --verify-tag --generate-notes --prerelease="$([[ $VERSION == *-* ]] && echo true || echo false)"
+      - run: tools/latest.sh "$VERSION" "$REGISTRY/kigumi"
+        env: {GH_TOKEN: "${{ github.token }}"}
       # Last, so that the release is complete when a new package is still private.
       - if: ${{ !github.event.repository.private }}
         run: tools/public-check.sh "$VERSION" "$REGISTRY/kigumi"

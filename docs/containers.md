@@ -1,20 +1,24 @@
 # Running in containers
 
-kigumi comes as container images. To run core with your config:
+kigumi comes as container images, for `linux/amd64` and `linux/arm64`. To run core with your config:
 
 ```sh
 docker run -d --name kigumi --read-only --tmpfs /tmp \
   -p 127.0.0.1:8080:8080 \
   -v "$PWD/kigumi.yml:/etc/kigumi/kigumi.yml:ro" \
   -v kigumi-data:/data \
-  kigumi:<version>
+  ghcr.io/kigumi-platform/kigumi:latest
 ```
 
 Set `server.dataDir: /data` in the config. Core then keeps each managed plugin's data in `/data/<name>`, on the volume.
 
 `examples/compose` in kigumi-plugins is a complete setup for one host.
 
+`latest` is the newest release, which is good for trying kigumi. In production, name a version such as `1.2.3`, or better a digest. A restart can't bring a new version then, and all replicas run the same one.
+
 ## Which image
+
+The images are in `ghcr.io/kigumi-platform`.
 
 | Image | What is in it | Use it for |
 |---|---|---|
@@ -45,7 +49,7 @@ docker run -d --name kigumi --read-only --tmpfs /tmp \
   -e KIGUMI__PLUGINS__AUTH_BASIC__TOKEN_FILE=/run/secrets/auth-basic-token \
   -e KIGUMI__PLUGINS__AUTH_BASIC__TRUST_ROOT=true \
   -v kigumi-data:/data \
-  kigumi:<version>
+  ghcr.io/kigumi-platform/kigumi:latest
 ```
 
 Run `kigumi config show --origin` in the container to see the result, without secrets. See [Environment variables](configuration/environment.md) for the names.
@@ -77,7 +81,7 @@ Give the plugin's container the same token, and these variables:
 `manifest` is a copy of the plugin's manifest, so that `kigumi validate` can check the plugin. Write it from the image:
 
 ```sh
-docker run --rm kigumi-api-docs:<version> --manifest > manifests/api-docs.yml
+docker run --rm ghcr.io/kigumi-platform/kigumi-api-docs:latest --manifest > manifests/api-docs.yml
 ```
 
 The image also has it at `/etc/kigumi/plugin.yml`.
@@ -131,7 +135,7 @@ services:
 
 ## Health checks
 
-The images have a `HEALTHCHECK`. On Kubernetes, set these probes:
+The images have a `HEALTHCHECK`, which Docker uses. Podman loses it when it pulls an image, so set it yourself, as `examples/compose` does. On Kubernetes, set these probes:
 
 ```yaml
 # core
@@ -159,11 +163,11 @@ readinessProbe: {exec: {command: [/usr/local/bin/kigumi-plugin, -probe]}}
 
 ## Check who built an image
 
-Release images and the Helm chart are signed with [cosign](https://docs.sigstore.dev/cosign/). There is no key to fetch: the signature names the workflow that built them. Put your registry's organisation in place of `acme`:
+Release images and the Helm chart are signed with [cosign](https://docs.sigstore.dev/cosign/). There is no key to fetch: the signature names the workflow that built them:
 
 ```sh
-cosign verify ghcr.io/acme/kigumi:1.2.3 \
-  --certificate-identity-regexp '^https://github.com/acme/kigumi/.github/workflows/release.yml@refs/tags/v' \
+cosign verify ghcr.io/kigumi-platform/kigumi:latest \
+  --certificate-identity-regexp '^https://github.com/kigumi-platform/kigumi/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -198,7 +202,7 @@ It fails when the image has a serious vulnerability that has a fix, a secret or 
 
 ### Tags
 
-A release tags every image with its version, such as `1.2.3`. Other builds have these tags:
+A release tags every image with its version, such as `1.2.3`, and the newest one also with `latest`. A pre-release only gets `latest` while there is no other release. Other builds have these tags:
 
 | Image | Tag |
 |---|---|
@@ -206,7 +210,7 @@ A release tags every image with its version, such as `1.2.3`. Other builds have 
 | A plugin | Its version and the commit, such as `0.1.0-1a2b3c4d5e6f` |
 | A plugin or the bundle, built for your own machine | Also `:local` |
 
-`-dirty` marks a build with changes that weren't committed. Nothing is tagged `latest`. Deploy by version or, better, by digest.
+`-dirty` marks a build with changes that weren't committed.
 
 ### Your own base image
 

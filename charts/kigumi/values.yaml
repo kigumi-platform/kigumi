@@ -7,7 +7,7 @@ fullnameOverride: ""
 
 image:
   # -- The registry and path all images are in, such as `ghcr.io/acme`. An image's own `registry` wins.
-  registry: localhost
+  registry: ghcr.io/kigumi-platform
   # -- Core's image. It must hold the plugins that run beside core, as the bundle does.
   repository: kigumi-bundle
   # -- The tag. Empty is the chart's appVersion.

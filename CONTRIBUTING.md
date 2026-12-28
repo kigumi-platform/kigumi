@@ -66,7 +66,7 @@ The commit is on top of `main` but not part of it. On `main`, each `go.mod` uses
 
 `make release-check` tries all this in a temporary folder. CI runs it on every change.
 
-A version with a dash, such as `v1.2.3-rc.1`, is marked as a pre-release. The tests and scans run first, and nothing is published when one fails. [Containers](docs/containers.md#check-who-built-an-image) shows how to check the signatures.
+A version with a dash, such as `v1.2.3-rc.1`, is marked as a pre-release. The images of the newest release also get the tag `latest`; a pre-release only while there is nothing else. The tests and scans run first, and nothing is published when one fails. [Containers](docs/containers.md#check-who-built-an-image) shows how to check the signatures.
 
 ## License
 

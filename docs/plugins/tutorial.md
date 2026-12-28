@@ -14,11 +14,8 @@ You need Go. The page uses the [Go SDK](https://kigumi.sadman.xyz/kigumi-plugins
 mkdir -p my-services
 cd my-services
 go mod init example.com/my-services
-go mod edit -replace kigumi.sadman.xyz/kigumi-plugins/sdk/go=../../kigumi-plugins/sdk/go
-go mod edit -replace kigumi.sadman.xyz/kigumi/spec=../../kigumi/spec
+go get kigumi.sadman.xyz/kigumi-plugins/sdk/go@latest
 ```
-
-The two `replace` lines point Go at the checkouts next to your portal.
 
 ## 2. Write the plugin
 

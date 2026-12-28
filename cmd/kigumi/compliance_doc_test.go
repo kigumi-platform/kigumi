@@ -21,7 +21,7 @@ func docCommands(t *testing.T, doc string) [][]string {
 	var out [][]string
 	add := func(line string) {
 		line, _, _ = strings.Cut(line, " #")
-		if words := shellWords(strings.TrimSpace(line)); len(words) > 1 && words[0] == "kigumi" {
+		if words := shellWords(strings.TrimSpace(line)); len(words) > 1 && strings.TrimPrefix(words[0], "bin/") == "kigumi" {
 			out = append(out, words[1:])
 		}
 	}

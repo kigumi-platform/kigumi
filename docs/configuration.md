@@ -48,8 +48,8 @@ This makes the checks core makes when it starts, without starting anything. It c
 
 To check a plugin, it reads the plugin's manifest:
 
-- For a plugin with `run`, that is the `plugin.yml` next to the binary. The plugins' `make build` writes it.
-- For a plugin with `url`, set [`plugins[].manifest`](configuration/plugins.md#keep-a-copy-of-the-manifest) to a copy.
+- For a plugin with `run`, that is the `plugin.yml` next to the binary. The plugins' `make build` writes it. After `go install` there is none: set `plugins[].manifest`, as below.
+- For a plugin with `url`, set [`plugins[].manifest`](configuration/plugins.md#keep-a-copy-of-the-manifest) to a copy. The plugin prints it with `--manifest`.
 
 A plugin without a manifest is noted and left unchecked. In CI, use `kigumi validate --strict`: a missing manifest is then an error. Run it before every deploy.
 

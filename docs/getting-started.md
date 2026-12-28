@@ -6,22 +6,28 @@ Just want to look around first? [Run the demo](../README.md#try-it): one command
 
 ## Before you start
 
-You need Go 1.27 or newer, git and `make`. Check out kigumi and [kigumi-plugins](https://kigumi.sadman.xyz/kigumi-plugins) side by side, and make a folder for your portal next to them:
-
-```text
-kigumi/
-kigumi-plugins/
-my-portal/        your config and data
-```
-
-Build kigumi and the five plugins this guide uses. Run this from the folder that holds all three:
+You need Go 1.27 or newer and `curl`. Make a folder for your portal:
 
 ```sh
-make -C kigumi build
-make -C kigumi-plugins build/auth-basic build/ui-shell build/catalog build/catalog-source-fs build/permission-rbac
+mkdir my-portal
+cd my-portal
+```
+
+Install kigumi and the five plugins this guide uses, in the folder's `bin`. The first one takes a few minutes:
+
+```sh
+export GOBIN="$PWD/bin"
+go install kigumi.sadman.xyz/kigumi/cmd/kigumi@latest
+go install kigumi.sadman.xyz/kigumi-plugins/auth-basic@latest
+go install kigumi.sadman.xyz/kigumi-plugins/ui-shell@latest
+go install kigumi.sadman.xyz/kigumi-plugins/catalog@latest
+go install kigumi.sadman.xyz/kigumi-plugins/catalog-source-fs@latest
+go install kigumi.sadman.xyz/kigumi-plugins/permission-rbac@latest
 ```
 
 Run everything after this from `my-portal`.
+
+> **No Go?** kigumi also comes as [container images](containers.md) and a [Helm chart](kubernetes.md).
 
 ## 1. Let people sign in
 
@@ -33,10 +39,10 @@ server:
   listen: 127.0.0.1:8080
 plugins:
   - name: auth-basic
-    run: ../kigumi-plugins/auth-basic/bin/auth-basic
+    run: bin/auth-basic
     trustRoot: true
   - name: ui-shell
-    run: ../kigumi-plugins/ui-shell/bin/ui-shell
+    run: bin/ui-shell
     config:
       title: Acme
 ```
@@ -47,14 +53,14 @@ plugins:
 Add two people. The command asks for a password of at least 8 characters:
 
 ```sh
-../kigumi/bin/kigumi plugins exec auth-basic users add alice
-../kigumi/bin/kigumi plugins exec auth-basic users add bob
+bin/kigumi plugins exec auth-basic users add alice
+bin/kigumi plugins exec auth-basic users add bob
 ```
 
 Start kigumi:
 
 ```sh
-../kigumi/bin/kigumi run
+bin/kigumi run
 ```
 
 Open http://127.0.0.1:8080 and sign in as alice. You see a home page with nothing on it yet.
@@ -129,10 +135,10 @@ Add two plugins to the end of `kigumi.yml`:
 
 ```yaml
   - name: catalog
-    run: ../kigumi-plugins/catalog/bin/catalog
+    run: bin/catalog
     trustRoot: true
   - name: catalog-source-fs
-    run: ../kigumi-plugins/catalog-source-fs/bin/catalog-source-fs
+    run: bin/catalog-source-fs
     config:
       path: ${PWD}/catalog
 ```
@@ -159,14 +165,15 @@ Until now, everyone who signs in can do everything. Sign in as bob in a private 
 Start from the sample policies:
 
 ```sh
-cp -r ../kigumi-plugins/permission-rbac/examples/policies policies
+curl -fsSL --create-dirs -o policies/starter.yaml \
+  https://raw.githubusercontent.com/kigumi-platform/kigumi-plugins/main/permission-rbac/examples/policies/starter.yaml
 ```
 
 Add the plugin to the end of `kigumi.yml`:
 
 ```yaml
   - name: permission-rbac
-    run: ../kigumi-plugins/permission-rbac/bin/permission-rbac
+    run: bin/permission-rbac
     trustRoot: true
     config:
       sources:
@@ -184,13 +191,14 @@ The rules are in `policies/starter.yaml`. Edit them, and the change applies with
 
 ```text
 my-portal/
+  bin/            kigumi and its plugins
   kigumi.yml      which plugins run, and their settings
   catalog/        what your teams own
   policies/       who can do what
   data/           what plugins keep, such as passwords; back this up
 ```
 
-Put everything but `data/` in git.
+Put everything but `bin/` and `data/` in git. To update kigumi and the plugins, run the `go install` commands again. In production, name a version in place of `latest`, so that you choose when it changes.
 
 ## Where to go next
 

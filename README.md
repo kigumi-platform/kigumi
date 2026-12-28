@@ -60,7 +60,15 @@ Each of these is one or more plugins from [kigumi-plugins](https://kigumi.sadman
 
 ## Run your own
 
-Build core with `make build`, which writes `bin/kigumi`. Then describe your portal in one `kigumi.yml`:
+Install kigumi and the plugins you want with Go, such as:
+
+```sh
+export GOBIN="$PWD/bin"
+go install kigumi.sadman.xyz/kigumi/cmd/kigumi@latest
+go install kigumi.sadman.xyz/kigumi-plugins/catalog@latest
+```
+
+There are [container images](docs/containers.md) and a [Helm chart](docs/kubernetes.md) too. Then describe your portal in one `kigumi.yml`:
 
 ```yaml
 apiVersion: kigumi/v1
@@ -73,21 +81,21 @@ auth:
 
 plugins:
   - name: auth-oidc
-    run: ./kigumi-plugins/auth-oidc/bin/auth-oidc
+    run: bin/auth-oidc
     trustRoot: true
     config:
       issuer: https://sso.example.com/realms/acme
       clientId: kigumi
       clientSecretFile: /etc/kigumi/oidc-client-secret
   - name: catalog
-    run: ./kigumi-plugins/catalog/bin/catalog
+    run: bin/catalog
     trustRoot: true
   - name: catalog-source-git
-    run: ./kigumi-plugins/catalog-source-git/bin/catalog-source-git
+    run: bin/catalog-source-git
     config:
       url: https://git.example.com/platform/catalog.git
   - name: permission-rbac
-    run: ./kigumi-plugins/permission-rbac/bin/permission-rbac
+    run: bin/permission-rbac
     trustRoot: true
     config:
       sources:
@@ -102,8 +110,8 @@ plugins:
 Check the file, then start:
 
 ```sh
-kigumi validate -c kigumi.yml
-kigumi run -c kigumi.yml
+bin/kigumi validate -c kigumi.yml
+bin/kigumi run -c kigumi.yml
 ```
 
 Next steps:
