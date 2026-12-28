@@ -66,3 +66,6 @@ jobs:
       - run: cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
       - env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}"}
         run: gh release create "$TAG" dist/* --verify-tag --generate-notes --prerelease="$([[ $VERSION == *-* ]] && echo true || echo false)"
+      # Last, so that the release is complete when a new package is still private.
+      - if: ${{ !github.event.repository.private }}
+        run: tools/public-check.sh "$VERSION" "$REGISTRY/kigumi"

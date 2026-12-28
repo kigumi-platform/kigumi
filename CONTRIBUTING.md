@@ -60,6 +60,8 @@ For maintainers. Both repositories have the same version.
 2. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
 3. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
 
+GitHub keeps the image of a new plugin private until you make it public, once. The release then ends with an error that has the link. Later versions stay public.
+
 The commit is on top of `main` but not part of it. On `main`, each `go.mod` uses the folders next to it, so you can change several modules at once. Go can't install a module like that, so the release's commit names the released versions instead. A published version can't be changed: Go keeps it. To fix one, release the next.
 
 `make release-check` tries all this in a temporary folder. CI runs it on every change.
