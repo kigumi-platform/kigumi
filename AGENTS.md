@@ -18,6 +18,7 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 | `docs/` | Human docs, `docs/plugins/` for plugin authors. Some are generated (see below) |
 | `tools/` | Checks `make test` runs, such as `tools/docslint`; `tools/scan.sh`, the security scans of both repositories |
 | `.github/workflows` | CI, and the release a version tag starts. Actions are pinned by commit |
+| `.github/actions/go` | Sets up Go in CI, with a cache of its own for each job. Only `main` saves it |
 | `e2e/` | End-to-end test |
 | `examples/` | A commented example config, `examples/kigumi.yml` |
 

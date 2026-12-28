@@ -22,7 +22,9 @@ if [ "$version" = --check ]; then check=1 version=0.0.0-check; fi
 tag=v$version here=$PWD
 kigumi=${KIGUMI_DIR:-$tools/..}
 
-work=$(mktemp -d)
+# Go only finds what it built before in a folder of the same name, so CI names
+# one that is not there yet.
+if [ -n "${RELEASE_WORK:-}" ]; then work=$RELEASE_WORK; mkdir "$work"; else work=$(mktemp -d); fi
 trap 'rm -rf "$work"' EXIT
 
 # Go takes this release's modules from the copies made here, everything else
