@@ -32,6 +32,9 @@ trap 'rm -rf "$work"' EXIT
 export GOWORK=off GOTOOLCHAIN=${GOTOOLCHAIN:-local} GOPRIVATE=$base
 export GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
 export GOMODCACHE=$work/mod GOFLAGS=-modcacherw
+# Go remembers which files a version has, since a published one never changes.
+# Every check has the same version, so a kept build cache would hide new files.
+[ -z "$check" ] || export GODEBUG=${GODEBUG:+$GODEBUG,}goindex=0
 export GIT_CONFIG_COUNT=2 \
 	GIT_CONFIG_KEY_0=url.file://$work/kigumi.insteadOf GIT_CONFIG_VALUE_0=$github/kigumi \
 	GIT_CONFIG_KEY_1=url.file://$work/kigumi-plugins.insteadOf GIT_CONFIG_VALUE_1=$github/kigumi-plugins
