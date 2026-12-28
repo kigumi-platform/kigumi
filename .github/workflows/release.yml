@@ -67,7 +67,9 @@ jobs:
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}"}
       - run: cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
       - env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}"}
-        run: gh release create "$TAG" dist/* --verify-tag --generate-notes --prerelease="$([[ $VERSION == *-* ]] && echo true || echo false)"
+        run: |
+          go run ./tools/changelog show "$TAG" "https://github.com/$GITHUB_REPOSITORY/blob/$TAG" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/* --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$([[ $VERSION == *-* ]] && echo true || echo false)"
       - run: tools/latest.sh "$VERSION" "$REGISTRY/kigumi"
         env: {GH_TOKEN: "${{ github.token }}"}
       # Last, so that the release is complete when a new package is still private.

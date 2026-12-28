@@ -40,6 +40,7 @@ To look things up:
 
 - [Contracts](../spec): the OpenAPI files of core, plugins and every capability
 - [Audit events](audit-events.md): every kind of audit event and its fields
+- [Changelog](../CHANGELOG.md): what each version changed, and what to do when you upgrade
 
 ## Improve these docs
 

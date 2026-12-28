@@ -33,7 +33,8 @@ make demo     # every plugin with sample data, http://127.0.0.1:8080
 1. Make a branch.
 2. Change the code, and add a test that fails without your change.
 3. Update the docs. The [style guide](docs/STYLE.md) says how we write them.
-4. Run the checks:
+4. Add a note for the changelog, if people will notice the change. [Notes for the changelog](changes/README.md) shows how.
+5. Run the checks:
 
 ```sh
 make test     # formatting, docs and every module's tests
@@ -58,10 +59,13 @@ For maintainers. Both repositories have the same version.
 
 1. Check that CI passes on `main` in both.
 2. In kigumi-plugins, run [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load) with 1,000, 10,000 and 50,000 entities. Every goal has to be met. Put the new numbers in [the sizing page](docs/operations/sizing.md).
-3. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
-4. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
+3. In both, run `make changelog VERSION=1.2.3`. It moves the notes in `changes/` into `CHANGELOG.md`. Read the result, make it easy to follow, and merge it into `main`.
+4. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
+5. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
 
 GitHub keeps the image of a new plugin private until you make it public, once. The release then ends with an error that has the link. Later versions stay public.
+
+The version's part of `CHANGELOG.md` becomes the text of its release on GitHub. The website shows both changelogs on one page.
 
 The commit is on top of `main` but not part of it. On `main`, each `go.mod` uses the folders next to it, so you can change several modules at once. Go can't install a module like that, so the release's commit names the released versions instead. A published version can't be changed: Go keeps it. To fix one, release the next.
 

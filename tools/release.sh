@@ -89,6 +89,10 @@ if [ -z "$check" ]; then
 	! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "release: $tag is there already" >&2; exit 1; }
 	GIT_CONFIG_COUNT=0 git fetch -q origin main # the real one, not the copy
 	[ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || { echo "release: release what is on main at origin, where CI ran" >&2; exit 1; }
+	# The changelog is on main too, so it is written before the release.
+	go build -C "$tools/.." -o "$work/changelog" ./tools/changelog
+	"$work/changelog" show "$tag" > /dev/null
+	[ -z "$(git ls-files changes | grep -vx changes/README.md)" ] || { echo "release: changes/ has notes that are not in CHANGELOG.md. Run make changelog VERSION=$version" >&2; exit 1; }
 fi
 if [ $repo = kigumi-plugins ]; then
 	if [ -n "$check" ]; then prepare "$kigumi" kigumi

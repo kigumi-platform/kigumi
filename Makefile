@@ -1,4 +1,4 @@
-.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push scan scan-vuln scan-secrets scan-code scan-image dist release release-check
+.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push scan scan-vuln scan-secrets scan-code scan-image dist release release-check changelog changes-check
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
@@ -6,7 +6,7 @@ build:
 # spec and monitoring are modules of their own, so ./... does not reach
 # them; monitoring's parser stays out of core's dependencies. Their tests
 # read the docs, which go does not see change, so they are never cached.
-test: fmt agents docs-lint
+test: fmt agents docs-lint changes-check
 	go test -race $$(go list ./... | grep -v /e2e$$)
 	go test -count=1 ./e2e # never cached: go does not see that the plugins it builds changed
 	go test -count=1 ./charts # never cached: it reads the chart and docs
@@ -111,6 +111,16 @@ scan-image:
 # install, which refuses what a build here accepts. RUN="make smoke" runs that
 # in it. release VERSION=1.2.3 makes the real commit and tags, and prints what to
 # push. See CONTRIBUTING.md.
+# changelog VERSION=1.2.3 moves the notes in changes/ into CHANGELOG.md, before a
+# release. changes-check reads them; with SINCE=<commit>, every commit after it
+# that changes what is released needs a note.
+changelog:
+	@go run ./tools/changelog release "$(VERSION)"
+
+changes-check:
+	@go run ./tools/changelog check
+	@$(if $(SINCE),go run ./tools/changelog commits $(SINCE)..HEAD)
+
 release:
 	@tools/release.sh "$(VERSION)"
 

@@ -5,6 +5,7 @@ docs_dir: .
 not_in_nav: |
   AGENTS.md
   CLAUDE.md
+  changes/**
 nav:
   - Overview: README.md
   - All documentation: docs/README.md
@@ -72,5 +73,6 @@ nav:
           - Other kinds: docs/catalog-entities/other-kinds.md
       - Audit events: docs/audit-events.md
   - Writing docs: docs/STYLE.md
+  - Changelog: CHANGELOG.md
   - Contributing: CONTRIBUTING.md
   - Security: SECURITY.md
