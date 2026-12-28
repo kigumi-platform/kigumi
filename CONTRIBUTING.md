@@ -57,8 +57,9 @@ If a change needs both repositories, open a pull request in each and link them. 
 For maintainers. Both repositories have the same version.
 
 1. Check that CI passes on `main` in both.
-2. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
-3. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
+2. In kigumi-plugins, run [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load) with 1,000, 10,000 and 50,000 entities. Every goal has to be met. Put the new numbers in [the sizing page](docs/operations/sizing.md).
+3. In kigumi, run `make release VERSION=1.2.3`. It makes the release's commit and tags, installs them as a user would, and prints two `git push` commands. Run both. This publishes the Go modules, the image and the command line.
+4. When that is done, do the same in kigumi-plugins with the same version. This publishes the plugins' Go modules and images, the bundle and the Helm chart.
 
 GitHub keeps the image of a new plugin private until you make it public, once. The release then ends with an error that has the link. Later versions stay public.
 

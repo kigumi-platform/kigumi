@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,8 +96,9 @@ type checkName struct {
 	Resource   *resource `json:"resource,omitempty"`
 }
 
-// maxAuthorizeBody bounds an authorize request core reads to narrow.
-const maxAuthorizeBody = 4 << 20
+// maxAuthorizeBody bounds an authorize request core reads to narrow: as much
+// as permission.v1 has a provider read.
+const maxAuthorizeBody = 8 << 20
 
 // bufferedWriter keeps a response to change it before it is sent.
 type bufferedWriter struct {
@@ -116,7 +118,11 @@ func (b *bufferedWriter) WriteHeader(code int)        { b.code = code }
 // include, so a scoped credential never gets more from any plugin's checks
 // than its permissions, whatever the provider.
 func (s *server) forwardAuthorize(w http.ResponseWriter, r *http.Request, spec forwardSpec, caller string) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAuthorizeBody))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAuthorizeBody))
+	if big := (*http.MaxBytesError)(nil); errors.As(err, &big) {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "checks are at most 8 MB in one call")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "cannot read the request")
 		return
@@ -202,6 +208,12 @@ func narrowResults(body []byte, id *identity.Identity, checks []checkName, reg p
 		return nil, 0, false
 	}
 	out["results"] = b
+	// Which permissions are declared decides here too, so the provider's
+	// revision alone does not name what the answers were made by.
+	var rev string
+	if json.Unmarshal(out["revision"], &rev) == nil && rev != "" {
+		out["revision"], _ = json.Marshal(rev + "." + reg.revision())
+	}
 	b, err = json.Marshal(out)
 	return b, n, err == nil
 }

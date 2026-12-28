@@ -78,6 +78,13 @@ func (s *server) declaredPermissions() []declaredPermission {
 // implies.
 type permissionSet map[string][]string
 
+// revision names what the set holds.
+func (p permissionSet) revision() string {
+	b, _ := json.Marshal(p) // in the order of its names
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:8])
+}
+
 // permissionSet is every permission anyone declares: core, any contract,
 // whether or not a plugin provides its capability, and the registered
 // plugins. A check of any other is a mistake, such as a typo, and is

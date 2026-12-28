@@ -1,20 +1,59 @@
-# How much memory kigumi needs
+# How much CPU and memory kigumi needs
 
-Start with 512 MB for core and the plugins it runs, plus what the table below adds. Then watch the real numbers and adjust.
+Find your size here to start with. Then watch the real numbers and adjust.
+
+| Entities | CPUs | Memory limit |
+|---|---|---|
+| 1,000 | 1 | 1.5 GB |
+| 10,000 | 2 | 2 GB |
+| 50,000 | 4 | 4 GB |
+
+This is for one replica of core and the 18 plugins it runs in [the test below](#what-we-measured), with up to 200 people at once. Fewer plugins need less. PostgreSQL is not in it. Each [further replica](high-availability.md) needs the same again.
+
+## What we measured
+
+A made-up company, with everyone opening pages, searching and following links. Each person reads for 1 to 3 seconds between two pages. "95 of 100" is the time within which 95 of 100 pages and searches were there.
+
+| | 1,000 entities | 10,000 entities | 50,000 entities |
+|---|---|---|---|
+| 200 people, 95 of 100 | 9 ms | 11 ms | 30 ms |
+| 500 people, 95 of 100 | 8 ms | 14 ms | 0.9 s |
+| Requests that failed | 0 | 0 | 0 |
+| CPUs busy with 200 people | 0.4 | 0.6 | 1.3 |
+| The whole catalog is there after a start | 1 s | 2 s | 9 s |
+| Most memory, core and plugins | 800 MB | 1.1 GB | 2.5 GB |
+
+A changed entity showed within 13 seconds at every size. The catalog reads its sources every 10 seconds, which is part of that.
+
+**The first page is the slow one.** Kigumi then works out what the person can see, and keeps it for up to 10 minutes. It does so again when the rules change. When 270 people opened their first page within 3 seconds, 95 of 100 had it in:
+
+| 1,000 entities | 10,000 entities | 50,000 entities |
+|---|---|---|
+| 15 ms | 61 ms | 3.9 s |
+
+The company of 1,000 entities has fewer people, so 60 opened their first page there. With 50,000 entities, more CPUs make this shorter.
+
+**Two replicas** met the same goals with 50,000 entities and 200 people. They shared the same four CPUs, so 95 of 100 took up to 92 ms. On machines of their own, each has its own CPUs.
+
+It ran on a laptop with an Intel Core Ultra 7 258V. Kigumi and PostgreSQL had four of its CPUs, and the test had the others. There was no network in between, so add yours. To run it on your machine, see [the load test](https://github.com/kigumi-platform/kigumi-plugins/tree/main/examples/load).
 
 ## The catalog
 
-The catalog keeps every entity in memory, so pages and searches answer fast. This is the most each process took on one machine, with files read by `catalog-source-fs`:
+The catalog keeps every entity in memory, so pages and searches answer fast. This is the most each process took in the test, with files read by `catalog-source-fs`:
 
-| Entities | `catalog` | `catalog-source-fs` |
-|---|---|---|
-| 1,000 | 60 MB | 30 MB |
-| 10,000 | 190 MB | 90 MB |
-| 50,000 | 730 MB | 270 MB |
+| Entities | `catalog` | `catalog-source-fs` | Core |
+|---|---|---|---|
+| 1,000 | 80 MB | 35 MB | 105 MB |
+| 10,000 | 310 MB | 85 MB | 120 MB |
+| 50,000 | 1.35 GB | 340 MB | 125 MB |
 
-These were small entities, with no other plugins filling them in. Yours can take more. Set the limit to about twice the number for your size: a reload briefly holds the old catalog and the new one.
+Your entities can be larger, and take more. In a container of its own, give the catalog about twice the number for your size: a reload briefly holds the old catalog and the new one.
 
-Core itself took about 40 MB at 1,000 and at 10,000 entities.
+## Many people behind one address
+
+Until someone signs in, [the rate limit](../configuration/server.md#rate-limits) counts them by address: 300 requests a minute. An office can share one address, so many people who sign in at the same time can meet it. They get `429`. Raise `server.rateLimit.anonymous.perMinute` then.
+
+Behind a load balancer, set [`server.trustedProxies`](../configuration/server.md). Without it, everyone has the load balancer's address.
 
 ## Docs
 

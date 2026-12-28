@@ -477,6 +477,17 @@ func TestCapabilityPermissionReserved(t *testing.T) {
 			t.Errorf("path %q", e.Path)
 		}
 	})
+	t.Run("too large", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/_kigumi/cap/permission.v1/authorize", strings.NewReader(strings.Repeat(" ", maxAuthorizeBody+1)))
+		for k, v := range bearer("app") {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		build(t).ServeHTTP(rec, req)
+		if rec.Code != 413 || errCode(t, rec) != "too_large" { // not cut short, which reads as malformed
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	})
 }
 
 func TestCapabilityLogLevel(t *testing.T) {

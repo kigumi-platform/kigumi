@@ -16,6 +16,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 | Connect git hosts | [`scm.v1`](#git-hosts) |
 | Connect container registries | [`registry.v1`](#registries) |
 | Take events from CI and other tools | [`cdevents.v1`](#delivery-events) |
+| Decide who can do what | [`permission.v1`](#deciding-permissions) |
 | Connect a secret backend | [`secret-store.v1`](#secret-backends) |
 | Draw diagrams from text | [`diagram.v1`](#diagrams) |
 | Check catalog entities | [`entity-validator.v1`](#checking-entities) |
@@ -162,6 +163,27 @@ Use `error` when you won't use the entity as written. Use `warning` when you wil
 The catalog shows `field`, `rule` and your plugin's name beside the message. So the message only needs to say what is wrong and how to fix it. A problem never stops an entity from loading.
 
 If a problem depends on what a person can see, add `"needsCaller": true` to `GET kinds`. When someone checks files, the catalog then sends you their `X-Kigumi-Identity`. Without one, leave out anything you would hide from somebody.
+
+## Deciding permissions
+
+[`permission.v1`](../../spec/capabilities/permission.v1/openapi.yml) decides who can do what. One plugin provides it, usually `permission-rbac`.
+
+`POST authorize` takes up to 1,000 checks, in at least 8 MB, and answers each in order. Core denies what a credential or a plugin isn't allowed, whatever you answer.
+
+The catalog asks about every entity a person could see. In a large catalog, tell it how to ask less. These fields are optional, and only for callers in the [trust root](capabilities.md#who-you-call-as):
+
+| Field | What you tell the catalog | What it does with it |
+|---|---|---|
+| `revision` | A name for the rules in force | Keeps your answers until the name changes |
+| `reads` | The attributes your rules read | Sends only those |
+| `readsRef` | The parts of a ref your rules read: kind, namespace, name | Asks once for entities that look the same |
+| `namedRefs` | The refs your rules name one by one | Asks about each of these alone |
+
+- **Change `revision` with everything you decide by:** policies, group membership, and anything else you look up.
+- **Leave `revision` out** when a rule that applies depends on the time.
+- **When in doubt, leave a field out.** The catalog then asks more, and is never wrong.
+
+The catalog still asks you something for every page. So a right you take away is gone on the next page, and an outage of yours is noticed at once.
 
 ## Secret backends
 

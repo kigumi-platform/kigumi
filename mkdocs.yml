@@ -28,7 +28,7 @@ nav:
       - Overview: docs/operations.md
       - Containers: docs/containers.md
       - Kubernetes: docs/kubernetes.md
-      - Memory: docs/operations/sizing.md
+      - CPU and memory: docs/operations/sizing.md
       - High availability: docs/operations/high-availability.md
       - Backup: docs/operations/backup.md
       - Trusting plugins: docs/operations/trusting-plugins.md

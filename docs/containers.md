@@ -129,7 +129,7 @@ services:
     pids_limit: 200
 ```
 
-- **The numbers are a start.** The catalog and docs need more: see [How much memory kigumi needs](operations/sizing.md). Measure your own with `kigumi_plugin_resident_memory_bytes`, or your platform's metrics for plugins in their own container.
+- **The numbers are a start.** The catalog and docs need more: see [How much CPU and memory kigumi needs](operations/sizing.md). Measure your own with `kigumi_plugin_resident_memory_bytes`, or your platform's metrics for plugins in their own container.
 - **Plugins core runs share its limits.** One that uses too much memory can take core with it. Give such a plugin its own container.
 - **A plugin that needs the Kubernetes API** is the exception to `automountServiceAccountToken: false`. Its README says so.
 

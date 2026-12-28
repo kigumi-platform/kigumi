@@ -75,6 +75,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "413":
+          description: >
+            The body is larger than the provider reads (error code too_large).
+            A provider reads at least 8 MB. A caller whose checks hold whole
+            resources sends more than about 1 MB in several calls, so each
+            answers fast.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: The identity is invalid (error code invalid_identity).
           content:
@@ -172,6 +182,53 @@ components:
           description: Same order and length as the request's checks.
           items:
             $ref: "#/components/schemas/Result"
+        revision:
+          type: string
+          minLength: 1
+          description: >
+            Optional. Names what the provider decides by: its policies, and
+            what else they look at besides the check itself. As long as a
+            later answer for the same identity has the same revision, these
+            results still hold for each resource that has not changed. So a
+            caller in the trust root that asks about the whole catalog can keep
+            them, ask only about what changed, and see from any answer that
+            it has to ask again. Leave it out when a rule that applies
+            depends on the time, and for callers outside the trust root,
+            whose resources the provider reads itself. Providers that run as
+            replicas answer the same revision for the same policies. Core
+            adds to it what it decides by itself.
+          examples: [5c1f0a9be2d34f7788a1c0de55aa9012]
+        reads:
+          type: array
+          description: >
+            Optional. The attributes of a resource the provider's policies
+            read, as paths, each with everything below it. A caller in the trust
+            root may leave out the rest of an entity it asks about, but not
+            the objects a path goes through. An answer whose reads has a path
+            that was left out has to be asked for again with it. Without
+            reads, send the whole resource.
+          items: { type: string, minLength: 1 }
+          examples: [[metadata.access, spec.owner]]
+        readsRef:
+          type: array
+          description: >
+            Optional. The parts of a resource's ref the provider's policies
+            read; empty when they read none. The answer for a permission is then the same for every
+            resource of one type that has the same in these parts and in
+            what reads names, so a caller in the trust root can ask about one
+            of them for all. As with reads, an answer that names a part the
+            caller did not go by has to be asked for again. Without
+            readsRef, ask about each resource.
+          items: { type: string, enum: [kind, namespace, name] }
+          examples: [[kind]]
+        namedRefs:
+          type: array
+          description: >
+            Optional. With readsRef, the refs the provider's policies name one
+            by one. Ask about each of these resources by itself: its answer
+            may differ from that of others that look the same.
+          items: { type: string, minLength: 1 }
+          examples: [["group:default/admins"]]
     Result:
       type: object
       required: [allow, reason]
