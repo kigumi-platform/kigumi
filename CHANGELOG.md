@@ -4,7 +4,7 @@ What changed in each version of kigumi core: the server, the command line, the c
 
 **Before you upgrade,** read "Action needed" in every version after yours. Until v0.1.0, any version can change config and contracts.
 
-## v0.1.0-alpha.5 - 2026-12-28
+## v0.1.0-alpha.5 - 2026-12-29
 
 ### Action needed
 
@@ -18,6 +18,11 @@ What changed in each version of kigumi core: the server, the command line, the c
 ### Changed
 
 - **Command line:** `kigumi version` prints a release as `v0.1.0-alpha.5`.
+
+### Fixed
+
+- **High availability:** with PostgreSQL, requests no longer save the person who makes them each time, and rechecking a sign-in only tells the other replicas what changed. With many people or a slow disk, pages took seconds or failed.
+- **Permissions:** the decisions behind a page are written to the audit log together. On a slow disk, people's first pages could fail when many arrived at once.
 
 ## v0.1.0-alpha.4 - 2026-12-28
 
