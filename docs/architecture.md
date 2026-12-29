@@ -63,7 +63,7 @@ A plugin's manifest names the capabilities it `provides`, those it `requires`, a
 Callers don't depend on which plugin answers. You can swap a provider for any other that keeps the contract.
 
 - **One provider**: most capabilities, such as `catalog.v1`, `entity-status.v1`, `permission.v1`, `ui.v1` and `cli-login.v1`.
-- **Many providers**: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`. Callers list the providers and call each by name.
+- **Many providers**: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`, `fact-source.v1`. Callers list the providers and call each by name.
 
 ### Host APIs
 
@@ -451,11 +451,11 @@ A stolen plugin token then reaches only what that identity may, and the logs nam
 - kigumi.yml confirms each of them with `trustRoot: true`, so no plugin joins unannounced.
 - `GET /_kigumi/status` lists them.
 
-Operations that a contract marks `x-kigumi-system` carry no identity either. A plugin writes to `entity-status.v1` this way, under its own name, and the `secrets.v1` provider calls `secret-store.v1`.
+Operations that a contract marks `x-kigumi-system` carry no identity either. A plugin writes to `entity-status.v1` this way, under its own name, the `secrets.v1` provider calls `secret-store.v1`, and the `scorecard.v1` provider `fact-source.v1`.
 
 ### Who can call what
 
-- **Some capabilities are reserved.** Only core can call `auth.v1`, and only plugins `permission.v1`. A contract can name its callers with `x-kigumi-callers`: only the `secrets.v1` provider can call `secret-store.v1`.
+- **Some capabilities are reserved.** Only core can call `auth.v1`, and only plugins `permission.v1`. A contract can name its callers with `x-kigumi-callers`: only the `secrets.v1` provider can call `secret-store.v1`, and only the `scorecard.v1` provider `fact-source.v1`.
 - **Browsers** reach only capabilities whose contract is for them, and only the operations it lists.
 - **Providers of a many-provider capability** are open to a user only when `plugin.access` allows it.
 - **A scoped credential,** such as an API token, reaches only what its scopes and permissions allow, whichever plugin checks.

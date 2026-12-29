@@ -108,11 +108,12 @@ func TestOpenAPIFiles(t *testing.T) {
 // tools signing in, token-exchange.v1, for machines exchanging their
 // platform's token, scm.v1, for git hosts' webhooks and forwarders, and
 // registry.v1, for artifact registries', and cdevents.v1, for tools
-// sending delivery events and teams' incoming webhooks.
+// sending delivery events and teams' incoming webhooks, and scorecard.v1,
+// for the scorecards' own pages.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 9 || caps["cdevents.v1"] == nil || caps["registry.v1"] == nil || caps["scm.v1"] == nil || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1, token-exchange.v1, scm.v1, registry.v1 and cdevents.v1", len(caps))
+	if len(caps) != 10 || caps["scorecard.v1"] == nil || caps["cdevents.v1"] == nil || caps["registry.v1"] == nil || caps["scm.v1"] == nil || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1, token-exchange.v1, scm.v1, registry.v1, cdevents.v1 and scorecard.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {
@@ -335,8 +336,9 @@ func TestPluginTitle(t *testing.T) {
 
 // TestSystemOperations ties x-kigumi-system to the contracts: systemOps
 // reads every one, and for now they are entity-status.v1's writes,
-// which a plugin makes under its own name, and all of secret-store.v1,
-// which only the secrets.v1 provider can call (x-kigumi-callers). Another
+// which a plugin makes under its own name, all of secret-store.v1, which
+// only the secrets.v1 provider can call (x-kigumi-callers), and all of
+// fact-source.v1, which only the scorecard.v1 provider can. Another
 // one is a decision to make here: it leaves the calling plugin unscoped.
 func TestSystemOperations(t *testing.T) {
 	var got []string
@@ -349,6 +351,8 @@ func TestSystemOperations(t *testing.T) {
 	want := []string{
 		"entity-status.v1 DELETE /entities/{kind}/{namespace}/{name}",
 		"entity-status.v1 PUT /entities/{kind}/{namespace}/{name}",
+		"fact-source.v1 GET /facts",
+		"fact-source.v1 POST /facts/query",
 		"secret-store.v1 GET /connections",
 		"secret-store.v1 GET /secrets",
 		"secret-store.v1 GET /store",

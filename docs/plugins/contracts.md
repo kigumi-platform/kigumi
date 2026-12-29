@@ -29,6 +29,8 @@ Every capability a plugin can provide or call. Each name links to its contract, 
 | [`entity-defaults.v1`](../../spec/capabilities/entity-defaults.v1/openapi.yml) | Fill in fields that entities leave out | Many | No |
 | [`entity-status.v1`](../../spec/capabilities/entity-status.v1/openapi.yml) | Report how an entity is doing | One | No |
 | [`entity-validator.v1`](../../spec/capabilities/entity-validator.v1/openapi.yml) | Check entities beyond their schema | Many | No |
+| [`fact-source.v1`](../../spec/capabilities/fact-source.v1/openapi.yml) | Offer facts about entities. Only a provider of `scorecard.v1` can call it | Many | No |
+| [`scorecard.v1`](../../spec/capabilities/scorecard.v1/openapi.yml) | Measure entities against your standards | One | Yes |
 
 ## Workflows and delivery
 

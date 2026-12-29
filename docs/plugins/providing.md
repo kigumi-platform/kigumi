@@ -20,6 +20,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 | Connect a secret backend | [`secret-store.v1`](#secret-backends) |
 | Draw diagrams from text | [`diagram.v1`](#diagrams) |
 | Check catalog entities | [`entity-validator.v1`](#checking-entities) |
+| Offer facts about entities | [`fact-source.v1`](#facts-about-entities) |
 | Fill in missing catalog fields | [`entity-defaults.v1`](#filling-in-entities) |
 | Send notifications to a channel | [`notify-channel.v1`](#a-notification-channel) |
 | Sign people in | [`auth.v1`](sign-in.md) |
@@ -213,6 +214,27 @@ The catalog asks you while it loads, before it checks entities. It protects what
 - It never sends configuration kinds, whose groups end in `.kigumi`.
 
 Answer from the request alone. The catalog keeps your answer until the entity or the rules change, and uses it when you are away.
+
+## Facts about entities
+
+[`fact-source.v1`](../../spec/capabilities/fact-source.v1/openapi.yml) offers what your plugin knows about entities, such as how many critical vulnerabilities a service has. Scorecards measure entities with them: a check reads this one as `facts.vulnerabilities.critical`.
+
+- **`GET facts`:** the facts you offer, each with a type, the kinds it is about and how long a value counts.
+- **`POST facts/query`:** their values for up to 100 entities. Each has `observedAt`, the time you last knew it to be so.
+
+```json
+{"items": [{"entity": "component:default/payments", "facts": [
+  {"name": "vulnerabilities.critical", "value": 2, "observedAt": "2026-06-01T08:00:00Z"}
+]}]}
+```
+
+- **Name what it is about, not your tool.** Then a company can change tools and keep its Scorecards.
+- **Unknown is not none.** Answer `null` when you looked and there is nothing. Leave the fact out when you don't know, or name the entity in `failures` when your tool is away. It is then unknown, and no check fails for it.
+- **Report, don't judge.** Answer the number, not whether it is good enough. Whoever reads the fact decides.
+- **Mark a fact `sensitive`** when not everyone who can read the entity can see its value.
+- **Answer from what you have.** You are asked about many entities at once, so collect slow data in the background.
+- **Publish `fact-source.facts.changed.v1`** when you learn of a change. Its subject is the entity.
+- **Refuse calls with an identity.** Only the `scorecard.v1` provider calls you. It checks what each person can see.
 
 ## Entity status
 

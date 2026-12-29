@@ -741,6 +741,7 @@ Every operation that changes something is audited, or says here why not.
 | `DELETE /_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}` | Plugins clear the status they reported; it is not a change anyone made to the entity. |
 | `PUT /_kigumi/cap/entity-status.v1/entities/{kind}/{namespace}/{name}` | Plugins report the status they observe, often many times a minute; it is not a change anyone made to the entity. |
 | `POST /_kigumi/cap/entity-validator.v1/validate` | Checks entities against rules; it changes nothing. |
+| `POST /_kigumi/cap/fact-source.v1/facts/query` | A read sent as a POST for its size; it changes nothing. |
 | `POST /_kigumi/cap/inbox.v1/inbox/dismiss` | A user dismisses their own notifications; it is theirs alone and changes nothing shared. |
 | `POST /_kigumi/cap/inbox.v1/inbox/read` | A user marks their own notifications read; it is theirs alone and changes nothing shared. |
 | `POST /_kigumi/cap/notify-channel.v1/deliveries` | The notifications plugin hands a channel a notification to deliver; the channel's metrics count deliveries. |

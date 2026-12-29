@@ -1,0 +1,240 @@
+openapi: 3.1.0
+info:
+  title: kigumi fact-source.v1
+  summary: Offer facts about entities
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that know something about catalog
+    entities that a rule can judge, such as when a service was last deployed
+    or how many critical vulnerabilities it has. A provider declares its
+    facts, each with a type, and answers their values for the entities it is
+    asked about. It judges nothing: what is good enough is a Scorecard's to
+    say.
+
+
+    A fact's name is what it is about and a name, such as
+    deployments.lastSucceededAt. It names no tool, so another plugin can
+    offer the same fact and no Scorecard changes. When several providers
+    offer a fact, they give it the same type, and the first of them, in
+    kigumi.yml's order, that has a value for an entity counts. null counts
+    only when none of them has a value.
+
+
+    Unknown is not none. A provider that looked and found nothing answers
+    null, such as for a service that was never deployed. One that does not
+    know, as when nothing ties the entity to its tool or the tool is away,
+    leaves the fact out or says so in failures. A Scorecard's check is then
+    unknown, never failed.
+
+
+    Any number of plugins may provide it, so callers list the providers with
+    GET /_kigumi/providers/fact-source.v1 and address each one as
+    /_kigumi/cap/fact-source.v1@{plugin}/...; the provider receives the path
+    without the @{plugin} suffix, as documented here. Only the scorecard.v1
+    provider calls it, as itself, without X-Kigumi-Identity: it checks what
+    each person can see. A provider answers 403 forbidden to a call with an
+    identity, so no page or person reaches the facts past those checks.
+
+
+    A provider that learns of a change publishes the contract's own
+    fact-source.facts.changed.v1 (x-kigumi-events; manifest events.provides)
+    with the entity as subject, so its results are soon right. The caller
+    asks again every hour anyway, in case one was lost.
+x-kigumi-area: catalog
+x-kigumi-providers: many
+# Core refuses any other plugin.
+x-kigumi-callers: [scorecard.v1]
+x-kigumi-events:
+  - type: fact-source.facts.changed.v1
+    description: A fact about an entity changed; subject is the entity. Ask for its facts again
+    visibility: plugins
+paths:
+  /_kigumi/cap/fact-source.v1/facts:
+    get:
+      operationId: listFacts
+      x-kigumi-system: true
+      summary: List the facts the provider offers
+      description: >
+        Every fact the provider can answer, whether or not an entity has
+        one. The list depends on the provider's configuration at most, never
+        on its tool being reachable.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The facts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 200
+                    items: { $ref: "#/components/schemas/Fact" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/fact-source.v1/facts/query:
+    post:
+      operationId: queryFacts
+      x-kigumi-system: true
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it changes nothing.
+      summary: Read facts about entities
+      description: >
+        The values of the facts named, for the entities named. A provider
+        answers those it knows and leaves out the others: a fact it does not
+        offer or that is not about the entity's kind, and an entity it knows
+        nothing about, are no errors. It reads the entities from the catalog
+        itself, as itself, and answers within a few seconds: what takes
+        longer it leaves out, collects in the background and publishes as
+        changed.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [entities, facts]
+              properties:
+                entities:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  description: Full entity refs, kindref:namespace/name.
+                  items: { type: string, minLength: 1, maxLength: 512 }
+                facts:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  uniqueItems: true
+                  items: { $ref: "#/components/schemas/FactName" }
+      responses:
+        "200":
+          description: What the provider knows.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Facts" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body that is not as documented; 403
+        forbidden for a call with an identity; 503 source_unavailable when
+        nothing can be answered because the tool is away. A tool that is
+        away for some entities only is a 200 with failures.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, forbidden, source_unavailable] }
+            message: { type: string }
+    FactName:
+      type: string
+      pattern: "^[a-z][A-Za-z0-9]{0,31}\\.[a-z][A-Za-z0-9]{0,63}$"
+      description: What the fact is about and its name, each in camelCase.
+      examples: [deployments.lastSucceededAt, vulnerabilities.critical]
+    Fact:
+      type: object
+      required: [name, title, description, type, kinds, maxAgeSeconds]
+      properties:
+        name: { $ref: "#/components/schemas/FactName" }
+        title: { type: string, minLength: 1, maxLength: 80, examples: [Last successful deployment] }
+        description: { type: string, minLength: 1, maxLength: 500, description: "What it says and where it comes from, for whoever writes a Scorecard." }
+        type:
+          type: string
+          enum: [boolean, number, string, time, strings]
+          description: >
+            The values' type: a JSON boolean, number or string, an RFC 3339
+            time, or an array of strings. It never changes: a fact of
+            another type has another name.
+        unit: { type: string, maxLength: 32, description: "What a number counts or measures, such as percent, days or vulnerabilities." }
+        kinds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: The kinds of entities it is about, as kind refs.
+          items: { type: string, maxLength: 256, examples: [component, instance] }
+        maxAgeSeconds:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+          description: How long after observedAt a value still counts. An older one is unknown.
+        sensitive:
+          type: boolean
+          default: false
+          description: >
+            The value is not for everyone who can read the entity, such as
+            how many vulnerabilities it has. The caller shows it only with a
+            permission of its own; whether a check passed is not hidden.
+        selfReported:
+          type: boolean
+          default: false
+          description: >
+            The value is what the entity's owner says, such as in an
+            annotation, and nothing checked it. People see that it is.
+    Facts:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          description: The entities the provider knows something about, each once.
+          items:
+            type: object
+            required: [entity, facts]
+            properties:
+              entity: { type: string, description: "The entity's full ref, as asked." }
+              facts:
+                type: array
+                maxItems: 200
+                items: { $ref: "#/components/schemas/Value" }
+        failures:
+          type: array
+          maxItems: 100
+          description: >
+            Entities whose facts could not be read now, such as when one of
+            several servers is away. What was known before still counts until
+            it is too old.
+          items:
+            type: object
+            required: [entity, message]
+            properties:
+              entity: { type: string }
+              message: { type: string, minLength: 1, maxLength: 300, description: "Why, for people, without secrets or addresses." }
+    Value:
+      type: object
+      required: [name, value, observedAt]
+      properties:
+        name: { $ref: "#/components/schemas/FactName" }
+        value:
+          description: The value, of the fact's type, or null when the provider looked and there is none.
+          oneOf:
+            - { type: boolean }
+            - { type: number }
+            - { type: string, maxLength: 1024 }
+            - { type: array, maxItems: 100, items: { type: string, maxLength: 256 } }
+            - { type: "null" }
+        observedAt: { type: string, format: date-time, description: When the provider last knew it to be so. }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: "Where people can see it, such as the report." }

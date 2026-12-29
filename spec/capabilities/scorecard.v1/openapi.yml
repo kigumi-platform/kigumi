@@ -1,0 +1,115 @@
+openapi: 3.1.0
+info:
+  title: kigumi scorecard.v1
+  summary: Measure entities against your standards
+  version: 1.0.0
+  description: >
+    Capability provided by the plugin that measures catalog entities against
+    the company's standards, such as which services are ready for
+    production. A Scorecard says which entities it is for, its checks and
+    the levels they lead to.
+
+
+    Results are about services and what else the catalog has, never about
+    people: a Scorecard is for no users or service accounts.
+
+
+    Calls are made for a user (X-Kigumi-Identity), who sees the Scorecards
+    they can read in the catalog.
+x-kigumi-area: catalog
+x-kigumi-browser: true
+paths:
+  /_kigumi/cap/scorecard.v1/scorecards:
+    get:
+      operationId: listScorecards
+      summary: List the scorecards
+      description: >
+        The Scorecards the user can read, by title. One that can't be
+        applied, such as one with an expression that doesn't compile, is
+        left out: the catalog shows why, on the Scorecard.
+      security:
+        - pluginToken: []
+      responses:
+        "200":
+          description: The scorecards.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, complete]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Scorecard" }
+                  complete: { type: boolean, description: "False while the catalog has not listed every entity, so Scorecards may be missing." }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: "An error: 401 without X-Kigumi-Identity; 503 unavailable while the catalog can't be read."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [unauthorized, unavailable] }
+            message: { type: string }
+    Scorecard:
+      type: object
+      required: [ref, title, owner, method, levels, unrated, checks]
+      properties:
+        ref: { type: string, description: The Scorecard's full ref., examples: ["scorecard.scorecard.kigumi:kigumi-system/production-ready"] }
+        title: { type: string }
+        description: { type: string }
+        owner: { type: string, description: The full ref of who answers for it. }
+        method:
+          type: string
+          enum: [checks, score]
+          description: >
+            How a level is reached: checks, by passing every check of it and
+            the levels below; score, by the level's minScore.
+        levels:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: The levels, lowest first, from the Scorecard's scale.
+          items: { $ref: "#/components/schemas/Level" }
+        unrated: { type: string, description: "What to call an entity that has not reached the first level, such as Not rated." }
+        checks:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Check" }
+    Level:
+      type: object
+      required: [id, title, color]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        color:
+          type: string
+          description: A name, which each theme shows in a readable shade. Show the title with it, never the color alone.
+          enum: [gray, red, orange, yellow, lime, green, teal, blue, purple, pink, bronze, silver, gold]
+        icon: { type: string, description: One of kigumi's icons. }
+        minScore: { type: integer, minimum: 0, maximum: 100, description: The score the level starts at. Always there with the method score. }
+    Check:
+      type: object
+      required: [id, title, weight, message]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        level: { type: string, description: "The id of the level that needs it. Without it, the check only counts in the score." }
+        weight: { type: integer, minimum: 1, maximum: 100, description: How much it counts in the score. }
+        message: { type: string, description: What to do to pass it. }
+        url: { type: string, format: uri, description: Where to read more. }
+        startsOn: { type: string, format: date, description: "The day it starts to count, when that is still to come." }

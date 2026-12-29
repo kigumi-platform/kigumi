@@ -74,13 +74,13 @@ Policies decide what a plugin can see, as they do for people. So a plugin that r
 Two kinds of call carry no identity at all. The provider treats them as made by the calling plugin, never by a user, and doesn't filter what it answers:
 
 - Calls that providers of `auth.v1`, `permission.v1` and `catalog.v1` make for themselves. Policies rest on these three, the **trust root**.
-- Operations a contract marks `x-kigumi-system: true`, such as writes to `entity-status.v1` and all of `secret-store.v1`.
+- Operations a contract marks `x-kigumi-system: true`, such as writes to `entity-status.v1`, and all of `secret-store.v1` and `fact-source.v1`.
 
 ## Many providers
 
 Some capabilities can have any number of providers. Their contracts say `x-kigumi-providers: many`.
 
-The many-provider capabilities: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`.
+The many-provider capabilities: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`, `fact-source.v1`.
 
 List the providers, then call each by name:
 
@@ -125,7 +125,7 @@ Pass on the identity you received, so that core can follow the chain. Calls that
 
 Your pages reach your own API at `/api<mount>/...`. They can also call some capabilities directly, at `/api/_cap/<capability>/...`.
 
-Capabilities open to browsers: `catalog.v1`, `inbox.v1`, `cli-login.v1`, `token-exchange.v1`, `scm.v1`, `registry.v1`, `cdevents.v1`, and two with many providers: `picker.v1` and `badge.v1`.
+Capabilities open to browsers: `catalog.v1`, `inbox.v1`, `cli-login.v1`, `token-exchange.v1`, `scm.v1`, `registry.v1`, `cdevents.v1`, `scorecard.v1`, and two with many providers: `picker.v1` and `badge.v1`.
 
 Their contracts say `x-kigumi-browser: true`. Only the operations in the contract work:
 
