@@ -44,12 +44,88 @@ paths:
                   complete: { type: boolean, description: "False while the catalog has not listed every entity, so Scorecards may be missing." }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scorecard.v1/entities/{kind}/{namespace}/{name}/results:
+    get:
+      operationId: getEntityResults
+      summary: See how an entity does
+      description: >
+        The entity's result on each Scorecard that is for it, by title. The
+        user has to be able to read the entity, and sees only Scorecards
+        they can read. A new Scorecard is not there until it was applied to
+        the entity.
+      security:
+        - pluginToken: []
+      parameters:
+        - { $ref: "#/components/parameters/Kind" }
+        - { $ref: "#/components/parameters/Namespace" }
+        - { $ref: "#/components/parameters/Name" }
+      responses:
+        "200":
+          description: The results.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, complete]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Result" }
+                  complete: { type: boolean, description: "False while a Scorecard has not been applied to the whole catalog yet, so results may be missing." }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/scorecard.v1/entities/{kind}/{namespace}/{name}/changes:
+    get:
+      operationId: listEntityChanges
+      summary: See how an entity's results changed
+      description: >
+        When the entity's level or score changed on a Scorecard, latest
+        first, and why. Changes are kept for at least a year.
+      security:
+        - pluginToken: []
+      parameters:
+        - { $ref: "#/components/parameters/Kind" }
+        - { $ref: "#/components/parameters/Namespace" }
+        - { $ref: "#/components/parameters/Name" }
+        - name: scorecard
+          in: query
+          required: true
+          description: The Scorecard's full ref.
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Change" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
+  parameters:
+    Kind: { name: kind, in: path, required: true, description: "The entity's kind ref, such as component.", schema: { type: string } }
+    Namespace: { name: namespace, in: path, required: true, schema: { type: string } }
+    Name: { name: name, in: path, required: true, schema: { type: string } }
   responses:
     Error:
-      description: "An error: 401 without X-Kigumi-Identity; 503 unavailable while the catalog can't be read."
+      description: >
+        An error: 400 bad_request; 401 without X-Kigumi-Identity; 404
+        not_found for an entity or a Scorecard the user can't read; 503
+        unavailable while the catalog can't be read, or store_unavailable
+        while the results can't.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -62,7 +138,7 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, examples: [unauthorized, unavailable] }
+            code: { type: string, examples: [unauthorized, not_found, unavailable] }
             message: { type: string }
     Scorecard:
       type: object
@@ -113,3 +189,70 @@ components:
         message: { type: string, description: What to do to pass it. }
         url: { type: string, format: uri, description: Where to read more. }
         startsOn: { type: string, format: date, description: "The day it starts to count, when that is still to come." }
+    State:
+      type: string
+      enum: [rated, notEnoughData, notApplicable]
+      description: >
+        rated: the entity is at a level, or below the first one.
+        notEnoughData: too few checks are known to tell, with the method
+        score. notApplicable: no check is for the entity.
+    Result:
+      type: object
+      required: [scorecard, state, since, checks]
+      properties:
+        scorecard: { type: string, description: The Scorecard's full ref. }
+        state: { $ref: "#/components/schemas/State" }
+        level: { type: string, description: "The id of the level it is at. Without it, a rated entity has not reached the first one." }
+        score: { type: integer, minimum: 0, maximum: 100, description: "Rounded down. Not there while no check is known." }
+        since: { type: string, format: date-time, description: When it came to this state and level. }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/CheckResult" }
+    CheckResult:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [pass, fail, unknown, exempt, notApplicable, upcoming]
+          description: >
+            unknown: something it reads is not known, so it keeps the entity
+            below the level but does not count in the score. exempt: a
+            ScorecardExemption excuses the entity. notApplicable: the check
+            is not for this entity. upcoming: it starts to count later.
+        reason: { type: string, description: Why it is unknown. }
+        facts:
+          type: array
+          description: The facts it reads that are known.
+          items: { $ref: "#/components/schemas/FactValue" }
+    FactValue:
+      type: object
+      required: [name, observedAt]
+      properties:
+        name: { type: string, examples: [catalog.errors] }
+        value: { description: "As the fact's type says; null for none. Not there for a sensitive fact." }
+        sensitive: { type: boolean, description: Its value is not shown. }
+        observedAt: { type: string, format: date-time, description: When its plugin last knew it to be so. }
+        url: { type: string, description: Where to see it. }
+    Standing:
+      type: object
+      required: [state]
+      properties:
+        state: { $ref: "#/components/schemas/State" }
+        level: { type: string }
+        score: { type: integer, minimum: 0, maximum: 100 }
+    Change:
+      type: object
+      required: [at, from, to, reason]
+      properties:
+        at: { type: string, format: date-time }
+        from: { $ref: "#/components/schemas/Standing" }
+        to: { $ref: "#/components/schemas/Standing" }
+        reason:
+          type: string
+          enum: [scorecard, entity, fact]
+          description: >
+            What changed: the Scorecard with its scale, exemptions and
+            start dates; the entity; or a fact, or something else the
+            entity depends on.
