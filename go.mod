@@ -23,7 +23,7 @@ require (
 	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
-	kigumi.sadman.xyz/kigumi/spec v0.0.0
+	kigumi.sadman.xyz/kigumi/spec v0.1.0-alpha.5
 )
 
 require (
@@ -54,5 +54,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
-
-replace kigumi.sadman.xyz/kigumi/spec => ./spec
