@@ -16,8 +16,28 @@ info:
 
     Calls are made for a user (X-Kigumi-Identity), who sees the Scorecards
     they can read in the catalog.
+
+
+    A provider publishes scorecard.result.changed.v1 (x-kigumi-events;
+    manifest events.provides) when how an entity does on a Scorecard
+    changed, with the entity as subject. When many changed at once, as
+    after a change of the Scorecard, it publishes one with the Scorecard as
+    subject instead: ask again about any entity. It goes to the owners of
+    the entity and of the Scorecard; other open pages ask again every few
+    minutes.
 x-kigumi-area: catalog
 x-kigumi-browser: true
+x-kigumi-events:
+  - type: scorecard.result.changed.v1
+    description: How an entity does on a Scorecard changed; subject is the entity, or the Scorecard when many entities changed at once. Ask again
+    visibility: browser
+    export: {entities: subject, refs: [data.scorecard]}
+    schema:
+      type: object
+      additionalProperties: false
+      required: [scorecard]
+      properties:
+        scorecard: { type: string, minLength: 1, maxLength: 300, description: "The Scorecard, a full ref." }
 paths:
   /_kigumi/cap/scorecard.v1/scorecards:
     get:

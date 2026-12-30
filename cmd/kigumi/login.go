@@ -228,7 +228,7 @@ func doJSON(r *http.Request, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var e struct {
 			Error struct{ Code, Message string }

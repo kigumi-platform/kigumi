@@ -239,6 +239,22 @@ It goes by the folders in the entities' `spec.repositories`. The deepest folder 
 
 `--help` shows what each needs.
 
+## Look at scorecards
+
+```sh
+kigumi scorecard show checkout        # its level on each scorecard, and what to fix next
+kigumi scorecard explain checkout     # why its checks fail
+```
+
+`checkout` is short for `component:default/checkout`. You need the scorecards plugin, and see the scorecards and entities you can read.
+
+| Flag | What it does |
+|---|---|
+| `--scorecard NAME` | Only this scorecard. A name, `namespace/name` or a full ref. |
+| `--check ID` | With `explain`: only this check, also when it passes. |
+| `--all` | With `explain`: the checks that pass too. |
+| `--json` | Prints the results as the [API](../spec/capabilities/scorecard.v1/openapi.yml) answers them. |
+
 ## Work with the audit trail
 
 | Command | What it does | Needs |

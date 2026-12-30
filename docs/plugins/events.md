@@ -121,6 +121,7 @@ Contracts mark their types the same way. These can leave today:
 - the catalog's entity changes
 - `workflow.run.changed.v1`
 - `deployment-source.deployment.changed.v1`
+- `scorecard.result.changed.v1`
 - `scm.*`, `registry.push.v1` and `cdevents.*`
 
 An exporting plugin watches with `exportable=true`. It gets every event of these types with data, without subscribing. Any other caller gets `403`.

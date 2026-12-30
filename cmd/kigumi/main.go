@@ -61,6 +61,7 @@ commands:
   db copy           copy plugins' records from SQLite to PostgreSQL, or back
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
+  scorecard show    how an entity does on its scorecards; explain says why (kigumi scorecard --help)
   reload            apply a changed kigumi.yml to a running kigumi
   plugins list      list plugins
   plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
@@ -142,6 +143,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return workflowCmd(ctx, args[1:], stdout, stderr)
+	case "scorecard":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return scorecardCmd(ctx, args[1:], stdout, stderr)
 	case "auth":
 		// Ctrl-C ends a login cleanly, its listener closed.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
