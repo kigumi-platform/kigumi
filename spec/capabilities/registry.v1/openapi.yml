@@ -45,6 +45,8 @@ x-kigumi-permissions:
   - name: registry.tag.read
     resource: catalog-entity
     description: "Read a Repository's tags from its registry: what each is (image, Helm chart, another artifact), its digest, platforms, size and when it was made, never its contents"
+  - name: registry.image.read
+    description: "Read the digest that any image's tag has now: for plugins that follow what is deployed, never for people"
 x-kigumi-events:
   - type: registry.push.v1
     description: An image, or another OCI artifact, was pushed to a registry's repository; subject is the repository's identity, such as ghcr.io/acme/payments
@@ -260,6 +262,69 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/registry.v1/images/resolve:
+    post:
+      operationId: resolveImages
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it changes nothing.
+      x-kigumi-requires: {anyOf: [registry.image.read]}
+      summary: Find the digests of images' tags
+      description: >
+        The digest each image's tag has now in its registry. A tag can move
+        to another image, so whoever wants to know what was deployed asks
+        when it is, and keeps the digest. An image on no registry the
+        provider is configured for is left out.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [images]
+              properties:
+                images:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  description: Images with their registry and tag; without a tag, latest.
+                  items: { type: string, minLength: 1, maxLength: 600, examples: ["ghcr.io/acme/receipts:1.4.2"] }
+      responses:
+        "200":
+          description: What the registries answered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [image, digest]
+                      properties:
+                        image: { type: string, description: "The image, as asked." }
+                        digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                  failures:
+                    type: array
+                    maxItems: 50
+                    description: Images whose digest can't be told now.
+                    items:
+                      type: object
+                      required: [image, reason, message]
+                      properties:
+                        image: { type: string, description: "The image, as asked." }
+                        reason: { type: string, enum: [not_found, refused, unavailable], description: "not_found when the registry has no such tag; refused when it doesn't let the provider read it; unavailable while it can't be asked." }
+                        message: { type: string, minLength: 1, maxLength: 300, description: "Why, for people, without secrets or addresses." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:

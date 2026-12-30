@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: kigumi software-source.v1
+  summary: Tell what software an image or service contains
+  version: 1.0.0
+  description: >
+    Says what software an image or a running service contains, and which
+    versions. It is about what was built and what runs, not about source
+    code. A provider has it from a software bill of materials (SBOM) a build
+    made, or from what a server tells about itself, such as a database its
+    version. It judges nothing: whether a version is out of support or has a
+    vulnerability is for the plugins that ask.
+
+
+    A provider reads what a tool found and never makes it up. Nobody types
+    versions into the catalog for it.
+
+
+    Unknown is not none. A provider that looked and found nothing that tells
+    says so in failures, with the reason no_software. One that has nothing to
+    do with the image or entity, such as an image in a registry it isn't
+    connected to, leaves it out. Either way, the caller shows that the
+    software isn't known, never that there is nothing to do.
+
+
+    Any number of plugins may provide it, so callers list the providers with
+    GET /_kigumi/providers/software-source.v1 and address each one as
+    /_kigumi/cap/software-source.v1@{plugin}/...; the provider receives the
+    path without the @{plugin} suffix, as documented here. A caller asks
+    every provider and puts the answers together.
+
+
+    The list of everything in an image helps an attacker, so it has
+    permissions of its own. software-source.software.read is asked for each
+    entity. An image is not an entity, and a provider can't tell who may know
+    of it, so asking about images needs software-source.image.read on
+    everything: it is for plugins, which ask as themselves and check what
+    each person can see before they show it.
+
+
+    A provider that learns something new publishes the contract's own
+    software-source.software.changed.v1 (x-kigumi-events; manifest
+    events.provides), with the entity or the image as subject. Callers also
+    ask again now and then, in case one was lost.
+x-kigumi-area: catalog
+x-kigumi-providers: many
+x-kigumi-permissions:
+  - name: software-source.software.read
+    resource: catalog-entity
+    description: "Read all the software found in an entity, with versions and where each part is: more than its owners' pages show, and useful to an attacker"
+  - name: software-source.image.read
+    description: "Read all the software found in any image, by its digest: for plugins that check it, such as for what is out of support, never for people"
+x-kigumi-events:
+  - type: software-source.software.changed.v1
+    description: The software known of an image or entity changed; subject is the entity's ref, or the image with its digest. Ask again
+    visibility: plugins
+paths:
+  /_kigumi/cap/software-source.v1/software/query:
+    post:
+      operationId: querySoftware
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it changes nothing.
+      x-kigumi-requires: {anyOf: [software-source.software.read, software-source.image.read]}
+      summary: Read what software images and entities contain
+      description: >
+        What the provider knows of the images and entities named, 1 to 10
+        together. Entities need software-source.software.read on each one,
+        and images software-source.image.read; without it the whole call is
+        403, and an entity the caller can't read is left out.
+
+
+        A provider answers from what it has within a few seconds. What takes
+        longer, such as an image it never read, is a failure with the reason
+        pending: it goes on in the background and publishes the change.
+
+
+        An answer is at most about 8 MB. What doesn't fit is a failure with
+        the reason ask_alone; the first is always answered.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                images:
+                  type: array
+                  maxItems: 10
+                  uniqueItems: true
+                  description: Images by digest. For an image of several platforms, its index's digest answers for one of them, linux/amd64 when it has it.
+                  items: { $ref: "#/components/schemas/Image" }
+                entities:
+                  type: array
+                  maxItems: 10
+                  uniqueItems: true
+                  description: Full entity refs, kindref:namespace/name.
+                  items: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: What the provider knows.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body that is not as documented; 401
+        unauthenticated without X-Kigumi-Identity; 403 forbidden without the
+        permission; 503 source_unavailable when nothing can be answered now.
+        A tool that is away for some images or entities only is a 200 with
+        failures.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, forbidden, source_unavailable] }
+            message: { type: string }
+    Image:
+      type: string
+      minLength: 1
+      maxLength: 600
+      pattern: "^[^/@\\s]+/[^@\\s]+@sha256:[a-f0-9]{64}$"
+      description: >
+        An image by its digest, with its registry and without a tag. Docker
+        Hub is docker.io, and its official images are under library.
+      examples: ["ghcr.io/acme/receipts@sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"]
+    Answer:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          description: The images and entities whose software is known, each once.
+          items: { $ref: "#/components/schemas/Contents" }
+        failures:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/Failure" }
+    Contents:
+      type: object
+      required: [software, method, observedAt]
+      description: What one image or entity contains. It has image or entity, as asked.
+      oneOf:
+        - required: [image]
+        - required: [entity]
+      properties:
+        image: { $ref: "#/components/schemas/Image" }
+        entity: { type: string, maxLength: 512 }
+        platform: { type: string, maxLength: 64, description: "The platform of the image it is about, when known.", examples: [linux/amd64] }
+        os:
+          type: object
+          required: [name]
+          description: The operating system it is built on, left out when there is none or it isn't known.
+          properties:
+            name: { type: string, minLength: 1, maxLength: 128, description: "Its name as the system's own os-release ID has it.", examples: [debian, alpine, rhel] }
+            version: { type: string, maxLength: 128, examples: ["12.15"] }
+        software:
+          type: array
+          maxItems: 20000
+          description: Its parts, each name, version and purl once. Single files are left out.
+          items: { $ref: "#/components/schemas/Software" }
+        truncated: { type: boolean, description: "It has more parts than are here." }
+        method:
+          type: string
+          enum: [sbom, metrics]
+          description: >
+            How it is known: from an SBOM, or from what the running software
+            tells about itself.
+        tool: { type: string, maxLength: 200, description: "What found it, such as the tool that made the SBOM.", examples: ["syft 1.58.0"] }
+        observedAt: { type: string, format: date-time, description: "When it was found: when the SBOM was made, or the version last seen." }
+        url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: Where people can see it. }
+    Software:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 512, examples: [openssl, postgresql] }
+        version: { type: string, maxLength: 256, description: "As its maker writes it; left out when it isn't known.", examples: ["17.12"] }
+        purl: { type: string, maxLength: 2048, description: "Its package URL, when it has one.", examples: ["pkg:deb/debian/openssl@3.0.17-1~deb12u2?arch=amd64&distro=debian-12.15"] }
+        cpe: { type: string, maxLength: 1024, description: "Its CPE 2.3 name, when it has one.", examples: ["cpe:2.3:a:php:php:7.4.33:*:*:*:*:*:*:*"] }
+        locations:
+          type: array
+          maxItems: 20
+          description: Where in the image it is, as paths.
+          items: { type: string, minLength: 1, maxLength: 1024 }
+    Failure:
+      type: object
+      required: [reason, message]
+      description: An image or entity whose software can't be told now. What was known before still counts until the caller finds it too old.
+      oneOf:
+        - required: [image]
+        - required: [entity]
+      properties:
+        image: { $ref: "#/components/schemas/Image" }
+        entity: { type: string, maxLength: 512 }
+        reason:
+          type: string
+          enum: [no_software, pending, not_found, refused, unreadable, unavailable, ask_alone]
+          description: >
+            no_software when the provider looked and nothing tells, such as
+            an image without an SBOM; pending while it still looks; not_found
+            for an image that is gone; refused when the tool doesn't let the
+            provider read it; unreadable for an SBOM that is too large or in
+            a format it doesn't take; unavailable while the tool is away;
+            ask_alone when the answer had no room for it.
+        message: { type: string, minLength: 1, maxLength: 300, description: "Why, for people, without secrets or addresses." }

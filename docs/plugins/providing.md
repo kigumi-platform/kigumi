@@ -21,6 +21,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 | Draw diagrams from text | [`diagram.v1`](#diagrams) |
 | Check catalog entities | [`entity-validator.v1`](#checking-entities) |
 | Offer facts about entities | [`fact-source.v1`](#facts-about-entities) |
+| Tell what software images or services contain | [`software-source.v1`](#software) |
 | Fill in missing catalog fields | [`entity-defaults.v1`](#filling-in-entities) |
 | Send notifications to a channel | [`notify-channel.v1`](#a-notification-channel) |
 | Sign people in | [`auth.v1`](sign-in.md) |
@@ -86,6 +87,7 @@ You answer `GET deployments?entity=` with:
 - **`health`:** when your tool watches it.
 - **`sync`:** when your tool compares what is live with what is declared, such as in git.
 - **`items`:** the entity's deployments, newest first.
+- **`images`** of a deployment: what it runs, with digests if your tool knows them. kigumi finds the software in them.
 
 Before you answer:
 
@@ -129,6 +131,7 @@ Never create webhooks on a host.
 - Forwarded ones arrive at `POST registries/{registry}/events`, and need `registry.event.create`.
 - An image matches a Repository of type `oci`.
 - You publish `registry.push.v1` with the tag and digest.
+- **`POST images/resolve`** answers the digest an image's tag has now. Needs `registry.image.read`, which is for plugins.
 
 ## Delivery events
 
@@ -235,6 +238,27 @@ Answer from the request alone. The catalog keeps your answer until the entity or
 - **Answer from what you have.** You are asked about many entities at once, so collect slow data in the background.
 - **Publish `fact-source.facts.changed.v1`** when you learn of a change. Its subject is the entity.
 - **Refuse calls with an identity.** Only the `scorecard.v1` provider calls you. It checks what each person can see.
+
+## Software
+
+[`software-source.v1`](../../spec/capabilities/software-source.v1/openapi.yml) tells what software an image or a running service contains, and which versions. A provider reads it from a software bill of materials (SBOM), or from what a server tells about itself.
+
+`POST software/query` asks about up to 10 images and entities:
+
+```json
+{"items": [{
+  "image": "ghcr.io/acme/receipts@sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+  "os": {"name": "debian", "version": "12.15"},
+  "software": [{"name": "stdlib", "version": "1.26.1", "purl": "pkg:golang/stdlib@1.26.1"}],
+  "method": "sbom", "tool": "syft 1.58.0", "observedAt": "2026-06-01T08:00:00Z"
+}]}
+```
+
+- **Answer what a tool found.** Don't guess a version, and don't judge it.
+- **Unknown is not none.** Name what you can't tell in `failures`, with a `reason`. Leave out images and entities that aren't yours, such as those of another registry.
+- **Check the permission.** Entities need `software-source.software.read` on each one. Images need `software-source.image.read`.
+- **Answer within a few seconds.** For what takes longer, answer `pending` and go on in the background. Then publish `software-source.software.changed.v1`.
+- **Don't trust an SBOM.** Anyone who can push an image writes one. Limit its size, depth and number of parts.
 
 ## Entity status
 

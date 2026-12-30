@@ -749,6 +749,7 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/notify.v1/notifications` | Plugins send notifications of what happened, which is audited where it happened. |
 | `POST /_kigumi/cap/permission.v1/authorize` | Decides permission checks; core records them as core.permission.check. |
 | `PUT /_kigumi/config` | Core pushes each plugin its settings from kigumi.yml; core.config.load records the configuration they come from. |
+| `POST /_kigumi/cap/registry.v1/images/resolve` | A read sent as a POST for its size; it changes nothing. |
 | `POST /_kigumi/cap/registry.v1/registries/{registry}/hooks` | The registry's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as registry.webhook.refuse.
  |
 | `POST /_kigumi/cap/scm.v1/hosts/{host}/hooks` | The git host's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as scm.webhook.refuse.
@@ -757,3 +758,4 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/secret-store.v1/locations` | A read sent as a POST for its size; it answers where secrets are kept, never a value. |
 | `POST /_kigumi/cap/secret-store.v1/lookup` | A read sent as a POST for its size; it answers names and dates, never a value. |
 | `POST /_kigumi/cap/signin-observer.v1/signins` | Core tells observers of a sign-in that core.session.signin already records. |
+| `POST /_kigumi/cap/software-source.v1/software/query` | A read sent as a POST for its size; it changes nothing. |

@@ -139,6 +139,13 @@ properties:
           commit. Give it when that is not the version.
         type: string
         pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      image:
+        description: >
+          The form field that holds the image deployed, with its registry and
+          its tag or digest, such as `ghcr.io/acme/receipts:1.4.2`. kigumi then
+          looks up what software is live.
+        type: string
+        pattern: "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
       environment:
         description: >
           The entity field that holds the Environment deployed to. For a
