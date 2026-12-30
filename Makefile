@@ -1,4 +1,4 @@
-.PHONY: build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push scan scan-vuln scan-secrets scan-code scan-image dist release release-check changelog changes-check
+.PHONY: ci build test vet fmt agents docs-lint docs-lint-update demo smoke image image-push scan scan-vuln scan-secrets scan-code scan-image dist release release-check changelog changes-check
 
 build:
 	CGO_ENABLED=0 go build -o bin/kigumi ./cmd/kigumi
@@ -95,6 +95,12 @@ else
 	podman build --format docker --source-date-epoch $(SOURCE_DATE_EPOCH) --rewrite-timestamp --platform $(PLATFORMS) --manifest $(IMAGE) $(IMAGE_ARGS) .
 	podman manifest push --all $(IMAGE) docker://$(IMAGE)
 endif
+
+# ci runs the jobs of .github/workflows/ci.yml here, each in a new clone with
+# empty data, what isn't committed included. JOBS="test smoke" runs some.
+# See tools/ci.
+ci:
+	@go run ./tools/ci -with $(PLUGINS_DIR) $(JOBS)
 
 # scan looks for security problems: known vulnerabilities, secrets in the
 # history and insecure code. scan-image checks an image built here. They need

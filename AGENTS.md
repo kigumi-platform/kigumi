@@ -17,7 +17,7 @@ kigumi is a plugin-first internal developer platform. This repository is the **c
 | `charts/` | The Helm chart, `charts/kigumi`, and its tests, which need helm. `values.yaml` makes the values table of `docs/kubernetes.md`, and `charts/kigumi/files` holds copies from `monitoring/`: `go test ./charts -update` writes both |
 | `docs/` | Human docs, `docs/plugins/` for plugin authors. Some are generated (see below) |
 | `changes/` | Notes for the next version of `CHANGELOG.md`. `changes/README.md` says how to write one |
-| `tools/` | Checks `make test` runs, such as `tools/docslint`; `tools/changelog`, which keeps both repositories' changelogs; `tools/scan.sh`, the security scans of both repositories |
+| `tools/` | Checks `make test` runs, such as `tools/docslint`; `tools/changelog`, which keeps both repositories' changelogs; `tools/scan.sh`, the security scans of both repositories; `tools/ci`, which runs CI's jobs here |
 | `.github/workflows` | CI, and the release a version tag starts. Actions are pinned by commit |
 | `.github/actions/go` | Sets up Go in CI, with a cache of its own for each job. Only `main` saves it |
 | `e2e/` | End-to-end test |
@@ -32,6 +32,7 @@ make docs-lint # links, and docs that are hard to read; docs/STYLE.md says what 
 make vet
 make demo      # the full demo from ../kigumi-plugins, http://127.0.0.1:8080
 make smoke     # the demo driven end to end; must print "smoke: ok" (needs ports 8080, 8090 and 5556 free)
+make ci        # CI's own jobs, each in a new clone with empty data; run it before a push. JOBS="smoke scan" for some (podman or docker)
 make scan      # known vulnerabilities, secrets in the history and insecure code, as CI does (podman or docker)
 make scan-image IMAGE=<image>  # the same for an image built here
 make dist      # the command line for every system, as a release has it

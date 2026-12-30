@@ -45,6 +45,15 @@ make scan     # known vulnerabilities, secrets and insecure code; needs podman o
 
 `make smoke` needs the ports 8080, 8090 and 5556 free, so stop the demo first.
 
+Before you push, run what CI runs:
+
+```sh
+make ci                      # every job
+make ci JOBS="smoke scan"    # some of them, by their id in .github/workflows/ci.yml
+```
+
+It takes the jobs from CI's own file. Each one runs in a new clone, with your uncommitted changes and no data from earlier runs. It needs podman or docker, jq, Node.js and Helm.
+
 The file `AGENTS.md` has the layout of the code, the generated files and the rules a change follows.
 
 ## Commit
