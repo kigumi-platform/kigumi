@@ -4,6 +4,21 @@ What changed in each version of kigumi core: the server, the command line, the c
 
 **Before you upgrade,** read "Action needed" in every version after yours. Until v0.1.0, any version can change config and contracts.
 
+## v0.1.0-alpha.6 - 2026-12-30
+
+### Added
+
+- **Command line:** `kigumi scorecard show` lists an entity's levels, and `kigumi scorecard explain` tells why its checks fail. See [the command line](docs/cli.md#look-at-scorecards).
+- **Contracts:** `fact-source.v1` lets a plugin offer facts about entities, such as when a service was last deployed, for scorecards to use. See [its guide](docs/plugins/providing.md#facts-about-entities).
+- **Contracts:** `scorecard.v1` answers the company's scorecards with their levels and checks, how an entity does on each, when that changed, and what the entity needs for the next level. The event `scorecard.result.changed.v1` tells of changed results, and can also leave kigumi.
+- **Contracts:** `catalog.v1` lists every entity of some kinds in short, with its title, its owner and what it is inside, for pages that count and group them.
+- **Contracts:** a badge can have a named colour, such as gold, for a level. See [the badge fields](docs/plugins/badges.md).
+- **Contracts:** a plugin can answer 503 when asked for its entity tabs and cards in `catalog-entity-ui.v1`, until it can work them out. The catalog keeps the ones it has.
+
+### Fixed
+
+- **Live updates:** a page or plugin that falls behind in a burst of events gets those it missed when it comes back. It could miss some without knowing.
+
 ## v0.1.0-alpha.5 - 2026-12-29
 
 ### Action needed
