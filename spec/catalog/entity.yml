@@ -217,7 +217,7 @@ $defs:
       icon:
         description: A kigumi icon, such as `git-branch`. Without it, `link`.
         type: string
-        enum: [link, home, list, shield, users, user, settings, box, book, code, database, git-branch, rocket, chart, key, lock, search, server, cloud, file, layers, bell, calendar, check, webhook, wand, clipboard-check, rss]
+        enum: [link, home, list, shield, users, user, settings, box, book, code, database, git-branch, rocket, chart, key, lock, search, server, cloud, file, layers, bell, calendar, check, webhook, wand, clipboard-check, rss, clock]
       type: { type: string, maxLength: 64, description: "What the link is, such as `repo` or `dashboard`. At most 64 characters." }
   annotations:
     description: >
