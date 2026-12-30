@@ -23,14 +23,14 @@ Find what you see, then read its section.
 
 ### A change in kigumi.yml didn't apply
 
-Run `kigumi plugins status core` and look at `ConfigCurrent`:
+Run `kigumi plugin status core` and look at `ConfigCurrent`:
 
 - **`Rejected`:** the last reload found a problem in the file. Core goes on with the settings it had. `kigumi reload` lists the problems again, and so does `kigumi validate`. Fix them and reload. Do it before core restarts, because core doesn't start with a file it can't read.
 - **`RestartNeeded`:** core took the rest of the file. The settings in the message wait until you restart core.
 
 ### A replica didn't reload or restart
 
-`kigumi reload` and `kigumi plugins restart` reach every [replica of core](../configuration.md#with-several-replicas) and name those that didn't do it:
+`kigumi reload` and `kigumi plugin restart` reach every [replica of core](../configuration.md#with-several-replicas) and name those that didn't do it:
 
 | State | What to do |
 |---|---|
@@ -39,7 +39,7 @@ Run `kigumi plugins status core` and look at `ConfigCurrent`:
 | `timeout` | It stopped or hangs. Check that it runs, then run the command again. |
 | `skipped` | It wasn't asked, because of the replica in the message. Fix that one and run the command again. |
 
-A restart begins with the replicas where the plugin isn't ready, so a ready one keeps serving until they are back. To leave the ready ones alone, use `kigumi plugins restart --not-ready PLUGIN`, or keep the option ticked when you restart it on the **Status** page.
+A restart begins with the replicas where the plugin isn't ready, so a ready one keeps serving until they are back. To leave the ready ones alone, use `kigumi plugin restart --not-ready PLUGIN`, or keep the option ticked when you restart it on the **Status** page.
 
 If the database is unavailable, only the replica you called does it, and the command says so. Run it again once the database is back. A replica that starts later reads the file as it is then.
 
@@ -62,7 +62,7 @@ Core tries again by itself, at first after half a second and then up to every 30
 
 **While a sign-in, permission or catalog plugin can't start,** core answers `503` for what it does. It never acts as if permissions were off.
 
-**You do:** run `kigumi plugins status <plugin>`, then fix what it names.
+**You do:** run `kigumi plugin status <plugin>`, then fix what it names.
 
 ### A plugin crashes
 
@@ -84,7 +84,7 @@ Core can't restart an external plugin (`url:`). It only logs `plugin stopped ans
 
 It answers its health check with `503`, for example because it has no config yet or a source is down. Its status is `unhealthy`, and its routes answer `503 plugin_unavailable`. Core sends it its config again if it has none, and doesn't restart it.
 
-**You do:** read its conditions with `kigumi plugins status <plugin>`. They name the cause.
+**You do:** read its conditions with `kigumi plugin status <plugin>`. They name the cause.
 
 ### A plugin fails requests
 
@@ -128,7 +128,7 @@ The panel shows that it may be out of date. The plugin reports again within 2 mi
 
 ```sh
 kigumi auth login --scope core:write
-kigumi plugins restart catalog
+kigumi plugin restart catalog
 ```
 
 Or use **Restart** on the Status page. The process ends gracefully and starts again at once.

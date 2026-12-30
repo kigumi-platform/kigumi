@@ -33,7 +33,7 @@ flowchart TB
 
    ```sh
    kubectl -n kigumi exec -it kigumi-0 -- \
-     kigumi plugins exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
+     kigumi plugin exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
    ```
 
 3. Open it at <http://localhost:8080>:

@@ -68,7 +68,7 @@ This has the running kigumi read the file again. It needs the permission `core.c
 | A plugin's `run`, `url`, `token`, `env`, `database` or `config` | It starts again with the change. A plugin with `url` gets a new `config` while it runs. |
 | Anything else about a plugin | It applies while the plugin runs. |
 | `pickers` or `permissions` | It applies at once. |
-| `server`, `auth`, `database`, `audit`, `telemetry` or `timezone` | Restart core. The command and `kigumi plugins status core` list what is waiting. |
+| `server`, `auth`, `database`, `audit`, `telemetry` or `timezone` | Restart core. The command and `kigumi plugin status core` list what is waiting. |
 
 Plugins you didn't change keep running. If a plugin restarts, its pages answer `503` for a moment.
 

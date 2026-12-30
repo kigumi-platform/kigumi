@@ -74,7 +74,7 @@ func TestStatusOne(t *testing.T) {
 	}
 }
 
-// kigumi plugins restart asks core, then waits until the plugin restarted
+// kigumi plugin restart asks core, then waits until the plugin restarted
 // and is ready again.
 func TestRestartCmd(t *testing.T) {
 	t.Setenv("KIGUMI_API_TOKEN", "tok")

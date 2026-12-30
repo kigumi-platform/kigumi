@@ -37,9 +37,9 @@ func TestRun(t *testing.T) {
 		{"run bad flag", []string{"run", "--nope"}, 2, "", "flag provided but not defined"},
 		{"run missing config", []string{"run", "-c", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 		{"run missing config, long flag", []string{"run", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
-		{"plugins list bad flag", []string{"plugins", "list", "--nope"}, 2, "", "flag provided but not defined"},
+		{"plugin list bad flag", []string{"plugin", "list", "--nope"}, 2, "", "flag provided but not defined"},
 		{"run bad log level", []string{"run", "--log-level", "loud"}, 2, "", `--log-level must be debug, info, warn or error, got "loud"`},
-		{"plugins list missing config", []string{"plugins", "list", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
+		{"plugin list missing config", []string{"plugin", "list", "--config", "/nonexistent/kigumi.yml"}, 1, "", "read config"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,7 +217,7 @@ func coreStub(t *testing.T, authStatus string) *httptest.Server {
 func TestPluginsList(t *testing.T) {
 	srv := coreStub(t, "ready")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"plugins", "list", "--server", srv.URL}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"plugin", "list", "--server", srv.URL}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code = %d, stderr %s", code, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -240,7 +240,7 @@ func TestPluginsListUnreachable(t *testing.T) {
 	addr := srv.URL
 	srv.Close()
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"plugins", "list", "--server", addr}, &stdout, &stderr); code != 1 {
+	if code := run([]string{"plugin", "list", "--server", addr}, &stdout, &stderr); code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
 	if stderr.Len() == 0 {
@@ -265,7 +265,7 @@ func TestPluginsListBadAnswer(t *testing.T) {
 			}))
 			defer srv.Close()
 			var stdout, stderr bytes.Buffer
-			if code := run([]string{"plugins", "list", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.want) {
+			if code := run([]string{"plugin", "list", "--server", srv.URL}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), tt.want) {
 				t.Errorf("exit %d, stderr %q, want %q", code, stderr.String(), tt.want)
 			}
 		})
@@ -277,7 +277,7 @@ func TestPluginsAddrFromConfig(t *testing.T) {
 	srv := coreStub(t, "ready")
 	path := writeProject(t, "server:\n  listen: "+strings.TrimPrefix(srv.URL, "http://")+"\nplugins:\n  - name: a\n    run: ./a/a\n", nil)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"plugins", "list", "--config", path}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "catalog") {
+	if code := run([]string{"plugin", "list", "--config", path}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "catalog") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
@@ -296,7 +296,7 @@ func TestPluginsHealth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := coreStub(t, tt.authStatus)
 			var stdout, stderr bytes.Buffer
-			if code := run([]string{"plugins", "health", "--server", srv.URL}, &stdout, &stderr); code != tt.wantCode {
+			if code := run([]string{"plugin", "health", "--server", srv.URL}, &stdout, &stderr); code != tt.wantCode {
 				t.Fatalf("code = %d, want %d, stderr %s", code, tt.wantCode, stderr.String())
 			}
 			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
@@ -315,7 +315,7 @@ func TestPluginsHealth(t *testing.T) {
 		addr := srv.URL
 		srv.Close()
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"plugins", "health", "--server", addr}, &stdout, &stderr); code != 1 {
+		if code := run([]string{"plugin", "health", "--server", addr}, &stdout, &stderr); code != 1 {
 			t.Errorf("code = %d, want 1", code)
 		}
 		if stderr.Len() == 0 {
@@ -482,7 +482,7 @@ func TestValidateStrictAndManifest(t *testing.T) {
 func TestHelp(t *testing.T) {
 	for _, args := range [][]string{
 		{"help", "validate"}, {"validate", "--help"}, {"run", "-h"}, {"schema", "--help"},
-		{"help", "plugins", "list"}, {"help", "catalog"}, {"catalog", "--help"}, {"catalog", "schema", "--help"},
+		{"help", "plugin", "list"}, {"help", "catalog"}, {"catalog", "--help"}, {"catalog", "schema", "--help"},
 		{"help", "catalog", "validate"}, {"audit", "verify", "--help"}, {"help", "audit", "verify"},
 		{"audit", "--help"}, {"audit", "query", "--help"}, {"help", "audit", "export"},
 	} {
@@ -509,7 +509,7 @@ func TestHelp(t *testing.T) {
 // arguments too, as the docs' commands are checked by asking for it.
 func TestHelpAnywhere(t *testing.T) {
 	for _, args := range [][]string{
-		{"plugins", "status", "core", "--help"},
+		{"plugin", "status", "core", "--help"},
 		{"audit", "hold", "release", "--help"},
 		{"audit", "hold", "release", "hold-1", "--reason", "x", "--help"},
 		{"audit", "restriction", "create", "-h"},

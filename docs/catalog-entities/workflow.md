@@ -219,6 +219,7 @@ After that, the Workflow's status asks you to remove `suspend`.
 |---|---|---|
 | `version` | text | The form field that holds the version deployed, such as `VERSION`. Required. |
 | `revision` | text | The form field that holds the source revision deployed, such as a commit. Give it when that is not the version. |
+| `image` | text | The form field that holds the image deployed, with its registry and its tag or digest, such as `ghcr.io/acme/receipts:1.4.2`. kigumi then looks up what software is live. |
 | `environment` | text | The entity field that holds the Environment deployed to. For a Workflow that is started on a component and deploys it to one of its environments. |
 
 **`environment`**
@@ -580,6 +581,7 @@ spec:
   deployment:                        # its runs are deployments (deployment-source-workflows)
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
+    image: IMAGE                     # and the image, so its software is known
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
   secrets:                           # a run gets where they are kept, never the values
     gitToken: {store: platform-prod, key: github, property: token}

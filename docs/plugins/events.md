@@ -128,8 +128,8 @@ An exporting plugin watches with `exportable=true`. It gets every event of these
 
 ## See what is going on
 
-- **`kigumi events watch`** shows your events as they happen, or every event with `--all`.
-- **`kigumi events types`,** or `GET /_kigumi/event-types`, lists every type with its schema, subscribers and `export`.
+- **`kigumi event watch`** shows your events as they happen, or every event with `--all`.
+- **`kigumi event types`,** or `GET /_kigumi/event-types`, lists every type with its schema, subscribers and `export`.
 - **`GET /_kigumi/events/watchers`** shows who watches and how far behind they are.
 - **`kigumi_events_*`** metrics count events, refusals, watchers and lag.
 

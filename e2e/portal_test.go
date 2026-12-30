@@ -208,11 +208,11 @@ func TestPortalGuides(t *testing.T) {
 	// The plugin tutorial, in the same portal, with kigumi dev running from
 	// its first page to its end.
 	stop()
-	create := exec.Command("sh", "-c", strings.TrimSpace(docBlock(t, tutorial, "sh", "plugins new")))
+	create := exec.Command("sh", "-c", strings.TrimSpace(docBlock(t, tutorial, "sh", "plugin new")))
 	create.Dir = portal
 	create.Env = append(os.Environ(), "PWD="+portal, "GOPROXY=off", "GOWORK=off") // it gets the SDK of this checkout below
 	if out, _ := create.CombinedOutput(); !strings.Contains(string(out), "Created my-services.") {
-		t.Fatalf("kigumi plugins new: %s", out)
+		t.Fatalf("kigumi plugin new: %s", out)
 	}
 	sh(portal, "go -C my-services mod edit -replace 'kigumi.sadman.xyz/kigumi-plugins/sdk/go="+plugins+"/sdk/go' -replace 'kigumi.sadman.xyz/kigumi/spec="+core+"/spec'", "")
 	sh(portal, "go -C my-services mod tidy", "")

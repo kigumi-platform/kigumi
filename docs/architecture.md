@@ -63,7 +63,7 @@ A plugin's manifest names the capabilities it `provides`, those it `requires`, a
 Callers don't depend on which plugin answers. You can swap a provider for any other that keeps the contract.
 
 - **One provider**: most capabilities, such as `catalog.v1`, `entity-status.v1`, `permission.v1`, `ui.v1` and `cli-login.v1`.
-- **Many providers**: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`, `fact-source.v1`. Callers list the providers and call each by name.
+- **Many providers**: `auth.v1`, `catalog-source.v1`, `catalog-entity-ui.v1`, `workflow.v1`, `docs-source.v1`, `picker.v1`, `diagram.v1`, `signin-observer.v1`, `audit-sink.v1`, `notify-channel.v1`, `entity-validator.v1`, `entity-defaults.v1`, `calendar-source.v1`, `deployment-source.v1`, `badge.v1`, `secret-store.v1`, `fact-source.v1`, `software-source.v1`. Callers list the providers and call each by name.
 
 ### Host APIs
 
@@ -303,7 +303,7 @@ Without a [database](configuration/database.md), the window is in core's memory,
 | Core | `kigumi.plugin.status.changed.v1` | Changes of a plugin's status |
 | Core | `kigumi.capability.changed.v1` | A capability got or lost a provider |
 
-Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi events types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
+Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi event types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
 
 ## Health and self-healing
 
@@ -353,7 +353,7 @@ A **condition** says how one thing is, such as `Ready` or `Synced`, and gives a 
 
 You can see all of this in:
 
-- the admin's Status page, `kigumi plugins status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
+- the admin's Status page, `kigumi plugin status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
 - `/_kigumi/metrics`: the counts
 - the events `kigumi.plugin.status.changed.v1` and `kigumi.capability.changed.v1`
 

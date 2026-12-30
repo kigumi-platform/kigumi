@@ -317,7 +317,7 @@ plugins:
 		}
 		return string(out)
 	}
-	list := cli("plugins", "list", "--server", base)
+	list := cli("plugin", "list", "--server", base)
 	for _, name := range []string{"alpha", "beta"} {
 		found := false
 		for _, line := range strings.Split(list, "\n") {
@@ -326,7 +326,7 @@ plugins:
 			}
 		}
 		if !found {
-			t.Errorf("plugins list does not show %s as ready:\n%s", name, list)
+			t.Errorf("plugin list does not show %s as ready:\n%s", name, list)
 		}
 	}
 

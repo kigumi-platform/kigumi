@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const eventsUsage = `usage: kigumi events <subcommand> [flags]
+const eventsUsage = `usage: kigumi event <subcommand> [flags]
 
 subcommands:
   watch   stream events from a kigumi's event hub as they happen, like
@@ -28,7 +28,7 @@ users with core.events.watch.
 
 ` + connectNote
 
-// eventsCmd runs kigumi events <subcommand>.
+// eventsCmd runs kigumi event <subcommand>.
 func eventsCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -69,7 +69,7 @@ type watchedEvent struct {
 var errWatchGone = errors.New("gone")
 
 func eventsWatch(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("events watch", flag.ContinueOnError)
+	fs := flag.NewFlagSet("event watch", flag.ContinueOnError)
 	server := serverFlag(fs)
 	var types multiFlag
 	fs.Var(&types, "type", "only events of this `type`, or of types starting with a prefix ending in .*; repeatable")
@@ -250,7 +250,7 @@ func responseError(resp *http.Response, base string) error {
 }
 
 func eventTypes(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("events types", flag.ContinueOnError)
+	fs := flag.NewFlagSet("event types", flag.ContinueOnError)
 	server := serverFlag(fs)
 	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parse(fs, args, eventsUsage+"\nflags:\n", stdout, stderr); !ok {

@@ -16,7 +16,7 @@ audit:
 Then check that it takes events:
 
 ```sh
-kigumi plugins status core    # AuditSinksCurrent must be True
+kigumi plugin status core    # AuditSinksCurrent must be True
 ```
 
 | Send to | Plugin |

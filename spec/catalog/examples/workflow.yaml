@@ -76,6 +76,7 @@ spec:
   deployment:                        # its runs are deployments (deployment-source-workflows)
     version: VERSION                 # the field holding the version deployed
     revision: GIT_SHA                # and the commit, when it is one apart
+    image: IMAGE                     # and the image, so its software is known
     environment: ENVIRONMENT         # the Environment deployed to: the run is its instance there's
   secrets:                           # a run gets where they are kept, never the values
     gitToken: {store: platform-prod, key: github, property: token}

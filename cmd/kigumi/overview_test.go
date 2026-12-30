@@ -46,7 +46,7 @@ func TestOverview(t *testing.T) {
 	if code := overviewCmd(context.Background(), []string{"--server", srv.URL}, &out, &errs); code != 1 {
 		t.Errorf("exit %d when degraded: %s", code, errs.String())
 	}
-	for _, want := range []string{"degraded", "1 of 2 ready", "docs (unhealthy)", "kigumi plugins status PLUGIN", "user:default/alice", srv.URL + " v1.2.3, degraded"} {
+	for _, want := range []string{"degraded", "1 of 2 ready", "docs (unhealthy)", "kigumi plugin status PLUGIN", "user:default/alice", srv.URL + " v1.2.3, degraded"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}
@@ -58,7 +58,7 @@ func TestOverview(t *testing.T) {
 		t.Errorf("exit %d: %s", code, out.String())
 	}
 	errs.Reset()
-	if code := overviewCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "kigumi plugins status PLUGIN") {
+	if code := overviewCmd(context.Background(), []string{"--server", srv.URL, "catalog"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "kigumi plugin status PLUGIN") {
 		t.Errorf("with a name: %d %s", code, errs.String())
 	}
 }

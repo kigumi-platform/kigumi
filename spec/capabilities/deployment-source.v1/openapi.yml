@@ -170,6 +170,28 @@ components:
         id: { type: string, minLength: 1, maxLength: 256, description: "Unique among the provider's deployments of the entity." }
         version: { type: string, minLength: 1, maxLength: 128, description: "What was deployed as people name it: a release, such as 1.4.2, or a short commit." }
         revision: { type: string, maxLength: 128, description: "The commit or image digest, when it is not the version." }
+        images:
+          type: array
+          maxItems: 50
+          description: >
+            The images it runs, sidecars included, each once. While a new
+            version replaces the one before, both can be there. Left out when
+            the tool doesn't tell, as most don't for deployments that aren't
+            live any more.
+          items:
+            type: object
+            required: [image]
+            properties:
+              image:
+                type: string
+                minLength: 1
+                maxLength: 600
+                description: >
+                  With its registry and its tag, if it has one, never its
+                  digest. Docker Hub is docker.io, and its official images
+                  are under library.
+                examples: ["ghcr.io/acme/receipts:1.4.2"]
+              digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: "Its manifest's or index's digest, when the tool knows it." }
         status:
           type: string
           enum: [in_progress, succeeded, failed, cancelled]

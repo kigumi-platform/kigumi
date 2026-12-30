@@ -58,14 +58,14 @@ The last line it prints starts with `error:`. To find most mistakes without star
 **"… is not available right now".** The plugin isn't ready. Its status names the cause:
 
 ```sh
-kigumi plugins status catalog
+kigumi plugin status catalog
 ```
 
 [Failures and recovery](operations/failures.md) explains each status, and what heals by itself.
 
 **A change to `kigumi.yml` does nothing.** kigumi reads it when it starts. Restart it.
 
-**A plugin you rebuilt still acts like the old one.** Restart it with `kigumi plugins restart NAME`, or use [`kigumi dev`](plugins/running.md#change-and-restart), which does it for you. If `kigumi dev` lists the plugin as not watched, tell it [where the source is](plugins/running.md#where-the-source-is).
+**A plugin you rebuilt still acts like the old one.** Restart it with `kigumi plugin restart NAME`, or use [`kigumi dev`](plugins/running.md#change-and-restart), which does it for you. If `kigumi dev` lists the plugin as not watched, tell it [where the source is](plugins/running.md#where-the-source-is).
 
 ## Get more information
 

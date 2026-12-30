@@ -42,14 +42,14 @@ Start with these two commands:
 
 ```sh
 kigumi status                    # is it healthy, and which plugins are not ready
-kigumi plugins status catalog    # one plugin in full: conditions, restarts, circuit breaker
+kigumi plugin status catalog    # one plugin in full: conditions, restarts, circuit breaker
 ```
 
 | What | Where | Who may see it |
 |---|---|---|
 | Can kigumi take traffic? | `GET /_kigumi/health` | Anyone |
-| Status of each plugin, and of core | The **Status** page (user menu, help), `kigumi plugins status`, `GET /_kigumi/status` | `core.status.read` |
-| Live events, and which watchers are behind | The **Events** page, `kigumi events watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
+| Status of each plugin, and of core | The **Status** page (user menu, help), `kigumi plugin status`, `GET /_kigumi/status` | `core.status.read` |
+| Live events, and which watchers are behind | The **Events** page, `kigumi event watch --all`, `/_kigumi/events/watchers` | `core.events.watch` |
 | What a plugin found on an entity | The entity's **Status** panel in the catalog (`entity-status.v1`) | Whoever may read the entity |
 | Numbers over time | [`GET /_kigumi/metrics`](operations/metrics.md) | Your scraper |
 | What happened | [Core's log](operations/logs.md), which includes every plugin's output | Whoever can read the host's logs |
@@ -57,7 +57,7 @@ kigumi plugins status catalog    # one plugin in full: conditions, restarts, cir
 | Where a request went, and what was slow | Its [trace](operations/telemetry.md#tracing), by the `trace_id` on its log lines | Users of your tracing backend |
 
 - **`GET /_kigumi/health`** answers `503` while sign-in, permissions or the catalog is down, and `200` otherwise. Another broken plugin doesn't change that: the `status` in the answer is then `degraded`, with each plugin's status. Use it for load balancers and uptime checks.
-- **`kigumi plugins status`** exits 1 when a plugin is not ready or core reports a problem.
+- **`kigumi plugin status`** exits 1 when a plugin is not ready or core reports a problem.
 
 ## Let more people see the status
 

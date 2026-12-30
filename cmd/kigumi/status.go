@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const statusUsage = `usage: kigumi plugins status [--server URL] [--json] [PLUGIN]
+const statusUsage = `usage: kigumi plugin status [--server URL] [--json] [PLUGIN]
 
 Prints every plugin's status in a running kigumi, as core's health monitor
 sees it: how many of its replicas are ready, since when, the conditions
@@ -74,7 +74,7 @@ type statusItem struct {
 }
 
 func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("plugins status", flag.ContinueOnError)
+	fs := flag.NewFlagSet("plugin status", flag.ContinueOnError)
 	server := serverFlag(fs)
 	asJSON := fs.Bool("json", false, "print core's answer as JSON")
 	if code, ok := parse(fs, args, statusUsage+"\nflags:\n", stdout, stderr); !ok {

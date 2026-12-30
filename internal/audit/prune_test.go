@@ -65,6 +65,16 @@ func blockedBy(l *Log, reason string) float64 {
 
 func retained(o *Options, c *clock) {
 	o.SegmentSize, o.CheckpointEvery, o.Retention, o.Now = 2048, 5, 30*24*time.Hour, c.now
+	o.pruneByHand = true
+}
+
+// The writer looks for files past retention by itself.
+func TestPruneByItself(t *testing.T) {
+	c := &clock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	l := open(t, t.TempDir(), func(o *Options) { retained(o, c); o.pruneByHand = false })
+	defer l.Close()
+	aged(t, l, c, 40, 31*24*time.Hour)
+	waitFor(t, "old files to be deleted", func() bool { return testutil.ToFloat64(l.m.prunedFiles) > 0 })
 }
 
 // Files past retention, taken by every sink and signed, are deleted, the

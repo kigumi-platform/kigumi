@@ -53,8 +53,8 @@ plugins:
 Add two people. The command asks for a password of at least 8 characters:
 
 ```sh
-bin/kigumi plugins exec auth-basic users add alice
-bin/kigumi plugins exec auth-basic users add bob
+bin/kigumi plugin exec auth-basic users add alice
+bin/kigumi plugin exec auth-basic users add bob
 ```
 
 Start kigumi:

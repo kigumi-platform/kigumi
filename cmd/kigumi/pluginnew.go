@@ -18,7 +18,7 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/naming"
 )
 
-// starter is the plugin kigumi plugins new writes, called my-plugin there.
+// starter is the plugin kigumi plugin new writes, called my-plugin there.
 // Its files end in .txt so that they are not part of this module.
 //
 //go:embed starter
@@ -29,7 +29,7 @@ const (
 	sdkModule = "kigumi.sadman.xyz/kigumi-plugins/sdk/go"
 )
 
-const newUsage = `usage: kigumi plugins new [flags] NAME
+const newUsage = `usage: kigumi plugin new [flags] NAME
 
 Writes a small working plugin in Go into a new folder NAME: a page, its
 manifest and a test. Needs Go to build it.
@@ -41,14 +41,14 @@ flags:
 var released = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$`)
 
 func newPluginCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fl := flag.NewFlagSet("plugins new", flag.ContinueOnError)
+	fl := flag.NewFlagSet("plugin new", flag.ContinueOnError)
 	dir := fl.String("dir", "", "the folder to make (default NAME)")
 	module := fl.String("module", "", "the Go module's path (default example.com/NAME)")
 	if code, ok := parse(fl, args, newUsage, stdout, stderr); !ok {
 		return code
 	}
 	if fl.NArg() != 1 {
-		fmt.Fprint(stderr, "error: name the plugin, such as kigumi plugins new my-services\n")
+		fmt.Fprint(stderr, "error: name the plugin, such as kigumi plugin new my-services\n")
 		return 2
 	}
 	name := fl.Arg(0)

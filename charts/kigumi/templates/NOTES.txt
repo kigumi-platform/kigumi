@@ -7,7 +7,7 @@ kigumi {{ .Chart.AppVersion }} is starting, with {{ .Values.replicas }} replica(
 
 2. With auth-basic, add an admin. You choose the password at the prompt:
 
-   kubectl -n {{ .Release.Namespace }} exec -it {{ $full }}-0 -- kigumi plugins exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
+   kubectl -n {{ .Release.Namespace }} exec -it {{ $full }}-0 -- kigumi plugin exec -c /etc/kigumi/kigumi.yml auth-basic users add admin --groups admins
 
 3. Open it:
 {{ if (.Values.config.server | default dict).baseUrl }}

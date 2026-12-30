@@ -30,7 +30,7 @@ if [ "$module" = kigumi.sadman.xyz/kigumi ]; then
 else
 	# As a person starts one, with the kigumi of the same version. It asks for
 	# the newest SDK, which is another one in a dry run.
-	go run "kigumi.sadman.xyz/kigumi/cmd/kigumi@v$version" plugins new plugin > sdk.log 2>&1 || true
+	go run "kigumi.sadman.xyz/kigumi/cmd/kigumi@v$version" plugin new plugin > sdk.log 2>&1 || true
 	cd plugin
 	go get "$module/sdk/go@v$version" >> ../sdk.log 2>&1 && go mod tidy >> ../sdk.log 2>&1 && make test build >> ../sdk.log 2>&1 && [ -x bin/plugin ] ||
 		{ echo "install-check: a plugin with $module/sdk/go@v$version" >&2; cat ../sdk.log >&2; exit 1; }

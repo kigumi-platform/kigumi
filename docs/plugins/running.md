@@ -120,14 +120,14 @@ Everything in `dir` is watched, except files git ignores. Without `build`, and w
 Build the plugin and restart it. Core and the other plugins keep running:
 
 ```sh
-go build -o bin/hello ./hello && kigumi plugins restart hello
+go build -o bin/hello ./hello && kigumi plugin restart hello
 ```
 
 The command waits until the plugin is ready; `--wait=false` skips that. You need the permission `core.plugins.restart`, and `core.status.read` to wait.
 
 Core reads the manifest again after a restart, so changes to it apply too. If the new manifest conflicts with another plugin, such as by using its path, the plugin stays out and its status tells you why.
 
-A restart you ask for never counts as a crash. `kigumi plugins status hello` shows the plugin's status, its conditions and why it last restarted. Over HTTP, a restart is `POST /_kigumi/plugins/<name>/restart`.
+A restart you ask for never counts as a crash. `kigumi plugin status hello` shows the plugin's status, its conditions and why it last restarted. Over HTTP, a restart is `POST /_kigumi/plugins/<name>/restart`.
 
 ## Logs
 

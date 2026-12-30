@@ -46,8 +46,8 @@ commands:
   auth logout       end and forget a login
   auth status       show a login and whether its token works
   auth exchange     get a service account's token for a CI job, for its platform's token
-  events watch      stream events from a kigumi's event hub (kigumi events --help)
-  events types      list the event types plugins publish
+  event watch       stream events from a kigumi's event hub (kigumi event --help)
+  event types       list the event types plugins publish
   audit verify      check an audit log: no event changed, removed or reordered, checkpoints signed
   audit query       search the audit trail the audit plugin keeps (kigumi audit --help)
   audit tail        follow the audit trail as events are stored
@@ -62,14 +62,17 @@ commands:
   status            a running kigumi at a glance: healthy, plugins ready, who you are
   workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
   scorecard show    how an entity does on its scorecards; explain says why (kigumi scorecard --help)
+  end-of-life show  how long an entity's software is supported; list has all of it (kigumi end-of-life --help)
   reload            apply a changed kigumi.yml to a running kigumi
-  plugins list      list plugins
-  plugins health    each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
-  plugins status    every plugin's status in detail, or one's in full (kigumi plugins status --help)
-  plugins restart   restart a plugin core runs, as after rebuilding it
-  plugins new       write a new plugin to start from, in Go
-  plugins exec      run a command of a plugin's program, such as adding a user
+  plugin list       list plugins
+  plugin health     each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
+  plugin status     every plugin's status in detail, or one's in full (kigumi plugin status --help)
+  plugin restart    restart a plugin core runs, as after rebuilding it
+  plugin new        write a new plugin to start from, in Go
+  plugin exec       run a command of a plugin's program, such as adding a user
   version           print version
+
+short forms: eol (end-of-life), sc (scorecard), wf (workflow)
 
 kigumi help <command>, or kigumi <command> --help, shows a command's flags.
 `
@@ -90,6 +93,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
+	args = unalias(args)
 	switch args[0] {
 	case "help":
 		// kigumi help <command> is kigumi <command> --help.
@@ -121,7 +125,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return configCmd(args[1:], stdout, stderr)
 	case "catalog":
 		return catalogCmd(args[1:], stdout, stderr)
-	case "events":
+	case "event":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return eventsCmd(ctx, args[1:], stdout, stderr)
@@ -147,12 +151,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return scorecardCmd(ctx, args[1:], stdout, stderr)
+	case "end-of-life":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return endOfLifeCmd(ctx, args[1:], stdout, stderr)
 	case "auth":
 		// Ctrl-C ends a login cleanly, its listener closed.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return authCmd(ctx, args[1:], stdout, stderr)
-	case "plugins":
+	case "plugin":
+		if len(args) > 1 && slices.Contains([]string{"help", "-h", "-help", "--help"}, args[1]) {
+			fmt.Fprint(stdout, pluginUsage())
+			return 0
+		}
 		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
 			return plugins(args[1], args[2:], stdout, stderr)
 		}
@@ -180,6 +192,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
+}
+
+// pluginUsage is the help of kigumi plugin: its lines of the whole help.
+func pluginUsage() string {
+	var b strings.Builder
+	b.WriteString("usage: kigumi plugin <subcommand>\n\nsubcommands:\n")
+	for line := range strings.Lines(usage) {
+		if rest, ok := strings.CutPrefix(line, "  plugin "); ok {
+			b.WriteString("  " + rest)
+		}
+	}
+	b.WriteString("\nkigumi plugin <subcommand> --help shows its flags.\n")
+	return b.String()
 }
 
 // parseFlags parses args into fs, for a command that takes no arguments.
