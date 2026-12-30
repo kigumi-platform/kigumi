@@ -288,7 +288,7 @@ func (h *hub) take(p store.EventPage, evs []*hubEvent) (all bool) {
 // hold h.mu.
 func (h *hub) restart(epoch string, head uint64) {
 	for w := range h.watchers {
-		w.ended.Do(func() { close(w.over) })
+		w.end()
 	}
 	h.epoch, h.events, h.head, h.gone, h.loaded = epoch, nil, head, head, false
 }

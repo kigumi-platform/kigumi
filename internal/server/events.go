@@ -180,8 +180,10 @@ type watcher struct {
 	data   bool
 	since  time.Time
 	ch     chan *hubEvent
-	over   chan struct{}
-	ended  sync.Once
+	over   chan struct{} // closed when its stream is to end
+	// ended has it hear no more: a version after one it missed would have it
+	// come back from there. Guarded by hub.mu.
+	ended bool
 	// at is the latest version sent, for its lag.
 	at uint64
 }
@@ -371,13 +373,14 @@ func (h *hub) addLocked(e *hubEvent) {
 	e.bare, _ = json.Marshal(bare)
 	h.events = append(h.events, e)
 	for w := range h.watchers {
-		if !w.hears(e) {
+		if w.ended || !w.hears(e) {
 			continue
 		}
 		select {
 		case w.ch <- e:
 		default:
-			h.drop(w)
+			w.end()
+			h.dropped.Inc()
 		}
 	}
 }
@@ -411,12 +414,12 @@ func (h *hub) cut(gone uint64) {
 	h.events, h.gone = h.events[n:], gone
 }
 
-// drop ends w, too far behind. Callers hold h.mu.
-func (h *hub) drop(w *watcher) {
-	w.ended.Do(func() {
+// end has w's stream end. Callers hold hub.mu.
+func (w *watcher) end() {
+	if !w.ended {
+		w.ended = true
 		close(w.over)
-		h.dropped.Inc()
-	})
+	}
 }
 
 // watchHead adds w from the latest version, which it answers.
@@ -507,11 +510,11 @@ func (h *hub) sent(w *watcher, rv uint64) {
 }
 
 // bookmark answers the latest version, which w then has, unless events
-// before it still wait for w.
+// before it still wait for w, or it missed some.
 func (h *hub) bookmark(w *watcher) (v string, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(w.ch) > 0 || !h.loaded {
+	if w.ended || len(w.ch) > 0 || !h.loaded {
 		return "", false
 	}
 	w.at = h.head

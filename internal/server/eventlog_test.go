@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -340,5 +341,52 @@ func TestBookmarkWaits(t *testing.T) {
 	<-w.ch
 	if v, ok := h.bookmark(w); !ok || v != h.version(1) {
 		t.Error(v, ok)
+	}
+}
+
+// A watcher whose stream ends hears nothing after what it missed: a later
+// version would have it come back from there, and never know.
+func TestEndedWatcherHearsNoMore(t *testing.T) {
+	for name, end := range map[string]func(*hub, *watcher){
+		"too far behind": func(h *hub, _ *watcher) {
+			var ids []string
+			for i := range watchBuffer + 1 {
+				ids = append(ids, strconv.Itoa(i))
+			}
+			h.publish(testEvents(ids...))
+		},
+		"another window": func(h *hub, _ *watcher) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.restart(h.epoch, h.head+5)
+			h.loaded = true
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(EventsOptions{}, nil)
+			w := subscriber()
+			if _, err := h.watchHead(w); err != nil {
+				t.Fatal(err)
+			}
+			end(h, w)
+			waiting := len(w.ch)
+			for range waiting {
+				<-w.ch
+			}
+			if err := h.publish(testEvents("later")); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(w.ch); n > 0 {
+				t.Errorf("hears version %d after a gap", (<-w.ch).rv)
+			}
+			if v, ok := h.bookmark(w); ok {
+				t.Error("a bookmark passes the gap: ", v)
+			}
+			select {
+			case <-w.over:
+			default:
+				t.Error("its stream goes on")
+			}
+		})
 	}
 }
