@@ -18,14 +18,20 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/server"
 )
 
+// write puts each file in place at once: a build that runs meanwhile finds the
+// old one or the new one, never one that is still empty.
 func write(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
+	tmp := filepath.Join(t.TempDir(), "new")
 	for name, body := range files {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+		if err := os.WriteFile(tmp, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, p); err != nil {
 			t.Fatal(err)
 		}
 	}

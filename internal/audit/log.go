@@ -61,6 +61,9 @@ type Options struct {
 	// they cover. While it fails, retention deletes nothing, and batches
 	// say nothing of holds.
 	Holds func() ([]audit.Hold, time.Time, error)
+	// pruneByHand leaves pruning to pruneNow, for tests that look at the
+	// files before it.
+	pruneByHand bool
 	// Logger takes core's own warnings about the log; nil discards them.
 	Logger *slog.Logger
 	// Now is the clock; nil is time.Now.
@@ -462,7 +465,7 @@ func (l *Log) run() {
 					l.log.Error("audit checkpoint not written", "error", err)
 				}
 			}
-			if l.now().Sub(l.pruned) >= pruneEvery {
+			if !l.o.pruneByHand && l.now().Sub(l.pruned) >= pruneEvery {
 				l.pruned = l.now()
 				l.prune()
 			}
