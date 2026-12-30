@@ -27,6 +27,7 @@ Pages ask `GET /_kigumi/cap/badge.v1/badges?entity=<ref>`, or without `entity` f
 | `count` | A number. More than 99 shows as 99+. |
 | `text` | A word instead of a count, at most 16 characters. |
 | `tone` | One of the UI kit's tones. |
+| `color` | A named colour of the UI kit in place of the tone's, such as `gold`. For a badge that names a level, which is neither good nor bad news. Send a `tone` too. |
 | `label` | The same in words, for the tooltip and screen readers. |
 
 - Leave out a badge with nothing to show.

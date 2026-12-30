@@ -205,6 +205,20 @@ components:
         level: { type: string, description: "The id of the level it is at. Without it, a rated entity has not reached the first one." }
         score: { type: integer, minimum: 0, maximum: 100, description: "Rounded down. Not there while no check is known." }
         since: { type: string, format: date-time, description: When it came to this state and level. }
+        next:
+          type: object
+          description: What it takes to reach the level above. Only for a rated entity that is not at the highest.
+          required: [level, checks]
+          properties:
+            level: { type: string, description: The id of that level. }
+            score: { type: integer, minimum: 0, maximum: 100, description: "The score that level starts at, when the entity's is lower. Only with the method score." }
+            checks:
+              type: array
+              description: >
+                The ids of the checks to pass, most important first: those
+                the level needs, and with a score to raise, the others that
+                fail, by weight.
+              items: { type: string }
         checks:
           type: array
           items: { $ref: "#/components/schemas/CheckResult" }

@@ -244,6 +244,15 @@ paths:
                     items: { $ref: "#/components/schemas/Extension" }
         "304":
           description: Unchanged since the tag sent in If-None-Match.
+        "503":
+          description: >
+            The plugin cannot answer yet: it is not configured, or its
+            extensions depend on something it has not read, such as the
+            catalog. The catalog keeps the list it has and asks again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog-entity-ui.v1/presence:
     get:
       operationId: getPresence

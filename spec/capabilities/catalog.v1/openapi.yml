@@ -374,6 +374,58 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /_kigumi/cap/catalog.v1/outline:
+    get:
+      operationId: listOutline
+      x-kigumi-requires: {anyOf: [catalog.entity.read], each: item}
+      summary: List every entity of some kinds, in short
+      description: >
+        Every entity of the kinds asked for, in one answer, with only what
+        it takes to name, count and group them: its title, its owner and
+        what it is inside. For a page of numbers about the catalog, such as
+        how many services of each team reached a level, which has to count
+        what the user may read and nothing else. With a forwarded user
+        identity, only the entities that user may read, and of each only
+        the owner and the ancestors they may read. Lists that people page
+        through are queryEntities'. The answer has an ETag; ask again with
+        If-None-Match to be told it is unchanged.
+      security:
+        - pluginToken: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          description: "A kind as written, such as `component`; repeat it for several. One that is not loaded, or is of several groups, has no entities."
+          schema: { type: array, minItems: 1, maxItems: 50, items: { type: string } }
+          explode: true
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The ETag of an earlier answer to the same question.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The entities.
+          headers:
+            ETag: { description: The answer's tag, for If-None-Match., schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outline"
+        "304":
+          description: Unchanged since the tag sent in If-None-Match.
+        "400":
+          description: No kind, or too many (error code bad_filter).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not ready yet (not_configured), or permissions cannot be checked (permission_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /_kigumi/cap/catalog.v1/repositories/lookup:
     post:
       operationId: lookupRepository
@@ -773,6 +825,28 @@ components:
             Whether the catalog has read every source (see listEntities): an
             entity of a source not read yet is missing, so one may be inside
             more than this says.
+    Outline:
+      type: object
+      required: [items, complete]
+      properties:
+        items:
+          type: array
+          description: In the catalog's order (kind, namespace, name).
+          items:
+            type: object
+            required: [ref]
+            properties:
+              ref: { type: string, description: "The entity's full ref, in lower case.", examples: ["component:default/payments"] }
+              title: { type: string, description: "Its title; left out when it has none.", examples: [Payments] }
+              owner: { type: string, description: "The full ref of its owner; left out when it has none, or one the user may not read.", examples: ["group:default/checkout"] }
+              ancestors:
+                type: array
+                description: What it is inside, nearest first, as listAncestors answers it; left out for an entity inside nothing.
+                items: { type: string }
+                examples: [["system:default/billing", "domain:default/commerce"]]
+        complete:
+          type: boolean
+          description: Whether the catalog has read every source (see listEntities); while false, entities may be missing.
     RepositoryLookup:
       type: object
       required: [identity, repositories, entities, complete]

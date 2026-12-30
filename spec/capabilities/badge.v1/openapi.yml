@@ -123,6 +123,13 @@ components:
           enum: [neutral, info, ok, warning, danger]
           default: neutral
           description: Its colour, as the UI kit's tones.
+        color:
+          type: string
+          enum: [gray, red, orange, yellow, lime, green, teal, blue, purple, pink, bronze, silver, gold]
+          description: >
+            A named colour in place of the tone's, for a badge that names a
+            level rather than good or bad news, such as Gold. Send a tone
+            too, for a page that does not know the colours.
         label:
           type: string
           minLength: 1
