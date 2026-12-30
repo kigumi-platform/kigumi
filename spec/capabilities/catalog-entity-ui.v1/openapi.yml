@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: kigumi catalog-entity-ui.v1
-  summary: Add tabs and cards to entity pages
+  summary: Add tabs, cards and menu items to entity pages
   version: 1.0.0
   description: >
-    Tabs and cards that plugins add to catalog entity pages. Many providers: every
+    Tabs, cards and menu items that plugins add to catalog entity pages. Many providers: every
     plugin that adds tabs provides it, and the catalog provider (the caller)
     lists them with `GET /_kigumi/providers/catalog-entity-ui.v1` and asks
     each one at `/_kigumi/cap/catalog-entity-ui.v1@<plugin>/extensions`; the
@@ -16,7 +16,8 @@ info:
     entity and use the plugin (plugin.access), the catalog shows each
     extension in its own pages: a `tab` gets its own tab, a page with the
     entity header and the extension as its body; a `card` is a titled box on
-    the Overview tab, beside the cards of other plugins.
+    the Overview tab, beside the cards of other plugins; a `menu` is an item
+    of the entity's menu, on every tab, that opens the element in a dialog.
 
 
     **The element.** The catalog imports the module at `<mount><module>`,
@@ -61,15 +62,20 @@ info:
       `--kigumi-viewport-height`. Use them, not `position: sticky` or
       `fixed`, to keep a sidebar in view: they work in every isolation mode.
 
-    - `dialog.open({element, title, size, data})`: show a modal dialog the
+    - `dialog.open({element, title, size, form, data})`: show a modal dialog the
       page draws over the whole window, as its own dialogs are, never cut to
       the extension's box. It holds `element`, a custom element of the
       plugin's (`<plugin>-*`) that the extension's module defines, created
       with a context of its own. `title` defaults to the extension's;
       `size` is `small`, `medium` (the default), `large` or `full`; `data`
       is JSON, at most 1 MiB. Returns a promise of the result the dialog
-      closes with, `undefined` when the user dismisses it (its close button
-      or Escape). One dialog is open at a time. In a sandboxed mode the
+      closes with, `undefined` when the user dismisses it: its close button,
+      Escape or a click beside it. Set `form` to true when the user can
+      enter something in it: a click beside it then does nothing, so that
+      nothing entered is lost by accident. A dialog is as wide as its size
+      and as tall as its content, up to its size; it grows and doesn't
+      shrink again, so give its content no height in `vh`. A `full` one
+      fills the window. One dialog is open at a time. In a sandboxed mode the
       dialog's element runs in a frame of its own that fills the dialog, as
       isolated as `frame`.
 
@@ -132,9 +138,10 @@ info:
 
     **Isolation** is chosen by the operator per plugin (`isolation` in
     kigumi.yml), never by the plugin. `kit` and `frame` are sandboxed:
-    the element runs in an iframe with `sandbox="allow-scripts allow-popups
-    allow-popups-to-escape-sandbox allow-downloads"`, an opaque origin with
-    no cookies, no storage that persists and no access to the page. The
+    the element runs in an iframe with `sandbox="allow-scripts allow-forms
+    allow-popups allow-popups-to-escape-sandbox allow-downloads"`, an opaque
+    origin where a form's `submit` event works but the form itself is sent
+    nowhere, with no cookies, no storage that persists and no access to the page. The
     context is a bridge to the page over a `MessageChannel`, and `fetch` can
     reach only the plugin's own API. The module and everything it loads must
     be under the plugin's manifest `public` paths, which core serves without
@@ -340,12 +347,28 @@ components:
           type: string
           minLength: 1
           maxLength: 40
-          description: The tab label or card title.
+          description: The tab label, card title or menu item, which is also its dialog's title.
           examples: [Definition]
         placement:
           type: string
-          enum: [tab, card]
-          description: Its own tab, or a card on the Overview tab.
+          enum: [tab, card, menu]
+          description: >
+            Its own tab, a card on the Overview tab, or an item of the
+            entity's menu that opens the element in a dialog. Use `menu` for
+            something people do now and then, so that it takes no room on the
+            page.
+        icon:
+          type: string
+          description: >
+            For a menu item, the icon before it: one of the icons in the
+            manifest's `ui.nav.icon`. One the shell doesn't have is left out.
+          examples: [upload]
+        dialog:
+          type: object
+          description: For a menu item, the dialog it opens, as `dialog.open` has it.
+          properties:
+            size: { type: string, enum: [small, medium, large, full], default: medium }
+            form: { type: boolean, default: false, description: "The user can enter something in it, so a click beside it doesn't close it." }
         module:
           type: string
           description: >

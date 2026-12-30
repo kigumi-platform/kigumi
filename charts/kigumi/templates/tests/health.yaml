@@ -22,7 +22,7 @@ spec:
     - name: health
       image: {{ include "kigumi.image" (dict "root" . "image" .Values.image) | quote }}
       imagePullPolicy: {{ .Values.image.pullPolicy }}
-      args: [plugins, health]
+      args: [plugin, health]
       env:
         - {name: KIGUMI_SERVER, value: "http://{{ include "kigumi.fullname" . }}:{{ .Values.service.port }}"}
       securityContext:

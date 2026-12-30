@@ -86,7 +86,7 @@ A failed request is one that got no answer, or `502` or `504`. Your own `503` ne
 
 ## See it
 
-`kigumi plugins status` shows each plugin's status:
+`kigumi plugin status` shows each plugin's status:
 
 | Status | Meaning |
 |---|---|

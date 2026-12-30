@@ -74,7 +74,7 @@ func connect(flag string, stderr io.Writer) (server, token string, err error) {
 	return server, token, nil
 }
 
-// localServer is the kigumi plugins list and health call, which read only
+// localServer is the kigumi plugin list and health call, which read only
 // what core answers anyone: as targetServer, but the one the config file
 // at configPath runs ahead of a login, and defaultAddr, a kigumi on this
 // machine, rather than none.

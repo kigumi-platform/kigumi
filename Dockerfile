@@ -50,6 +50,6 @@ EXPOSE 8080
 # Ready means every plugin is ready, as the readiness probe on Kubernetes
 # should mean; liveness there is a TCP check (docs/containers.md).
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-	CMD ["/usr/local/bin/kigumi", "plugins", "health"]
+	CMD ["/usr/local/bin/kigumi", "plugin", "health"]
 ENTRYPOINT ["/usr/local/bin/kigumi"]
 CMD ["run", "-c", "/etc/kigumi/kigumi.yml"]

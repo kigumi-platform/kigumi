@@ -23,7 +23,7 @@ Every capability a plugin can provide or call. Each name links to its contract, 
 
 | Contract | What it is for | Providers | Pages |
 |---|---|---|---|
-| [`catalog-entity-ui.v1`](../../spec/capabilities/catalog-entity-ui.v1/openapi.yml) | Add tabs and cards to entity pages | Many | No |
+| [`catalog-entity-ui.v1`](../../spec/capabilities/catalog-entity-ui.v1/openapi.yml) | Add tabs, cards and menu items to entity pages | Many | No |
 | [`catalog-source.v1`](../../spec/capabilities/catalog-source.v1/openapi.yml) | Bring entities into the catalog | Many | No |
 | [`catalog.v1`](../../spec/capabilities/catalog.v1/openapi.yml) | Find and read catalog entities | One | Yes |
 | [`entity-defaults.v1`](../../spec/capabilities/entity-defaults.v1/openapi.yml) | Fill in fields that entities leave out | Many | No |

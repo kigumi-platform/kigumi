@@ -168,7 +168,7 @@ $ curl -s http://127.0.0.1:8080/hello/
 <h1>Good morning from a plugin</h1>
 ```
 
-`./bin/kigumi plugins list` shows both plugins and whether they are ready.
+`./bin/kigumi plugin list` shows both plugins and whether they are ready.
 
 ### What happened
 
@@ -187,7 +187,7 @@ Stop kigumi with Ctrl-C and start it with `dev` instead of `run`:
 
 Now change the text in `hello/main.go` and save it. kigumi builds the plugin and restarts it, and the page has the new text a moment later. [Change and restart](plugins/running.md#change-and-restart) has the details.
 
-**Next:** [build a plugin for your portal](plugins/tutorial.md). It starts from `kigumi plugins new`, and adds who is asking, the catalog and permissions.
+**Next:** [build a plugin for your portal](plugins/tutorial.md). It starts from `kigumi plugin new`, and adds who is asking, the catalog and permissions.
 
 ## Guides
 

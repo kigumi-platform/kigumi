@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const restartUsage = `usage: kigumi plugins restart [--server URL] [--not-ready] [--wait=false] [--timeout D] PLUGIN
+const restartUsage = `usage: kigumi plugin restart [--server URL] [--not-ready] [--wait=false] [--timeout D] PLUGIN
 
 Restarts PLUGIN, a plugin core runs, by its name in kigumi.yml, in a running kigumi: core ends
 its process gracefully and starts it again at once from its executable as
@@ -34,7 +34,7 @@ restart it, and names it.
 var pollEvery = 500 * time.Millisecond
 
 func restartCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("plugins restart", flag.ContinueOnError)
+	fs := flag.NewFlagSet("plugin restart", flag.ContinueOnError)
 	server := serverFlag(fs)
 	wait := fs.Bool("wait", true, "wait until the plugin is ready again")
 	notReady := fs.Bool("not-ready", false, "restart it only on the replicas of core where it is not ready")

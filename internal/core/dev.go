@@ -73,7 +73,7 @@ func (c *Core) Rebuilt(ctx context.Context, name string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-timeout.C:
-			return errors.New("it runs but isn't ready; kigumi plugins status " + name + " tells why")
+			return errors.New("it runs but isn't ready; kigumi plugin status " + name + " tells why")
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

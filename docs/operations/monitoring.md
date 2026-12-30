@@ -75,7 +75,7 @@ What the other replicas see can be up to 10 seconds old. While the database is a
 
 ## Core's conditions
 
-Core reports conditions of its own, as plugins do. They are on the Status page and in `kigumi plugins status core`.
+Core reports conditions of its own, as plugins do. They are on the Status page and in `kigumi plugin status core`.
 
 | Condition | Reason when `False` | Meaning | Severity |
 |---|---|---|---|

@@ -11,14 +11,14 @@ groups:
         for: 5m
         labels: {severity: page}
         annotations:
-          summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi plugins status shows why"
+          summary: "kigumi plugin {{ $labels.plugin }} not ready for 5 minutes: kigumi plugin status shows why"
           runbook: operations/alerts.md#kigumiplugindown
       - alert: KigumiPluginConditionFalse
         expr: kigumi_plugin_condition{status="False", severity!="Info"} == 1
         for: 15m
         labels: {severity: ticket}
         annotations:
-          summary: "{{ $labels.plugin }} reports {{ $labels.type }} False: kigumi plugins status shows the reason"
+          summary: "{{ $labels.plugin }} reports {{ $labels.type }} False: kigumi plugin status shows the reason"
           runbook: operations/alerts.md#kigumipluginconditionfalse
       - alert: KigumiPluginRestarting
         expr: increase(kigumi_plugin_restarts_total{reason!="Requested"}[15m]) > 3
@@ -92,7 +92,7 @@ groups:
         for: 15m
         labels: {severity: ticket}
         annotations:
-          summary: "core reports {{ $labels.type }} False: kigumi plugins status core shows the reason"
+          summary: "core reports {{ $labels.type }} False: kigumi plugin status core shows the reason"
           runbook: operations/alerts.md#kigumicoreconditionfalse
       - alert: KigumiJobWithoutReplica
         expr: max by (plugin, lease) (store_lease_held) == 0
@@ -230,7 +230,7 @@ groups:
         for: 1m
         labels: {severity: page}
         annotations:
-          summary: "core's audit log cannot write: kigumi plugins status core says why"
+          summary: "core's audit log cannot write: kigumi plugin status core says why"
           runbook: operations/alerts.md#kigumiauditnotrecording
       - alert: KigumiAuditLogFilling
         expr: kigumi_audit_condition{type="AuditRecording", status="False", severity="Warning"} == 1
@@ -250,7 +250,7 @@ groups:
         for: 10m
         labels: {severity: ticket}
         annotations:
-          summary: "an audit sink does not take events: kigumi plugins status core names it"
+          summary: "an audit sink does not take events: kigumi plugin status core names it"
           runbook: operations/alerts.md#kigumiauditsinkbehind
       - alert: KigumiAuditUnsigned
         expr: kigumi_audit_condition{type="AuditSigned", status="False"} == 1

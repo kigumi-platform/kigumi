@@ -7,4 +7,4 @@ package spec
 // link icons are these.
 var Icons = []string{"home", "list", "shield", "users", "user", "settings", "box", "book", "code",
 	"database", "git-branch", "rocket", "chart", "key", "lock", "search", "server", "cloud", "file", "layers", "bell", "calendar",
-	"link", "check", "webhook", "wand", "clipboard-check", "rss", "clock"}
+	"link", "check", "webhook", "wand", "clipboard-check", "rss", "clock", "upload"}

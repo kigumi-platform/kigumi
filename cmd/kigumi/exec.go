@@ -16,21 +16,21 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/core"
 )
 
-const execUsage = `usage: kigumi plugins exec [-c kigumi.yml] PLUGIN COMMAND [ARGS...]
+const execUsage = `usage: kigumi plugin exec [-c kigumi.yml] PLUGIN COMMAND [ARGS...]
 
 Runs a command of a plugin's own program, such as adding a user, with the
 data directory and database kigumi.yml gives the plugin. What follows
 PLUGIN goes to the program as it is:
 
-  kigumi plugins exec auth-basic users add alice
+  kigumi plugin exec auth-basic users add alice
 
 It runs on core's machine, whether kigumi runs or not. For a plugin that
 runs elsewhere, run its program there.
 `
 
-// execCmd runs kigumi plugins exec.
+// execCmd runs kigumi plugin exec.
 func execCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("plugins exec", flag.ContinueOnError)
+	flags := flag.NewFlagSet("plugin exec", flag.ContinueOnError)
 	path := configFlag(flags, defaultConfig, "config file")
 	// Only what comes before PLUGIN is ours: -h after it is the program's.
 	own := args

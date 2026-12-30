@@ -35,7 +35,7 @@ func TestPluginsExec(t *testing.T) {
 	}
 	do(2, "-c", conf, "people")
 	do(2)
-	if out := do(0, "-h"); !strings.Contains(out, "usage: kigumi plugins exec") {
+	if out := do(0, "-h"); !strings.Contains(out, "usage: kigumi plugin exec") {
 		t.Errorf("%q", out)
 	}
 }

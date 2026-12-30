@@ -13,7 +13,7 @@ You need Go. The plugin uses the [Go SDK](https://kigumi.sadman.xyz/kigumi-plugi
 Stop kigumi with Ctrl-C and let it write a plugin to start from:
 
 ```sh
-bin/kigumi plugins new my-services
+bin/kigumi plugin new my-services
 ```
 
 `my-services` now has a small working plugin: `main.go`, its page `page.html`, its manifest `plugin.yml` and a test. Add it to the end of `kigumi.yml`:

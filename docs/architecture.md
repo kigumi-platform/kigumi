@@ -303,7 +303,7 @@ Without a [database](configuration/database.md), the window is in core's memory,
 | Core | `kigumi.plugin.status.changed.v1` | Changes of a plugin's status |
 | Core | `kigumi.capability.changed.v1` | A capability got or lost a provider |
 
-Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi events types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
+Contracts have event types too, such as `workflow.run.changed.v1`. `kigumi event types` lists every type. [Events](plugins/events.md) shows how to publish and watch, and how the SDK's informer and controller do it for you.
 
 ## Health and self-healing
 
@@ -353,7 +353,7 @@ A **condition** says how one thing is, such as `Ready` or `Synced`, and gives a 
 
 You can see all of this in:
 
-- the admin's Status page, `kigumi plugins status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
+- the admin's Status page, `kigumi plugin status` and `/_kigumi/status`: each plugin's status, conditions, restarts and breaker
 - `/_kigumi/metrics`: the counts
 - the events `kigumi.plugin.status.changed.v1` and `kigumi.capability.changed.v1`
 

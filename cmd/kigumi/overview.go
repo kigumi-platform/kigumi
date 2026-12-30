@@ -23,7 +23,7 @@ core.status.read also see core's own problems, such as an audit sink
 behind, and its replicas when it has several.
 It reads what core answers anyone (GET /_kigumi/health and
 /_kigumi/plugins), and /_kigumi/me and /_kigumi/status with your token;
-kigumi plugins status [PLUGIN] shows the plugins in detail. With no kigumi
+kigumi plugin status [PLUGIN] shows the plugins in detail. With no kigumi
 to call, it prints the version and how to name one. It exits 1 when there
 is no kigumi to look at, it is not healthy or does not answer, or core
 reports a problem.
@@ -72,7 +72,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if code, ok := parse(fs, args, overviewUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	} else if fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "kigumi status takes no arguments; a plugin's status in full is kigumi plugins status PLUGIN")
+		fmt.Fprintln(stderr, "kigumi status takes no arguments; a plugin's status in full is kigumi plugin status PLUGIN")
 		return 2
 	}
 	if _, err := targetServer(*server); errors.Is(err, errNoServer) {
@@ -202,7 +202,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			names = append(names, p.Name+" ("+p.Status+")")
 		}
 		fmt.Fprintf(stdout, "not ready: %s\n", strings.Join(names, ", "))
-		fmt.Fprintln(stdout, "          kigumi plugins status PLUGIN says why")
+		fmt.Fprintln(stdout, "          kigumi plugin status PLUGIN says why")
 	}
 	if len(o.CoreProblems) > 0 {
 		var cs []string
@@ -210,7 +210,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			cs = append(cs, c.Type+" ("+c.Reason+")")
 		}
 		fmt.Fprintf(stdout, "core:     %s\n", strings.Join(cs, ", "))
-		fmt.Fprintln(stdout, "          kigumi plugins status core says why")
+		fmt.Fprintln(stdout, "          kigumi plugin status core says why")
 	}
 	fmt.Fprintf(stdout, "you:      %s\n", or(o.User, "not signed in"))
 	return code

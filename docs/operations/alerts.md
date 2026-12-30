@@ -5,9 +5,9 @@ What each alert means and what to do. The alerts are in [`kigumi-rules.yml`](../
 Most alerts start with one of these:
 
 ```sh
-kigumi plugins status            # every plugin, and core's own problems
-kigumi plugins status catalog    # one plugin in full: conditions, last restart
-kigumi plugins status core       # core's conditions, such as the audit log's
+kigumi plugin status            # every plugin, and core's own problems
+kigumi plugin status catalog    # one plugin in full: conditions, last restart
+kigumi plugin status core       # core's conditions, such as the audit log's
 ```
 
 A plugin's log is part of core's log, on the lines with `plugin=<name>`. An external plugin's log is where it runs.
@@ -50,7 +50,7 @@ You don't have to restart anything: kigumi goes on by itself once the database i
 
 A plugin has not been ready for 5 minutes. Its pages and the capabilities it provides fail.
 
-1. Run `kigumi plugins status <plugin>`, or open the Status page, for its status, conditions and last restart.
+1. Run `kigumi plugin status <plugin>`, or open the Status page, for its status, conditions and last restart.
 2. Read its log to see why it ended or isn't ready. For an external plugin, look at its own host.
 
 [Failures and recovery](failures.md#what-went-wrong) explains each status.
@@ -107,7 +107,7 @@ Check the channel plugin's status and log, then what it sends to: notify-email's
 
 Core's audit log can't write. The disk failed or is full, or the log reached `audit.maxSize`. With `audit.onFailure: refuse`, the default, core refuses every action it should record. With `continue`, those actions go unrecorded.
 
-1. Run `kigumi plugins status core` for the reason and message.
+1. Run `kigumi plugin status core` for the reason and message.
 2. Check the disk under `audit.dir`, and core's log for `audit events not written`.
 3. Free space, or raise `audit.maxSize`.
 
@@ -119,7 +119,7 @@ After a failed write, core tries again every second, so the log heals by itself.
 
 Core refuses actions with `503 audit_unavailable`, because the audit log can't take their events. People can't do what they came to do.
 
-Run `kigumi plugins status core` and look for the condition that is `False`:
+Run `kigumi plugin status core` and look for the condition that is `False`:
 
 - **`AuditRecording`:** the log can't write. Follow [KigumiAuditNotRecording](#kigumiauditnotrecording).
 - **`AuditSinksCurrent`:** a sink is past its `maxDelay`. Follow [KigumiAuditSinkBehind](#kigumiauditsinkbehind).
@@ -178,7 +178,7 @@ What to do:
 
 A condition the plugin reports has been `False` for 15 minutes. A condition names what should be well, such as `Synced` or `Configured`, so `False` is the problem. Conditions of severity `Info` don't alert.
 
-1. Run `kigumi plugins status <plugin>` for the reason and message.
+1. Run `kigumi plugin status <plugin>` for the reason and message.
 2. The plugin's README explains each of its conditions.
 3. For `Dependencies` with `ProviderNotInstalled`, add a plugin that provides the capability, or remove this one.
 4. For `StoreReady`, the plugin can't use its database. [When the database is down](../configuration/database.md#when-the-database-is-down) explains what still works. `kigumi db status` shows every plugin's.
@@ -271,7 +271,7 @@ A plugin's controller keeps failing. The plugin's log names the object and the e
 
 **Severity:** ticket
 
-Core has had a problem of its own for 15 minutes. Run `kigumi plugins status core` for the condition and its message. [Core's conditions](monitoring.md#cores-conditions) explains each.
+Core has had a problem of its own for 15 minutes. Run `kigumi plugin status core` for the condition and its message. [Core's conditions](monitoring.md#cores-conditions) explains each.
 
 With several replicas it is often `ReplicasCurrent`:
 
@@ -284,7 +284,7 @@ With several replicas it is often `ReplicasCurrent`:
 
 Some jobs of a plugin run on one replica at a time, such as sending notifications. For 5 minutes no replica has done this one, so its work waits. Nothing is lost.
 
-1. Run `kigumi plugins status <plugin>`. If its database is down, the job starts again once it is back.
+1. Run `kigumi plugin status <plugin>`. If its database is down, the job starts again once it is back.
 2. Otherwise search the plugin's log for `lease`, and restart the plugin.
 
 ### KigumiSignInsFailing
@@ -426,7 +426,7 @@ The audit log has used 80% of `audit.maxSize`. When it is full, it takes no more
 
 An audit sink has not been taking events for some time. Until it catches up, the log keeps every file the sink still needs. Past the sink's `maxDelay`, core takes no more events and refuses actions.
 
-1. Run `kigumi plugins status core`. It names the sink and its last error.
+1. Run `kigumi plugin status core`. It names the sink and its last error.
 2. Check the sink plugin's status and log.
 3. Check what it sends to: the bucket, the syslog server or the endpoint.
 

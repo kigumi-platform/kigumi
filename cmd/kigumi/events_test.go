@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// kigumi events watch shows each event, carries on from the last version
+// kigumi event watch shows each event, carries on from the last version
 // it had when a stream ends, and from now when that version is gone.
 func TestEventsWatch(t *testing.T) {
 	t.Setenv("KIGUMI_API_TOKEN", "tok")

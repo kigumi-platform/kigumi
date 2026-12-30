@@ -5,12 +5,24 @@
 ```sh
 kigumi auth login --server https://idp.example.com   # sign in once
 kigumi status                                        # is it healthy, and who am I
-kigumi plugins status catalog                        # one plugin in full
+kigumi plugin status catalog                        # one plugin in full
 ```
 
 `kigumi help` lists every command, and `--help` after a command shows its flags. Commands that read take `--json`.
 
-They exit 2 when you use a command wrongly. They exit 1 when the answer is bad news, such as a plugin that isn't ready.
+Some commands have other names, which do the same:
+
+| Command | Also |
+|---|---|
+| `end-of-life` | `eol` |
+| `event` | `events` |
+| `plugin` | `plugins` |
+| `scorecard` | `sc`, `scorecards` |
+| `workflow` | `wf`, `workflows` |
+
+Use the full names in scripts, where others read them.
+
+Commands exit 2 when you use them wrongly. They exit 1 when the answer is bad news, such as a plugin that isn't ready.
 
 ## Which kigumi, and as whom
 
@@ -29,7 +41,7 @@ It sends the API token from the first of these:
 There are two exceptions:
 
 - **`kigumi catalog validate` and `kigumi catalog schema`** work offline, and call a kigumi only with `--server`. So a check in CI doesn't change with the environment.
-- **`kigumi plugins list` and `kigumi plugins health`** need no sign-in. With no `--server` or `KIGUMI_SERVER`, they use the address in the `--config` file. Next is the last login, then `http://127.0.0.1:8080`.
+- **`kigumi plugin list` and `kigumi plugin health`** need no sign-in. With no `--server` or `KIGUMI_SERVER`, they use the address in the `--config` file. Next is the last login, then `http://127.0.0.1:8080`.
 
 ## Signing the command line in
 
@@ -147,7 +159,7 @@ Run them as the user kigumi runs as. For a plugin in its own container, run its 
 Some plugins have commands of their own, such as adding a user:
 
 ```sh
-kigumi plugins exec auth-basic users add alice
+kigumi plugin exec auth-basic users add alice
 ```
 
 It runs the plugin's program with the data directory and database that `kigumi.yml` gives the plugin. kigumi can be running or not. Everything after the plugin's name goes to the program, `-h` too.
@@ -158,10 +170,10 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 
 | Command | What it does |
 |---|---|
-| `kigumi plugins new NAME` | Writes a small working plugin in Go into a new folder: a page, its manifest and a test. |
+| `kigumi plugin new NAME` | Writes a small working plugin in Go into a new folder: a page, its manifest and a test. |
 | `kigumi dev` | Starts kigumi like `kigumi run`, and builds and restarts a plugin [each time you save it](plugins/running.md#change-and-restart). |
 
-- **`kigumi plugins new`** never writes into a folder that has files. `--dir` names another folder, and `--module` another Go module than `example.com/NAME`.
+- **`kigumi plugin new`** never writes into a folder that has files. `--dir` names another folder, and `--module` another Go module than `example.com/NAME`.
 - **`kigumi dev`** watches every plugin whose source it finds. Name plugins to watch only those. It only listens on your computer.
 
 ## Look at a running kigumi
@@ -169,19 +181,19 @@ For a plugin in its own container, run its program there: `auth-basic users add 
 | Command | What it does | Needs |
 |---|---|---|
 | `kigumi status` | Is it healthy, how many plugins and [replicas](operations/monitoring.md#replicas) are ready, and who you are. | Nothing |
-| `kigumi plugins list` | The plugins, with their status. | Nothing |
-| `kigumi plugins health` | The same for probes. Exits 1 while kigumi can't take traffic: sign-in, permissions or the catalog is down. | Nothing |
-| `kigumi plugins status` | Every plugin in detail. With a name, that one in full: replicas, conditions, restarts and circuit breaker. | `core.status.read` |
+| `kigumi plugin list` | The plugins, with their status. | Nothing |
+| `kigumi plugin health` | The same for probes. Exits 1 while kigumi can't take traffic: sign-in, permissions or the catalog is down. | Nothing |
+| `kigumi plugin status` | Every plugin in detail. With a name, that one in full: replicas, conditions, restarts and circuit breaker. | `core.status.read` |
 | `kigumi reload` | Applies a [changed kigumi.yml](configuration.md#applying-a-change). Exits 1 if the file has a problem, a changed plugin can't run or a [replica](configuration.md#with-several-replicas) didn't reload. | `core.config.reload` |
-| `kigumi plugins restart PLUGIN` | Restarts a plugin core runs, and waits until it is ready. | `core.plugins.restart` |
-| `kigumi events watch` | Events for you, as they happen. `--all` shows every event with its data. | `core.events.watch` for `--all` |
-| `kigumi events types` | The event types plugins publish, and who subscribes. | A sign-in |
+| `kigumi plugin restart PLUGIN` | Restarts a plugin core runs, and waits until it is ready. | `core.plugins.restart` |
+| `kigumi event watch` | Events for you, as they happen. `--all` shows every event with its data. | `core.events.watch` for `--all` |
+| `kigumi event types` | The event types plugins publish, and who subscribes. | A sign-in |
 
 - **`kigumi status`** exits 1 when kigumi isn't healthy. With no kigumi to call, it prints its own version and how to name one.
-- **`kigumi plugins status`** exits 1 when a plugin isn't ready. [Health](plugins/health.md) explains what it shows.
-- **`kigumi plugins restart`** starts the program as it is on disk now, so it also loads a [plugin you just rebuilt](plugins/running.md#change-and-restart). Waiting needs `core.status.read` too. `--wait=false` doesn't wait.
+- **`kigumi plugin status`** exits 1 when a plugin isn't ready. [Health](plugins/health.md) explains what it shows.
+- **`kigumi plugin restart`** starts the program as it is on disk now, so it also loads a [plugin you just rebuilt](plugins/running.md#change-and-restart). Waiting needs `core.status.read` too. `--wait=false` doesn't wait.
 - **With several [replicas](configuration.md#with-several-replicas) of core,** each restarts the plugin in turn, starting with those where it isn't ready. `--not-ready` restarts it only on those. The command lists how each one did and exits 1 when one failed. It always waits then, for up to a minute per replica.
-- **`kigumi events watch`** connects again by itself, and tells you if it missed events. See [Events](plugins/events.md).
+- **`kigumi event watch`** connects again by itself, and tells you if it missed events. See [Events](plugins/events.md).
 
 ## Work with the catalog
 
@@ -254,6 +266,26 @@ kigumi scorecard explain checkout     # why its checks fail
 | `--check ID` | With `explain`: only this check, also when it passes. |
 | `--all` | With `explain`: the checks that pass too. |
 | `--json` | Prints the results as the [API](../spec/capabilities/scorecard.v1/openapi.yml) answers them. |
+
+## See what is out of support
+
+```sh
+kigumi end-of-life show checkout                  # until when its software is supported, and what to move to
+kigumi end-of-life list --state ended             # everything that is out of support, by software
+kigumi end-of-life list --entities --owner shop   # how the services of one team stand
+```
+
+You need the end-of-life plugin at its usual address, `/end-of-life`. You see the entities you can read.
+
+| Flag | What it does |
+|---|---|
+| `--entities` | With `list`: one row for each entity, not for each version. |
+| `--owner REF` | Only what a group or user owns. `shop` is short for `group:default/shop`. |
+| `--within REF` | Only what is inside a system, a domain or another entity. |
+| `--environment REF` | Only what runs there. |
+| `--state STATE` | `ended`, `endingSoon`, `securityOnly`, `supported`, `noEndAnnounced` or `unknown`. |
+| `--software NAME` | Only this software, by its short name such as `php`. |
+| `--json` | Prints the plugin's own answer, for scripts. |
 
 ## Work with the audit trail
 

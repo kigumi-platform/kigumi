@@ -18,21 +18,21 @@ import (
 // "local" ones need none. A command the usage lists but this table does
 // not, or the other way round, fails TestCommandsFindServer.
 var cliCommands = map[string]string{
-	"run": "local", "dev": "local", "plugins new": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "audit verify": "local",
-	"db status": "local", "db setup": "local", "db migrate": "local", "db check": "local", "db export": "local", "db import": "local", "db copy": "local", "plugins exec": "local",
+	"run": "local", "dev": "local", "plugin new": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "audit verify": "local",
+	"db status": "local", "db setup": "local", "db migrate": "local", "db check": "local", "db export": "local", "db import": "local", "db copy": "local", "plugin exec": "local",
 	"audit query": "server", "audit tail": "server", "audit export": "server",
 	"catalog validate": "live", "catalog schema": "live",
 	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",
-	"events watch": "server", "events types": "server", "status": "server",
-	"workflow gate": "server", "scorecard show": "server", "plugins list": "server", "plugins health": "server",
-	"plugins status": "server", "plugins restart": "server", "reload": "server",
+	"event watch": "server", "event types": "server", "status": "server",
+	"workflow gate": "server", "scorecard show": "server", "end-of-life show": "server", "plugin list": "server", "plugin health": "server",
+	"plugin status": "server", "plugin restart": "server", "reload": "server",
 }
 
 // TestCommandsFindServer: every command that calls a kigumi finds it the
 // one way, so KIGUMI_SERVER names it for each.
 func TestCommandsFindServer(t *testing.T) {
 	listed := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^  ([a-z]+(?: [a-z]+)?)\s{2,}`).FindAllStringSubmatch(usage, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+(?: [a-z]+)?)\s{2,}`).FindAllStringSubmatch(usage, -1) {
 		listed[m[1]] = true
 		if cliCommands[m[1]] == "" {
 			t.Errorf("usage lists %q, which cliCommands does not sort", m[1])
@@ -56,12 +56,13 @@ func TestCommandsFindServer(t *testing.T) {
 	platform := filepath.Join(t.TempDir(), "platform-token")
 	os.WriteFile(platform, []byte("jwt"), 0o600)
 	args := map[string][]string{
-		"auth exchange":   {"--service-account", "serviceaccount:default/ci", "--token-file", platform},
-		"workflow gate":   {"--on-error", "deny", "--timeout", "100ms", "--trigger", "manual", "default/w"},
-		"plugins status":  {},
-		"plugins restart": {"--wait=false", "x"},
-		"events watch":    {},
-		"scorecard show":  {"checkout"},
+		"auth exchange":    {"--service-account", "serviceaccount:default/ci", "--token-file", platform},
+		"workflow gate":    {"--on-error", "deny", "--timeout", "100ms", "--trigger", "manual", "default/w"},
+		"plugin status":    {},
+		"plugin restart":   {"--wait=false", "x"},
+		"event watch":      {},
+		"scorecard show":   {"checkout"},
+		"end-of-life show": {"checkout"},
 	}
 	for c, kind := range cliCommands {
 		if kind != "server" || c == "auth login" || c == "auth logout" || c == "auth status" {

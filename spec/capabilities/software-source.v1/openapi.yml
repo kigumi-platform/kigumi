@@ -189,6 +189,15 @@ components:
         tool: { type: string, maxLength: 200, description: "What found it, such as the tool that made the SBOM.", examples: ["syft 1.58.0"] }
         observedAt: { type: string, format: date-time, description: "When it was found: when the SBOM was made, or the version last seen." }
         url: { type: string, format: uri, pattern: "^https?://", maxLength: 2048, description: Where people can see it. }
+        sentBy:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: >
+            Who sent it to the provider, a full ref, when the provider didn't
+            read it itself. For an image, a caller uses such an answer only
+            while no other provider has one.
+          examples: ["serviceaccount:default/receipts-ci"]
     Software:
       type: object
       required: [name]
