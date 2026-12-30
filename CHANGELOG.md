@@ -4,6 +4,21 @@ What changed in each version of kigumi core: the server, the command line, the c
 
 **Before you upgrade,** read "Action needed" in every version after yours. Until v0.1.0, any version can change config and contracts.
 
+## v0.1.0-alpha.7 - 2026-12-31
+
+### Added
+
+- **`kigumi end-of-life`:** `show` tells until when an entity's software is supported, and `list` what is out of support across the company. See [the command line](docs/cli.md#see-what-is-out-of-support).
+- **Command line:** short forms for commands, such as `kigumi eol` for `kigumi end-of-life` and `kigumi wf` for `kigumi workflow`. See [the list](docs/cli.md#the-kigumi-command-line).
+- **Contracts:** `software-source.v1` tells what software an image or a running service contains, and which versions. Any plugin can provide it, such as from SBOMs. See [providing capabilities](docs/plugins/providing.md#software).
+- **Contracts:** deployments of `deployment-source.v1` can have `images`, and `registry.v1` finds the digest of an image's tag. A Workflow's `spec.deployment.image` names the form field with the image.
+- **Contracts:** a plugin can add an item to an entity's menu with `placement: menu` in `catalog-entity-ui.v1`.
+- **Icons:** plugins can name the icons `clock` and `upload` for their pages and kinds.
+
+### Changed
+
+- **Command line:** `kigumi plugins` is now `kigumi plugin`, and `kigumi events` is `kigumi event`, so that every command is in the singular. The old names still work.
+
 ## v0.1.0-alpha.6 - 2026-12-30
 
 ### Added

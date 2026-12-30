@@ -26,6 +26,8 @@ A made-up company, with everyone opening pages, searching and following links. E
 
 A changed entity showed within 13 seconds at every size. The catalog reads its sources every 10 seconds, which is part of that.
 
+**With the end-of-life plugin,** which came later, the most memory was 905 MB with 1,000 entities and 3.1 GB with 50,000. It knew how long everything that runs is supported 9 seconds after a start, and 152 seconds with 50,000 entities. The limits above still fit.
+
 **The first page is the slow one.** Kigumi then works out what the person can see, and keeps it for up to 10 minutes. It does so again when the rules change. When 270 people opened their first page within 3 seconds, 95 of 100 had it in:
 
 | 1,000 entities | 10,000 entities | 50,000 entities |
