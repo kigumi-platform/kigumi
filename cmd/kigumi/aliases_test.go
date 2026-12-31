@@ -16,9 +16,9 @@ func TestAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := func(name string) bool {
-		return regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(name) + `\s`).MatchString(usage)
+		return regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(name) + `\s`).MatchString(usage())
 	}
-	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+) `).FindAllStringSubmatch(usage, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+) `).FindAllStringSubmatch(usage(), -1) {
 		if name := m[1]; strings.HasSuffix(name, "s") && name != "status" {
 			t.Errorf("the command %s is in the plural: name it in the singular, and add the plural to aliases", name)
 		}
@@ -38,7 +38,7 @@ func TestAliases(t *testing.T) {
 		if row := "| `" + full + "` |"; !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(row) + ".*`" + alias + "`").Match(b) {
 			t.Errorf("docs/cli.md does not have %s for %s", alias, full)
 		}
-		if len(alias) <= 3 && !strings.Contains(usage, alias+" ("+full+")") {
+		if len(alias) <= 3 && !strings.Contains(usage(), alias+" ("+full+")") {
 			t.Errorf("the help does not have the short form %s (%s)", alias, full)
 		}
 	}

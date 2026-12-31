@@ -1,0 +1,29 @@
+# Completes kigumi in PowerShell 7 or later. Load it with:
+#   kigumi completion powershell | Out-String | Invoke-Expression
+Register-ArgumentCompleter -Native -CommandName kigumi -ScriptBlock {
+    param($word, $ast, $cursor)
+    $before = @($ast.CommandElements | Where-Object { $_.Extent.EndOffset -lt $cursor -or ($_.Extent.EndOffset -eq $cursor -and $word -eq '') } | ForEach-Object { $_.Extent.Text.Trim('"', "'") })
+    $program = $before[0]
+    $words = @($before | Select-Object -Skip 1)
+    $out = @(& $program __complete @words "+$word" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $out.Count -eq 0) { return }
+    # When it gets nothing, PowerShell completes files.
+    if ($out[-1] -in ':files', ':dirs') {
+        $at = $word.IndexOf('=') + 1
+        if ($word -notlike '-*' -or $at -eq 0) { return }
+        [System.Management.Automation.CompletionCompleters]::CompleteFilename($word.Substring($at)) | ForEach-Object {
+            [System.Management.Automation.CompletionResult]::new($word.Substring(0, $at) + $_.CompletionText, $_.ListItemText, $_.ResultType, $_.ToolTip)
+        }
+        return
+    }
+    $found = @($out | Select-Object -SkipLast 1)
+    if ($found.Count -eq 0) {
+        $same = if ($word) { $word } else { ' ' }
+        return [System.Management.Automation.CompletionResult]::new($same)
+    }
+    $found | ForEach-Object {
+        $value, $about = $_ -split "`t", 2
+        if (-not $about) { $about = $value }
+        [System.Management.Automation.CompletionResult]::new($value, $value, 'ParameterValue', $about)
+    }
+}

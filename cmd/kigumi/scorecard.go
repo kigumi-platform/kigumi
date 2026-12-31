@@ -92,21 +92,6 @@ var checkWords = []struct{ status, word string }{
 	{"fail", "FAILS"}, {"unknown", "UNKNOWN"}, {"upcoming", "UPCOMING"}, {"exempt", "EXEMPT"}, {"pass", "PASSES"}, {"notApplicable", "NOT FOR IT"},
 }
 
-// scorecardCmd runs kigumi scorecard <show|explain>.
-func scorecardCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "show", "explain":
-			return scorecardOf(ctx, args[0], args[1:], stdout, stderr)
-		case "help", "-h", "-help", "--help":
-			fmt.Fprint(stdout, scorecardUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, scorecardUsage)
-	return 2
-}
-
 func scorecardOf(ctx context.Context, command string, args []string, stdout, stderr io.Writer) int {
 	explain := command == "explain"
 	fs := flag.NewFlagSet("scorecard "+command, flag.ContinueOnError)

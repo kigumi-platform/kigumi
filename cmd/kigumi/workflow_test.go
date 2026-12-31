@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,7 +45,7 @@ func TestWorkflowGate(t *testing.T) {
 		t.Helper()
 		asked.Store(0)
 		var out, errs bytes.Buffer
-		code := workflowCmd(context.Background(), append([]string{"gate"}, args...), &out, &errs)
+		code := run(append([]string{"workflow", "gate"}, args...), &out, &errs)
 		return code, out.String(), errs.String()
 	}
 	base := []string{"default/receipts-backup", "--server", srv.URL}
@@ -131,7 +130,7 @@ func TestWorkflowGateRateLimited(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out, errs bytes.Buffer
-	code := workflowCmd(context.Background(), []string{"gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", srv.URL}, &out, &errs)
+	code := run([]string{"workflow", "gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", srv.URL}, &out, &errs)
 	if code != gateSkipped || asked.Load() != 2 {
 		t.Errorf("%d, asked %d: %s%s", code, asked.Load(), out.String(), errs.String())
 	}
@@ -152,7 +151,7 @@ func TestWorkflowGateUsage(t *testing.T) {
 		"extra":         {"gate", "default/x", "default/y", "--trigger", "schedule", "--on-error", "deny"},
 	} {
 		var out, errs bytes.Buffer
-		if code := workflowCmd(context.Background(), args, &out, &errs); code != 2 {
+		if code := run(append([]string{"workflow"}, args...), &out, &errs); code != 2 {
 			t.Errorf("%s: %d %s", name, code, errs.String())
 		}
 	}
@@ -161,7 +160,7 @@ func TestWorkflowGateUsage(t *testing.T) {
 		t.Errorf("help: %d %s", code, out.String())
 	}
 	// The Workflow after the flags too.
-	if code := workflowCmd(context.Background(), []string{"gate", "--trigger", "schedule", "--on-error", "deny", "--server", "http://127.0.0.1:1", "--timeout", "10ms", "default/x"}, &out, &errs); code != 1 {
+	if code := run([]string{"workflow", "gate", "--trigger", "schedule", "--on-error", "deny", "--server", "http://127.0.0.1:1", "--timeout", "10ms", "default/x"}, &out, &errs); code != 1 {
 		t.Errorf("flags first: %d %s", code, errs.String())
 	}
 }
@@ -190,7 +189,7 @@ func TestEnvTokenFile(t *testing.T) {
 		t.Error("missing file: no error")
 	}
 	var out, errs bytes.Buffer
-	if code := workflowCmd(context.Background(), []string{"gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", "http://127.0.0.1:1"}, &out, &errs); code != 0 || !strings.Contains(errs.String(), "KIGUMI_API_TOKEN_FILE") {
+	if code := run([]string{"workflow", "gate", "default/x", "--trigger", "schedule", "--on-error", "allow", "--server", "http://127.0.0.1:1"}, &out, &errs); code != 0 || !strings.Contains(errs.String(), "KIGUMI_API_TOKEN_FILE") {
 		t.Errorf("unreadable, allow: %d %s", code, errs.String())
 	}
 	t.Setenv("KIGUMI_API_TOKEN_FILE", "")
@@ -222,7 +221,7 @@ func TestWorkflowTriggers(t *testing.T) {
 	defer srv.Close()
 	run := func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
-		code := workflowCmd(context.Background(), args, &out, &errs)
+		code := run(append([]string{"workflow"}, args...), &out, &errs)
 		return code, out.String(), errs.String()
 	}
 	code, out, errs := run("triggers", "default/build", "--server", srv.URL)
@@ -272,7 +271,7 @@ func TestWorkflowWaits(t *testing.T) {
 	defer srv.Close()
 	run := func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
-		code := workflowCmd(context.Background(), append(args, "--server", srv.URL), &out, &errs)
+		code := run(append(append([]string{"workflow"}, args...), "--server", srv.URL), &out, &errs)
 		return code, out.String(), errs.String()
 	}
 	code, out, errs := run("waiting", "default/build")

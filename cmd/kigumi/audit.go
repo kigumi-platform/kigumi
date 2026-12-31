@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"flag"
@@ -43,31 +42,6 @@ type keyFiles []string
 func (k *keyFiles) String() string     { return strings.Join(*k, ",") }
 func (k *keyFiles) Set(v string) error { *k = append(*k, v); return nil }
 
-// auditCmd runs kigumi audit <subcommand>.
-func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "verify":
-			return auditVerify(args, stdout, stderr)
-		case "query":
-			return auditQuery(ctx, args[1:], stdout, stderr)
-		case "tail":
-			return auditTail(ctx, args[1:], stdout, stderr)
-		case "export":
-			return auditExport(ctx, args[1:], stdout, stderr)
-		case "hold":
-			return auditHold(ctx, args[1:], stdout, stderr)
-		case "restriction":
-			return auditRestriction(ctx, args[1:], stdout, stderr)
-		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage+"\n"+auditRestrictionUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, auditVerifyUsage+"\n"+auditQueryUsage+"\n"+auditHoldUsage+"\n"+auditRestrictionUsage)
-	return 2
-}
-
 func auditVerify(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
 	path := configFlag(fs, defaultConfig, "config file, for audit.dir when no PATH is given")
@@ -75,7 +49,7 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 	fs.Var(&keys, "key", "a public key (PEM) checkpoints may be signed with; more than once for more")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
 	whole := fs.Bool("whole", false, "PATH is a whole log: events missing at its start must be ones retention deleted")
-	if code, ok := parse(fs, args[1:], auditVerifyUsage+"\nflags:\n", stdout, stderr); !ok {
+	if code, ok := parse(fs, args, auditVerifyUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
 	paths := fs.Args()

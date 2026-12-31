@@ -106,13 +106,7 @@ func workflowWaiting(ctx context.Context, args []string, stdout, stderr io.Write
 }
 
 // workflowRun runs kigumi workflow run <approve|reject>.
-func workflowRun(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || (args[0] != "approve" && args[0] != "reject") {
-		fmt.Fprint(stderr, waitsUsage)
-		return 2
-	}
-	decision := args[0]
-	args = args[1:]
+func workflowRun(ctx context.Context, decision string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workflow run "+decision, flag.ContinueOnError)
 	step := fs.String("step", "", "the waiting step, when the run waits at more than one")
 	reason := fs.String("reason", "", "why, kept in the audit trail; at most 500 characters")

@@ -50,20 +50,7 @@ type auditRestrictionItem struct {
 	LiftReason string     `json:"liftReason,omitempty"`
 }
 
-func auditRestriction(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, auditRestrictionUsage)
-		return 2
-	}
-	sub, args := args[0], args[1:]
-	if sub == "-h" || sub == "-help" || sub == "--help" || sub == "help" {
-		fmt.Fprint(stdout, auditRestrictionUsage)
-		return 0
-	}
-	if sub != "list" && sub != "create" && sub != "lift" {
-		fmt.Fprint(stderr, auditRestrictionUsage)
-		return 2
-	}
+func auditRestriction(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
 	// create takes the person, lift the restriction's id, before flags.
 	var arg string
 	if sub != "list" {

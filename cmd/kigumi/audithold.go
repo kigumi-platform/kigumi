@@ -74,20 +74,8 @@ func (h auditHoldItem) covers() string {
 	return strings.Join(parts, " ")
 }
 
-func auditHold(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, auditHoldUsage)
-		return 2
-	}
-	sub, args := args[0], args[1:]
-	if sub == "-h" || sub == "-help" || sub == "--help" || sub == "help" {
-		fmt.Fprint(stdout, auditHoldUsage)
-		return 0
-	}
-	if sub != "list" && sub != "create" && sub != "release" {
-		fmt.Fprint(stderr, auditHoldUsage)
-		return 2
-	}
+// auditHold runs kigumi audit hold <list|create|release>.
+func auditHold(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
 	// release takes the hold's id before its flags.
 	var id string
 	if sub == "release" {

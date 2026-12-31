@@ -140,6 +140,7 @@ dist:
 	@set -e; for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
 		n=kigumi_$(VERSION)_$$(echo $$t | tr / _); echo "$$n"; mkdir dist/$$n; \
 		CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go build -trimpath -ldflags "-s -w -buildid= -X main.version=$(VERSION)" -o dist/$$n/kigumi ./cmd/kigumi; \
-		cp LICENSE NOTICE dist/$$n/; \
+		cp LICENSE NOTICE dist/$$n/; mkdir dist/$$n/completions; \
+		for s in bash zsh fish powershell; do cp cmd/kigumi/completion/kigumi.$$s dist/$$n/completions/; done; \
 		tar -C dist --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(SOURCE_DATE_EPOCH) -cf - $$n | gzip -n > dist/$$n.tar.gz; rm -r dist/$$n; done
 	cd dist && sha256sum *.tar.gz > checksums.txt

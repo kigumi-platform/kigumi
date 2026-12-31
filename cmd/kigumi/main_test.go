@@ -25,9 +25,9 @@ func TestRun(t *testing.T) {
 		wantStderr string
 	}{
 		{"version", []string{"version"}, 0, "kigumi dev\n", ""},
-		{"help", []string{"--help"}, 0, usage, ""},
-		{"help, short", []string{"-h"}, 0, usage, ""},
-		{"help command", []string{"help"}, 0, usage, ""},
+		{"help", []string{"--help"}, 0, usage(), ""},
+		{"help, short", []string{"-h"}, 0, usage(), ""},
+		{"help command", []string{"help"}, 0, usage(), ""},
 		{"no args", nil, 2, "", "usage:"},
 		{"unknown command", []string{"bogus"}, 2, "", "usage:"},
 		{"plugins no subcommand", []string{"plugins"}, 2, "", "usage:"},

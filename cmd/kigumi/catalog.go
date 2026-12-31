@@ -64,24 +64,6 @@ owns them, from the entities' spec.repositories folders: see kigumi
 catalog affected --help.
 `
 
-// catalogCmd runs kigumi catalog <subcommand>.
-func catalogCmd(args []string, stdout, stderr io.Writer) int {
-	switch {
-	case len(args) > 0 && args[0] == "validate":
-		return catalogValidate(args[1:], stdout, stderr)
-	case len(args) > 0 && args[0] == "schema":
-		return catalogSchema(args[1:], stdout, stderr)
-	case len(args) > 0 && args[0] == "affected":
-		return catalogAffected(args[1:], stdout, stderr)
-	}
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
-		fmt.Fprint(stdout, catalogUsage)
-		return 0
-	}
-	fmt.Fprint(stderr, catalogUsage)
-	return 2
-}
-
 func catalogSchema(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("catalog schema", flag.ContinueOnError)
 	kind := flags.String("kind", "", "a kind, such as Component: the schema of its entities only")
