@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"text/tabwriter"
 )
 
 const waitsUsage = `usage: kigumi workflow waiting <namespace>/<name> [--json]
@@ -89,8 +88,8 @@ func workflowWaiting(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintln(stdout, "No runs are waiting for approval.")
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "RUN\tSTEP\tASKS\tINPUTS\tYOU")
+	tw := newTable(stdout)
+	tw.head("RUN\tSTEP\tASKS\tINPUTS\tYOU")
 	for _, r := range ans.Items {
 		for _, w := range r.Waits {
 			var in []string

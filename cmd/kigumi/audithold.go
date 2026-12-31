@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/url"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -141,8 +140,8 @@ func auditHold(ctx context.Context, sub string, args []string, stdout, stderr io
 			fmt.Fprintf(stdout, "%s\n", raw)
 			return 0
 		}
-		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPLACED\tBY\tREASON\tCOVERS\tREVIEW BY\tSTATE")
+		tw := newTable(stdout)
+		tw.head("ID\tPLACED\tBY\tREASON\tCOVERS\tREVIEW BY\tSTATE")
 		for _, h := range page.Items {
 			state, review := "active", "-"
 			if h.ReviewBy != nil {

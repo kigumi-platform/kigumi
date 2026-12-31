@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/core"
@@ -36,7 +37,7 @@ func execCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	own := args
 	for i, a := range args {
 		if len(a) == 0 || a[0] != '-' {
-			if i > 0 && (args[i-1] == "-c" || args[i-1] == "--c" || args[i-1] == "-config" || args[i-1] == "--config") {
+			if i > 0 && slices.Contains([]string{"c", "config", "color"}, strings.TrimLeft(args[i-1], "-")) {
 				continue
 			}
 			own = args[:i]
@@ -53,7 +54,7 @@ func execCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 	cmd, err := pluginCommand(ctx, *path, rest[0], rest[1:])
 	if err == nil {
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, bare(stdout), bare(stderr)
 		if err = cmd.Run(); err == nil {
 			return 0
 		}

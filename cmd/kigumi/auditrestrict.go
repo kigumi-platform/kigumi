@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/url"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -108,8 +107,8 @@ func auditRestriction(ctx context.Context, sub string, args []string, stdout, st
 			fmt.Fprintf(stdout, "%s\n", raw)
 			return 0
 		}
-		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPERSON\tPSEUDONYM\tUP TO\tREASON\tBY\tSTATE")
+		tw := newTable(stdout)
+		tw.head("ID\tPERSON\tPSEUDONYM\tUP TO\tREASON\tBY\tSTATE")
 		for _, x := range page.Items {
 			state := "active"
 			if x.Lifted != nil {

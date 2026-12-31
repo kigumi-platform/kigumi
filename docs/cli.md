@@ -37,13 +37,25 @@ kigumi completes commands, flags and values in bash, zsh, fish and PowerShell 7.
 | fish | `kigumi completion fish > ~/.config/fish/completions/kigumi.fish` |
 | PowerShell | `Add-Content $PROFILE 'kigumi completion powershell \| Out-String \| Invoke-Expression'` |
 
-Then open a new shell. In zsh, the line has to come after the one that runs `compinit`. On macOS, use zsh, or a newer bash than the one it comes with: completion needs version 4.3.
+Then open a new shell. An upgrade of kigumi needs no new setup: the script asks `kigumi` what fits each time. In zsh, the line has to come after the one that runs `compinit`. On macOS, use zsh, or a newer bash than the one it comes with: completion needs version 4.3.
 
 - **Names of plugins, entities and workflows** come from the kigumi the command would call, so [sign in](#signing-the-command-line-in) first. You get those you may see.
 - **When that kigumi doesn't answer** within 2 seconds, you still get commands, flags and fixed values.
 - **`KIGUMI_API_TOKEN` stays here.** When you type `--server`, Tab uses only a token that `kigumi auth login` stored for that kigumi.
 
 The files of a [release](https://github.com/kigumi-platform/kigumi/releases) have the scripts in `completions`, for packages.
+
+## Color
+
+On a terminal, kigumi colors what you look for first: states, errors and the names of columns. The words are the same without color, and files, pipes and `--json` never get it by themselves.
+
+Every command has `--color`:
+
+- **`auto`**, the default, is as above. It also uses no color when `NO_COLOR` is set or `TERM` is `dumb`.
+- **`always`** uses color in a pipe too, such as `kigumi plugin status --color always | less -R`, or in the log of a CI job.
+- **`never`** turns it off.
+
+The colors are your terminal's own red, green and yellow, so they follow its theme.
 
 ## Without installing it
 

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -107,7 +108,7 @@ func TestComplete(t *testing.T) {
 		{"eol list --state ended --st", "", ":none"},
 		{"event watch --type a.v1 --ty", "--type", ":none"}, // it can be given again
 		{"plugin restart x --wa", "--wait=false", ":none"},
-		{"version ", "--help", ":none"},
+		{"version ", "--color --help", ":none"},
 		{"validate -c ", "", ":files"},
 		{"validate --config=k", "", ":files"},
 		{"catalog validate ", "", ":files"},
@@ -138,9 +139,12 @@ func TestComplete(t *testing.T) {
 func TestCompleteFromServer(t *testing.T) {
 	alone(t)
 	var token string
+	var mu sync.Mutex // names of several kinds are asked for at once
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a := r.Header.Get("Authorization"); a != "" {
+			mu.Lock()
 			token = a
+			mu.Unlock()
 		}
 		q := r.URL.Query()
 		switch {

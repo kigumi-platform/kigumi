@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -29,6 +28,19 @@ type statusCondition struct{ Type, Status, Reason, Message, Severity string }
 
 // problem says whether c is one to tell people of: False, not Info.
 func (c statusCondition) problem() bool { return c.Status == "False" && c.Severity != "Info" }
+
+// tone is c's color: one that is False is as bad as its severity.
+func (c statusCondition) tone() tone {
+	switch {
+	case c.Status == "True":
+		return good
+	case !c.problem():
+		return noTone
+	case c.Severity == "Warning":
+		return warn
+	}
+	return bad
+}
 
 // statusReplica is a replica of core, or of a plugin, as core's status
 // answers it.
@@ -131,10 +143,10 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		stdout.Write(append(raw, '\n'))
 		return code
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PLUGIN\tSTATUS\tREPLICAS\tSINCE\tRESTARTS\tBREAKER\tCONDITIONS")
+	tw := newTable(stdout)
+	tw.head("PLUGIN\tSTATUS\tREPLICAS\tSINCE\tRESTARTS\tBREAKER\tCONDITIONS")
 	if len(out.Core.Conditions) > 0 {
-		fmt.Fprintf(tw, "core\t-\t%s\t-\t-\t-\t%s\n", replicasCell(out.Core.Replicas), conditionsCell(out.Core.Conditions))
+		fmt.Fprintf(tw, "core\t-\t%s\t-\t-\t-\t%s\n", replicasCell(out.Core.Replicas), conditionsCell(stdout, out.Core.Conditions))
 	}
 	for _, it := range out.Items {
 		since := "-"
@@ -145,15 +157,15 @@ func statusCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if it.LivenessRestarts > 0 {
 			restarts += fmt.Sprintf(" (%d unresponsive)", it.LivenessRestarts)
 		}
-		br := it.Breaker.State
+		br := stateText(stdout, it.Breaker.State)
 		if it.Breaker.Failures > 0 {
 			br += fmt.Sprintf(" (%d failing)", it.Breaker.Failures)
 		}
-		conds := conditionsCell(it.Conditions)
+		conds := conditionsCell(stdout, it.Conditions)
 		if it.Message != "" && it.Status != "ready" {
 			conds = strings.TrimPrefix(conds+" "+fmt.Sprintf("%q", it.Message), "- ")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, it.Status, replicasCell(it.Replicas), since, restarts, br, conds)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", it.Name, stateText(stdout, it.Status), replicasCell(it.Replicas), since, restarts, br, conds)
 	}
 	tw.Flush()
 	return code
@@ -180,13 +192,13 @@ func printReplicas(stdout io.Writer, rs []statusReplica, core bool) {
 	if len(rs) == 0 {
 		return
 	}
-	fmt.Fprintln(stdout, "Replicas:")
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(stdout, paint(stdout, strong, "Replicas:"))
+	tw := newTable(stdout)
 	last := "MESSAGE"
 	if core {
 		last = "SEEN\tCONFIG\tMESSAGE"
 	}
-	fmt.Fprintln(tw, "  NAME\tSTATE\tVERSION\tSTARTED\t"+last)
+	tw.head("  NAME\tSTATE\tVERSION\tSTARTED\t" + last)
 	age := func(t time.Time) string {
 		if t.IsZero() {
 			return "-"
@@ -198,7 +210,7 @@ func printReplicas(stdout io.Writer, rs []statusReplica, core bool) {
 		if r.Message == "" {
 			msg = r.Reason
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t", r.Name, r.stateWords(), or(r.Version, "-"), age(r.Started))
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t", r.Name, stateText(stdout, r.stateWords()), or(r.Version, "-"), age(r.Started))
 		if core {
 			var ps []string
 			for _, c := range r.Conditions {
@@ -215,12 +227,15 @@ func printReplicas(stdout io.Writer, rs []statusReplica, core bool) {
 }
 
 // conditionsCell is conditions in one cell: Type=Status/Reason each.
-func conditionsCell(cs []statusCondition) string {
+func conditionsCell(w io.Writer, cs []statusCondition) string {
 	var out []string
 	for _, c := range cs {
 		s := c.Type + "=" + c.Status
 		if c.Reason != "" {
 			s += "/" + c.Reason
+		}
+		if c.problem() {
+			s = paint(w, c.tone(), s)
 		}
 		out = append(out, s)
 	}
@@ -253,15 +268,15 @@ func statusCore(core statusCoreAnswer, raw json.RawMessage, asJSON bool, stdout 
 
 // printConditions prints conditions as a table, under Conditions:.
 func printConditions(stdout io.Writer, cs []statusCondition) {
-	fmt.Fprintln(stdout, "Conditions:")
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "  TYPE\tSTATUS\tREASON\tSEVERITY\tMESSAGE")
+	fmt.Fprintln(stdout, paint(stdout, strong, "Conditions:"))
+	tw := newTable(stdout)
+	tw.head("  TYPE\tSTATUS\tREASON\tSEVERITY\tMESSAGE")
 	for _, c := range cs {
 		sev := "-"
 		if c.Status == "False" {
 			sev = or(c.Severity, "Error")
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", c.Type, c.Status, or(c.Reason, "-"), sev, or(c.Message, "-"))
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", c.Type, paint(stdout, c.tone(), c.Status), or(c.Reason, "-"), sev, or(c.Message, "-"))
 	}
 	tw.Flush()
 }
@@ -290,13 +305,13 @@ func statusOne(items []statusItem, raw json.RawMessage, name string, asJSON bool
 		stdout.Write(append(all.Items[i], '\n'))
 		return code
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	tw := newTable(stdout)
 	since := "-"
 	if !it.Since.IsZero() {
 		since = ago(time.Since(it.Since)) + " ago"
 	}
 	fmt.Fprintf(tw, "Plugin:\t%s\n", it.Name)
-	fmt.Fprintf(tw, "Status:\t%s, since %s\n", it.Status, since)
+	fmt.Fprintf(tw, "Status:\t%s, since %s\n", stateText(stdout, it.Status), since)
 	if it.Message != "" {
 		fmt.Fprintf(tw, "Message:\t%s\n", it.Message)
 	}
@@ -305,7 +320,7 @@ func statusOne(items []statusItem, raw json.RawMessage, name string, asJSON bool
 		restarts += fmt.Sprintf(", last %s ago (%s)", ago(time.Since(it.LastRestart)), it.LastRestartReason)
 	}
 	fmt.Fprintf(tw, "Restarts:\t%s\n", restarts)
-	fmt.Fprintf(tw, "Breaker:\t%s, %d failing, %d in flight, %d streams, %d trips\n", it.Breaker.State, it.Breaker.Failures, it.Breaker.InFlight, it.Breaker.Streams, it.Breaker.Trips)
+	fmt.Fprintf(tw, "Breaker:\t%s, %d failing, %d in flight, %d streams, %d trips\n", stateText(stdout, it.Breaker.State), it.Breaker.Failures, it.Breaker.InFlight, it.Breaker.Streams, it.Breaker.Trips)
 	tw.Flush()
 	printReplicas(stdout, it.Replicas, false)
 	if len(it.Conditions) > 0 {
