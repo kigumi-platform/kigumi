@@ -28,6 +28,8 @@
 //     request is not held to it when the plugin asked and the permission
 //     provider was not there, or when the test sends NoPermissionProvider:
 //     the plugin has no core, or remembers there is no provider;
+//   - a badge (badge.v1) about an entity without a subject or an icon, or one
+//     whose text starts with a small letter;
 //   - a capability the manifest requires or uses without a whenDown, or that
 //     no test breaks with Outages;
 //   - with Config, an option of the manifest's configSchema that the README
@@ -65,6 +67,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"kigumi.sadman.xyz/kigumi/spec"
 	"kigumi.sadman.xyz/kigumi/spec/contract"
@@ -301,8 +305,35 @@ func (s *Suite) check(r *http.Request, code int, contentType string, body []byte
 		s.fail(doc + ": " + err.Error())
 	}
 	s.checkRequires(r, code, body)
+	if r.Method == http.MethodGet && path == "/_kigumi/cap/badge.v1/badges" && code == http.StatusOK && slices.Contains(s.provides, "badge.v1") {
+		s.checkBadges(r.URL.Query().Get("entity") != "", body)
+	}
 	if capability, op, ok := s.checker.Op(r.Method, path); ok && slices.Contains(s.provides, capability) {
 		s.noteAudited(capability, op.Method, op.Path, code)
+	}
+}
+
+// checkBadges holds badges to what makes those of many plugins read alike.
+func (s *Suite) checkBadges(entity bool, body []byte) {
+	var out struct {
+		Items map[string]struct{ Text, Subject, Icon, Label string } `json:"items"`
+	}
+	if json.Unmarshal(body, &out) != nil {
+		return
+	}
+	for id, b := range out.Items {
+		if entity && b.Subject == "" {
+			s.fail(fmt.Sprintf("badge.v1: the badge %s about an entity has no subject, which tells what it is about beside the entity's title", id))
+		}
+		if b.Subject != "" && strings.HasPrefix(strings.ToLower(b.Label), strings.ToLower(b.Subject)+":") {
+			s.fail(fmt.Sprintf("badge.v1: the label of the badge %s starts with its subject, which pages put before it", id))
+		}
+		if (entity || b.Icon != "") && !slices.Contains(spec.Icons, b.Icon) {
+			s.fail(fmt.Sprintf("badge.v1: the badge %s has the icon %q, want one of %s", id, b.Icon, strings.Join(spec.Icons, ", ")))
+		}
+		if first, _ := utf8.DecodeRuneInString(b.Text); unicode.IsLower(first) {
+			s.fail(fmt.Sprintf("badge.v1: the badge %s has the text %q: start it with a capital", id, b.Text))
+		}
 	}
 }
 
