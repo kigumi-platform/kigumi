@@ -211,6 +211,12 @@ components:
         observedAt: { type: string, format: date-time, description: "When it was scanned." }
         platform: { type: string, maxLength: 64, description: "The platform of the image that was scanned, when known.", examples: [linux/amd64] }
         version: { type: string, maxLength: 256, description: "The version of the entity that was scanned, when known.", examples: ["1.4.2"] }
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The only folder of the Repository it looked at, from its root. Left out when it looked at all of it. Nothing is known of the other folders.
+          examples: [services/receipts]
         url: { $ref: "#/components/schemas/Link", description: "Where people can see it." }
         sentBy:
           type: string
