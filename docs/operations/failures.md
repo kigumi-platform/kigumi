@@ -118,6 +118,14 @@ Every plugin restarts with it, and browsers reconnect. Watchers list everything 
 
 **You do:** nothing.
 
+### Core is killed
+
+This happens when the system runs out of memory, or after `kill -9`. Core has no time to stop its plugins, but they stop by themselves. Then core can start again.
+
+On macOS, a plugin does this only if it is made with the Go SDK or [watches its standard input](../plugins/running.md#stop-with-core).
+
+**You do:** start core again, if nothing does it for you. If a plugin can't open its records after that, look for one that is still running from before, and end it.
+
 ### An entity status looks old
 
 The panel shows that it may be out of date. The plugin reports again within 2 minutes, and at once when something changes.
