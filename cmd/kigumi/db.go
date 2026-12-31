@@ -51,29 +51,6 @@ The commands read kigumi.yml and run on core's machine, as its user. For a plugi
 runs elsewhere, run the same there: <plugin> db status.
 `
 
-// dbCmd runs kigumi db.
-func dbCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "setup":
-			return dbSetup(ctx, args[1:], stdout, stderr)
-		case "status", "migrate", "check":
-			return dbPlugins(ctx, args[0], args[1:], stdout, stderr)
-		case "export":
-			return dbExport(ctx, args[1:], stdout, stderr)
-		case "import":
-			return dbImport(ctx, args[1:], stdout, stderr)
-		case "copy":
-			return dbCopy(ctx, args[1:], stdout, stderr)
-		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, dbUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, dbUsage)
-	return 2
-}
-
 // dbPlugin is a plugin that keeps records.
 type dbPlugin struct {
 	ref     config.PluginRef

@@ -28,23 +28,6 @@ users with core.events.watch.
 
 ` + connectNote
 
-// eventsCmd runs kigumi event <subcommand>.
-func eventsCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "watch":
-			return eventsWatch(ctx, args[1:], stdout, stderr)
-		case "types":
-			return eventTypes(ctx, args[1:], stdout, stderr)
-		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, eventsUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, eventsUsage)
-	return 2
-}
-
 // multiFlag is a flag given any number of times.
 type multiFlag []string
 

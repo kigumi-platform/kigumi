@@ -46,7 +46,7 @@ func TestEventsWatch(t *testing.T) {
 	}))
 	defer srv.Close()
 	var out, errs bytes.Buffer
-	code := eventsCmd(ctx, []string{"watch", "--server", srv.URL, "--type", "a.b.v1", "--type", "c.*", "--all"}, &out, &errs)
+	code := eventsWatch(ctx, []string{"--server", srv.URL, "--type", "a.b.v1", "--type", "c.*", "--all"}, &out, &errs)
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, errs.String())
 	}
@@ -75,7 +75,7 @@ func TestEventsWatchRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var out, errs bytes.Buffer
-	if code := eventsCmd(ctx, []string{"watch", "--server", srv.URL, "--all"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "core.events.watch") {
+	if code := eventsWatch(ctx, []string{"--server", srv.URL, "--all"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "core.events.watch") {
 		t.Errorf("code %d: %s", code, errs.String())
 	}
 }

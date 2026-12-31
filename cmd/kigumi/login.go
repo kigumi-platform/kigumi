@@ -716,28 +716,6 @@ func storedLoginFor(flag string, stderr io.Writer) (c *credentials, server strin
 	return c, server, l, 0
 }
 
-// authCmd runs kigumi auth <subcommand>.
-func authCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "login":
-			return login(ctx, args[1:], stdout, stderr)
-		case "logout":
-			return logout(ctx, args[1:], stdout, stderr)
-		case "status":
-			return authStatus(ctx, args[1:], stdout, stderr)
-		case "exchange":
-			return exchange(ctx, args[1:], stdout, stderr)
-		}
-	}
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
-		fmt.Fprint(stdout, authUsage)
-		return 0
-	}
-	fmt.Fprint(stderr, authUsage)
-	return 2
-}
-
 // authStatus shows the stored login for a server and whether its token
 // still works, as the server's /_kigumi/me says.
 func authStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int {

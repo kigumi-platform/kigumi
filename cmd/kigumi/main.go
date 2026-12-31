@@ -27,55 +27,10 @@ import (
 	"kigumi.sadman.xyz/kigumi/internal/dev"
 	"kigumi.sadman.xyz/kigumi/internal/logging"
 	"kigumi.sadman.xyz/kigumi/internal/manifest"
-	"kigumi.sadman.xyz/kigumi/internal/memlimit"
 	"kigumi.sadman.xyz/kigumi/internal/otlpexport"
 )
 
 const (
-	usage = `usage: kigumi <command>
-
-commands:
-  run               start the core (-c kigumi.yml, --log-level debug)
-  dev               the same while you write plugins: build and restart them on save (kigumi dev --help)
-  validate          validate configuration (--strict: every plugin checked)
-  schema            print the JSON Schema of kigumi.yml, with each plugin's config
-  config show       print the config kigumi runs with: file, KIGUMI__ variables, defaults
-  catalog validate  check catalog entity files (kigumi catalog --help)
-  catalog schema    print the JSON Schema of catalog entity files (--kind: one kind's)
-  auth login        sign in to a kigumi for the commands that call it (kigumi auth --help)
-  auth logout       end and forget a login
-  auth status       show a login and whether its token works
-  auth exchange     get a service account's token for a CI job, for its platform's token
-  event watch       stream events from a kigumi's event hub (kigumi event --help)
-  event types       list the event types plugins publish
-  audit verify      check an audit log: no event changed, removed or reordered, checkpoints signed
-  audit query       search the audit trail the audit plugin keeps (kigumi audit --help)
-  audit tail        follow the audit trail as events are stored
-  audit export      export audit events, or a signed bundle for auditors
-  db status         plugins' records: where they are, their schemas' versions (kigumi db --help)
-  db setup          make each plugin's schema and login in PostgreSQL
-  db migrate        bring plugins' schemas up to date
-  db check          check that plugins' records can be read
-  db export         write plugins' records to a file, for a backup or a move
-  db import         read such a file in
-  db copy           copy plugins' records from SQLite to PostgreSQL, or back
-  status            a running kigumi at a glance: healthy, plugins ready, who you are
-  workflow gate     ask whether a workflow run may go on, from its first step (kigumi workflow --help)
-  scorecard show    how an entity does on its scorecards; explain says why (kigumi scorecard --help)
-  end-of-life show  how long an entity's software is supported; list has all of it (kigumi end-of-life --help)
-  reload            apply a changed kigumi.yml to a running kigumi
-  plugin list       list plugins
-  plugin health     each plugin's status, with no sign-in, for probes (exit 1 when core can't take traffic)
-  plugin status     every plugin's status in detail, or one's in full (kigumi plugin status --help)
-  plugin restart    restart a plugin core runs, as after rebuilding it
-  plugin new        write a new plugin to start from, in Go
-  plugin exec       run a command of a plugin's program, such as adding a user
-  version           print version
-
-short forms: eol (end-of-life), sc (scorecard), wf (workflow)
-
-kigumi help <command>, or kigumi <command> --help, shows a command's flags.
-`
 	defaultConfig = "kigumi.yml"
 	defaultAddr   = "http://127.0.0.1:8080"
 	httpGrace     = 10 * time.Second
@@ -90,128 +45,51 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, usage())
 		return 2
 	}
-	args = unalias(args)
 	switch args[0] {
 	case "help":
 		// kigumi help <command> is kigumi <command> --help.
-		if len(args) > 1 && args[1] != "version" && args[1] != "help" {
+		if len(args) > 1 {
 			return run(append(slices.Clone(args[1:]), "--help"), stdout, stderr)
 		}
-		fmt.Fprint(stdout, usage)
+		fmt.Fprint(stdout, usage())
 		return 0
 	case "-h", "-help", "--help":
-		fmt.Fprint(stdout, usage)
+		fmt.Fprint(stdout, usage())
 		return 0
-	case "version":
-		fmt.Fprintf(stdout, "kigumi %s\n", version)
-		return 0
-	case "run":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		memlimit.Follow()
-		return runCmd(ctx, args[1:], stdout, stderr)
-	case "dev":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return devCmd(ctx, args[1:], stdout, stderr)
-	case "validate":
-		return validate(args[1:], stdout, stderr)
-	case "schema":
-		return schema(args[1:], stdout, stderr)
-	case "config":
-		return configCmd(args[1:], stdout, stderr)
-	case "catalog":
-		return catalogCmd(args[1:], stdout, stderr)
-	case "event":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return eventsCmd(ctx, args[1:], stdout, stderr)
-	case "audit":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return auditCmd(ctx, args[1:], stdout, stderr)
-	case "db":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return dbCmd(ctx, args[1:], stdout, stderr)
-	case "reload":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return reloadCmd(ctx, args[1:], stdout, stderr)
-	case "status":
-		return overviewCmd(context.Background(), args[1:], stdout, stderr)
-	case "workflow":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return workflowCmd(ctx, args[1:], stdout, stderr)
-	case "scorecard":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return scorecardCmd(ctx, args[1:], stdout, stderr)
-	case "end-of-life":
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return endOfLifeCmd(ctx, args[1:], stdout, stderr)
-	case "auth":
-		// Ctrl-C ends a login cleanly, its listener closed.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return authCmd(ctx, args[1:], stdout, stderr)
-	case "plugin":
-		if len(args) > 1 && slices.Contains([]string{"help", "-h", "-help", "--help"}, args[1]) {
-			fmt.Fprint(stdout, pluginUsage())
-			return 0
-		}
-		if len(args) > 1 && (args[1] == "list" || args[1] == "health") {
-			return plugins(args[1], args[2:], stdout, stderr)
-		}
-		if len(args) > 1 && args[1] == "status" {
-			return statusCmd(context.Background(), args[2:], stdout, stderr)
-		}
-		if len(args) > 1 && args[1] == "restart" {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			return restartCmd(ctx, args[2:], stdout, stderr)
-		}
-		if len(args) > 1 && args[1] == "new" {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			return newPluginCmd(ctx, args[2:], stdout, stderr)
-		}
-		if len(args) > 1 && args[1] == "exec" {
-			// Ctrl-C reaches the program too, which ends as it likes.
-			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
-			defer stop()
-			signal.Ignore(os.Interrupt)
-			defer signal.Reset(os.Interrupt)
-			return execCmd(ctx, args[2:], os.Stdin, stdout, stderr)
-		}
+	case completeCommand:
+		return complete(args[1:], stdout)
 	}
-	fmt.Fprint(stderr, usage)
+	args = unalias(args)
+	if c, rest := findCommand(args); c != nil {
+		return c.run(rest, stdout, stderr)
+	}
+	// A command's name alone, or with something it doesn't have.
+	text, rest := groupUsage(args)
+	if len(rest) > 0 && slices.Contains([]string{"help", "-h", "-help", "--help"}, rest[0]) && len(rest) < len(args) {
+		fmt.Fprint(stdout, text)
+		return 0
+	}
+	fmt.Fprint(stderr, text)
 	return 2
 }
 
-// pluginUsage is the help of kigumi plugin: its lines of the whole help.
-func pluginUsage() string {
-	var b strings.Builder
-	b.WriteString("usage: kigumi plugin <subcommand>\n\nsubcommands:\n")
-	for line := range strings.Lines(usage) {
-		if rest, ok := strings.CutPrefix(line, "  plugin "); ok {
-			b.WriteString("  " + rest)
-		}
+func versionCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
 	}
-	b.WriteString("\nkigumi plugin <subcommand> --help shows its flags.\n")
-	return b.String()
+	fmt.Fprintf(stdout, "kigumi %s\n", version)
+	return 0
 }
 
 // parseFlags parses args into fs, for a command that takes no arguments.
 // ok is whether the command may proceed; when not, it ends with code.
 func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {
 	if code, ok = parse(fs, args, "usage of kigumi "+fs.Name()+":\n", stdout, stderr); ok && fs.NArg() > 0 {
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, usage())
 		return 2, false
 	}
 	return code, ok
@@ -231,11 +109,16 @@ func asksHelp(args []string) bool {
 	return false
 }
 
-// parse parses args into fs. Help asked for (-h or --help), anywhere, is
+// parse parses args into fs, with flags before, between and after the
+// other arguments, which are fs.Args() then; "--" ends the flags. Help asked for (-h or --help), anywhere, is
 // usage, then fs's flags, on stdout and ends the command with 0, so help
 // asked after an argument never runs the command; a bad flag ends it with
 // 2, the same on stderr.
 func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, ok bool) {
+	if c, ok := stdout.(*flagCatcher); ok {
+		c.flags = fs
+		return 0, false
+	}
 	out := stderr
 	if asksHelp(args) {
 		out = stdout
@@ -249,12 +132,19 @@ func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writ
 		fs.Usage()
 		return 0, false
 	}
-	switch err := fs.Parse(args); {
-	case errors.Is(err, flag.ErrHelp):
-		return 0, false
-	case err != nil:
-		return 2, false
+	var others []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return 2, false
+		}
+		read := len(args) - fs.NArg()
+		if fs.NArg() == 0 || read > 0 && args[read-1] == "--" {
+			others = append(others, fs.Args()...)
+			break
+		}
+		others, args = append(others, fs.Arg(0)), fs.Args()[1:]
 	}
+	fs.Parse(append([]string{"--"}, others...)) // so they are fs.Args()
 	return 0, true
 }
 
@@ -564,8 +454,8 @@ func resolveAddr(configPath string) (string, error) {
 	return "http://" + net.JoinHostPort(host, port), nil
 }
 
-func plugins(sub string, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("plugins "+sub, flag.ContinueOnError)
+func plugins(ctx context.Context, sub string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("plugin "+sub, flag.ContinueOnError)
 	server := serverFlag(fs)
 	path := configFlag(fs, "", "a config file to take the address from, for the kigumi it runs on this machine, ahead of a login (default without either "+defaultAddr+")")
 	asJSON := fs.Bool("json", false, "print core's answer as JSON")

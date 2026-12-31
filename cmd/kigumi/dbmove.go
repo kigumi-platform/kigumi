@@ -50,28 +50,15 @@ type exportedPlugin struct {
 	Records int64  `json:"records"`
 }
 
-// dbArgs parses args, flags before and after the others.
-func dbArgs(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) (rest []string, code int, ok bool) {
-	for {
-		if code, ok = parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
-			return nil, code, false
-		}
-		if flags.NArg() == 0 {
-			return rest, 0, true
-		}
-		rest, args = append(rest, flags.Arg(0)), flags.Args()[1:]
-	}
-}
-
 func dbExport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("db export", flag.ContinueOnError)
 	path := configFlag(flags, defaultConfig, "config file")
 	to := flags.String("o", "", "the file to write, which must not exist; - for stdout")
 	asJSON := flags.Bool("json", false, "print JSON")
-	names, code, ok := dbArgs(flags, args, stdout, stderr)
-	if !ok {
+	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
+	names := flags.Args()
 	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
 	if *to == "" {
 		return fail(errors.New("which file? Give -o, such as -o kigumi-records.zip"))
@@ -135,7 +122,7 @@ func dbExport(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}
 	notes.add("export", as, func(a dbAnswer) map[string]any { return map[string]any{"records": a.Records, "engine": a.Engine} })
-	code = dbReport("export", as, *asJSON, report, stderr)
+	code := dbReport("export", as, *asJSON, report, stderr)
 	switch {
 	case failed:
 		fmt.Fprintln(stderr, "error: nothing was exported, as a part of the records is no backup; name the plugins to leave one out")
@@ -177,10 +164,10 @@ func dbImport(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	path := configFlag(flags, defaultConfig, "config file")
 	replace := flags.Bool("replace", false, "delete the records the plugins have")
 	asJSON := flags.Bool("json", false, "print JSON")
-	rest, code, ok := dbArgs(flags, args, stdout, stderr)
-	if !ok {
+	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
+	rest := flags.Args()
 	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
 	if len(rest) == 0 {
 		return fail(errors.New("which file? Give one that kigumi db export wrote"))
@@ -239,7 +226,7 @@ func dbImport(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	notes.add("import", as, func(a dbAnswer) map[string]any {
 		return map[string]any{"records": a.Records, "engine": a.Engine, "replaced": *replace}
 	})
-	code = dbReport("import", append(as, skipped...), *asJSON, stdout, stderr)
+	code := dbReport("import", append(as, skipped...), *asJSON, stdout, stderr)
 	dbUnfinished(as, "imported", stderr)
 	return code
 }
@@ -302,10 +289,10 @@ func dbCopy(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	to := flags.String("to", "postgres", "postgres, from the SQLite files; or sqlite, back to them")
 	replace := flags.Bool("replace", false, "delete the records that are there")
 	asJSON := flags.Bool("json", false, "print JSON")
-	names, code, ok := dbArgs(flags, args, stdout, stderr)
-	if !ok {
+	if code, ok := parse(flags, args, dbUsage+"\nflags:\n", stdout, stderr); !ok {
 		return code
 	}
+	names := flags.Args()
 	fail := func(err error) int { fmt.Fprintln(stderr, "error:", err); return 1 }
 	from := map[string]string{"postgres": "sqlite", "sqlite": "postgres"}[*to]
 	if from == "" {
@@ -328,7 +315,7 @@ func dbCopy(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	notes.add("copy", as, func(a dbAnswer) map[string]any {
 		return map[string]any{"records": a.Records, "engine": *to, "replaced": *replace}
 	})
-	code = dbReport("copy", as, *asJSON, stdout, stderr)
+	code := dbReport("copy", as, *asJSON, stdout, stderr)
 	dbUnfinished(as, "copied", stderr)
 	return code
 }

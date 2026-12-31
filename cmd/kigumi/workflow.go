@@ -57,29 +57,6 @@ var gateBackoff = time.Second
 // workflowRefRE is a Workflow as namespace/name.
 var workflowRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-// workflowCmd runs kigumi workflow <subcommand>.
-func workflowCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "gate":
-			return workflowGate(ctx, args[1:], stdout, stderr)
-		case "triggers":
-			return workflowTriggers(ctx, args[1:], stdout, stderr)
-		case "approve", "refuse":
-			return workflowDecide(ctx, args[0] == "approve", args[1:], stdout, stderr)
-		case "waiting":
-			return workflowWaiting(ctx, args[1:], stdout, stderr)
-		case "run":
-			return workflowRun(ctx, args[1:], stdout, stderr)
-		case "-h", "-help", "--help", "help":
-			fmt.Fprint(stdout, workflowUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, workflowUsage)
-	return 2
-}
-
 // gateAnswer is the gate's answer, as much of it as is printed.
 type gateAnswer struct {
 	Allowed *bool  `json:"allowed"`

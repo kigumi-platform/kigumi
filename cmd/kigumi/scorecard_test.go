@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +41,7 @@ func TestScorecard(t *testing.T) {
 	defer srv.Close()
 	run := func(args ...string) (int, string, string) {
 		var out, errs bytes.Buffer
-		code := scorecardCmd(context.Background(), append(args, "--server", srv.URL), &out, &errs)
+		code := run(append(append([]string{"scorecard"}, args...), "--server", srv.URL), &out, &errs)
 		return code, out.String(), errs.String()
 	}
 	has := func(args []string, code int, wants ...string) {

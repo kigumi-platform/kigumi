@@ -152,8 +152,9 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	return 0
 }
 
-func workflowDecide(ctx context.Context, approve bool, args []string, stdout, stderr io.Writer) int {
-	verb := map[bool]string{true: "approve", false: "refuse"}[approve]
+// workflowDecide runs kigumi workflow approve and refuse, the verb.
+func workflowDecide(ctx context.Context, verb string, args []string, stdout, stderr io.Writer) int {
+	approve := verb == "approve"
 	fs := flag.NewFlagSet("workflow "+verb, flag.ContinueOnError)
 	reason := fs.String("reason", "", "why, kept in the decision log and the audit trail; at most 500 characters")
 	server := serverFlag(fs)

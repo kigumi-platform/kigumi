@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -46,7 +45,7 @@ func TestEndOfLife(t *testing.T) {
 	has := func(args []string, code int, wants ...string) {
 		t.Helper()
 		var out, errs bytes.Buffer
-		if got := endOfLifeCmd(context.Background(), append(args, "--server", srv.URL), &out, &errs); got != code {
+		if got := run(append(append([]string{"end-of-life"}, args...), "--server", srv.URL), &out, &errs); got != code {
 			t.Errorf("%v: exit %d, want %d: %s", args, got, code, errs.String())
 		}
 		for _, want := range wants {

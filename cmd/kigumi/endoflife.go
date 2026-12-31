@@ -108,23 +108,6 @@ func dayCount(n int) string {
 	return strconv.Itoa(n) + " days"
 }
 
-// endOfLifeCmd runs kigumi end-of-life <show|list>.
-func endOfLifeCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "show":
-			return endOfLifeShow(ctx, args[1:], stdout, stderr)
-		case "list":
-			return endOfLifeList(ctx, args[1:], stdout, stderr)
-		case "help", "-h", "-help", "--help":
-			fmt.Fprint(stdout, endOfLifeUsage)
-			return 0
-		}
-	}
-	fmt.Fprint(stderr, endOfLifeUsage)
-	return 2
-}
-
 func endOfLifeShow(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("end-of-life show", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")

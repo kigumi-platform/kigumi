@@ -19,19 +19,6 @@ secrets, of plugins' env, and those read from a _FILE variable's file are
 <redacted>. With --origin, each value is commented with where it came from.
 `
 
-// configCmd runs kigumi config.
-func configCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "show" {
-		return configShow(args[1:], stdout, stderr)
-	}
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
-		fmt.Fprint(stdout, configShowUsage)
-		return 0
-	}
-	fmt.Fprint(stderr, configShowUsage)
-	return 2
-}
-
 func configShow(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("config show", flag.ContinueOnError)
 	path := configFlag(flags, defaultConfig, "config file")

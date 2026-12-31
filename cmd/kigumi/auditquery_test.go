@@ -191,7 +191,7 @@ func TestAuditTail(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
 	done := make(chan int)
-	go func() { done <- auditCmd(ctx, []string{"tail", "--json"}, &stdout, &stderr) }()
+	go func() { done <- auditTail(ctx, []string{"--json"}, &stdout, &stderr) }()
 	// What was stored before the tail began is not shown; what comes after
 	// is, oldest first.
 	time.Sleep(50 * time.Millisecond)

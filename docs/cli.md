@@ -22,7 +22,38 @@ Some commands have other names, which do the same:
 
 Use the full names in scripts, where others read them.
 
+Flags can come before or after names: `kigumi plugin status catalog --json`. After `--`, nothing is a flag.
+
 Commands exit 2 when you use them wrongly. They exit 1 when the answer is bad news, such as a plugin that isn't ready.
+
+## Complete commands with Tab
+
+kigumi completes commands, flags and values in bash, zsh, fish and PowerShell 7. Set it up once for your shell:
+
+| Shell | Run |
+|---|---|
+| bash | `echo 'source <(kigumi completion bash)' >> ~/.bashrc` |
+| zsh | `echo 'source <(kigumi completion zsh)' >> ~/.zshrc` |
+| fish | `kigumi completion fish > ~/.config/fish/completions/kigumi.fish` |
+| PowerShell | `Add-Content $PROFILE 'kigumi completion powershell \| Out-String \| Invoke-Expression'` |
+
+Then open a new shell. In zsh, the line has to come after the one that runs `compinit`. On macOS, use zsh, or a newer bash than the one it comes with: completion needs version 4.3.
+
+- **Names of plugins, entities and workflows** come from the kigumi the command would call, so [sign in](#signing-the-command-line-in) first. You get those you may see.
+- **When that kigumi doesn't answer** within 2 seconds, you still get commands, flags and fixed values.
+- **`KIGUMI_API_TOKEN` stays here.** When you type `--server`, Tab uses only a token that `kigumi auth login` stored for that kigumi.
+
+The files of a [release](https://github.com/kigumi-platform/kigumi/releases) have the scripts in `completions`, for packages.
+
+## Without installing it
+
+The `kigumi` container image is the command line too. Give it a command, and it runs that instead of starting kigumi:
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/kigumi-platform/kigumi:latest catalog validate catalog-info.yaml
+```
+
+For commands that call a kigumi, also give it the address and a token: `-e KIGUMI_SERVER=https://idp.example.com -e KIGUMI_API_TOKEN`. The image has no shell, so a CI system that runs its steps inside the image can't use it. Download the release file there.
 
 ## Which kigumi, and as whom
 

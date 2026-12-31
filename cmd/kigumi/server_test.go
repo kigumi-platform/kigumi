@@ -18,7 +18,7 @@ import (
 // "local" ones need none. A command the usage lists but this table does
 // not, or the other way round, fails TestCommandsFindServer.
 var cliCommands = map[string]string{
-	"run": "local", "dev": "local", "plugin new": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "audit verify": "local",
+	"run": "local", "dev": "local", "plugin new": "local", "validate": "local", "schema": "local", "config show": "local", "version": "local", "completion": "local", "audit verify": "local",
 	"db status": "local", "db setup": "local", "db migrate": "local", "db check": "local", "db export": "local", "db import": "local", "db copy": "local", "plugin exec": "local",
 	"audit query": "server", "audit tail": "server", "audit export": "server",
 	"catalog validate": "live", "catalog schema": "live",
@@ -32,7 +32,7 @@ var cliCommands = map[string]string{
 // one way, so KIGUMI_SERVER names it for each.
 func TestCommandsFindServer(t *testing.T) {
 	listed := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+(?: [a-z]+)?)\s{2,}`).FindAllStringSubmatch(usage, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+(?: [a-z]+)?)\s{2,}`).FindAllStringSubmatch(usage(), -1) {
 		listed[m[1]] = true
 		if cliCommands[m[1]] == "" {
 			t.Errorf("usage lists %q, which cliCommands does not sort", m[1])
