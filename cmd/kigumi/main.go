@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
@@ -64,6 +63,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	args = unalias(args)
 	if c, rest := findCommand(args); c != nil {
+		stdout, stderr = screens(stdout, stderr)
 		return c.run(rest, stdout, stderr)
 	}
 	// A command's name alone, or with something it doesn't have.
@@ -110,17 +110,19 @@ func asksHelp(args []string) bool {
 }
 
 // parse parses args into fs, with flags before, between and after the
-// other arguments, which are fs.Args() then; "--" ends the flags. Help asked for (-h or --help), anywhere, is
-// usage, then fs's flags, on stdout and ends the command with 0, so help
-// asked after an argument never runs the command; a bad flag ends it with
-// 2, the same on stderr.
+// other arguments, which are fs.Args() then; "--" ends the flags. Every
+// command has --color. Help asked for (-h or --help), anywhere, is usage,
+// then fs's flags, on stdout and ends the command with 0, so help asked
+// after an argument never runs the command; a bad flag ends it with 2, the
+// same on stderr.
 func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, ok bool) {
+	color := fs.String("color", colorModes[0], "use color: auto (on a terminal), always or never")
 	if c, ok := stdout.(*flagCatcher); ok {
 		c.flags = fs
 		return 0, false
 	}
-	out := stderr
-	if asksHelp(args) {
+	out, help := stderr, asksHelp(args)
+	if help {
 		out = stdout
 	}
 	fs.SetOutput(out)
@@ -128,7 +130,7 @@ func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writ
 		fmt.Fprint(out, usage)
 		printFlags(fs, out)
 	}
-	if out == stdout {
+	if help {
 		fs.Usage()
 		return 0, false
 	}
@@ -145,6 +147,13 @@ func parse(fs *flag.FlagSet, args []string, usage string, stdout, stderr io.Writ
 		others, args = append(others, fs.Arg(0)), fs.Args()[1:]
 	}
 	fs.Parse(append([]string{"--"}, others...)) // so they are fs.Args()
+	if !slices.Contains(colorModes, *color) {
+		fmt.Fprintf(stderr, "error: --color is auto, always or never, not %q\n", *color)
+		return 2, false
+	}
+	if s, ok := stdout.(*screen); ok {
+		*s.mode = *color
+	}
 	return 0, true
 }
 
@@ -236,7 +245,7 @@ func serve(ctx context.Context, path, logLevel string, d *devOptions, stderr io.
 		sinks = append(sinks, logExport.Handler())
 	}
 	lf := tm.Log.File
-	logs, err := logging.Open(logging.Options{Stderr: stderr, Format: tm.Log.Format, Schema: tm.Log.Schema, Level: level, Floor: floor,
+	logs, err := logging.Open(logging.Options{Stderr: bare(stderr), Format: tm.Log.Format, Schema: tm.Log.Schema, Level: level, Floor: floor,
 		File:       logging.FileOptions{Path: lf.Path, Format: lf.Format, Schema: lf.Schema, MaxSize: lf.MaxSizeBytes(), MaxFiles: lf.MaxFiles},
 		AccessFile: tm.Log.Access.File, Sinks: sinks})
 	if err != nil {
@@ -510,9 +519,9 @@ func plugins(ctx context.Context, sub string, args []string, stdout, stderr io.W
 		stdout.Write(append(bytes.TrimSpace(raw), '\n'))
 		return code
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	tw := newTable(stdout)
 	if sub == "list" {
-		fmt.Fprintln(tw, "NAME\tMOUNT\tVERSION\tSTATUS\tOPTIONAL")
+		tw.head("NAME\tMOUNT\tVERSION\tSTATUS\tOPTIONAL")
 	}
 	for _, s := range states {
 		if sub == "list" {
@@ -520,9 +529,9 @@ func plugins(ctx context.Context, sub string, args []string, stdout, stderr io.W
 			if len(s.Optional) > 0 {
 				opt = strings.Join(s.Optional, ",")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, s.Status, opt)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Mount, s.Version, stateText(stdout, s.Status), opt)
 		} else {
-			fmt.Fprintf(tw, "%s\t%s\n", s.Name, s.Status)
+			fmt.Fprintf(tw, "%s\t%s\n", s.Name, stateText(stdout, s.Status))
 		}
 	}
 	tw.Flush()

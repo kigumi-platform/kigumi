@@ -351,7 +351,7 @@ var flagValues = map[string]values{
 
 	"activity": oneOf("create", "read", "update", "delete", "execute", "logon", "logoff", "other"),
 	"outcome":  oneOf("success", "failure", "denied", "unknown"), "severity": oneOf("info", "low", "medium", "high", "critical"),
-	"format": oneOf("jsonl", "csv", "ocsf"), "on-error": oneOf("allow", "deny"), "trigger": oneOf("schedule", "api", "manual", "retry", "rerun", "other"), "db copy --to": oneOf("postgres", "sqlite"),
+	"format": oneOf("jsonl", "csv", "ocsf"), "color": oneOf(colorModes...), "on-error": oneOf("allow", "deny"), "trigger": oneOf("schedule", "api", "manual", "retry", "rerun", "other"), "db copy --to": oneOf("postgres", "sqlite"),
 	"state": {of: func(context.Context, *line) []choice {
 		var out []choice
 		for _, s := range slices.Sorted(maps.Keys(supportWords)) {

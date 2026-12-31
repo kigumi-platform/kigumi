@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 )
 
 const catalogAffectedUsage = `usage: kigumi catalog affected (--base REF | --path FILE... | --paths-from FILE | --all) [flags]
@@ -336,12 +335,12 @@ func printAffected(w io.Writer, ans *lookupAnswer, all bool) {
 	if len(ans.Entities) == 0 {
 		fmt.Fprintln(w, "No entity is kept where these files are.")
 	} else {
-		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-		fmt.Fprint(tw, "REPOSITORY\tENTITY\tFOLDER\tOWNER")
+		tw := newTable(w)
+		head := "REPOSITORY\tENTITY\tFOLDER\tOWNER"
 		if !all {
-			fmt.Fprint(tw, "\tFILES")
+			head += "\tFILES"
 		}
-		fmt.Fprintln(tw)
+		tw.head(head)
 		for _, it := range ans.Entities {
 			var e lookupEntity
 			_ = json.Unmarshal(it.Entity, &e)

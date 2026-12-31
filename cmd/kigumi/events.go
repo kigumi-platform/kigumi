@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -84,9 +83,9 @@ func eventsWatch(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if *all {
 		q.Set("all", "true")
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	tw := newTable(stdout)
 	if !*asJSON {
-		fmt.Fprintln(tw, "TIME\tTYPE\tSOURCE\tSUBJECT\tDATA")
+		tw.head("TIME\tTYPE\tSOURCE\tSUBJECT\tDATA")
 		tw.Flush()
 	}
 	show := func(raw []byte) {
@@ -271,8 +270,8 @@ func eventTypes(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		stdout.Write(append(b, '\n'))
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "TYPE\tPUBLISHER\tVISIBILITY\tSUBSCRIBERS\tDESCRIPTION")
+	tw := newTable(stdout)
+	tw.head("TYPE\tPUBLISHER\tVISIBILITY\tSUBSCRIBERS\tDESCRIPTION")
 	for _, t := range out.Items {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", t.Type, t.Plugin, t.Visibility, or(strings.Join(t.Subscribers, ","), "-"), t.Description)
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -520,5 +521,18 @@ func TestHelpAnywhere(t *testing.T) {
 		if code := run(args, &out, &errOut); code != 0 || !strings.Contains(out.String(), "usage") || errOut.Len() != 0 {
 			t.Errorf("%v: %d %q %q", args, code, out.String(), errOut.String())
 		}
+	}
+}
+
+// A command run with the same writer for both isn't asked for help.
+func TestSameWriter(t *testing.T) {
+	var out bytes.Buffer
+	if code := run([]string{"version"}, &out, &out); code != 0 || !strings.HasPrefix(out.String(), "kigumi ") || strings.Contains(out.String(), "flags") {
+		t.Errorf("%d %q", code, out.String())
+	}
+	out.Reset()
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	if _, ok := parse(fs, nil, "usage", &out, &out); !ok || out.Len() > 0 {
+		t.Errorf("taken for help: %q", out.String())
 	}
 }

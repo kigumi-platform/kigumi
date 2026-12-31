@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	specaudit "kigumi.sadman.xyz/kigumi/spec/audit"
@@ -370,12 +369,12 @@ func auditExport(ctx context.Context, args []string, stdout, stderr io.Writer) i
 type auditPrinter struct {
 	json bool
 	w    io.Writer
-	tw   *tabwriter.Writer
+	tw   *table
 	head bool
 }
 
 func newAuditPrinter(w io.Writer, asJSON bool) *auditPrinter {
-	return &auditPrinter{json: asJSON, w: w, tw: tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)}
+	return &auditPrinter{json: asJSON, w: w, tw: newTable(w)}
 }
 
 func (p *auditPrinter) print(it auditItem) {
@@ -386,21 +385,21 @@ func (p *auditPrinter) print(it auditItem) {
 	var e specaudit.Event
 	_ = json.Unmarshal(it.Event, &e)
 	if !p.head {
-		fmt.Fprintln(p.tw, "TIME\tTYPE\tOUTCOME\tACTOR\tRESOURCE\tCHAIN")
+		p.tw.head("TIME\tTYPE\tOUTCOME\tACTOR\tRESOURCE\tCHAIN")
 		p.head = true
 	}
 	chain := "not signed yet"
 	switch {
 	case !it.Chain.OK:
-		chain = "broken: " + it.Chain.Problem
+		chain = paint(p.w, bad, "broken: "+oneLine(it.Chain.Problem))
 	case it.Chain.Signed:
-		chain = "signed"
+		chain = stateText(p.w, "signed")
 	}
 	actor := e.Actor.Sub
 	if actor == "" {
 		actor = e.Actor.Type
 	}
-	fmt.Fprintf(p.tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Time.Local().Format(time.DateTime), e.Type, e.Outcome, oneLine(actor), oneLine(auditResource(e.Resource)), oneLine(chain))
+	fmt.Fprintf(p.tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Time.Local().Format(time.DateTime), e.Type, stateText(p.w, string(e.Outcome)), oneLine(actor), oneLine(auditResource(e.Resource)), chain)
 }
 
 func (p *auditPrinter) flush() { p.tw.Flush() }

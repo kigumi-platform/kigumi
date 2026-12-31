@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,7 +10,8 @@ import (
 )
 
 // docCommands are the kigumi command lines a doc gives: in code blocks
-// and inline code, each as its words, without the comment after it.
+// and inline code, each as its words, without a comment or a pipe
+// after it.
 func docCommands(t *testing.T, doc string) [][]string {
 	t.Helper()
 	b, err := os.ReadFile(doc)
@@ -21,6 +21,7 @@ func docCommands(t *testing.T, doc string) [][]string {
 	var out [][]string
 	add := func(line string) {
 		line, _, _ = strings.Cut(line, " #")
+		line, _, _ = strings.Cut(line, " | ")
 		if words := shellWords(strings.TrimSpace(line)); len(words) > 1 && strings.TrimPrefix(words[0], "bin/") == "kigumi" {
 			out = append(out, words[1:])
 		}
@@ -72,31 +73,28 @@ func shellWords(s string) []string {
 
 // The commands the docs give exist, with the
 // flags they use: an auditor's evidence steps must not fail on a command
-// renamed since. Each is asked for its help, so none runs.
+// renamed since. None of them runs.
 func TestDocCommands(t *testing.T) {
-	sub := regexp.MustCompile(`^[a-z][a-z-]*$`)
 	for _, doc := range []string{"../../docs/compliance.md", "../../docs/operations.md", "../../docs/operations/alerts.md", "../../docs/operations/audit.md", "../../docs/operations/audit-sinks.md", "../../docs/operations/backup.md", "../../docs/operations/failures.md", "../../docs/operations/monitoring.md", "../../docs/operations/privacy.md", "../../docs/cli.md", "../../docs/configuration.md", "../../docs/configuration/environment.md", "../../README.md"} {
 		cmds := docCommands(t, doc)
 		if len(cmds) == 0 {
 			t.Fatalf("%s: no commands found", doc)
 		}
 		for _, args := range cmds {
-			n := 0
-			for n < len(args) && n < 3 && sub.MatchString(args[n]) {
-				n++
-			}
-			var help bytes.Buffer
-			if code := run(append(append([]string{}, args[:n]...), "--help"), &help, &help); code != 0 {
-				t.Errorf("%s: kigumi %s: no such command (%d)", filepath.Base(doc), strings.Join(args[:n], " "), code)
+			c, rest := findCommand(unalias(args))
+			if c == nil {
+				if _, rest := groupUsage(rest); len(rest) > 0 && !asksHelp(rest) && args[0] != "help" {
+					t.Errorf("%s: kigumi %s: no such command", filepath.Base(doc), strings.Join(args, " "))
+				}
 				continue
 			}
-			for _, a := range args[n:] {
-				if !strings.HasPrefix(a, "-") {
+			for _, a := range rest {
+				if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
 					continue
 				}
 				name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
-				if !regexp.MustCompile(`(?m)^\s+-{1,2}` + regexp.QuoteMeta(name) + `\b`).Match(help.Bytes()) {
-					t.Errorf("%s: kigumi %s takes no flag %s", filepath.Base(doc), strings.Join(args[:n], " "), a)
+				if name != "help" && c.flags().Lookup(name) == nil {
+					t.Errorf("%s: kigumi %s takes no flag %s", filepath.Base(doc), c.name, a)
 				}
 			}
 		}

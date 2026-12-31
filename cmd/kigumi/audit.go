@@ -124,10 +124,10 @@ func auditVerify(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout)
 		}
 		for _, p := range r.Problems {
-			fmt.Fprintln(stdout, "problem:", p)
+			fmt.Fprintln(stdout, paint(stdout, bad, "problem:"), p)
 		}
 		if r.OK() {
-			fmt.Fprintln(stdout, "ok")
+			fmt.Fprintln(stdout, paint(stdout, good, "ok"))
 		}
 	}
 	if !r.OK() {

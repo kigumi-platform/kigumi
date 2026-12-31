@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"kigumi.sadman.xyz/kigumi/internal/entityref"
 )
@@ -120,7 +119,7 @@ func endOfLifeShow(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return code
 	}
 	if entity == "" || fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "error: give one entity, such as component:default/checkout")
+		fmt.Fprintln(stderr, "error: give one entity, such as kigumi end-of-life show checkout")
 		return 2
 	}
 	ref, err := entityref.Parse(entity, "component")
@@ -147,7 +146,7 @@ func endOfLifeShow(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err := json.Unmarshal(raw, &got); err != nil {
 		return fail(err)
 	}
-	fmt.Fprintf(stdout, "%s: %s\n", ref, supportWord(got.State))
+	fmt.Fprintf(stdout, "%s: %s\n", ref, stateText(stdout, supportWord(got.State)))
 	if !got.Known && got.Message != "" {
 		fmt.Fprintln(stdout, plain(got.Message))
 	}
@@ -155,8 +154,8 @@ func endOfLifeShow(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return 0
 	}
 	fmt.Fprintln(stdout)
-	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "SOFTWARE\tSUPPORT\tUNTIL\tMOVE TO\tNOTE")
+	tw := newTable(stdout)
+	tw.head("SOFTWARE\tSUPPORT\tUNTIL\tMOVE TO\tNOTE")
 	for _, i := range got.Items {
 		note := ""
 		if i.LeftOut != "" {
@@ -164,7 +163,7 @@ func endOfLifeShow(ctx context.Context, args []string, stdout, stderr io.Writer)
 		} else if i.Company != nil {
 			note = "your company's date: " + i.Company.Reason
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", plain(i.name()), supportWord(i.State), i.until(), plain(orDash(i.MoveTo)), plain(orDash(note)))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", plain(i.name()), stateText(stdout, supportWord(i.State)), i.until(), plain(orDash(i.MoveTo)), plain(orDash(note)))
 	}
 	tw.Flush()
 	return 0
@@ -253,9 +252,9 @@ func endOfLifeList(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintln(stdout, "Nothing found.")
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	tw := newTable(stdout)
 	if *entities {
-		fmt.Fprintln(tw, "ENTITY\tOWNER\tSUPPORT\tENDS FIRST\tUNTIL")
+		tw.head("ENTITY\tOWNER\tSUPPORT\tENDS FIRST\tUNTIL")
 		for _, b := range rows {
 			var e cliEndOfLife
 			if err := json.Unmarshal(b, &e); err != nil {
@@ -268,10 +267,10 @@ func endOfLifeList(ctx context.Context, args []string, stdout, stderr io.Writer)
 			if len(e.Items) > 0 {
 				first, until = e.Items[0].name(), e.Items[0].until()
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", plain(e.Ref), plain(orDash(owner)), supportWord(e.State), plain(orDash(first)), until)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", plain(e.Ref), plain(orDash(owner)), stateText(stdout, supportWord(e.State)), plain(orDash(first)), until)
 		}
 	} else {
-		fmt.Fprintln(tw, "SOFTWARE\tSUPPORT\tUNTIL\tENTITIES\tOWNERS")
+		tw.head("SOFTWARE\tSUPPORT\tUNTIL\tENTITIES\tOWNERS")
 		for _, b := range rows {
 			var i cliSoftware
 			if err := json.Unmarshal(b, &i); err != nil {
@@ -284,7 +283,7 @@ func endOfLifeList(ctx context.Context, args []string, stdout, stderr io.Writer)
 			if more := i.Teams - len(owners); more > 0 {
 				owners = append(owners, fmt.Sprintf("%d more", more))
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", plain(i.name()), supportWord(i.State), i.until(), i.Entities, plain(orDash(strings.Join(owners, ", "))))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", plain(i.name()), stateText(stdout, supportWord(i.State)), i.until(), i.Entities, plain(orDash(strings.Join(owners, ", "))))
 		}
 	}
 	tw.Flush()

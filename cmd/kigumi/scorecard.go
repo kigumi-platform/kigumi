@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"text/tabwriter"
 	"time"
 	"unicode"
 
@@ -112,7 +111,7 @@ func scorecardOf(ctx context.Context, command string, args []string, stdout, std
 		return code
 	}
 	if entity == "" || fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "error: give one entity, such as component:default/checkout")
+		fmt.Fprintf(stderr, "error: give one entity, such as kigumi scorecard %s checkout\n", command)
 		return 2
 	}
 	ref, err := entityref.Parse(entity, "component")
@@ -183,8 +182,8 @@ func scorecardOf(ctx context.Context, command string, args []string, stdout, std
 		}
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "SCORECARD\tLEVEL\tSCORE\tCHECKS\tTO FIX")
+	tw := newTable(stdout)
+	tw.head("SCORECARD\tLEVEL\tSCORE\tCHECKS\tTO FIX")
 	for _, r := range results {
 		c := cards[r.Scorecard]
 		score, passing, counted := "-", 0, 0
@@ -285,7 +284,7 @@ func explainResult(w io.Writer, c *cliScorecard, r cliResult, only string, all b
 	if r.Score != nil {
 		head += fmt.Sprintf(", score %d", *r.Score)
 	}
-	fmt.Fprintln(w, plain(head))
+	fmt.Fprintln(w, paint(w, strong, plain(head)))
 	if fix := c.toFix(r); fix != "" {
 		fmt.Fprintln(w, plain("To reach "+fix))
 	}
@@ -304,7 +303,7 @@ func explainResult(w io.Writer, c *cliScorecard, r cliResult, only string, all b
 			if level != "" {
 				about += ", for " + c.level(level)
 			}
-			fmt.Fprintf(w, "\n  %-10s  %s\n", s.word, plain(title+" ("+about+")"))
+			fmt.Fprintf(w, "\n  %s%s  %s\n", stateText(w, s.word), strings.Repeat(" ", max(0, 10-len(s.word))), plain(title+" ("+about+")"))
 			line := func(format string, a ...any) { fmt.Fprintf(w, "              %s\n", plain(fmt.Sprintf(format, a...))) }
 			if startsOn != "" {
 				line("Counts from %s", startsOn)

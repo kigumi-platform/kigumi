@@ -102,7 +102,7 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	may := false
 	for _, a := range approvals.Items {
-		fmt.Fprintf(stdout, "WAITING  %s  pull request #%d from a fork into %s, commit %s, pushed by %s (trigger %s)\n",
+		fmt.Fprintf(stdout, stateText(stdout, "WAITING")+"  %s  pull request #%d from a fork into %s, commit %s, pushed by %s (trigger %s)\n",
 			a.ID, a.PullRequest, a.Ref, short(a.SHA, 12), orDash(a.Actor), a.Trigger)
 		may = may || a.CanApprove
 	}
@@ -139,7 +139,8 @@ func workflowTriggers(ctx context.Context, args []string, stdout, stderr io.Writ
 				}
 			}
 		}
-		line := fmt.Sprintf("%s  %-8s %s: %s %s", d.Time, strings.ToUpper(d.Result), d.Trigger, what, short(d.SHA, 7))
+		result := strings.ToUpper(d.Result)
+		line := fmt.Sprintf("%s  %s%s %s: %s %s", d.Time, stateText(stdout, result), strings.Repeat(" ", max(0, 8-len(result))), d.Trigger, what, short(d.SHA, 7))
 		if d.Entity != "" {
 			line += " for " + d.Entity
 		}

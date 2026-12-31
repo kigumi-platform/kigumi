@@ -170,9 +170,9 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		stdout.Write(append(b, '\n'))
 		return code
 	}
-	health := "healthy"
+	health := stateText(stdout, "healthy")
 	if !o.Healthy {
-		health = "degraded"
+		health = stateText(stdout, "degraded")
 	}
 	fmt.Fprintf(stdout, "cli:      kigumi %s\n", o.CLI)
 	if o.Version != "" {
@@ -186,7 +186,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			if r.State == "ready" {
 				ready++
 			} else {
-				not = append(not, r.Name+" ("+r.stateWords()+")")
+				not = append(not, r.Name+" ("+stateText(stdout, r.stateWords())+")")
 			}
 		}
 		fmt.Fprintf(stdout, "replicas: %d of %d ready", ready, len(o.Replicas))
@@ -199,7 +199,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if len(o.NotReady) > 0 {
 		var names []string
 		for _, p := range o.NotReady {
-			names = append(names, p.Name+" ("+p.Status+")")
+			names = append(names, p.Name+" ("+stateText(stdout, p.Status)+")")
 		}
 		fmt.Fprintf(stdout, "not ready: %s\n", strings.Join(names, ", "))
 		fmt.Fprintln(stdout, "          kigumi plugin status PLUGIN says why")
@@ -207,7 +207,7 @@ func overviewCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if len(o.CoreProblems) > 0 {
 		var cs []string
 		for _, c := range o.CoreProblems {
-			cs = append(cs, c.Type+" ("+c.Reason+")")
+			cs = append(cs, paint(stdout, c.tone(), c.Type)+" ("+c.Reason+")")
 		}
 		fmt.Fprintf(stdout, "core:     %s\n", strings.Join(cs, ", "))
 		fmt.Fprintln(stdout, "          kigumi plugin status core says why")

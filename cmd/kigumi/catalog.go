@@ -224,10 +224,10 @@ func report(found []finding, entities, files int, strict bool, stdout, stderr io
 			warns++
 		}
 		if f.file == "" { // about no file, such as a provider that cannot be asked
-			fmt.Fprintf(stdout, "%s: %s\n", f.severity, f.msg)
+			fmt.Fprintf(stdout, "%s: %s\n", stateText(stdout, f.severity), f.msg)
 			continue
 		}
-		fmt.Fprintf(stdout, "%s:%d: %s: %s\n", f.file, f.line, f.severity, f.msg)
+		fmt.Fprintf(stdout, "%s:%d: %s: %s\n", f.file, f.line, stateText(stdout, f.severity), f.msg)
 	}
 	fmt.Fprintf(stderr, "%s in %s: %s, %s\n", count(entities, "entity", "entities"), count(files, "file", "files"),
 		count(errs, "error", "errors"), count(warns, "warning", "warnings"))

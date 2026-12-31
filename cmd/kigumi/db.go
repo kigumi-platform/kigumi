@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"kigumi.sadman.xyz/kigumi/internal/config"
 	"kigumi.sadman.xyz/kigumi/internal/database"
@@ -170,8 +169,8 @@ func dbSetup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *asJSON {
 		return writeIndented(stdout, stderr, map[string]any{"dryRun": *dry, "plugins": changes})
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PLUGIN\tSCHEMA\tMADE\tREMOVED")
+	tw := newTable(stdout)
+	tw.head("PLUGIN\tSCHEMA\tMADE\tREMOVED")
 	for _, c := range changes {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.Plugin, c.Schema, dash(strings.Join(c.Created, ", ")), dash(strings.Join(c.Removed, ", ")))
 	}
@@ -265,13 +264,13 @@ func dbReport(verb string, as []dbAnswer, asJSON bool, stdout, stderr io.Writer)
 		fmt.Fprintln(stdout, "No plugin keeps records in a database.")
 		return 0
 	}
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	tw := newTable(stdout)
 	moved := verb == "export" || verb == "import" || verb == "copy"
 	head := "SCHEMA"
 	if moved {
 		head = "RECORDS"
 	}
-	fmt.Fprintf(tw, "PLUGIN\tDATABASE\t%s\tSTATE\tNOTE\n", head)
+	tw.head("PLUGIN\tDATABASE\t" + head + "\tSTATE\tNOTE")
 	engines := map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL", "file": "File"}
 	for _, a := range as {
 		schema := "-"
@@ -281,7 +280,7 @@ func dbReport(verb string, as []dbAnswer, asJSON bool, stdout, stderr io.Writer)
 		if moved {
 			schema = strconv.FormatInt(a.Records, 10)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Plugin, dash(engines[a.Engine]), schema, a.State, a.Message)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Plugin, dash(engines[a.Engine]), schema, stateText(stdout, a.State), a.Message)
 	}
 	tw.Flush()
 	return code
