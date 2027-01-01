@@ -39,11 +39,20 @@ info:
     tool quotes, and for a secret tells only the rule and where it is.
 
 
+    A tool can tell a provider with a webhook that it scanned something, at
+    /api/_cap/security-source.v1@{plugin}/tools/{tool}/hooks, so that new
+    findings show at once. It carries a secret the operator shares with the
+    tool and no kigumi credential, so the operation is marked
+    x-kigumi-anonymous and x-kigumi-webhook. The provider takes only the hint
+    from it, and reads the findings from the tool itself.
+
+
     A provider that learns something new publishes the contract's own
     security-source.findings.changed.v1 (x-kigumi-events; manifest
     events.provides), with the entity or the image as subject. Callers also
     ask again now and then, in case one was lost.
 x-kigumi-area: catalog
+x-kigumi-browser: true
 x-kigumi-providers: many
 x-kigumi-permissions:
   - name: security-source.finding.read
@@ -55,7 +64,57 @@ x-kigumi-events:
   - type: security-source.findings.changed.v1
     description: The security problems known of an image or entity changed; subject is the entity's ref, or the image with its digest. Ask again
     visibility: plugins
+x-kigumi-audit-types:
+  - type: security-source.webhook.refuse
+    description: Webhooks of a security tool were refused, such as for a wrong secret, counted per tool and address each minute.
+    class: authentication
+    severity: medium
+    activity: other
+    when: Each minute in which a provider refused webhooks sent to it, one event for each tool and address.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        tool: { type: string, description: "The tool, by its id in the provider's configuration." }
+        address: { type: string, description: "Where the webhooks came from." }
+        count: { type: integer, description: "How many were refused in the minute." }
+        reason: { type: string, description: "Why, such as a wrong secret." }
 paths:
+  /_kigumi/cap/security-source.v1/tools/{tool}/hooks:
+    parameters:
+      - { name: tool, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The tool, by its id in the provider's configuration." }
+    post:
+      operationId: receiveWebhook
+      x-kigumi-anonymous: true
+      x-kigumi-webhook: true
+      x-kigumi-requires: {anyOf: []}
+      x-kigumi-audit-exempt: >
+        The tool's own hint that it scanned something, which changes nothing
+        in kigumi. Refused ones are counted as security-source.webhook.refuse.
+      summary: Take a tool's webhook
+      description: >
+        The webhook as the tool sends it, checked against the secret shared
+        with it the way the tool can send one, such as an HMAC of the body.
+        The provider believes nothing else in it: it reads the project the
+        webhook names from the tool again, and only when an entity uses it.
+        It answers before it does. A webhook without a valid secret is 401,
+        also for a tool that isn't there. A provider whose tools send none
+        answers 404.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The tool's webhook payload." }
+      responses:
+        "202":
+          description: Taken. What it tells of is read after.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /_kigumi/cap/security-source.v1/findings/query:
     post:
       operationId: queryFindings
@@ -121,8 +180,10 @@ components:
     Error:
       description: >
         An error: 400 bad_request for a body that is not as documented; 401
-        unauthenticated without X-Kigumi-Identity; 403 forbidden without the
-        permission; 503 source_unavailable when nothing can be answered now.
+        unauthenticated without X-Kigumi-Identity, and bad_secret for a
+        webhook without a valid one; 403 forbidden without the permission;
+        404 not_found for a provider that takes no webhooks; 413 too_large;
+        429 rate_limited; 503 source_unavailable when nothing can be answered now.
         A tool that is away for some images or entities only is a 200 with
         failures.
       content:

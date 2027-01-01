@@ -286,6 +286,7 @@ Answer from the request alone. The catalog keeps your answer until the entity or
 - **Check the permission.** Entities need `security-source.finding.read` on each one. Images need `security-source.image.read`.
 - **Limit who can point where.** When an entity's annotation names a project in your tool, check that the project is its owner's. Otherwise a team can read another team's problems.
 - **Publish `security-source.findings.changed.v1`** when you learn of a change.
+- **Take the tool's webhook** if it has one, at `POST tools/{tool}/hooks`. Tools reach it at `/api/_cap/security-source.v1@<plugin>/tools/<tool>/hooks`, without signing in. Check its secret, and use it only as a hint to read the project again.
 
 ## Entity status
 

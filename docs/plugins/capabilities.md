@@ -125,7 +125,7 @@ Pass on the identity you received, so that core can follow the chain. Calls that
 
 Your pages reach your own API at `/api<mount>/...`. They can also call some capabilities directly, at `/api/_cap/<capability>/...`.
 
-Capabilities open to browsers: `catalog.v1`, `inbox.v1`, `cli-login.v1`, `token-exchange.v1`, `scm.v1`, `registry.v1`, `cdevents.v1`, `scorecard.v1`, and two with many providers: `picker.v1` and `badge.v1`.
+Capabilities open to browsers: `catalog.v1`, `inbox.v1`, `cli-login.v1`, `token-exchange.v1`, `scm.v1`, `registry.v1`, `cdevents.v1`, `scorecard.v1`, and three with many providers: `picker.v1`, `badge.v1` and `security-source.v1`.
 
 Their contracts say `x-kigumi-browser: true`. Only the operations in the contract work:
 
@@ -135,7 +135,7 @@ Their contracts say `x-kigumi-browser: true`. Only the operations in the contrac
 | `404 operation_not_found` | The contract has no such path. |
 | `405 method_not_allowed` | It has the path, not the method. `HEAD` works wherever `GET` does. |
 
-Call `picker.v1` and `badge.v1` with a provider's name, such as `/api/_cap/picker.v1@catalog/...`. A person who can't access that plugin gets `403 forbidden`.
+Call those three with a provider's name, such as `/api/_cap/picker.v1@catalog/...`. A person who can't access that plugin gets `403 forbidden`.
 
 Browsers can't call `permission.v1`. To hide a button, ask your own backend, and let it check.
 
@@ -149,7 +149,7 @@ An operation marked `x-kigumi-anonymous: true` is for callers that have no crede
 
 - a command-line tool that signs in
 - a CI job that exchanges its platform's token
-- a git host that sends a webhook
+- a git host or a security tool that sends a webhook
 
 Core never works out who calls, even when it is a signed-in user. The provider gets the caller's address in `X-Forwarded-For`, and none of these: an identity, a caller's name, cookies. Core drops any `Set-Cookie` in the answer.
 

@@ -31,6 +31,7 @@ scm.event.create api_activity create
 scm.status.create api_activity create
 scm.webhook.refuse authentication other
 secrets.secret.discover api_activity read
+security-source.webhook.refuse authentication other
 token-exchange.token.exchange authentication logon
 workflow.run.act api_activity update
 workflow.run.decide api_activity update

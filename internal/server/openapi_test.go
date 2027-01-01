@@ -109,11 +109,12 @@ func TestOpenAPIFiles(t *testing.T) {
 // platform's token, scm.v1, for git hosts' webhooks and forwarders, and
 // registry.v1, for artifact registries', and cdevents.v1, for tools
 // sending delivery events and teams' incoming webhooks, and scorecard.v1,
-// for the scorecards' own pages.
+// for the scorecards' own pages, and security-source.v1, for security
+// tools' webhooks.
 func TestBrowserDoc(t *testing.T) {
 	caps := browserCapabilities()
-	if len(caps) != 10 || caps["scorecard.v1"] == nil || caps["cdevents.v1"] == nil || caps["registry.v1"] == nil || caps["scm.v1"] == nil || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
-		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1, token-exchange.v1, scm.v1, registry.v1, cdevents.v1 and scorecard.v1", len(caps))
+	if len(caps) != 11 || caps["security-source.v1"] == nil || caps["scorecard.v1"] == nil || caps["cdevents.v1"] == nil || caps["registry.v1"] == nil || caps["scm.v1"] == nil || caps["catalog.v1"] == nil || caps["picker.v1"] == nil || caps["badge.v1"] == nil || caps["inbox.v1"] == nil || caps["cli-login.v1"] == nil || caps["token-exchange.v1"] == nil {
+		t.Fatalf("browser capabilities = %d, want catalog.v1, picker.v1, badge.v1, inbox.v1, cli-login.v1, token-exchange.v1, scm.v1, registry.v1, cdevents.v1, scorecard.v1 and security-source.v1", len(caps))
 	}
 	body, err := deriveBrowserDoc("catalog.v1", "Catalog", caps["catalog.v1"])
 	if err != nil {
@@ -229,6 +230,7 @@ func TestAnonymousOperations(t *testing.T) {
 		"cli-login.v1 POST /_kigumi/cap/cli-login.v1/token",
 		"registry.v1 POST /_kigumi/cap/registry.v1/registries/{registry}/hooks",
 		"scm.v1 POST /_kigumi/cap/scm.v1/hosts/{host}/hooks",
+		"security-source.v1 POST /_kigumi/cap/security-source.v1/tools/{tool}/hooks",
 		"token-exchange.v1 POST /_kigumi/cap/token-exchange.v1/exchange",
 	}
 	if !slices.Equal(got, want) {

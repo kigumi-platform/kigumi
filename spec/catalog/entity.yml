@@ -270,6 +270,18 @@ $defs:
           give replace those of the rule.
         type: string
         maxLength: 1000
+      "^kigumi/project\\.[a-z0-9-]+$":
+        description: >
+          The key of the project that has the entity's code in the code
+          quality or security tool of the plugin `<plugin>`, such as
+          SonarQube.
+
+          Use it when the plugin's rule for the entity's kind doesn't fit,
+          such as for a project made before the rule was. It never reaches
+          further than the rule allows.
+        type: string
+        minLength: 1
+        maxLength: 400
       "^kigumi/app\\.[a-z0-9-]+$":
         description: >
           What the deploy tool of the plugin `<plugin>` calls the entity, such
