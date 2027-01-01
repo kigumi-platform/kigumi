@@ -80,6 +80,9 @@ func commands() []command {
 		{name: "scorecard explain", does: "why an entity's checks fail", more: true, args: []values{entities("component")}, run: with("explain", scorecardOf)},
 		{name: "end-of-life show", does: "how long an entity's software is supported", note: "; list has all of it (kigumi end-of-life --help)", args: []values{entities("component")}, run: interruptible(endOfLifeShow)},
 		{name: "end-of-life list", does: "list software, or entities, by how long they are supported", more: true, run: interruptible(endOfLifeList)},
+		{name: "security show", does: "an entity's security problems, what to fix first", note: "; list and problem have all of them (kigumi security --help)", args: []values{entities("component")}, run: interruptible(securityShow)},
+		{name: "security list", does: "list entities, or problems, the most urgent first", more: true, run: interruptible(securityList)},
+		{name: "security problem", does: "who has a problem, such as a CVE", more: true, args: []values{free}, run: interruptible(securityProblem)},
 		{name: "reload", does: "apply a changed kigumi.yml to a running kigumi", run: interruptible(reloadCmd)},
 		{name: "plugin list", does: "list plugins", run: with("list", plugins)},
 		{name: "plugin health", does: "each plugin's status, with no sign-in, for probes", note: " (exit 1 when core can't take traffic)", run: with("health", plugins)},
@@ -114,6 +117,7 @@ func groups() map[string]string {
 		"workflow run":      waitsUsage,
 		"scorecard":         scorecardUsage,
 		"end-of-life":       endOfLifeUsage,
+		"security":          securityUsage,
 		"plugin":            pluginUsage(),
 	}
 }
@@ -170,7 +174,7 @@ func usage() string {
 		}
 	}
 	b.WriteString(`
-short forms: eol (end-of-life), sc (scorecard), wf (workflow)
+short forms: eol (end-of-life), ev (event), pl (plugin), sc (scorecard), sec (security), wf (workflow)
 
 kigumi help <command>, or kigumi <command> --help, shows a command's flags.
 `)

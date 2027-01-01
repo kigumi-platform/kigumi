@@ -101,6 +101,8 @@ var stateTones = map[string]tone{
 	"PASSES": good, "UPCOMING": warn, "UNKNOWN": warn, "FAILS": bad,
 	// end of life
 	"Supported": good, "Security fixes only": warn, "Ends soon": warn, "Out of support": bad,
+	// security problems
+	"No problems": good, "Plan": noTone, "Later": noTone, "Not scanned": warn, "Fix soon": warn, "Fix now": bad,
 	// the audit trail
 	"success": good, "signed": good, "failure": bad, "denied": bad,
 	// checks of catalog files

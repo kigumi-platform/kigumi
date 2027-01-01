@@ -221,6 +221,7 @@ var groupAbout = map[string]string{
 	"end-of-life":       "how long software is supported",
 	"event":             "events of a running kigumi",
 	"plugin":            "plugins of a running kigumi, and new ones",
+	"security":          "security problems, and what to fix first",
 	"scorecard":         "how entities do on their scorecards",
 	"workflow":          "workflows and their runs",
 	"workflow run":      "decide on a run that waits",
@@ -352,18 +353,23 @@ var flagValues = map[string]values{
 	"activity": oneOf("create", "read", "update", "delete", "execute", "logon", "logoff", "other"),
 	"outcome":  oneOf("success", "failure", "denied", "unknown"), "severity": oneOf("info", "low", "medium", "high", "critical"),
 	"format": oneOf("jsonl", "csv", "ocsf"), "color": oneOf(colorModes...), "on-error": oneOf("allow", "deny"), "trigger": oneOf("schedule", "api", "manual", "retry", "rerun", "other"), "db copy --to": oneOf("postgres", "sqlite"),
-	"state": {of: func(context.Context, *line) []choice {
-		var out []choice
-		for _, s := range slices.Sorted(maps.Keys(supportWords)) {
-			out = append(out, choice{s, supportWords[s]})
-		}
-		return out
-	}},
+	"end-of-life list --state": worded(supportWords), "security list --state": worded(urgencyWords), "level": oneOf(urgencyLevels...), "among": worded(amongWords),
 
 	"audience": free, "base": free, "check": free, "correlation": free, "cutoff": free, "days": free, "from": free, "head": free,
 	"input": free, "instance": free, "label": free, "lifetime": free, "limit": free, "module": free, "mount": free, "permission": free,
 	"reason": free, "remote": free, "repository": free, "request": free, "resource-version": free, "review-by": free, "run": free,
 	"since": free, "every": free, "software": free, "step": free, "timeout": free, "to": free, "token-env": free, "trace": free, "type": free,
+}
+
+// worded are the keys of words, with what each means.
+func worded(words map[string]string) values {
+	return values{of: func(context.Context, *line) []choice {
+		var out []choice
+		for _, s := range slices.Sorted(maps.Keys(words)) {
+			out = append(out, choice{s, words[s]})
+		}
+		return out
+	}}
 }
 
 func valuesOf(c *command, f *flag.Flag) values {

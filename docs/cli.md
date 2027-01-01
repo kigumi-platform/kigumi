@@ -15,9 +15,10 @@ Some commands have other names, which do the same:
 | Command | Also |
 |---|---|
 | `end-of-life` | `eol` |
-| `event` | `events` |
-| `plugin` | `plugins` |
+| `event` | `ev`, `events` |
+| `plugin` | `pl`, `plugins` |
 | `scorecard` | `sc`, `scorecards` |
+| `security` | `sec` |
 | `workflow` | `wf`, `workflows` |
 
 Use the full names in scripts, where others read them.
@@ -328,6 +329,30 @@ You need the end-of-life plugin at its usual address, `/end-of-life`. You see th
 | `--environment REF` | Only what runs there. |
 | `--state STATE` | `ended`, `endingSoon`, `securityOnly`, `supported`, `noEndAnnounced` or `unknown`. |
 | `--software NAME` | Only this software, by its short name such as `php`. |
+| `--json` | Prints the plugin's own answer, for scripts. |
+
+## See what to fix first
+
+```sh
+kigumi security show checkout                      # its security problems, the most urgent first
+kigumi security list --owner shop --state fixNow   # the services of a team with something to fix now
+kigumi security list --problems --level fixSoon    # each problem, and how many entities have it
+kigumi security problem CVE-2021-44228             # who has it, who is free of it, and who wasn't scanned
+```
+
+You need the security plugin at its usual address, `/security`. You see the entities you can read. Which problems they have takes the permission `security.finding.read`.
+
+| Flag | What it does |
+|---|---|
+| `--all` | With `show`: lists the problems that can wait too. |
+| `--problems` | With `list`: one row for each problem, not for each entity. |
+| `--owner REF` | Only what a group or user owns. `shop` is short for `group:default/shop`. |
+| `--within REF` | Only what is inside a system, a domain or another entity. |
+| `--environment REF` | Only what runs there. |
+| `--state STATE` | With `list`: `fixNow`, `fixSoon`, `plan`, `later`, `notScanned` or `clean`. |
+| `--level LEVEL` | With `list --problems`: `fixNow`, `fixSoon`, `plan` or `later`. |
+| `--late` | With `list`: only what is past its due date. |
+| `--among AMONG` | With `problem`: lists `affected` (the default), `accepted`, `free` or `notScanned` entities. |
 | `--json` | Prints the plugin's own answer, for scripts. |
 
 ## Work with the audit trail

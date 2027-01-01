@@ -5,7 +5,10 @@ package main
 // Scripts and docs use the full names.
 var aliases = map[string]string{
 	"eol": "end-of-life",
+	"ev":  "event",
+	"pl":  "plugin",
 	"sc":  "scorecard",
+	"sec": "security",
 	"wf":  "workflow",
 
 	"events":     "event",
