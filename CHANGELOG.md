@@ -4,6 +4,30 @@ What changed in each version of kigumi core: the server, the command line, the c
 
 **Before you upgrade,** read "Action needed" in every version after yours. Until v0.1.0, any version can change config and contracts.
 
+## v0.1.0-alpha.8 - 2027-01-01
+
+### Added
+
+- **Command line:** states and errors have color on a terminal. `--color always` or `never` decides for any command, and `NO_COLOR` turns it off. Files, pipes and `--json` stay as they are.
+- **Command line:** press Tab to complete commands, flags, plugins and entities in bash, zsh, fish and PowerShell 7. `kigumi completion` prints the script, and [the guide](docs/cli.md#complete-commands-with-tab) says where it goes.
+- **Command line:** `kigumi security show`, `list` and `problem` tell what to fix first, how a team stands, and who has a CVE. `kigumi sec` is short for it. They need the security plugin. See [the guide](docs/cli.md#see-what-to-fix-first).
+- **Command line:** `ev` and `pl` are short for `event` and `plugin`.
+- **Contracts:** a badge has a `subject` and an `icon`, such as Security and a shield. Pages show the icon beside an entity's title, where nothing else tells what the badge is about.
+- **Contracts:** the plugin test suite fails an entity badge without them, a text that starts with a small letter, and a label that repeats the subject.
+- **Contracts:** plugins, links and kinds can use the icon `user-check`.
+- **Contracts:** `security-source.v1`, for plugins that tell which security problems tools found in images, services and repositories. A tool can tell them with a webhook that it has scanned something. See [Security problems](docs/plugins/providing.md#security-problems).
+- **Contracts:** `registry.v1` tells which digests belong to one image for several platforms.
+- **Contracts:** the annotation `kigumi/project.<plugin>` names an entity's project in a code quality or security tool, when the plugin's rule doesn't fit it.
+
+### Changed
+
+- **Command line:** `kigumi plugin` with a wrong name shows the help of the plugin commands only, and `kigumi workflow run --help` works.
+
+### Fixed
+
+- **Command line:** flags work after names too, as in `kigumi plugin status catalog --json`.
+- **Core:** plugins stop when core is killed or runs out of memory. Before, they stayed, kept their records locked, and kigumi could not start again. [What happens when core is killed](docs/operations/failures.md#core-is-killed) has the details.
+
 ## v0.1.0-alpha.7 - 2026-12-31
 
 ### Added
