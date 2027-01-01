@@ -161,7 +161,7 @@ plugins:
     run: ./kigumi-plugins/workflow-dagu/bin/workflow-dagu
 ```
 
-Pages use it, for example, to name the engine a workflow runs on or the source of a calendar. It is also in the API docs and in `/_kigumi/providers/<capability>`. It doesn't change the sidebar, which `nav.label` does.
+Pages use it, for example, to name the engine a workflow runs on or the source of a calendar. It is also in the API reference and in `/_kigumi/providers/<capability>`. It doesn't change the sidebar, which `nav.label` does.
 
 ## Change the sidebar
 
@@ -175,15 +175,15 @@ plugins:
       icon: list
       order: 10
       badge: notifications/unread
-  - name: api-docs
-    run: ./kigumi-plugins/api-docs/bin/api-docs
+  - name: calendar
+    run: ./kigumi-plugins/calendar/bin/calendar
     nav:
       hidden: true
 ```
 
 | Key | Meaning |
 |---|---|
-| `plugins[].nav.label` | The text, at most 40 characters. It also names the plugin in the API docs. |
+| `plugins[].nav.label` | The text, at most 40 characters. It also names the plugin in the API reference. |
 | `plugins[].nav.icon` | One of the UI shell's icons. |
 | `plugins[].nav.order` | Lower comes first. Equal ones are sorted by label. |
 | `plugins[].nav.badge` | The [badge](../plugins/badges.md) beside it, as `<plugin>/<id>`, or `none`. |

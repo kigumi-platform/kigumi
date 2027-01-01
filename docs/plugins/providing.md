@@ -22,6 +22,7 @@ Core sends you the calls at `/_kigumi/cap/<capability>/...`. Each capability has
 | Check catalog entities | [`entity-validator.v1`](#checking-entities) |
 | Offer facts about entities | [`fact-source.v1`](#facts-about-entities) |
 | Tell what software images or services contain | [`software-source.v1`](#software) |
+| Tell which security problems a tool found | [`security-source.v1`](#security-problems) |
 | Fill in missing catalog fields | [`entity-defaults.v1`](#filling-in-entities) |
 | Send notifications to a channel | [`notify-channel.v1`](#a-notification-channel) |
 | Sign people in | [`auth.v1`](sign-in.md) |
@@ -259,6 +260,33 @@ Answer from the request alone. The catalog keeps your answer until the entity or
 - **Check the permission.** Entities need `software-source.software.read` on each one. Images need `software-source.image.read`.
 - **Answer within a few seconds.** For what takes longer, answer `pending` and go on in the background. Then publish `software-source.software.changed.v1`.
 - **Don't trust an SBOM.** Anyone who can push an image writes one. Limit its size, depth and number of parts.
+
+## Security problems
+
+[`security-source.v1`](../../spec/capabilities/security-source.v1/openapi.yml) tells which security problems tools found in an image, a service or a repository. The `security` plugin puts all tools' findings together and ranks them.
+
+`POST findings/query` asks about up to 10 images and entities:
+
+```json
+{"items": [{
+  "image": "ghcr.io/acme/receipts@sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+  "scans": [{"id": "trivy", "tool": "trivy", "toolVersion": "0.77.0", "kinds": ["vulnerability"], "observedAt": "2026-06-01T08:00:00Z"}],
+  "findings": [{
+    "key": "9f1c2e", "scan": "trivy", "kind": "vulnerability", "id": "CVE-2024-21538",
+    "title": "cross-spawn: denial of service", "severity": "high",
+    "package": {"name": "cross-spawn", "version": "7.0.3", "purl": "pkg:npm/cross-spawn@7.0.3", "fix": "available", "fixedIn": ["7.0.5"]}
+  }]
+}]}
+```
+
+- **Answer what the tool found,** with its own severity. Don't rank, and don't leave out what you find unimportant.
+- **Nothing found is an answer.** Name the scan, with no findings. When there is no scan, answer the failure `not_scanned`. Leave out images and entities that aren't yours.
+- **Keep `key` the same** from scan to scan, or an old problem looks new.
+- **Leave out code and secrets.** Many tools quote the line they found, with the password in it. Tell the rule, the file and the line.
+- **Check the permission.** Entities need `security-source.finding.read` on each one. Images need `security-source.image.read`.
+- **Limit who can point where.** When an entity's annotation names a project in your tool, check that the project is its owner's. Otherwise a team can read another team's problems.
+- **Publish `security-source.findings.changed.v1`** when you learn of a change.
+- **Take the tool's webhook** if it has one, at `POST tools/{tool}/hooks`. Tools reach it at `/api/_cap/security-source.v1@<plugin>/tools/<tool>/hooks`, without signing in. Check its secret, and use it only as a hint to read the project again.
 
 ## Entity status
 

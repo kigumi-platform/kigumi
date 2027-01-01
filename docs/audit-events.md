@@ -658,6 +658,22 @@ Someone listed a SecretStore's folder, looked up a secret in it or saw the secre
 | `path` | string | The folder, under the store's path. |
 | `reason` | string | Why it was refused. |
 
+### `security-source.v1`
+
+#### `security-source.webhook.refuse`
+
+Webhooks of a security tool were refused, such as for a wrong secret, counted per tool and address each minute.
+
+- Class `authentication`, activity `other`, severity `medium`.
+- Written: Each minute in which a provider refused webhooks sent to it, one event for each tool and address.
+
+| Data | Type | What it is |
+|---|---|---|
+| `address` | string | Where the webhooks came from. |
+| `count` | integer | How many were refused in the minute. |
+| `reason` | string | Why, such as a wrong secret. |
+| `tool` | string | The tool, by its id in the provider's configuration. |
+
 ### `token-exchange.v1`
 
 #### `token-exchange.token.exchange`
@@ -749,6 +765,7 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/notify.v1/notifications` | Plugins send notifications of what happened, which is audited where it happened. |
 | `POST /_kigumi/cap/permission.v1/authorize` | Decides permission checks; core records them as core.permission.check. |
 | `PUT /_kigumi/config` | Core pushes each plugin its settings from kigumi.yml; core.config.load records the configuration they come from. |
+| `POST /_kigumi/cap/registry.v1/images/relate` | A read sent as a POST for its size; it changes nothing. |
 | `POST /_kigumi/cap/registry.v1/images/resolve` | A read sent as a POST for its size; it changes nothing. |
 | `POST /_kigumi/cap/registry.v1/registries/{registry}/hooks` | The registry's own delivery: a run it starts is audited as workflow.run.start, and refused deliveries are counted as registry.webhook.refuse.
  |
@@ -757,5 +774,8 @@ Every operation that changes something is audited, or says here why not.
 | `POST /_kigumi/cap/secret-store.v1/check` | Checks proposed SecretStores against the connection's limits; it changes nothing and asks no backend. |
 | `POST /_kigumi/cap/secret-store.v1/locations` | A read sent as a POST for its size; it answers where secrets are kept, never a value. |
 | `POST /_kigumi/cap/secret-store.v1/lookup` | A read sent as a POST for its size; it answers names and dates, never a value. |
+| `POST /_kigumi/cap/security-source.v1/findings/query` | A read sent as a POST for its size; it changes nothing. |
+| `POST /_kigumi/cap/security-source.v1/tools/{tool}/hooks` | The tool's own hint that it scanned something, which changes nothing in kigumi. Refused ones are counted as security-source.webhook.refuse.
+ |
 | `POST /_kigumi/cap/signin-observer.v1/signins` | Core tells observers of a sign-in that core.session.signin already records. |
 | `POST /_kigumi/cap/software-source.v1/software/query` | A read sent as a POST for its size; it changes nothing. |

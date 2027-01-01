@@ -105,6 +105,8 @@ func TestComplete(t *testing.T) {
 		{"eol list --st", "--state", ":none"},
 		{"eol list --state en", "ended endingSoon", ":none"},
 		{"eol list --state=en", "--state=ended --state=endingSoon", ":none"},
+		{"security list --state fix", "fixNow fixSoon", ":none"},
+		{"security problem x --among a", "accepted affected", ":none"},
 		{"eol list --state ended --st", "", ":none"},
 		{"event watch --type a.v1 --ty", "--type", ":none"}, // it can be given again
 		{"plugin restart x --wa", "--wait=false", ":none"},

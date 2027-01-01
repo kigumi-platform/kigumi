@@ -72,7 +72,7 @@ paths:
                     maxProperties: 16
                     propertyNames: { pattern: "^[a-z][a-z0-9-]{0,31}$" }
                     additionalProperties: { $ref: "#/components/schemas/Badge" }
-                    examples: [{ running: { count: 2, tone: info, label: "2 runs in progress" } }]
+                    examples: [{ running: { count: 2, tone: info, subject: Workflow runs, icon: rocket, label: "2 runs in progress" } }]
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404":
@@ -117,7 +117,26 @@ components:
           minLength: 1
           maxLength: 16
           pattern: "^[^\\x00-\\x1f<>]+$"
-          description: A short word, such as failed or drift, shown as plain text.
+          description: >
+            A short word for the state, starting with a capital, such as
+            Failed or Drift, shown as plain text. It does not name the
+            subject: that is `subject`.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 24
+          pattern: "^[^\\x00-\\x1f<>]+$"
+          description: >
+            What the badge is about, such as Security or Workflow runs. An
+            entity badge has one, and an `icon`. Where nothing else tells,
+            such as beside the entity's title, a page puts the icon before
+            the count or text, or the subject when it does not know the icon
+            ("Security: Fix now"). A tab or menu item needs neither: its name
+            is the subject.
+        icon:
+          type: string
+          pattern: "^[a-z][a-z-]{0,31}$"
+          description: The subject's icon, one of kigumi's, such as shield. The same as the plugin's menu item, if it has one.
         tone:
           type: string
           enum: [neutral, info, ok, warning, danger]
@@ -134,7 +153,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: What it says in words, such as "2 runs in progress", for its tooltip and screen readers.
+          description: The details, such as "2 runs in progress", for its hover text and screen readers. Pages put the subject before it, so it does not start with it.
       oneOf:
         - required: [count]
           not: { required: [text] }

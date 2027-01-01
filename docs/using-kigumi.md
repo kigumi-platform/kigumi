@@ -90,6 +90,7 @@ For anything else, make an API token: **Settings**, then **API tokens**, then **
 curl -H "Authorization: Bearer $KIGUMI_API_TOKEN" https://kigumi.example.com/_kigumi/me
 ```
 
+- **To see what a script can call,** click your name and open **API reference** under Help. You can try each request there.
 - A token can do what you can do, or less. Choose only what the script needs.
 - Treat it like a password. If it leaks, revoke it on the same page.
 - **For CI,** don't use your own token: it stops when you leave. Ask for a [service account](concepts.md#who-is-asking) for your team.

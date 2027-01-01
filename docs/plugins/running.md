@@ -27,6 +27,7 @@ A `ui.v1` provider also answers `/_kigumi/cap/ui.v1/<file>` with the shell's sta
 | `KIGUMI_LISTEN` | Where to listen: `unix:<path>`. |
 | `KIGUMI_TOKEN` | Your token. Core sends it with every request, and you send it with every call to core. |
 | `KIGUMI_CORE` | Core's address, for your calls to it. |
+| `KIGUMI_STOP_WITH_STDIN` | `true`: core keeps your standard input open for as long as it runs. See [Stop with core](#stop-with-core). |
 | `KIGUMI_BASE_URL` | kigumi's public address (`server.baseUrl`), for links and redirects. |
 | `KIGUMI_CONFIG` | Your config as JSON, defaults filled in. `{}` until core has read your manifest. |
 | `KIGUMI_DATA_DIR` | A directory of your own. Keep anything that must survive a restart here. |
@@ -43,6 +44,12 @@ A managed plugin gets only these variables of core's own: `PATH`, `HOME`, `USER`
 ### Use the name you are given
 
 Use `KIGUMI_PLUGIN_NAME` wherever the plugin names itself. Then one binary can run as several plugins, such as two `auth-oidc` for two identity providers, each with its own `mount`.
+
+### Stop with core
+
+Core stops a managed plugin with SIGTERM. Finish the requests you have, close your records and exit within 10 seconds.
+
+Core can also end without stopping you, for example when it is killed. A plugin that stays keeps its records locked, and the next core can't start it. On Linux, you get SIGTERM then too. Elsewhere, read standard input until it ends, then stop. Nothing is ever written to it. The Go SDK's `listener.Open` does this for you.
 
 ### Never choose your own address
 

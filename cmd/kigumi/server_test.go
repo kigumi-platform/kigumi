@@ -24,7 +24,7 @@ var cliCommands = map[string]string{
 	"catalog validate": "live", "catalog schema": "live",
 	"auth login": "server", "auth logout": "server", "auth status": "server", "auth exchange": "server",
 	"event watch": "server", "event types": "server", "status": "server",
-	"workflow gate": "server", "scorecard show": "server", "end-of-life show": "server", "plugin list": "server", "plugin health": "server",
+	"workflow gate": "server", "scorecard show": "server", "end-of-life show": "server", "security show": "server", "plugin list": "server", "plugin health": "server",
 	"plugin status": "server", "plugin restart": "server", "reload": "server",
 }
 
@@ -63,6 +63,7 @@ func TestCommandsFindServer(t *testing.T) {
 		"event watch":      {},
 		"scorecard show":   {"checkout"},
 		"end-of-life show": {"checkout"},
+		"security show":    {"checkout"},
 	}
 	for c, kind := range cliCommands {
 		if kind != "server" || c == "auth login" || c == "auth logout" || c == "auth status" {

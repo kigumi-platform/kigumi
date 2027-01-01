@@ -1,0 +1,383 @@
+openapi: 3.1.0
+info:
+  title: kigumi security-source.v1
+  summary: Tell which security problems tools found
+  version: 1.0.0
+  description: >
+    Capability provided by plugins that know what security tools found in an
+    image, a service or a repository: vulnerabilities in the software it
+    contains, weak code, secrets in the code, and unsafe configuration. A
+    provider reads it from a tool, or takes the files scanners write. It
+    finds nothing itself and doesn't say what matters most: the security
+    plugin puts all tools' findings together and ranks them.
+
+
+    Unknown is not none. A subject that was scanned is an item, with its
+    scans, also when nothing was found. One that a provider should know but
+    doesn't is a failure, with the reason not_scanned when no scan of it is
+    there. One that has nothing to do with the provider is left out. The
+    caller shows the last two as not known, never as safe.
+
+
+    Any number of plugins may provide it, so callers list the providers with
+    GET /_kigumi/providers/security-source.v1 and address each one as
+    /_kigumi/cap/security-source.v1@{plugin}/...; the provider receives the
+    path without the @{plugin} suffix, as documented here. A caller asks
+    every provider and puts the answers together: tools miss different
+    things.
+
+
+    What is open to attack has permissions of its own.
+    security-source.finding.read is asked for each entity. An image is not an
+    entity, and a provider can't tell who may know of it, so asking about
+    images needs security-source.image.read on everything: it is for plugins,
+    which ask as themselves and check what each person can see before they
+    show it.
+
+
+    Findings carry no code and no secret: a provider leaves out the lines a
+    tool quotes, and for a secret tells only the rule and where it is.
+
+
+    A tool can tell a provider with a webhook that it scanned something, at
+    /api/_cap/security-source.v1@{plugin}/tools/{tool}/hooks, so that new
+    findings show at once. It carries a secret the operator shares with the
+    tool and no kigumi credential, so the operation is marked
+    x-kigumi-anonymous and x-kigumi-webhook. The provider takes only the hint
+    from it, and reads the findings from the tool itself.
+
+
+    A provider that learns something new publishes the contract's own
+    security-source.findings.changed.v1 (x-kigumi-events; manifest
+    events.provides), with the entity or the image as subject. Callers also
+    ask again now and then, in case one was lost.
+x-kigumi-area: catalog
+x-kigumi-browser: true
+x-kigumi-providers: many
+x-kigumi-permissions:
+  - name: security-source.finding.read
+    resource: catalog-entity
+    description: "Read the security problems tools found in an entity, with the package or place of each: useful to an attacker, so for the people who fix them"
+  - name: security-source.image.read
+    description: "Read the security problems tools found in any image, by its digest: for plugins that put them together, never for people"
+x-kigumi-events:
+  - type: security-source.findings.changed.v1
+    description: The security problems known of an image or entity changed; subject is the entity's ref, or the image with its digest. Ask again
+    visibility: plugins
+x-kigumi-audit-types:
+  - type: security-source.webhook.refuse
+    description: Webhooks of a security tool were refused, such as for a wrong secret, counted per tool and address each minute.
+    class: authentication
+    severity: medium
+    activity: other
+    when: Each minute in which a provider refused webhooks sent to it, one event for each tool and address.
+    schema:
+      type: object
+      additionalProperties: false
+      properties:
+        tool: { type: string, description: "The tool, by its id in the provider's configuration." }
+        address: { type: string, description: "Where the webhooks came from." }
+        count: { type: integer, description: "How many were refused in the minute." }
+        reason: { type: string, description: "Why, such as a wrong secret." }
+paths:
+  /_kigumi/cap/security-source.v1/tools/{tool}/hooks:
+    parameters:
+      - { name: tool, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }, description: "The tool, by its id in the provider's configuration." }
+    post:
+      operationId: receiveWebhook
+      x-kigumi-anonymous: true
+      x-kigumi-webhook: true
+      x-kigumi-requires: {anyOf: []}
+      x-kigumi-audit-exempt: >
+        The tool's own hint that it scanned something, which changes nothing
+        in kigumi. Refused ones are counted as security-source.webhook.refuse.
+      summary: Take a tool's webhook
+      description: >
+        The webhook as the tool sends it, checked against the secret shared
+        with it the way the tool can send one, such as an HMAC of the body.
+        The provider believes nothing else in it: it reads the project the
+        webhook names from the tool again, and only when an entity uses it.
+        It answers before it does. A webhook without a valid secret is 401,
+        also for a tool that isn't there. A provider whose tools send none
+        answers 404.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "The tool's webhook payload." }
+      responses:
+        "202":
+          description: Taken. What it tells of is read after.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/security-source.v1/findings/query:
+    post:
+      operationId: queryFindings
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it changes nothing.
+      x-kigumi-requires: {anyOf: [security-source.finding.read, security-source.image.read]}
+      summary: Read what tools found in images and entities
+      description: >
+        What the provider knows of the images and entities named, 1 to 10
+        together. Entities need security-source.finding.read on each one,
+        and images security-source.image.read; without it the whole call is
+        403, and an entity the caller can't read is left out.
+
+
+        A Repository's findings are those of its default branch, with paths
+        from its root.
+
+
+        A provider answers from what it has within a few seconds. What takes
+        longer is a failure with the reason pending: it goes on in the
+        background and publishes the change.
+
+
+        An answer is at most about 8 MB. What doesn't fit is a failure with
+        the reason ask_alone; the first is always answered.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                images:
+                  type: array
+                  maxItems: 10
+                  uniqueItems: true
+                  description: Images by digest, as they run. registry.v1's relateImages tells the digests that belong to one image of several platforms.
+                  items: { $ref: "#/components/schemas/Image" }
+                entities:
+                  type: array
+                  maxItems: 10
+                  uniqueItems: true
+                  description: Full entity refs, kindref:namespace/name.
+                  items: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        "200":
+          description: What the provider knows.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    pluginToken: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: >
+        An error: 400 bad_request for a body that is not as documented; 401
+        unauthenticated without X-Kigumi-Identity, and bad_secret for a
+        webhook without a valid one; 403 forbidden without the permission;
+        404 not_found for a provider that takes no webhooks; 413 too_large;
+        429 rate_limited; 503 source_unavailable when nothing can be answered now.
+        A tool that is away for some images or entities only is a 200 with
+        failures.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [bad_request, forbidden, source_unavailable] }
+            message: { type: string }
+    Image:
+      type: string
+      minLength: 1
+      maxLength: 600
+      pattern: "^[^/@\\s]+/[^@\\s]+@sha256:[a-f0-9]{64}$"
+      description: >
+        An image by its digest, with its registry and without a tag. Docker
+        Hub is docker.io, and its official images are under library.
+      examples: ["ghcr.io/acme/receipts@sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"]
+    Link: { type: string, format: uri, pattern: "^https?://", maxLength: 2048 }
+    Kind:
+      type: string
+      enum: [vulnerability, code, secret, configuration]
+      description: >
+        vulnerability is a published one in software it contains; code is a
+        weakness in its own code; secret is a password, key or token in its
+        files; configuration is an unsafe setting, such as in a Dockerfile.
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, unknown]
+      description: How bad it is, as the tool rates it. unknown when it doesn't.
+    Answer:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          description: The images and entities that were scanned, each once.
+          items: { $ref: "#/components/schemas/Item" }
+        failures:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/Failure" }
+    Item:
+      type: object
+      required: [scans, findings]
+      description: What is known of one image or entity. It has image or entity, as asked.
+      oneOf:
+        - required: [image]
+        - required: [entity]
+      properties:
+        image: { $ref: "#/components/schemas/Image" }
+        entity: { type: string, maxLength: 512 }
+        scans:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The newest scan of each tool.
+          items: { $ref: "#/components/schemas/Scan" }
+        findings:
+          type: array
+          maxItems: 5000
+          description: What the scans found, the worst first.
+          items: { $ref: "#/components/schemas/Finding" }
+        truncated: { type: boolean, description: "There are more findings than are here." }
+    Scan:
+      type: object
+      required: [id, tool, kinds, observedAt]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128, description: "Its name within the item, which findings give." }
+        tool: { type: string, minLength: 1, maxLength: 200, examples: [trivy, SonarQube] }
+        toolVersion: { type: string, maxLength: 64, examples: ["0.77.0"] }
+        kinds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: What it looked for, so that none found of a kind tells something.
+          items: { $ref: "#/components/schemas/Kind" }
+        observedAt: { type: string, format: date-time, description: "When it was scanned." }
+        platform: { type: string, maxLength: 64, description: "The platform of the image that was scanned, when known.", examples: [linux/amd64] }
+        version: { type: string, maxLength: 256, description: "The version of the entity that was scanned, when known.", examples: ["1.4.2"] }
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The only folder of the Repository it looked at, from its root. Left out when it looked at all of it. Nothing is known of the other folders.
+          examples: [services/receipts]
+        url: { $ref: "#/components/schemas/Link", description: "Where people can see it." }
+        sentBy:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Who sent it to the provider, a full ref, when the provider didn't read it itself.
+          examples: ["serviceaccount:default/receipts-ci"]
+    Finding:
+      type: object
+      required: [key, scan, kind, id, title, severity]
+      properties:
+        key: { type: string, minLength: 1, maxLength: 128, description: "Names it within the item, and stays the same from scan to scan." }
+        scan: { type: string, minLength: 1, maxLength: 128, description: "The id of the scan that found it." }
+        kind: { $ref: "#/components/schemas/Kind" }
+        id:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The vulnerability's public id, its CVE when it has one; for the other kinds, the tool's rule.
+          examples: [CVE-2024-21538, GHSA-3xgq-45jj-v275, "python:S4790"]
+        aliases:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: Other public ids of the same vulnerability.
+          items: { type: string, minLength: 1, maxLength: 256 }
+        title: { type: string, minLength: 1, maxLength: 200, description: "What it is in a few words, as plain text." }
+        description: { type: string, maxLength: 2000, description: "More of it, as plain text. Never code or a secret." }
+        severity: { $ref: "#/components/schemas/Severity" }
+        scores:
+          type: array
+          maxItems: 10
+          description: Its CVSS scores.
+          items:
+            type: object
+            required: [method, score]
+            properties:
+              source: { type: string, maxLength: 64, description: "Who rated it.", examples: [nvd, ghsa] }
+              method: { type: string, enum: [CVSSv2, CVSSv3, CVSSv31, CVSSv4] }
+              score: { type: number, minimum: 0, maximum: 10 }
+              vector: { type: string, maxLength: 256 }
+        package:
+          type: object
+          required: [name]
+          description: The software a vulnerability is in.
+          properties:
+            name: { type: string, minLength: 1, maxLength: 512, examples: [cross-spawn] }
+            version: { type: string, maxLength: 256, examples: ["7.0.3"] }
+            purl: { type: string, maxLength: 2048, pattern: "^pkg:", examples: ["pkg:npm/cross-spawn@7.0.3"] }
+            fix:
+              type: string
+              enum: [available, none, wontFix]
+              description: Whether a version fixes it. Left out when the tool doesn't tell.
+            fixedIn:
+              type: array
+              maxItems: 20
+              description: The versions that fix it, one for each line of versions.
+              items: { type: string, minLength: 1, maxLength: 256 }
+        location:
+          type: object
+          required: [path]
+          description: Where it is.
+          properties:
+            path: { type: string, minLength: 1, maxLength: 1024, description: "A file, from the root of the repository or image." }
+            line: { type: integer, minimum: 1 }
+        decision:
+          type: object
+          required: [state]
+          description: What somebody decided about it in the tool.
+          properties:
+            state:
+              type: string
+              enum: [accepted, falsePositive, notAffected, fixed]
+              description: >
+                accepted when the risk is taken; falsePositive when the tool
+                is wrong; notAffected when it can't be used here; fixed when
+                it is, though the version doesn't show it.
+            reason: { type: string, maxLength: 500 }
+            by: { type: string, maxLength: 256, description: "Who, as the tool has them." }
+            at: { type: string, format: date-time }
+        url: { $ref: "#/components/schemas/Link", description: "A page about it." }
+    Failure:
+      type: object
+      required: [reason, message]
+      description: An image or entity whose problems can't be told now. What was known before still counts until the caller finds it too old.
+      oneOf:
+        - required: [image]
+        - required: [entity]
+      properties:
+        image: { $ref: "#/components/schemas/Image" }
+        entity: { type: string, maxLength: 512 }
+        reason:
+          type: string
+          enum: [not_scanned, pending, not_found, refused, unreadable, unavailable, ask_alone]
+          description: >
+            not_scanned when the provider looked and there is no scan of it,
+            or only one that is too old; pending while it still looks;
+            not_found for what the tool doesn't have any more, such as a
+            project; refused when the tool doesn't let the provider read it;
+            unreadable for an answer that is too large or in a format it
+            doesn't take; unavailable while the tool is away; ask_alone when
+            the answer had no room for it.
+        message: { type: string, minLength: 1, maxLength: 300, description: "Why, for people, without secrets or addresses." }

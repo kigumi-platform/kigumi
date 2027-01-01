@@ -48,6 +48,18 @@ Every field and limit is in the [protocol](../../spec/plugin/openapi.yml). This 
 
 A capability name looks like `catalog.v1`. List each one only once. The exception is a [many-provider capability](capabilities.md#many-providers), which can be in `provides` and also in `requires` or `optional`.
 
+## Choose a name
+
+A good name tells people what the plugin does before they read about it:
+
+| Your plugin | Name it | Such as |
+|---|---|---|
+| Adds a feature | A plain name | `catalog`, `workflows` |
+| Only connects a tool to one contract | `<contract>-<tool>` | `catalog-source-git`, `notify-email` |
+| Shows a tool on pages of its own, and can feed other plugins | The tool, or the kind of tool | `registry` |
+
+Make one plugin for a tool, even when it provides several capabilities. It then has one address, one credential and one set of permissions.
+
 ## Pages, menu and top bar
 
 ```yaml

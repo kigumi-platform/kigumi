@@ -219,3 +219,24 @@ func TestRequiresWithoutCore(t *testing.T) {
 		t.Error("not noted")
 	}
 }
+
+func TestBadgesReadAlike(t *testing.T) {
+	const badges = "/_kigumi/cap/badge.v1/badges"
+	for _, tt := range []struct{ path, badge, wantErr string }{
+		{badges + "?entity=component:default/a", `{"text":"Failed","subject":"Deployment","icon":"cloud","label":"x"}`, ""},
+		{badges + "?entity=component:default/a", `{"count":2,"icon":"cloud","label":"x"}`, "has no subject"},
+		{badges + "?entity=component:default/a", `{"count":2,"subject":"Deployment","icon":"nope","label":"x"}`, "want one of home"},
+		{badges + "?entity=component:default/a", `{"count":2,"subject":"Deployment","icon":"cloud","label":"Deployment: x"}`, "starts with its subject"},
+		{badges + "?entity=component:default/a", `{"text":"failed","subject":"Deployment","icon":"cloud","label":"x"}`, "start it with a capital"},
+		{badges, `{"count":2,"label":"x"}`, ""},
+	} {
+		s := New("tok").Provides("badge.v1")
+		serve(s, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"items":{"a":` + tt.badge + `}}`))
+		}, "GET", tt.path, nil)
+		if got := errs(s); (tt.wantErr == "") != (got == "") || !strings.Contains(got, tt.wantErr) {
+			t.Errorf("%s %s: %q, want %q", tt.path, tt.badge, got, tt.wantErr)
+		}
+	}
+}

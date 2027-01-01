@@ -76,6 +76,10 @@ type child struct {
 	cmd     *exec.Cmd
 	started time.Time
 	exited  chan struct{} // closed after logs are drained and the process is reaped
+	// lifeline is the other end of the plugin's standard input. Nothing is
+	// written to it: it closes when core ends, however it does, which tells
+	// the plugin to stop (KIGUMI_STOP_WITH_STDIN).
+	lifeline *os.File
 
 	// mu orders group signals against reaping: dead is set before the leader
 	// is reaped, and no group signal is sent once it is set.
@@ -284,6 +288,8 @@ func (p *Process) environ() []string {
 		"KIGUMI_LISTEN":      "unix:" + p.opts.SocketPath,
 		"KIGUMI_CORE":        p.opts.CoreURL,
 		"KIGUMI_TOKEN":       p.opts.Token,
+		// Its standard input closes when core is gone: see child.lifeline.
+		"KIGUMI_STOP_WITH_STDIN": "true",
 	}
 	override := map[string]string{}
 	for _, m := range []map[string]string{managed, p.opts.Env} {
@@ -331,12 +337,20 @@ func (p *Process) spawnChild() (*child, error) {
 	outR, outW := io.Pipe()
 	errR, errW := io.Pipe()
 	cmd.Stdout, cmd.Stderr = outW, errW
-	if err := cmd.Start(); err != nil {
+	stdin, lifeline, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("start plugin %s: %w", p.opts.Name, err)
+	}
+	cmd.Stdin = stdin
+	err = startChild(cmd)
+	stdin.Close() // the plugin has its own
+	if err != nil {
+		lifeline.Close()
 		outW.Close()
 		errW.Close()
 		return nil, fmt.Errorf("start plugin %s: %w", p.opts.Name, err)
 	}
-	c := &child{cmd: cmd, started: time.Now(), exited: make(chan struct{})}
+	c := &child{cmd: cmd, started: time.Now(), exited: make(chan struct{}), lifeline: lifeline}
 
 	var logs sync.WaitGroup
 	logs.Add(2)
@@ -364,6 +378,7 @@ func (p *Process) spawnChild() (*child, error) {
 			// or waitDelay later if a grandchild outside the group holds the pipes.
 			cmd.Wait()
 		}
+		c.lifeline.Close()
 		outW.Close()
 		errW.Close()
 		logs.Wait()

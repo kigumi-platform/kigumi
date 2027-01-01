@@ -326,6 +326,87 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /_kigumi/cap/registry.v1/images/relate:
+    post:
+      operationId: relateImages
+      x-kigumi-read: true
+      x-kigumi-audit-exempt: A read sent as a POST for its size; it changes nothing.
+      x-kigumi-requires: {anyOf: [registry.image.read]}
+      summary: Find the digests that belong to one image
+      description: >
+        An image for several platforms has a digest of its own, its index's,
+        and one for each platform. A cluster may tell either, and a scanner
+        the other. This answers which belong together, from the registry's
+        manifests.
+
+
+        Asked with an index's digest, it answers the platforms'. Asked with
+        a platform's, it answers its index when the tag still names it, so
+        give the tag. A digest never means anything else later: a caller
+        keeps an answer that has an index and doesn't ask again, as
+        registries limit how often manifests are read. An image on no
+        registry the provider is configured for is left out.
+      security:
+        - pluginToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [images]
+              properties:
+                images:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  description: Images with their registry and digest, and the tag when it is known.
+                  items: { type: string, minLength: 1, maxLength: 600, examples: ["ghcr.io/acme/receipts:1.4.2@sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"] }
+      responses:
+        "200":
+          description: What the registries answered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [image, platforms]
+                      properties:
+                        image: { type: string, description: "The image, as asked." }
+                        index: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: "The digest of the image as a whole. Left out for an image of one platform, or when the index isn't found." }
+                        platforms:
+                          type: array
+                          maxItems: 50
+                          description: Each platform's own digest. Empty without an index.
+                          items:
+                            type: object
+                            required: [platform, digest]
+                            properties:
+                              platform: { type: string, maxLength: 64, examples: [linux/amd64] }
+                              digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                  failures:
+                    type: array
+                    maxItems: 50
+                    description: Images that can't be looked up now.
+                    items:
+                      type: object
+                      required: [image, reason, message]
+                      properties:
+                        image: { type: string, description: "The image, as asked." }
+                        reason: { type: string, enum: [not_found, refused, unavailable], description: "not_found when the registry has no such digest; refused when it doesn't let the provider read it; unavailable while it can't be asked." }
+                        message: { type: string, minLength: 1, maxLength: 300, description: "Why, for people, without secrets or addresses." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     pluginToken: { type: http, scheme: bearer }
